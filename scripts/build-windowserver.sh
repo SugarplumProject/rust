@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Cross-build the compositor for x86_64 Debian 13 in Docker, as OUT/sugarplum-windowserver.
-# Usage: build-windowserver.sh [--rebuild-image | --check | --test] [OUT]
+# Usage: build-windowserver.sh [--rebuild-image | --check | --test | --docs] [OUT]
 #   OUT      is dist/windowserver in this repository by default.
 #   --check  runs Clippy and rustdoc with warnings as errors on the compositor and
 #            its crates for Linux, and writes their test binaries to OUT/tests/
@@ -9,6 +9,7 @@
 #            `sugarplum/windowserver-test:debian13` from crates/windowserver/Dockerfile.test, built once and cached), prints
 #            each binary's result line and exits nonzero if any binary fails. The recordings test runs too when
 #            SUGARPLUM_HARNESS_MIG_RECORDINGS names the directory of recorded scenarios. `just test-linux` runs it.
+#   --docs   writes the Linux section of the API documentation to OUT (build-docs.sh). `just docs` runs it.
 set -Eeuo pipefail
 
 usage() { sed -n '3s/^# //p' "$0" >&2; exit 2; }
@@ -20,7 +21,7 @@ CRATE_DIR="$ROOT/crates/windowserver"
 
 mode=
 case "${1:-}" in
-    --rebuild-image | --check | --test) mode=$1; shift ;;
+    --rebuild-image | --check | --test | --docs) mode=$1; shift ;;
     -*) usage ;;
 esac
 [[ $# -le 1 ]] || usage
@@ -56,10 +57,11 @@ docker run --rm --network=host \
         export CC_x86_64_unknown_linux_gnu=x86_64-linux-gnu-gcc
         export PKG_CONFIG_ALLOW_CROSS=1
         export PKG_CONFIG_LIBDIR=/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig
+        if [[ $1 == --docs ]]; then exec scripts/build-docs.sh linux /out; fi
         if [[ $1 == --check || $1 == --test ]]; then
             packages=(-p sugarplum-windowserver -p sugarplum-windowserver-base -p sugarplum-keyboard -p "sugarplum-skylight-protocol*" -p sugarplum-logging)
             cargo clippy --locked "${packages[@]}" --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
-            RUSTDOCFLAGS="-D warnings" cargo doc --locked "${packages[@]}" --no-deps --target x86_64-unknown-linux-gnu
+            scripts/build-docs.sh linux
             rm -rf /out/tests
             mkdir /out/tests
             cargo test --locked --no-run "${packages[@]}" --target x86_64-unknown-linux-gnu 2>&1 |
@@ -107,6 +109,8 @@ if [[ $mode == --test ]]; then
         echo "failed: ${failed[*]}" >&2
         exit 1
     fi
+elif [[ $mode == --docs ]]; then
+    du -sh "$OUT_DIR"
 elif [[ $mode == --check ]]; then
     ls -lh "$OUT_DIR/tests"
 else

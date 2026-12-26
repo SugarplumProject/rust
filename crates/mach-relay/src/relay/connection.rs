@@ -29,8 +29,8 @@ pub(super) enum OpenError {
 }
 
 impl Inner {
-    /// The control socket, connecting it if it is down and a connect did not fail within [`RECONNECT_DELAY`]. A socket
-    /// that connected and was lost since is retried at once.
+    /// The control socket, connecting it if it is down and a connect did not fail within
+    /// [`RECONNECT_DELAY`](super::RECONNECT_DELAY). A socket that connected and was lost since is retried at once.
     pub(super) fn control_socket(self: &Arc<Self>) -> io::Result<Arc<Socket>> {
         let mut control = lock(&self.control);
         let Control {

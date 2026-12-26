@@ -4,7 +4,7 @@ Rules and conventions for all Rust crates under `crates/`.
 
 ## Lints
 
-Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inherited by every crate. `just check` runs Clippy and `cargo doc` with `-D warnings`; `just build-windowserver --check` does the same for the compositor on Linux. Inherit the lints with `[lints]` and `workspace = true` in every member manifest.
+Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inherited by every crate. `just check` runs Clippy and `cargo doc` (private items included) with `-D warnings`; `just build-windowserver --check` does the same for the compositor on Linux. Inherit the lints with `[lints]` and `workspace = true` in every member manifest.
 
 ## Cargo Manifests
 

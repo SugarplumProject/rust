@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sugarplum API documentation</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<h1>Sugarplum API documentation</h1>
+<p>The Rust code of <a href="https://github.com/SugarplumProject/sugarplum">Sugarplum</a>, which runs macOS Big Sur's desktop and apps on Linux. Private items are included, because most crates are internal. No single platform builds every crate, so there are two sections, each with its own search.</p>
+
+<h2><a href="linux/index.html">Linux</a></h2>
+<p>The compositor and the crates it shares with the other programs.</p>
+<ul>
+<li><a href="linux/sugarplum_windowserver/index.html"><code>sugarplum_windowserver</code></a>: the Wayland compositor that answers Apple's SkyLight</li>
+<li><a href="linux/sugarplum_windowserver_base/index.html"><code>sugarplum_windowserver_base</code></a>: its state and decisions, without I/O</li>
+<li><a href="linux/sugarplum_skylight_protocol/index.html"><code>sugarplum_skylight_protocol</code></a>: SkyLight's Mach messages as Rust types</li>
+<li><a href="linux/sugarplum_ipc/index.html"><code>sugarplum_ipc</code></a>: what the programs send each other on the socket</li>
+</ul>
+
+<h2><a href="macos/index.html">macOS</a></h2>
+<p>The programs that run inside Darling, and the crates they use.</p>
+<ul>
+<li><a href="macos/sugarplum_mach_relay/index.html"><code>sugarplum_mach_relay</code></a>: passes Mach messages to the compositor</li>
+<li><a href="macos/sugarplum_layer_readback/index.html"><code>sugarplum_layer_readback</code></a>: copies each app's window pixels into shared memory</li>
+<li><a href="macos/sugarplum_sys/index.html"><code>sugarplum_sys</code></a>: bindings to the Darwin system runtime</li>
+</ul>
+
+<footer>
+<p><a href="https://github.com/SugarplumProject/rust">Source code</a> · <a href="https://github.com/SugarplumProject/sugarplum/issues">Issues</a></p>
+<p>Not affiliated with, authorized, sponsored or endorsed by Apple Inc. macOS and SkyLight are Apple's. See <a href="https://github.com/SugarplumProject/sugarplum/blob/main/docs/LEGAL.md">Legal</a>.</p>
+</footer>
+</body>
+</html>

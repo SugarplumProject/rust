@@ -121,8 +121,8 @@ request! {
 request! {
     /// `PostBroadcastNotification` (29322): send a notification to every connection of the session.
     ///
-    /// - **Reply:** none. The status is 1000 for a sender that is not the [universal owner](SetUniversalOwner) and for
-    ///   a kind that is none of [`NotifyKind::BROADCASTS`].
+    /// - **Reply:** none. The status is 1000 for a sender that is not the [universal owner](crate::SetUniversalOwner) and
+    ///   for a kind that is none of [`NotifyKind::BROADCASTS`].
     /// - **Samples:** 7 in `goal27-mig-dock`.
     #[derive(Eq)]
     PostBroadcastNotification = 29322 -> () {

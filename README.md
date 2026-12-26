@@ -10,7 +10,7 @@ The WindowServer replacement of [Sugarplum](https://github.com/SugarplumProject/
 | [`crates/layer-readback`](crates/layer-readback/) | A library that is inserted into each app and copies its windows' pixels into shared memory |
 | The other crates | What these share: types, paths, the socket protocol, keyboard layouts, logging, bindings to macOS |
 
-[`docs/IPC_CONTRACT.md`](docs/IPC_CONTRACT.md) says how the parts talk to each other, and [`docs/RUST_STYLE.md`](docs/RUST_STYLE.md) how the code is written.
+The [API documentation](https://sugarplumproject.github.io/rust/) of all crates, private items included, is built from `main`. [`docs/IPC_CONTRACT.md`](docs/IPC_CONTRACT.md) says how the parts talk to each other, and [`docs/RUST_STYLE.md`](docs/RUST_STYLE.md) how the code is written.
 
 ## Building
 
@@ -20,6 +20,7 @@ just build-windowserver            # the compositor for Linux x86_64, in Docker
 just build-mach-o OUT              # the relay and the readback library, on macOS with the Command Line Tools
 just check                         # formatting, Clippy, tests, rustdoc and the other checks, on macOS
 just test-linux                    # the compositor's Clippy and tests, in Docker
+just docs                          # the API documentation, into dist/docs, on macOS with Docker
 ```
 
 On Linux, `nix build` makes the compositor without Docker. To run it all with Apple's programs, use the [Sugarplum repository](https://github.com/SugarplumProject/sugarplum), which pins this one and has the test harness. Paths such as `harness/…`, `skylight-protocol/…`, `macos-internals/…` and `docs/ENVIRONMENT_VARIABLES.md` in the comments are in that repository.

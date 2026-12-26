@@ -28,7 +28,7 @@ check-cargo:
     cargo test {{ mac }}
     # Natively, to count the relay's port names: under Rosetta some appear that are not its own (SugarplumProject/sugarplum#126).
     cargo test -p sugarplum-mach-relay --test relay
-    RUSTDOCFLAGS="-D warnings" cargo doc {{ mac }} --no-deps
+    RUSTDOCFLAGS="-D warnings" cargo doc --locked {{ mac }} --no-deps --document-private-items
 
 # Check the links between the files and to their headings; `just check-links --web` also checks web links
 check-links mode="":
@@ -47,7 +47,13 @@ check-links mode="":
     if ((${#files[@]} == 0)); then echo 'check-links: git listed no Markdown files' >&2; exit 1; fi
     lychee "${offline[@]}" --include-fragments --no-progress -- "${files[@]}"
 
-# Cross-compile the compositor for Debian x86_64 in Docker: [--rebuild-image | --check | --test] [OUT]
+# Build the API documentation as https://sugarplumproject.github.io/rust/ has it into dist/docs, on macOS with Docker for the Linux section
+docs:
+    scripts/build-docs.sh macos dist/docs-macos
+    scripts/build-windowserver.sh --docs dist/docs-linux
+    scripts/build-docs.sh join dist/docs-linux dist/docs-macos dist/docs
+
+# Cross-compile the compositor for Debian x86_64 in Docker: [--rebuild-image | --check | --test | --docs] [OUT]
 build-windowserver *args:
     bash scripts/build-windowserver.sh "$@"
 

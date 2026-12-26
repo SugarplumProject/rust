@@ -16,7 +16,8 @@ use crate::{
     AppConnection, Backings, KeyFocusEvent, KeyFocusHolder, KeyFocusNotice, Outgoing, WindowServer,
 };
 
-/// Implements [`Handler`] for the routines that only store what was sent, on the sender's connection.
+/// Implements [`Handler`](crate::skylight::handler::Handler) for the routines that only store what was sent, on the
+/// sender's connection.
 macro_rules! stored_on_connection {
     ($($request:ty => |$app:ident, $sent:ident| $store:expr;)*) => {
         $(impl Handler for $request {
@@ -32,7 +33,8 @@ macro_rules! stored_on_connection {
 }
 pub(super) use stored_on_connection;
 
-/// Implements [`Handler`] for the routines that only store what was sent, on a structural region of the sender's.
+/// Implements [`Handler`](crate::skylight::handler::Handler) for the routines that only store what was sent, on a
+/// structural region of the sender's.
 macro_rules! stored_on_region {
     ($($request:ty => |$region:ident, $sent:ident| $store:expr;)*) => {
         $(impl Handler for $request {

@@ -1,9 +1,9 @@
 //! Apple's window routines.
 //!
-//! A routine about one window implements [`WindowHandler`], which checks that the window is there and that the sender may do
-//! what it asks. The handler calls the method of [`WindowServer`](crate::WindowServer) that does it, or reads the window's
-//! state. What nothing acts on is stored in the window's [`WindowAttributes`](crate::WindowAttributes), so a getter returns
-//! what was set.
+//! A routine about one window implements [`WindowHandler`](handler::WindowHandler), which checks that the window is
+//! there and that the sender may do what it asks. The handler calls the method of [`WindowServer`](crate::WindowServer)
+//! that does it, or reads the window's state. What nothing acts on is stored in the window's
+//! [`WindowAttributes`](crate::WindowAttributes), so a getter returns what was set.
 
 mod appearance;
 mod events;
