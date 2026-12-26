@@ -1,0 +1,64 @@
+set positional-arguments
+
+# Apple's: a GNU ar earlier in PATH writes archives that Apple's linker rejects.
+export AR := "/Library/Developer/CommandLineTools/usr/bin/ar"
+export RANLIB := "/Library/Developer/CommandLineTools/usr/bin/ranlib"
+
+mac := "--target x86_64-apple-darwin --workspace --exclude sugarplum-windowserver"
+
+# List available recipes
+default:
+    @just --list
+
+# Run every check that works on macOS; `just test-linux` covers the compositor and its crates on Linux
+check: check-quick check-cargo
+
+# The checks that take seconds: links, formatting, Cargo manifests and the docs of the MIG messages
+check-quick: check-links
+    cargo fmt --all -- --check
+    python3 scripts/check-cargo-manifests.py --self-test
+    python3 scripts/check-cargo-manifests.py
+    python3 scripts/check-mig-docs.py --self-test
+    python3 scripts/check-mig-docs.py
+    @version=$(rustc -V | cut -d' ' -f2); grep -q -- "--default-toolchain $version " crates/windowserver/Dockerfile.build || { echo "crates/windowserver/Dockerfile.build does not install rustc $version, the version of this shell" >&2; exit 1; }
+
+# Clippy, the tests and rustdoc of the crates that build on macOS
+check-cargo:
+    cargo clippy {{ mac }} --all-targets -- -D warnings
+    cargo test {{ mac }}
+    # Natively, to count the relay's port names: under Rosetta some appear that are not its own (SugarplumProject/sugarplum#126).
+    cargo test -p sugarplum-mach-relay --test relay
+    RUSTDOCFLAGS="-D warnings" cargo doc {{ mac }} --no-deps
+
+# Check the links between the files and to their headings; `just check-links --web` also checks web links
+check-links mode="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    offline=(--offline)
+    case "{{ mode }}" in
+        '') ;;
+        --web) offline=() ;;
+        *) echo 'Usage: just check-links [--web]' >&2; exit 2 ;;
+    esac
+    files=()
+    while IFS= read -r -d '' file; do
+        if [[ -f $file ]]; then files+=("$file"); fi
+    done < <(git ls-files -coz --exclude-standard -- '*.md')
+    if ((${#files[@]} == 0)); then echo 'check-links: git listed no Markdown files' >&2; exit 1; fi
+    lychee "${offline[@]}" --include-fragments --no-progress -- "${files[@]}"
+
+# Cross-compile the compositor for Debian x86_64 in Docker: [--rebuild-image | --check | --test] [OUT]
+build-windowserver *args:
+    bash scripts/build-windowserver.sh "$@"
+
+# Clippy, rustdoc and the tests of the compositor and its crates for Linux, in Docker
+test-linux:
+    bash scripts/build-windowserver.sh --test
+
+# Build and check the layer readback library and the Mach relay on macOS
+build-mach-o out="dist/mach-o":
+    bash scripts/build-mach-o.sh "$1"
+
+# Use the Git hooks in scripts/git-hooks (once per clone): no commit with the docs of the MIG messages out of shape
+install-git-hooks:
+    git config core.hooksPath scripts/git-hooks

@@ -21,7 +21,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 
 - **New or restructured crates use `sugarplum-`:** `sugarplum-models`, `sugarplum-env`, `sugarplum-paths`, `sugarplum-keyboard`, `sugarplum-ipc`, `sugarplum-skylight-protocol` with the crates of its parts (`sugarplum-skylight-protocol-<folder>`), and `sugarplum-windowserver-base`. New runtime paths, log file names, and thread names use `sugarplum`.
 - **Existing crates keep `sugarplum-`** until the project-wide rename: `sugarplum-sys`, `sugarplum-logging`, and `sugarplum-windowserver`.
-- **Environment variables keep their names:** existing `SUGARPLUM_*` and `DARLING_*` variables are unchanged (see [ENVIRONMENT_VARIABLES.md](ENVIRONMENT_VARIABLES.md)).
+- **Environment variables keep their names:** existing `SUGARPLUM_*` and `DARLING_*` variables are unchanged (see [ENVIRONMENT_VARIABLES.md](https://github.com/SugarplumProject/sugarplum/blob/main/docs/ENVIRONMENT_VARIABLES.md)).
 - **Preserved C ABI names:** the exported `aqua_appkit_*` C symbols stay as they are.
 - **No `core` names:** never name a crate, module, or directory `core` (it shadows Rust's built-in `core` crate); use `base` instead.
 
@@ -174,7 +174,7 @@ The labels come in this order, each at most once, and each ends with a period:
 
 ## Environment Variables
 
-Read every variable through [`sugarplum-env`](../crates/env/src/lib.rs). The naming rules are in [AGENTS.md](../AGENTS.md#tooling--repo-conventions).
+Read every variable through [`sugarplum-env`](../crates/env/src/lib.rs). The naming rules are in [AGENTS.md](https://github.com/SugarplumProject/sugarplum/blob/main/AGENTS.md#tooling--repo-conventions).
 
 ## Unsafe Attributes per Crate
 

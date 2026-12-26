@@ -1,17 +1,23 @@
-FROM sugarplum/cross-build:debian13
+# The image that cross-compiles the compositor for x86_64 Debian 13 (scripts/build-windowserver.sh).
+FROM debian:13
+
+# A native compiler for build scripts, the cross compiler, and the target's headers: Wayland and EGL, and for the DRM
+# backend seat sessions, libinput, GBM and udev.
+RUN dpkg --add-architecture amd64 \
+    && apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        ca-certificates curl file gcc libc6-dev pkg-config crossbuild-essential-amd64 \
+        libwayland-dev:amd64 libxkbcommon-dev:amd64 libegl-dev:amd64 \
+        libseat-dev:amd64 libinput-dev:amd64 libgbm-dev:amd64 libudev-dev:amd64 \
+    && rm -rf /var/lib/apt/lists/*
 
 ENV RUSTUP_HOME=/usr/local/rustup \
     CARGO_HOME=/usr/local/cargo \
     PATH=/usr/local/cargo/bin:$PATH
 
+# The version that flake.lock pins for the development shell; `just check-quick` compares them.
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-    | sh -s -- -y --default-toolchain stable --profile minimal -c clippy \
+    | sh -s -- -y --default-toolchain 1.100.1 --profile minimal -c clippy \
     && rustup target add x86_64-unknown-linux-gnu
-
-# Development headers for the DRM backend: seat sessions, libinput, GBM.
-RUN apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        libseat-dev:amd64 libinput-dev:amd64 libgbm-dev:amd64 \
-    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /work

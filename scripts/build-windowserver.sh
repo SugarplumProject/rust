@@ -1,34 +1,45 @@
 #!/usr/bin/env bash
+# Cross-build the compositor for x86_64 Debian 13 in Docker, as OUT/sugarplum-windowserver.
+# Usage: build-windowserver.sh [--rebuild-image | --check | --test] [OUT]
+#   OUT      is dist/windowserver in this repository by default.
+#   --check  runs Clippy and rustdoc with warnings as errors on the compositor and
+#            its crates for Linux, and writes their test binaries to OUT/tests/
+#            to run elsewhere. The macOS checks cannot build the compositor.
+#   --test   does what --check does, then runs each test binary in a linux/amd64 container (emulated on an arm64 Mac; image
+#            `sugarplum/windowserver-test:debian13` from crates/windowserver/Dockerfile.test, built once and cached), prints
+#            each binary's result line and exits nonzero if any binary fails. The recordings test runs too when
+#            SUGARPLUM_HARNESS_MIG_RECORDINGS names the directory of recorded scenarios. `just test-linux` runs it.
 set -Eeuo pipefail
+
+usage() { sed -n '3s/^# //p' "$0" >&2; exit 2; }
+die() { echo "build-windowserver: $*" >&2; exit 1; }
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 IMAGE="sugarplum/windowserver-build:debian13"
 CRATE_DIR="$ROOT/crates/windowserver"
-OUT_DIR="$ROOT/dist/windowserver"
 
-# Usage: build-windowserver.sh [--rebuild-image | --check | --test]
-#   --check  runs Clippy and rustdoc with warnings as errors on the compositor and
-#            its crates for Linux, and writes their test binaries to dist/windowserver/tests/
-#            to run on the VM. The macOS checks cannot build the compositor.
-#   --test   does what --check does, then runs each test binary in a linux/amd64 container (emulated on an arm64 Mac; image
-#            `sugarplum/windowserver-test:debian13` from crates/windowserver/Dockerfile.test, built once and cached), prints
-#            each binary's result line and exits nonzero if any binary fails. The recordings test runs too when
-#            logs/vm/bigsur/scenarios-20261221 exists. `just test-linux` runs it.
-
-# Reuse the local base image on machines that built Darling before the rename.
-if ! docker image inspect sugarplum/cross-build:debian13 >/dev/null 2>&1 &&
-    docker image inspect aqua4darling/cross-build:debian13 >/dev/null 2>&1; then
-    docker tag aqua4darling/cross-build:debian13 sugarplum/cross-build:debian13
+mode=
+case "${1:-}" in
+    --rebuild-image | --check | --test) mode=$1; shift ;;
+    -*) usage ;;
+esac
+[[ $# -le 1 ]] || usage
+if [[ $# -eq 1 && -z $1 ]]; then usage; fi
+OUT_DIR=${1:-"$ROOT/dist/windowserver"}
+recordings=${SUGARPLUM_HARNESS_MIG_RECORDINGS:-}
+if [[ -n $recordings ]]; then
+    [[ -d $recordings ]] || die "SUGARPLUM_HARNESS_MIG_RECORDINGS: there is no directory $recordings"
+    recordings=$(cd "$recordings" && pwd)
 fi
+mkdir -p "$OUT_DIR"
+OUT_DIR=$(cd "$OUT_DIR" && pwd)
 
 # Always build: the layer cache makes an unchanged Dockerfile cheap, and Dockerfile changes are picked up.
-if [[ "${1:-}" == "--rebuild-image" ]]; then
+if [[ $mode == --rebuild-image ]]; then
     docker build --no-cache --network=host -t "$IMAGE" -f "$CRATE_DIR/Dockerfile.build" "$CRATE_DIR"
 else
     docker build --network=host -t "$IMAGE" -f "$CRATE_DIR/Dockerfile.build" "$CRATE_DIR"
 fi
-
-mkdir -p "$OUT_DIR"
 
 docker run --rm --network=host \
     -v "$ROOT:/src:ro" \
@@ -70,14 +81,13 @@ docker run --rm --network=host \
         trap "rm -f -- \"\$staged\"" EXIT
         install -m 0755 "$binary" "$staged"
         mv -f "$staged" /out/sugarplum-windowserver
-    ' bash "${1:-}"
+    ' bash "$mode"
 
-if [[ "${1:-}" == "--test" ]]; then
+if [[ $mode == --test ]]; then
     TEST_IMAGE="sugarplum/windowserver-test:debian13"
     docker build --network=host --platform linux/amd64 -t "$TEST_IMAGE" -f "$CRATE_DIR/Dockerfile.test" "$CRATE_DIR"
-    recordings="$ROOT/logs/vm/bigsur/scenarios-20261221"
     mounts=()
-    if [[ -d "$recordings" ]]; then
+    if [[ -n $recordings ]]; then
         mounts=(-v "$recordings:/recordings:ro" -e SUGARPLUM_HARNESS_MIG_RECORDINGS=/recordings)
     fi
     failed=()
@@ -97,7 +107,7 @@ if [[ "${1:-}" == "--test" ]]; then
         echo "failed: ${failed[*]}" >&2
         exit 1
     fi
-elif [[ "${1:-}" == "--check" ]]; then
+elif [[ $mode == --check ]]; then
     ls -lh "$OUT_DIR/tests"
 else
     ls -lh "$OUT_DIR/sugarplum-windowserver"
