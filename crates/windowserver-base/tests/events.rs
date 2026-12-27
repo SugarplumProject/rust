@@ -14,8 +14,8 @@ use sugarplum_ipc::mach::FrontAppOutcome;
 use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, EvdevCode, EventMask,
-    EventType, HostTime, OrderMode, OrderPlace, Pid, PortHandle, PortKind, ProcessSerialNumber,
-    ReturnCode, Seq, WindowBox, WindowId, WindowLocal, WindowTags,
+    EventType, HostTime, MouseButton, OrderMode, OrderPlace, Pid, PortHandle, PortKind,
+    ProcessSerialNumber, ReturnCode, Seq, WindowBox, WindowId, WindowLocal, WindowTags,
 };
 use sugarplum_skylight_protocol::connection::event_stream::{
     EventRecord, FieldId, FieldValue, StreamRecord,
@@ -763,7 +763,7 @@ fn a_gesture_on_a_trackpad_is_continuous_and_has_its_phase() {
 }
 
 #[test]
-fn a_full_queue_merges_moves_but_keeps_every_scroll_in_its_place() {
+fn a_full_queue_merges_moves_and_scrolls_but_not_across_each_other() {
     let (mut rig, app, _) = calculator();
     let moves = |rig: &mut Rig, count: i32| {
         for step in 0..count {
@@ -779,18 +779,138 @@ fn a_full_queue_merges_moves_but_keeps_every_scroll_in_its_place() {
     let _ = rig.input(turn, 1000 * MS);
     // More than the queue holds.
     moves(&mut rig, 400);
-    let mut kinds = Vec::new();
-    loop {
-        let (records, _) = rig.fetch(&app);
-        if records.is_empty() {
-            break;
-        }
-        kinds.extend(types(&records));
-    }
+    let records = fetch_all(&mut rig, &app);
+    let mut kinds = types(&records);
     assert!(kinds.len() < 503, "some moves were merged");
     let (moved, scrolled) = (EventType::MOUSE_MOVED, EventType::SCROLL_WHEEL);
     kinds.dedup_by(|next, last| next == last && *next == moved);
-    assert_eq!(kinds, [moved, scrolled, scrolled, moved, scrolled, moved]);
+    assert_eq!(kinds, [moved, scrolled, moved, scrolled, moved]);
+    let lines: Vec<_> = events(&records)
+        .iter()
+        .filter_map(|event| event.get_int(FieldId::SCROLL_LINES_VERTICAL))
+        .collect();
+    assert_eq!(lines, [2, 1]);
+}
+
+/// Everything that waits for an app, however many fetches it takes.
+fn fetch_all(rig: &mut Rig, app: &App) -> Vec<StreamRecord> {
+    let mut all = Vec::new();
+    loop {
+        let (records, _) = rig.fetch(app);
+        if records.is_empty() {
+            return all;
+        }
+        all.extend(records);
+    }
+}
+
+#[test]
+fn many_scrolls_cost_an_app_that_does_not_fetch_neither_a_release_nor_the_ends_of_a_gesture() {
+    const COUNT: u64 = 600;
+    let (mut rig, app, _) = calculator();
+    // In front already, so that the click only clicks.
+    rig.activate(&app, 0x33033);
+    let _ = rig.input(Input::Motion(DesktopPoint::new(900, 100)), 900 * MS);
+    let _ = rig.fetch(&app);
+    for down in [true, false] {
+        let code = MouseButton::Left.evdev();
+        let _ = rig.input(Input::Button { code, down }, 901 * MS);
+    }
+    let (down, up) = (EventType::LEFT_MOUSE_DOWN, EventType::LEFT_MOUSE_UP);
+    let scrolled = EventType::SCROLL_WHEEL;
+    let mut now = 1000;
+    let mut scroll = |rig: &mut Rig, phase, count: u64| {
+        for _ in 0..count {
+            now += 1;
+            let step = Scroll {
+                continuous: true,
+                phase,
+                ..wheel([-1, -6554, -10], [0, 655, 1])
+            };
+            let _ = rig.input(Input::Scroll(step), now * MS);
+        }
+    };
+    let gesture = [
+        (ScrollPhase::None, COUNT),
+        (ScrollPhase::Began, 1),
+        (ScrollPhase::Changed, COUNT),
+        (ScrollPhase::Ended, 1),
+    ];
+    for (phase, count) in gesture {
+        scroll(&mut rig, phase, count);
+    }
+    let records = fetch_all(&mut rig, &app);
+    let events = events(&records);
+    assert!(events.len() < 300, "{} events", events.len());
+    assert_eq!(
+        [events[0].event_type(), events[1].event_type()],
+        [Some(down), Some(up)]
+    );
+    // Every phase has the whole distance, in the order it was scrolled.
+    let mut parts: Vec<(u32, [i32; 5])> = Vec::new();
+    let mut last = 0;
+    for event in &events[2..] {
+        assert_eq!(event.event_type(), Some(scrolled));
+        let time = event.get_wide(FieldId::TIMESTAMP).unwrap();
+        assert!(time > last, "{time} comes after {last}");
+        last = time;
+        let amounts = [
+            FieldId::SCROLL_LINES_VERTICAL,
+            FieldId::SCROLL_FIXED_LINES_VERTICAL,
+            FieldId::SCROLL_POINTS_VERTICAL,
+            FieldId::SCROLL_FIXED_LINES_HORIZONTAL,
+            FieldId::SCROLL_POINTS_HORIZONTAL,
+        ]
+        .map(|id| event.get_int(id).unwrap().cast_signed());
+        let phase = event.get_int(FieldId::SCROLL_PHASE).unwrap();
+        match parts.last_mut() {
+            Some((of, sum)) if *of == phase => {
+                for (sum, amount) in sum.iter_mut().zip(amounts) {
+                    *sum += amount;
+                }
+            }
+            _ => parts.push((phase, amounts)),
+        }
+    }
+    let expected = gesture.map(|(phase, count)| {
+        let count = i32::try_from(count).unwrap();
+        (
+            phase as u32,
+            [-1, -6554, -10, 655, 1].map(|one| one * count),
+        )
+    });
+    assert_eq!(parts, expected);
+    // The last scroll has the time at which it happened.
+    assert_eq!(last, u64::from(now) * 1_000_000);
+}
+
+#[test]
+fn a_full_queue_that_cannot_merge_loses_scrolls_before_a_release() {
+    let (mut rig, app, _) = calculator();
+    // In front already, so that the click only clicks.
+    rig.activate(&app, 0x33033);
+    let to = |step: i32| Input::Motion(DesktopPoint::new(850 + step % 200, 100));
+    let _ = rig.input(to(0), 900 * MS);
+    let _ = rig.fetch(&app);
+    for down in [true, false] {
+        let code = MouseButton::Left.evdev();
+        let _ = rig.input(Input::Button { code, down }, 901 * MS);
+    }
+    // No two of the same are next to each other.
+    for step in 0..400 {
+        let _ = rig.input(Input::Scroll(wheel([1, 6554, 1], [0; 3])), 1000 * MS);
+        let _ = rig.input(to(step), 1000 * MS);
+    }
+    let kinds = types(&fetch_all(&mut rig, &app));
+    assert_eq!(
+        kinds[..2],
+        [EventType::LEFT_MOUSE_DOWN, EventType::LEFT_MOUSE_UP]
+    );
+    let scrolls = kinds
+        .iter()
+        .filter(|&&kind| kind == EventType::SCROLL_WHEEL)
+        .count();
+    assert!((1..400).contains(&scrolls), "{scrolls} scrolls are left");
 }
 
 /// The fields of a key that types one character, the same with every modifier.

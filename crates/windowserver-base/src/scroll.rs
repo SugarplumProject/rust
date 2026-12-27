@@ -34,7 +34,36 @@ pub struct Scroll {
     pub phase: ScrollPhase,
 }
 
-/// Where a [`Scroll`] is in a gesture on a trackpad, numbered as `kCGScrollPhase`.
+impl Scroll {
+    /// This and the scroll that comes right after it as one, which goes as far as the two together. `None` if they are not
+    /// alike, or if one of them begins or ends a gesture, which an app must be told of.
+    pub(crate) fn merged(self, later: Self) -> Option<Self> {
+        let alike = (self.continuous, self.inverted, self.phase)
+            == (later.continuous, later.inverted, later.phase);
+        (alike && self.is_only_an_amount()).then(|| Self {
+            lines: self.lines.zip(later.lines, i32::saturating_add).cast_unit(),
+            fixed_lines: self
+                .fixed_lines
+                .zip(later.fixed_lines, |one, other| {
+                    FixedLines(one.0.saturating_add(other.0))
+                })
+                .cast_unit(),
+            points: self
+                .points
+                .zip(later.points, i32::saturating_add)
+                .cast_unit(),
+            ..later
+        })
+    }
+
+    /// Whether this says nothing but how far to scroll, so that it neither begins nor ends a gesture.
+    pub(crate) const fn is_only_an_amount(self) -> bool {
+        matches!(self.phase, ScrollPhase::None | ScrollPhase::Changed)
+    }
+}
+
+/// Where a [`Scroll`] is in a gesture on a trackpad. The numbers are those of `kCGScrollPhase`, which Apple publishes. No event
+/// with one was recorded.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u32)]
 pub enum ScrollPhase {

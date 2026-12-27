@@ -46,17 +46,83 @@ const PROCESS_65: u32 = 64;
 /// Field 75 of a key focus event, 3 in all 24 samples of `goal27-mig-status-items`.
 const KEY_FOCUS_75: u32 = 3;
 
-/// What lets a record that is a pointer motion be replaced by a newer one for the same window.
+/// What lets a record become one with the next.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Mergeable {
+    /// A move, which a newer one replaces.
+    Motion(Motion),
+    /// A scroll that is only an amount, which adds to that of a newer one.
+    Scroll(Box<QueuedScroll>),
+}
+
+/// What a record that is a pointer motion must have in common with the newer one that replaces it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Motion {
     kind: EventType,
     window: WindowId,
 }
 
+/// All that the record of a scroll is made of.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct QueuedScroll {
+    recipient: Recipient,
+    input: InputEvent,
+    scroll: Scroll,
+    window_height: u32,
+}
+
+impl QueuedScroll {
+    /// This and the scroll right after it as one, at the later's time and place. `None` if they are not for the same window with
+    /// the same modifiers, or cannot be [one scroll](Scroll::merged).
+    fn merged(&self, later: &Self) -> Option<Self> {
+        let whose = |queued: &Self| {
+            let InputEvent {
+                wid,
+                owner,
+                modifiers,
+                ..
+            } = queued.input;
+            (queued.recipient.connection, wid, owner, modifiers)
+        };
+        if whose(self) != whose(later) {
+            return None;
+        }
+        let scroll = self.scroll.merged(later.scroll)?;
+        Some(Self {
+            scroll,
+            ..later.clone()
+        })
+    }
+
+    fn record(&self) -> EventRecord {
+        self.recipient
+            .scroll(&self.input, &self.scroll, self.window_height)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Queued {
     bytes: Vec<u8>,
-    motion: Option<Motion>,
+    merge: Option<Mergeable>,
+}
+
+impl Queued {
+    /// What takes the place of this and the record right after it, if they can be one.
+    fn merged(&self, later: &Self) -> Option<Self> {
+        match (self.merge.as_ref()?, later.merge.as_ref()?) {
+            (Mergeable::Motion(motion), Mergeable::Motion(newer)) => {
+                (motion == newer).then(|| later.clone())
+            }
+            (Mergeable::Scroll(scroll), Mergeable::Scroll(newer)) => {
+                let merged = scroll.merged(newer)?;
+                Some(Self {
+                    bytes: StreamRecord::Event(merged.record()).encode().ok()?,
+                    merge: Some(Mergeable::Scroll(Box::new(merged))),
+                })
+            }
+            _ => None,
+        }
+    }
 }
 
 /// The records waiting for one connection, and whether it has been woken for them.
@@ -92,47 +158,60 @@ impl EventQueue {
         self.records.len()
     }
 
-    /// Queue an encoded record. A full queue first loses the older of two consecutive moves for the same window, then its
-    /// oldest record. Returns whether this drop is one worth a warning (the first, then every thousandth).
-    pub(crate) fn push(&mut self, bytes: Vec<u8>, motion: Option<Motion>) -> bool {
+    /// Queue an encoded record. A queue that this overfills first merges the oldest two consecutive moves or scrolls for the
+    /// same window. If there are none it loses its oldest scroll, since an app can do without a part of the way, but not without
+    /// a release or the start of a gesture. Then it loses its oldest record. Returns whether this drop is one worth a warning
+    /// (the first, then every thousandth).
+    pub(crate) fn push(&mut self, bytes: Vec<u8>, merge: Option<Mergeable>) -> bool {
+        self.bytes += bytes.len();
+        self.records.push_back(Queued { bytes, merge });
         let mut warn = false;
-        while !self.records.is_empty()
-            && (self.records.len() >= MAX_QUEUED_EVENTS
-                || self.bytes + bytes.len() > MAX_QUEUED_EVENT_BYTES)
+        while self.records.len() > 1
+            && (self.records.len() > MAX_QUEUED_EVENTS || self.bytes > MAX_QUEUED_EVENT_BYTES)
         {
             if !self.coalesce() {
-                if let Some(old) = self.records.pop_front() {
-                    self.bytes -= old.bytes.len();
-                }
+                let scroll = self
+                    .records
+                    .iter()
+                    .position(|record| matches!(record.merge, Some(Mergeable::Scroll(_))));
+                self.remove(scroll.unwrap_or(0));
                 self.dropped += 1;
                 warn |= self.dropped == 1 || self.dropped.is_multiple_of(1000);
             }
         }
-        self.bytes += bytes.len();
-        self.records.push_back(Queued { bytes, motion });
         warn
     }
 
     /// Queue every record of `later` after these. Returns what [`Self::push`] does, for all of them.
     pub(crate) fn append(&mut self, later: Self) -> bool {
         let mut warn = false;
-        for Queued { bytes, motion } in later.records {
-            warn |= self.push(bytes, motion);
+        for Queued { bytes, merge } in later.records {
+            warn |= self.push(bytes, merge);
         }
         warn
     }
 
-    /// Remove the oldest queued move that a newer move for the same window follows at once. Returns whether there was one.
+    /// Make one record of the oldest two consecutive ones that can be, in the place of the newer. Returns whether there were
+    /// any.
     fn coalesce(&mut self) -> bool {
-        let at = (1..self.records.len()).find(|&next| {
-            self.records[next - 1].motion.is_some()
-                && self.records[next - 1].motion == self.records[next].motion
+        let found = (1..self.records.len()).find_map(|next| {
+            let merged = self.records[next - 1].merged(&self.records[next])?;
+            Some((next, merged))
         });
-        let Some(next) = at else { return false };
-        if let Some(old) = self.records.remove(next - 1) {
+        let Some((next, merged)) = found else {
+            return false;
+        };
+        self.bytes += merged.bytes.len();
+        self.bytes -= self.records[next].bytes.len();
+        self.records[next] = merged;
+        self.remove(next - 1);
+        true
+    }
+
+    fn remove(&mut self, at: usize) {
+        if let Some(old) = self.records.remove(at) {
             self.bytes -= old.bytes.len();
         }
-        true
     }
 
     /// Take records, oldest first, until the next would take the stream over `max` bytes (one is always taken). Returns
@@ -155,6 +234,7 @@ impl EventQueue {
 }
 
 /// Who gets a record and what is known about it: everything that is not in the event itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Recipient {
     connection: ConnectionId,
     pid: Pid,
@@ -279,7 +359,7 @@ impl Recipient {
     }
 
     /// The event for a move, a button or a crossing, and what lets a newer move replace it.
-    fn mouse(&self, input: &InputEvent, window_height: u32) -> (EventRecord, Option<Motion>) {
+    fn mouse(&self, input: &InputEvent, window_height: u32) -> (EventRecord, Option<Mergeable>) {
         let snapshot = input.snapshot;
         // A move with a button held is a drag of the lowest held button.
         let (kind, down, click, button_number) = match input.action {
@@ -334,7 +414,7 @@ impl Recipient {
             kind,
             window: input.wid,
         });
-        (event, motion)
+        (event, motion.map(Mergeable::Motion))
     }
 
     /// A key-down, key-up or flags-changed event, which share their layout.
@@ -547,7 +627,7 @@ impl<B: Backings> WindowServer<B> {
     ) {
         let mut recipient = self.recipient(to, pid);
         recipient.timestamp = event.snapshot.timestamp;
-        let (record, motion) = match event.action {
+        let (record, merge) = match event.action {
             InputAction::Key { code, down } => {
                 let Some(key) = code.evdev().and_then(Key::from_evdev) else {
                     tracing::debug!(
@@ -573,17 +653,25 @@ impl<B: Backings> WindowServer<B> {
                 };
                 (recipient.key(kind, key.code, &characters, event), None)
             }
-            // Not replaced by a newer one, as each is a distance of its own.
-            InputAction::Scroll(scroll) => (
-                recipient.scroll(event, &scroll, self.event_window_height(event)),
-                None,
-            ),
+            InputAction::Scroll(scroll) => {
+                let queued = QueuedScroll {
+                    recipient,
+                    input: *event,
+                    scroll,
+                    window_height: self.event_window_height(event),
+                };
+                let record = queued.record();
+                let merge = scroll
+                    .is_only_an_amount()
+                    .then(|| Mergeable::Scroll(Box::new(queued)));
+                (record, merge)
+            }
             InputAction::Button { .. }
             | InputAction::Motion
             | InputAction::Entered
             | InputAction::Exited => recipient.mouse(event, self.event_window_height(event)),
         };
-        self.queue_record(to, pid, &StreamRecord::Event(record), motion, out);
+        self.queue_record(to, pid, &StreamRecord::Event(record), merge, out);
     }
 
     /// Queue for the connection `to` that its app is in front now, or is not any more.
@@ -647,10 +735,10 @@ impl<B: Backings> WindowServer<B> {
         to: ConnectionId,
         pid: Pid,
         record: &StreamRecord,
-        motion: Option<Motion>,
+        merge: Option<Mergeable>,
         out: &mut Vec<Delivery>,
     ) {
-        if self.hold_record(to, pid, record, motion) {
+        if self.hold_record(to, pid, record, merge) {
             self.wake_for_events(to, pid, out);
         }
     }
@@ -662,7 +750,7 @@ impl<B: Backings> WindowServer<B> {
         to: ConnectionId,
         pid: Pid,
         record: &StreamRecord,
-        motion: Option<Motion>,
+        merge: Option<Mergeable>,
     ) -> bool {
         let bytes = match record.encode() {
             Ok(bytes) => bytes,
@@ -676,7 +764,7 @@ impl<B: Backings> WindowServer<B> {
         };
         let held = self.front_reports.queue_of(to);
         let holding = held.is_some();
-        if held.unwrap_or(&mut app.events).push(bytes, motion) {
+        if held.unwrap_or(&mut app.events).push(bytes, merge) {
             warn_dropped(to, pid);
         }
         !holding
@@ -812,11 +900,11 @@ mod tests {
         vec![tag; 100]
     }
 
-    fn motion(window: u32) -> Option<Motion> {
-        Some(Motion {
+    fn motion(window: u32) -> Option<Mergeable> {
+        Some(Mergeable::Motion(Motion {
             kind: EventType::MOUSE_MOVED,
             window: WindowId(window),
-        })
+        }))
     }
 
     #[test]
