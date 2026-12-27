@@ -31,4 +31,6 @@ sugarplum-env.workspace = true
 color.workspace = true
 euclid.workspace = true
 rustc-hash.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 zerocopy.workspace = true

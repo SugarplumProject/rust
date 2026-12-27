@@ -1912,6 +1912,8 @@ dependencies = [
  "color",
  "euclid",
  "rustc-hash",
+ "serde",
+ "serde_json",
  "sugarplum-env",
  "sugarplum-models",
  "sugarplum-skylight-protocol-backing",
