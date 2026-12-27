@@ -11,6 +11,7 @@
 mod applications;
 mod dock;
 mod environment;
+mod event_taps;
 mod notifications;
 
 use sugarplum_skylight_protocol_base::wire;
@@ -18,6 +19,7 @@ use sugarplum_skylight_protocol_base::wire;
 pub use applications::*;
 pub use dock::*;
 pub use environment::*;
+pub use event_taps::*;
 pub use notifications::*;
 
 /// A word the client sends or the server answers that is carried as it is.

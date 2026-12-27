@@ -164,6 +164,10 @@ bitflags::bitflags! {
         const MOUSE_ENTERED = 1 << 8;
         /// The pointer left a region.
         const MOUSE_EXITED = 1 << 9;
+        /// A key that is not a modifier went down.
+        const KEY_DOWN = 1 << 10;
+        /// A key that is not a modifier went up.
+        const KEY_UP = 1 << 11;
         /// Another button went down.
         const OTHER_MOUSE_DOWN = 1 << 25;
         /// Another button went up.
@@ -528,6 +532,8 @@ mod tests {
             ),
             (EventType::MOUSE_ENTERED, EventMask::MOUSE_ENTERED),
             (EventType::MOUSE_EXITED, EventMask::MOUSE_EXITED),
+            (EventType::KEY_DOWN, EventMask::KEY_DOWN),
+            (EventType::KEY_UP, EventMask::KEY_UP),
             (EventType::OTHER_MOUSE_DOWN, EventMask::OTHER_MOUSE_DOWN),
             (EventType::OTHER_MOUSE_UP, EventMask::OTHER_MOUSE_UP),
             (
@@ -540,7 +546,7 @@ mod tests {
         }
         assert_eq!(named.len(), EventMask::FLAGS.len(), "every flag is listed");
         // A type without a flag keeps its bit, and one past the mask has none.
-        assert_eq!(EventType::KEY_DOWN.mask().bits(), 0x400);
+        assert_eq!(EventType::FLAGS_CHANGED.mask().bits(), 0x1000);
         assert_eq!(EventType(31).mask().bits(), 0x8000_0000);
         assert_eq!(EventType(32).mask(), EventMask::empty());
         assert_eq!(EventType(u32::MAX).mask(), EventMask::empty());
