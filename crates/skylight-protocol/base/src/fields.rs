@@ -4,11 +4,28 @@ use std::fmt;
 
 use sugarplum_models::DisplayUuid;
 
-use crate::body::{BodyReader, Codec, LossyText};
+use crate::body::{BodyReader, Codec, Field, LossyText};
 use crate::message::{MessageBuilder, MigError};
 
 /// The preferred position of a status item that has none.
 pub const NO_PREFERRED_POSITION: f32 = f32::MAX;
+
+/// A flag that Apple's server reads as a whole word, so that any word but 0 is true, also one whose low byte is 0.
+///
+/// Most flags are not like this: the server reads their low byte alone, because the client leaves the other three
+/// uninitialized. Such a flag is a `bool`. Which of the two a field is can only be told from the stub's comparison: `cmp dword`
+/// or `test` of a 32-bit register for this one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WideBool(pub bool);
+
+impl Field for WideBool {
+    fn from_word(word: u32) -> Self {
+        Self(word != 0)
+    }
+    fn word(self) -> u32 {
+        u32::from(self.0)
+    }
+}
 
 /// A display as a client names it in text.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,6 +85,22 @@ impl<const MAX: usize> Codec<DisplayIdentifier> for LossyText<MAX> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wide_flag_is_its_whole_word_and_a_plain_one_its_low_byte() {
+        for (word, wide, plain) in [
+            (0, false, false),
+            (1, true, true),
+            (0x100, true, false),
+            (0x8000_0000, true, false),
+        ] {
+            assert_eq!(WideBool::from_word(word), WideBool(wide), "{word:#x}");
+            assert_eq!(bool::from_word(word), plain, "{word:#x}");
+        }
+        for on in [false, true] {
+            assert_eq!(WideBool(on).word(), u32::from(on));
+        }
+    }
 
     #[test]
     fn a_displays_identifier_is_its_uuid_or_any_other_text() {

@@ -6,7 +6,7 @@ use sugarplum_skylight_protocol::session::{
     NotifyKind, PackagesEnableConnectionOcclusionNotifications,
     PackagesEnableConnectionWindowModificationNotifications, PostBroadcastNotification,
     SetConnectionNotifyInterests, SetGestureEventSubmask, SetNotifications, SetNotificationsReply,
-    SetProcessNotifyInterests, Word,
+    SetProcessNotifyInterests,
 };
 
 use crate::Backings;
@@ -65,7 +65,7 @@ impl Handler for PackagesEnableConnectionWindowModificationNotifications {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        cx.app()?.window_modification = self.enable != Word(0);
+        cx.app()?.window_modification = self.enable;
         // True until a window of the connection has been modified, which nothing records yet.
         Ok(true)
     }
@@ -76,7 +76,7 @@ impl Handler for PackagesEnableConnectionOcclusionNotifications {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        cx.app()?.occlusion = self.enable != Word(0);
+        cx.app()?.occlusion = self.enable;
         // False until a window of the connection has been occluded, which nothing records yet.
         Ok(false)
     }
@@ -135,13 +135,15 @@ impl Handler for PostBroadcastNotification {
 
 #[cfg(test)]
 mod tests {
-    use sugarplum_models::ProcessSerialNumber;
+    use sugarplum_models::{ConnectionId, PortKind, ProcessSerialNumber};
     use sugarplum_skylight_protocol::message::Message;
-    use sugarplum_skylight_protocol::session::ProcessNotificationMask;
+    use sugarplum_skylight_protocol::routine::RequestMessage;
+    use sugarplum_skylight_protocol::session::{ProcessNotificationMask, Word};
 
     use super::*;
+    use crate::WindowServer;
     use crate::skylight::request::tests::{
-        ask, new_client, reply_payload, retcode, send, sender, server,
+        NoPixels, ask, call, new_client, reply_payload, retcode, send, sender, server,
     };
     use crate::skylight::session::applications::tests::create_application;
 
@@ -212,6 +214,39 @@ mod tests {
             server.connections.app(client).unwrap().gesture_mask,
             mask.mask
         );
+    }
+
+    #[test]
+    fn the_package_notifications_are_switched_by_the_low_byte_of_their_flag() {
+        /// Send this request with `flag` as its last word.
+        fn switch(
+            server: &mut WindowServer<NoPixels>,
+            client: ConnectionId,
+            request: &impl RequestMessage,
+            flag: u32,
+        ) {
+            let mut payload = request.encode();
+            let at = payload.len() - 4;
+            payload[at..].copy_from_slice(&flag.to_le_bytes());
+            let who = sender(30, 2);
+            let reply = call(server, client, who, PortKind::Connection, &payload);
+            assert_eq!(retcode(&reply), 0);
+        }
+        let mut server = server();
+        let client = new_client(&mut server, 30);
+        let modification =
+            PackagesEnableConnectionWindowModificationNotifications { enable: false };
+        let occlusion = PackagesEnableConnectionOcclusionNotifications { enable: false };
+        let mut occluded = false;
+        for (flag, on) in [(1, true), (0x100, false), (0xaaaa_aa01, true), (0, false)] {
+            switch(&mut server, client, &modification, flag);
+            let app = server.connections.app(client).unwrap();
+            assert_eq!((app.window_modification, app.occlusion), (on, occluded));
+            switch(&mut server, client, &occlusion, flag);
+            occluded = on;
+            let app = server.connections.app(client).unwrap();
+            assert_eq!((app.window_modification, app.occlusion), (on, occluded));
+        }
     }
 
     #[test]

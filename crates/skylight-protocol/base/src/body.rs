@@ -264,7 +264,7 @@ impl Field for PixelScale {
         (self.get() as f32).word()
     }
 }
-/// A flag is its low byte: the other three are not initialized.
+/// A flag is its low byte: the other three are not initialized. One that is a whole word is a [`WideBool`](crate::fields::WideBool).
 impl Field for bool {
     fn from_word(word: u32) -> Self {
         word & 0xff != 0

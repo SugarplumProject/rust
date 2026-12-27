@@ -120,9 +120,8 @@ request! {
         /// The shape in window coordinates: the recorded shapes include the title bar's buttons at 7 6 to 61 22 and boxes starting
         /// at -4, and extend to 330 in a window whose frame was 326 wide at x=171, so they are not desktop coordinates.
         shape: Region<WindowLocal> as OutOfLine,
-        /// The word after the byte count, 0 in the samples. Its low byte says that the shape has its origin at the bottom; the
-        /// rest is padding.
-        after_count: u32,
+        /// Whether the shape has its origin at the bottom, so that the server flips it: false in every sample.
+        origin_at_bottom: bool,
         /// The id.
         id: StructuralRegionId,
     }

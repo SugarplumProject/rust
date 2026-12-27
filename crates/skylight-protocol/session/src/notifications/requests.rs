@@ -95,11 +95,13 @@ request! {
     ///   window is modified.
     /// - **Samples:** 34, all with flag 1. The reply is true in all.
     ///
-    /// The stub sets bit 1 of the connection's flag byte (at offset 32) to the request's flag.
+    /// The stub reads the flag as one byte and does not test it. It clears bit 1 of the connection's flag byte (at offset 32),
+    /// then ORs twice the flag into it: 1 sets the bit, 0 leaves it clear, and any other value would set other bits. We take
+    /// any byte but 0 as on.
     #[derive(Copy, Eq)]
     PackagesEnableConnectionWindowModificationNotifications = 29472 -> bool {
-        /// The flag word: 1 in every recorded request.
-        enable: Word,
+        /// Whether to switch them on: true in every recorded request.
+        enable: bool,
     }
 }
 
@@ -110,11 +112,12 @@ request! {
     ///   occluded.
     /// - **Samples:** 68, all with flag 1. The reply is false in all.
     ///
-    /// The stub sets bit 0 of the connection's flag byte to the request's flag.
+    /// The stub reads the flag as one byte and does not test it. It clears bit 0 of the connection's flag byte, then ORs the
+    /// flag into it: 1 sets the bit, 0 leaves it clear, and any other value would set other bits. We take any byte but 0 as on.
     #[derive(Copy, Eq)]
     PackagesEnableConnectionOcclusionNotifications = 29470 -> bool {
-        /// The flag word: 1 in every recorded request.
-        enable: Word,
+        /// Whether to switch them on: true in every recorded request.
+        enable: bool,
     }
 }
 

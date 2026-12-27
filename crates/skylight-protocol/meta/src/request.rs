@@ -187,6 +187,7 @@ mod tests {
         ClientFlags, ConnectionGetPidAndVersionReply, GetCoreGraphicsServerVersionReply,
         GetSessionPortReply, NewConnectionPortReply, UnknownWord,
     };
+    use crate::fields::WideBool;
     use crate::message::{Disposition, MessageBuilder, encode_request};
     use crate::replies::WordsReply;
     use crate::routine::{Reply, ReplyMessage, RequestMessage};
@@ -565,8 +566,8 @@ mod tests {
                     high: 0,
                     low: 0x2_f02f
                 },
-                force: 0,
-                activate: 1,
+                force: WideBool(false),
+                activate: WideBool(true),
                 wid: WindowId(0x3f),
                 event_time: sugarplum_models::HostTime::from_nanos(0x0f_91aa_c8cb),
                 event_number: 0,

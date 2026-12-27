@@ -21,6 +21,7 @@ use sugarplum_skylight_protocol::connection::{
     CopyColorSpace, GetPortStreamOutofline, GetSymbolicHotKeyRepresentation,
     IsSymbolicHotKeyEnabled, RegisterColorSpace, recorded_color_space,
 };
+use sugarplum_skylight_protocol::fields::WideBool;
 use sugarplum_skylight_protocol::formats::plist::{Plist, Value};
 use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::handshake::{ClientFlags, NewConnectionPort};
@@ -1236,8 +1237,8 @@ fn deferred_ordering_completes_the_owners_pending_click_and_no_one_elses() {
             high: 0,
             low: 0x2_f02f,
         },
-        force: 0,
-        activate: 1,
+        force: WideBool(false),
+        activate: WideBool(true),
         wid,
         event_time: HostTime::from_nanos(0x0f_91aa_c8cb),
         event_number: 0,

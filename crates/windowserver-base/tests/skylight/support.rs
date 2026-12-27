@@ -312,7 +312,7 @@ pub(crate) const fn region(
         shape,
         parent: StructuralRegionId::NONE,
         layer_context: ContextId::NONE,
-        after_count: 0,
+        origin_at_bottom: false,
         id: StructuralRegionId(id),
     }
 }

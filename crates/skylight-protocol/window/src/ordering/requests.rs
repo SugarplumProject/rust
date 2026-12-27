@@ -3,6 +3,7 @@
 use sugarplum_models::{
     GroupOrdering, HostTime, OrderMode, ProcessSerialNumber, WindowId, WindowLevel,
 };
+use sugarplum_skylight_protocol_base::fields::WideBool;
 use sugarplum_skylight_protocol_base::replies::WordsReply;
 use sugarplum_skylight_protocol_base::request;
 
@@ -21,17 +22,17 @@ request! {
     DoDeferredOrdering = 29368 -> () {
         /// The process serial number.
         psn: ProcessSerialNumber,
-        /// `force`: the stub only tests it against 0. 0 in every sample.
-        force: u32,
-        /// `activate`: the stub only tests it against 0.
-        activate: u32,
+        /// Whether to bring the window to the front whatever the event's number is: false in every sample.
+        force: WideBool,
+        /// Whether to activate the process.
+        activate: WideBool,
         /// The window.
         wid: WindowId,
         /// The event's time.
         event_time: HostTime,
         /// The event's number, 0 in every sample.
         event_number: i32,
-        /// The event's activation number: 0 where `activate` is 0.
+        /// The event's activation number: 0 where `activate` is false.
         activation_number: u32,
     }
 }

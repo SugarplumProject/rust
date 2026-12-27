@@ -4,6 +4,7 @@ use sugarplum_models::{
     ConnectionId, FrontOptions, HostTime, MouseButton, OrderPlace, Pid, ProcessSerialNumber,
     WindowId, WindowLevel, WindowTags,
 };
+use sugarplum_skylight_protocol::fields::WideBool;
 use sugarplum_skylight_protocol::window::DoDeferredOrdering;
 use sugarplum_windowserver_base::{Input, Window, WindowKey};
 
@@ -152,8 +153,8 @@ fn position(fx: &Outcome, matches: impl Fn(&Event) -> bool) -> Option<usize> {
 fn deferred_ordering(server: &mut Server, client: Client, window: WindowKey) -> Outcome {
     let request = DoDeferredOrdering {
         psn: ProcessSerialNumber::default(),
-        force: 0,
-        activate: 0,
+        force: WideBool(false),
+        activate: WideBool(false),
         wid: window.1,
         event_time: HostTime::default(),
         event_number: 0,

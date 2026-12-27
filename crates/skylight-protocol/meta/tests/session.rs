@@ -355,7 +355,7 @@ fn the_switches_answer_their_recorded_booleans() {
     else {
         panic!("wrong routine");
     };
-    assert_eq!(request.enable, Word(1));
+    assert!(request.enable);
     let pad = [37, 38, 39];
     let (ours, recorded) = same_as(
         &switch::<PackagesEnableConnectionWindowModificationNotifications>(true),
@@ -579,7 +579,7 @@ fn the_occlusion_switch_and_the_display_system_state_decode_from_the_recording()
     else {
         panic!("wrong routine");
     };
-    assert_eq!(switch.enable, Word(1));
+    assert!(switch.enable);
     let Call::Displays(DisplayCall::SystemState(state)) =
         call(PortKind::Session, &recorded::DISPLAY_SYSTEM_STATE)
     else {
