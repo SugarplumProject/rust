@@ -6,7 +6,8 @@ mod requests;
 
 use bitflags::bitflags;
 use sugarplum_models::{EventFlags, VirtualKeycode};
-use sugarplum_skylight_protocol_base::body::{BodyReader, Words};
+use sugarplum_skylight_protocol_base::body::{BodyReader, Field, Words};
+use sugarplum_skylight_protocol_base::layout::{Number, Run};
 use sugarplum_skylight_protocol_base::message::{MessageBuilder, MigError};
 use sugarplum_skylight_protocol_base::wire;
 
@@ -85,7 +86,11 @@ impl KeyEquivalent {
 
 /// The character, the key code and the modifiers, a word each.
 impl Words for KeyEquivalent {
-    const WORDS: usize = 3;
+    const RUNS: &'static [Run] = &[
+        Run::one(Number::U16),
+        Run::one(VirtualKeycode::NUMBER),
+        Run::one(EventFlags::NUMBER),
+    ];
     fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
         Ok(Self {
             character: body.value::<u32>()? as u16,

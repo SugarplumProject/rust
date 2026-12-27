@@ -61,6 +61,9 @@
 //! message must end where they do. A request that needs more than its codecs, such as another error for a region it cannot
 //! read, or a port next to a region, implements `RequestMessage` by hand.
 //!
+//! The codecs also give the request's [`LAYOUT`](crate::routine::RequestMessage::LAYOUT), which the tests compare with the
+//! definitions of the messages. A request that is decoded by hand has none.
+//!
 //! # `reply!`
 //!
 //! The type of a reply and its [`ReplyMessage`](crate::routine::ReplyMessage).
@@ -140,7 +143,7 @@
 //!
 //! # `wire!`
 //!
-//! The [`Field`](crate::body::Field) or [`Words`](crate::body::Words) of types that are carried as the number they hold.
+//! The [`Field`] or [`Words`](crate::body::Words) of types that are carried as the number they hold.
 //!
 //! ```text
 //! wire!(newtype Field: Pid, WindowId);
@@ -154,6 +157,8 @@
 //!
 //! A type that is converted on the way, or has a layout of its own, implements the trait by hand.
 
+use crate::body::Field;
+use crate::layout::Number;
 use crate::message::{Disposition, HEADER_LEN, NdrRecord};
 
 /// Declare a request, as the [`macros`](crate::macros) module describes.
@@ -171,6 +176,7 @@ macro_rules! request {
         impl $crate::routine::RequestMessage for $name {
             const ID: $crate::MessageId = $crate::MessageId($id);
             type Reply = $reply;
+            const LAYOUT: Option<&'static [$crate::layout::FieldLayout]> = Some(&[]);
 
             fn decode(_: &$crate::message::Message<'_>) -> Result<Self, $crate::message::MigError> {
                 Ok(Self)
@@ -194,12 +200,17 @@ macro_rules! request {
         impl $crate::routine::RequestMessage for $name {
             const ID: $crate::MessageId = $crate::MessageId($id);
             type Reply = $reply;
+            const LAYOUT: Option<&'static [$crate::layout::FieldLayout]> = Some(&[$(
+                $crate::layout::FieldLayout::named(
+                    stringify!($field),
+                    <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::SHAPE,
+                )
+            ),+]);
 
             fn decode(message: &$crate::message::Message<'_>) -> Result<Self, $crate::message::MigError> {
-                let regions = [$(
-                    <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::REGIONS
-                ),+];
-                let mut body = $crate::body::BodyReader::with_regions(message, regions.iter().sum())?;
+                const REGIONS: usize =
+                    0 $(+ <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::SHAPE.regions())+;
+                let mut body = $crate::body::BodyReader::with_regions(message, REGIONS)?;
                 let request = Self {$(
                     $field: <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::read(&mut body)?,
                 )+};
@@ -231,13 +242,23 @@ macro_rules! request {
         }
 
         const _: () = assert!(
-            0 $(+ <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::REGIONS)+ == 0,
+            0 $(+ <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::SHAPE.regions())+ == 0,
             "a request with ports can't have out-of-line regions"
         );
 
         impl $crate::routine::RequestMessage for $name {
             const ID: $crate::MessageId = $crate::MessageId($id);
             type Reply = $reply;
+            const LAYOUT: Option<&'static [$crate::layout::FieldLayout]> = Some(&[
+                $($crate::layout::FieldLayout::named(
+                    stringify!($port),
+                    $crate::layout::Shape::Port($crate::message::Disposition::MoveSend),
+                ),)+
+                $($crate::layout::FieldLayout::named(
+                    stringify!($field),
+                    <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::SHAPE,
+                ),)+
+            ]);
 
             fn decode(message: &$crate::message::Message<'_>) -> Result<Self, $crate::message::MigError> {
                 let ([$($port),+], mut body) = $crate::body::BodyReader::with_ports(message)?;
@@ -333,6 +354,12 @@ pub const fn reply_size(ports: &[Disposition], fields: &[usize]) -> usize {
         index += 1;
     }
     size
+}
+
+/// The number that a type of one field holds, told from its constructor.
+#[must_use]
+pub const fn number_in<T: Field, S>(_: fn(T) -> S) -> Number {
+    T::NUMBER
 }
 
 /// Declare the enums of a list of requests and of their replies, as the [`macros`](crate::macros) module describes.
@@ -483,6 +510,7 @@ macro_rules! calls {
 macro_rules! wire {
     (newtype Field: $($name:ty),+ $(,)?) => {$(
         impl $crate::body::Field for $name {
+            const NUMBER: $crate::layout::Number = $crate::macros::number_in(Self);
             fn from_word(word: u32) -> Self {
                 Self($crate::body::Field::from_word(word))
             }
@@ -494,6 +522,7 @@ macro_rules! wire {
 
     (bitflags Field: $($name:ty),+ $(,)?) => {$(
         impl $crate::body::Field for $name {
+            const NUMBER: $crate::layout::Number = $crate::layout::Number::U32;
             fn from_word(word: u32) -> Self {
                 Self::from_bits_retain(word)
             }
@@ -506,7 +535,7 @@ macro_rules! wire {
     (newtype u64: $($name:ty),+ $(,)?) => {$(
         /// A `u64`: its low word, then its high.
         impl $crate::body::Words for $name {
-            const WORDS: usize = <u64 as $crate::body::Words>::WORDS;
+            const RUNS: &'static [$crate::layout::Run] = <u64 as $crate::body::Words>::RUNS;
             fn read(body: &mut $crate::body::BodyReader<'_>) -> Result<Self, $crate::message::MigError> {
                 body.value().map(Self)
             }

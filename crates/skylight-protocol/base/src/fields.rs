@@ -5,6 +5,7 @@ use std::fmt;
 use sugarplum_models::DisplayUuid;
 
 use crate::body::{BodyReader, Codec, Field, LossyText};
+use crate::layout::{Number, Shape};
 use crate::message::{MessageBuilder, MigError};
 
 /// The preferred position of a status item that has none.
@@ -19,6 +20,7 @@ pub const NO_PREFERRED_POSITION: f32 = f32::MAX;
 pub struct WideBool(pub bool);
 
 impl Field for WideBool {
+    const NUMBER: Number = Number::U32;
     fn from_word(word: u32) -> Self {
         Self(word != 0)
     }
@@ -74,6 +76,7 @@ impl fmt::Display for DisplayIdentifier {
 }
 
 impl<const MAX: usize> Codec<DisplayIdentifier> for LossyText<MAX> {
+    const SHAPE: Shape = <Self as Codec<String>>::SHAPE;
     fn read(body: &mut BodyReader<'_>) -> Result<DisplayIdentifier, MigError> {
         <Self as Codec<String>>::read(body).map(DisplayIdentifier::from)
     }

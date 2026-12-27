@@ -13,6 +13,8 @@
 //! - [`body`]: the fields of a message body: a reader that follows the stubs' rules and the matching methods of the
 //!   message builder, and the codecs that lay out a request's fields.
 //! - [`fields`] and [`replies`]: the types of fields and the replies that several of the groups below use.
+//! - [`layout`]: what each message has on the wire, as constants, which `tests/definitions/` compares with the
+//!   definitions of the `skylight-protocol` repository.
 //! - [`routine`]: the 656 routines of the Big Sur `20G1443` server (generated from
 //!   `skylight-protocol/20G1443.tsv`), which port kind serves which subsystem, and the generic size and
 //!   shape check every stub makes.
@@ -49,7 +51,9 @@
 
 pub use sugarplum_models::{MessageId, WindowId};
 pub use sugarplum_skylight_protocol_backing as backing;
-pub use sugarplum_skylight_protocol_base::{body, fields, formats, message, replies, routine};
+pub use sugarplum_skylight_protocol_base::{
+    body, fields, formats, layout, message, replies, routine,
+};
 pub use sugarplum_skylight_protocol_connection as connection;
 pub use sugarplum_skylight_protocol_displays as displays;
 pub use sugarplum_skylight_protocol_handshake as handshake;

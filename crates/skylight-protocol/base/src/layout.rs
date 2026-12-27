@@ -1,0 +1,163 @@
+//! What a message has on the wire, as constants: the name of each field, and what it takes there.
+//!
+//! A [`Codec`](crate::body::Codec) and a [`Words`](crate::body::Words) type state it next to the functions that read and
+//! write the field, and `request!`, `reply!` and `calls!` put a message's together, so a field without a layout does not
+//! compile. The tests in `meta/tests/definitions/` compare them with the definitions of the `skylight-protocol`
+//! repository. Nothing in the server reads them, except for the number of descriptors and the sizes that are worked out when
+//! this compiles.
+
+use crate::message::Disposition;
+
+/// Bytes of a word, to which every field of a body is padded.
+const WORD: usize = 4;
+
+/// A kind of number on the wire. All are little-endian.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Number {
+    /// One byte, such as a flag.
+    U8,
+    /// Two bytes.
+    U16,
+    /// A word.
+    U32,
+    /// A word with a sign.
+    I32,
+    /// A word that is a fraction.
+    F32,
+    /// Two words, the low one first.
+    U64,
+    /// Two words that are a fraction, the low one first. They are not aligned.
+    F64,
+}
+
+impl Number {
+    /// How many bytes it has, without the padding after it.
+    #[must_use]
+    pub const fn size(self) -> usize {
+        match self {
+            Self::U8 => 1,
+            Self::U16 => 2,
+            Self::U32 | Self::I32 | Self::F32 => 4,
+            Self::U64 | Self::F64 => 8,
+        }
+    }
+
+    /// Its name in Rust, which is also the one in the definitions.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::U8 => "u8",
+            Self::U16 => "u16",
+            Self::U32 => "u32",
+            Self::I32 => "i32",
+            Self::F32 => "f32",
+            Self::U64 => "u64",
+            Self::F64 => "f64",
+        }
+    }
+}
+
+/// The same number a few times in a row, padded to whole words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Run {
+    /// The number.
+    pub number: Number,
+    /// How many there are.
+    pub times: usize,
+}
+
+impl Run {
+    /// One number.
+    #[must_use]
+    pub const fn one(number: Number) -> Self {
+        Self { number, times: 1 }
+    }
+
+    /// Numbers of a word each.
+    ///
+    /// # Panics
+    ///
+    /// Panics, which is an error when this compiles, if the number is not a word: each would have padding of its own.
+    #[must_use]
+    pub const fn of_words(number: Number, times: usize) -> Self {
+        assert!(number.size() == WORD, "each value takes a whole word");
+        Self { number, times }
+    }
+}
+
+/// How many words these numbers take, with the padding after each run.
+#[must_use]
+pub const fn words(runs: &[Run]) -> usize {
+    let mut words = 0;
+    let mut index = 0;
+    while index < runs.len() {
+        words += (runs[index].number.size() * runs[index].times).div_ceil(WORD);
+        index += 1;
+    }
+    words
+}
+
+/// What a field takes on the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    /// These numbers.
+    Fixed(&'static [Run]),
+    /// An inline string: an offset word, a count and as many bytes, padded to a word.
+    Text {
+        /// The most bytes it can have, with its NUL.
+        max: usize,
+    },
+    /// Inline bytes: a count and as many bytes, padded to a word.
+    Bytes {
+        /// The most there can be.
+        max: usize,
+    },
+    /// An inline list: a count and as many items.
+    List {
+        /// The numbers of one item.
+        item: &'static [Run],
+        /// The most items there can be.
+        max: usize,
+    },
+    /// Out-of-line memory: a descriptor, and a count in the body.
+    Memory {
+        /// How many bytes one unit of the count stands for.
+        unit: usize,
+    },
+    /// A port: a descriptor, and nothing in the body.
+    Port(Disposition),
+}
+
+impl Shape {
+    /// How many out-of-line regions it has.
+    #[must_use]
+    pub const fn regions(self) -> usize {
+        matches!(self, Self::Memory { .. }) as usize
+    }
+}
+
+/// One field of a message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FieldLayout {
+    /// Its name in the type, or `None` if it has none of its own, as in a reply that several routines share.
+    pub name: Option<&'static str>,
+    /// What it takes.
+    pub shape: Shape,
+}
+
+impl FieldLayout {
+    /// A field with a name.
+    #[must_use]
+    pub const fn named(name: &'static str, shape: Shape) -> Self {
+        Self {
+            name: Some(name),
+            shape,
+        }
+    }
+
+    /// A field without a name of its own.
+    #[must_use]
+    pub const fn unnamed(shape: Shape) -> Self {
+        Self { name: None, shape }
+    }
+}

@@ -59,6 +59,7 @@ use zerocopy::FromBytes;
 use zerocopy::little_endian::{F64, U32, U64};
 
 use crate::formats::region::Region;
+use crate::layout::{Number, Run, Shape, words};
 use crate::message::{Descriptor, Disposition, Message, MessageBuilder, MigError, NdrRecord};
 use crate::wire;
 
@@ -68,6 +69,8 @@ pub const MAX_NAME: usize = 0x80;
 
 /// One word of a request or reply, as the type it carries.
 pub trait Field: Copy {
+    /// The number that the word holds.
+    const NUMBER: Number;
     /// Read the word.
     fn from_word(word: u32) -> Self;
     /// The word.
@@ -77,8 +80,10 @@ pub trait Field: Copy {
 /// A request field of one or more words, as the type it carries: every [`Field`] is one word, and a process serial number,
 /// an event's time, a structural region id, a Space id or a window's tags are two, and a display's UUID is four.
 pub trait Words: Sized {
+    /// The numbers in the field, in their order.
+    const RUNS: &'static [Run];
     /// How many words the field takes.
-    const WORDS: usize;
+    const WORDS: usize = words(Self::RUNS);
     /// Read the field's words from `body`.
     ///
     /// # Errors
@@ -91,7 +96,7 @@ pub trait Words: Sized {
 }
 
 impl<T: Field> Words for T {
-    const WORDS: usize = 1;
+    const RUNS: &'static [Run] = &[Run::one(T::NUMBER)];
     fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
         body.fixed::<U32>().map(|word| Self::from_word(word.get()))
     }
@@ -102,7 +107,7 @@ impl<T: Field> Words for T {
 
 /// Values of one word each.
 impl<T: Field, const N: usize> Words for [T; N] {
-    const WORDS: usize = N;
+    const RUNS: &'static [Run] = &[Run::of_words(T::NUMBER, N)];
     fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
         let words: [U32; N] = body.fixed()?;
         Ok(words.map(|word| T::from_word(word.get())))
@@ -114,7 +119,7 @@ impl<T: Field, const N: usize> Words for [T; N] {
 
 /// A point: x, then y.
 impl Words for DesktopPoint {
-    const WORDS: usize = 2;
+    const RUNS: &'static [Run] = <[i32; 2]>::RUNS;
     fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
         body.value::<[i32; 2]>().map(Self::from)
     }
@@ -125,7 +130,7 @@ impl Words for DesktopPoint {
 
 /// A rectangle: x, y, the width and the height.
 impl<T: Field, U> Words for Rect<T, U> {
-    const WORDS: usize = 4;
+    const RUNS: &'static [Run] = <[T; 4]>::RUNS;
     fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
         let [x, y, width, height] = body.value()?;
         Ok(Self::new(
@@ -141,7 +146,7 @@ impl<T: Field, U> Words for Rect<T, U> {
 
 /// An offset: x, then y.
 impl<T: Field, U> Words for Vector2D<T, U> {
-    const WORDS: usize = 2;
+    const RUNS: &'static [Run] = <[T; 2]>::RUNS;
     fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
         body.value::<[T; 2]>().map(Self::from)
     }
@@ -152,7 +157,7 @@ impl<T: Field, U> Words for Vector2D<T, U> {
 
 /// A transform: its six numbers in the order of a `CGAffineTransform`.
 impl<Src, Dst> Words for Transform2D<f32, Src, Dst> {
-    const WORDS: usize = 6;
+    const RUNS: &'static [Run] = <[f32; 6]>::RUNS;
     fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
         body.value().map(Self::from_array)
     }
@@ -163,7 +168,7 @@ impl<Src, Dst> Words for Transform2D<f32, Src, Dst> {
 
 /// A process serial number: the high word, then the low.
 impl Words for ProcessSerialNumber {
-    const WORDS: usize = 2;
+    const RUNS: &'static [Run] = <[u32; 2]>::RUNS;
     fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
         Ok(Self {
             high: body.value()?,
@@ -177,7 +182,7 @@ impl Words for ProcessSerialNumber {
 
 /// A 64-bit value: its low word, then its high.
 impl Words for u64 {
-    const WORDS: usize = 2;
+    const RUNS: &'static [Run] = &[Run::one(Number::U64)];
     fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
         body.fixed::<U64>().map(U64::get)
     }
@@ -188,7 +193,7 @@ impl Words for u64 {
 
 /// An event's time: its nanoseconds as a `u64`.
 impl Words for HostTime {
-    const WORDS: usize = u64::WORDS;
+    const RUNS: &'static [Run] = u64::RUNS;
     fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
         body.value().map(Self::from_nanos)
     }
@@ -200,7 +205,7 @@ impl Words for HostTime {
 wire!(newtype u64: StructuralRegionId, SpaceId);
 
 impl Words for WindowRole {
-    const WORDS: usize = u64::WORDS;
+    const RUNS: &'static [Run] = u64::RUNS;
     fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
         body.value::<u64>().map(Self::from)
     }
@@ -211,7 +216,7 @@ impl Words for WindowRole {
 
 /// A Space's type, as an `i32`. Any other number than those of the types is refused.
 impl Words for SpaceType {
-    const WORDS: usize = 1;
+    const RUNS: &'static [Run] = i32::RUNS;
     fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
         Self::try_from(body.value::<i32>()?).map_err(|_| MigError::BadArguments)
     }
@@ -222,7 +227,10 @@ impl Words for SpaceType {
 
 /// A display's UUID: its 16 bytes, in the order it is written.
 impl Words for DisplayUuid {
-    const WORDS: usize = 4;
+    const RUNS: &'static [Run] = &[Run {
+        number: Number::U8,
+        times: 16,
+    }];
     fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
         body.fixed().map(Self::from_bytes)
     }
@@ -233,7 +241,7 @@ impl Words for DisplayUuid {
 
 /// The low 64 tag bits, which are all a message has room for, as a `u64`.
 impl Words for WindowTags {
-    const WORDS: usize = u64::WORDS;
+    const RUNS: &'static [Run] = u64::RUNS;
     fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
         body.value().map(Self::from_low_u64)
     }
@@ -243,6 +251,7 @@ impl Words for WindowTags {
 }
 
 impl Field for u32 {
+    const NUMBER: Number = Number::U32;
     fn from_word(word: u32) -> Self {
         word
     }
@@ -251,6 +260,7 @@ impl Field for u32 {
     }
 }
 impl Field for i32 {
+    const NUMBER: Number = Number::I32;
     fn from_word(word: u32) -> Self {
         word as i32
     }
@@ -259,6 +269,7 @@ impl Field for i32 {
     }
 }
 impl Field for f32 {
+    const NUMBER: Number = Number::F32;
     fn from_word(word: u32) -> Self {
         Self::from_bits(word)
     }
@@ -268,6 +279,7 @@ impl Field for f32 {
 }
 /// An `f32` on the wire.
 impl Field for PixelScale {
+    const NUMBER: Number = Number::F32;
     fn from_word(word: u32) -> Self {
         Self::new(f64::from(f32::from_word(word)))
     }
@@ -277,6 +289,7 @@ impl Field for PixelScale {
 }
 /// A flag is its low byte: the other three are not initialized. One that is a whole word is a [`WideBool`](crate::fields::WideBool).
 impl Field for bool {
+    const NUMBER: Number = Number::U8;
     fn from_word(word: u32) -> Self {
         word & 0xff != 0
     }
@@ -286,6 +299,7 @@ impl Field for bool {
 }
 /// A Mac virtual key code is the low half of its word, which is all the stubs read.
 impl Field for VirtualKeycode {
+    const NUMBER: Number = Number::U16;
     fn from_word(word: u32) -> Self {
         Self(word as u16)
     }
@@ -294,6 +308,7 @@ impl Field for VirtualKeycode {
     }
 }
 impl Field for OrderMode {
+    const NUMBER: Number = Number::I32;
     fn from_word(word: u32) -> Self {
         i32::from_word(word).into()
     }
@@ -302,6 +317,7 @@ impl Field for OrderMode {
     }
 }
 impl Field for GroupOrdering {
+    const NUMBER: Number = Number::I32;
     fn from_word(word: u32) -> Self {
         i32::from_word(word).into()
     }
@@ -310,6 +326,7 @@ impl Field for GroupOrdering {
     }
 }
 impl Field for DockOrientation {
+    const NUMBER: Number = Number::I32;
     fn from_word(word: u32) -> Self {
         i32::from_word(word).into()
     }
@@ -336,6 +353,7 @@ wire!(newtype Field:
 );
 wire!(bitflags Field: EventFlags, EventMask, KeyFocusOptions, SpaceMask);
 impl Field for StructuralRegionType {
+    const NUMBER: Number = Number::U32;
     fn from_word(word: u32) -> Self {
         Self::from(word)
     }
@@ -344,6 +362,7 @@ impl Field for StructuralRegionType {
     }
 }
 impl Field for WindowLevel {
+    const NUMBER: Number = Number::I32;
     fn from_word(word: u32) -> Self {
         Self::from(word as i32)
     }
@@ -637,8 +656,8 @@ pub fn double_rect(rect: DesktopRect) -> [F64; 4] {
 /// How one field of a request is laid out, for the `request!` macro: what the field is on the wire, where `T` is what it is
 /// in the type. A codec is only named, so it has no values.
 pub trait Codec<T> {
-    /// How many out-of-line regions, and so descriptors, the field has.
-    const REGIONS: usize = 0;
+    /// What the field takes on the wire, which is what `read` takes and `write` appends.
+    const SHAPE: Shape;
     /// Read the field from `body`.
     ///
     /// An out-of-line region of another size than its count reads as no bytes, which must not be an error here: it is
@@ -657,6 +676,7 @@ pub trait Codec<T> {
 pub enum Plain {}
 
 impl<T: Words + Copy> Codec<T> for Plain {
+    const SHAPE: Shape = Shape::Fixed(T::RUNS);
     fn read(body: &mut BodyReader<'_>) -> Result<T, MigError> {
         body.value()
     }
@@ -672,6 +692,7 @@ pub enum Text<const MAX: usize> {}
 pub type Name = Text<MAX_NAME>;
 
 impl<const MAX: usize> Codec<String> for Text<MAX> {
+    const SHAPE: Shape = Shape::Text { max: MAX };
     fn read(body: &mut BodyReader<'_>) -> Result<String, MigError> {
         body.string(MAX)?.to_utf8()
     }
@@ -684,6 +705,7 @@ impl<const MAX: usize> Codec<String> for Text<MAX> {
 pub enum LossyText<const MAX: usize> {}
 
 impl<const MAX: usize> Codec<String> for LossyText<MAX> {
+    const SHAPE: Shape = Shape::Text { max: MAX };
     fn read(body: &mut BodyReader<'_>) -> Result<String, MigError> {
         Ok(body.string(MAX)?.to_lossy())
     }
@@ -696,6 +718,10 @@ impl<const MAX: usize> Codec<String> for LossyText<MAX> {
 pub enum List<const MAX: usize> {}
 
 impl<T: Words + Copy, const MAX: usize> Codec<Vec<T>> for List<MAX> {
+    const SHAPE: Shape = Shape::List {
+        item: T::RUNS,
+        max: MAX,
+    };
     fn read(body: &mut BodyReader<'_>) -> Result<Vec<T>, MigError> {
         body.list(MAX)
     }
@@ -708,6 +734,7 @@ impl<T: Words + Copy, const MAX: usize> Codec<Vec<T>> for List<MAX> {
 pub enum InlineBytes<const MAX: usize> {}
 
 impl<const MAX: usize> Codec<Vec<u8>> for InlineBytes<MAX> {
+    const SHAPE: Shape = Shape::Bytes { max: MAX };
     fn read(body: &mut BodyReader<'_>) -> Result<Vec<u8>, MigError> {
         body.bytes(MAX).map(<[u8]>::to_vec)
     }
@@ -720,6 +747,7 @@ impl<const MAX: usize> Codec<Vec<u8>> for InlineBytes<MAX> {
 pub enum InlineRegion<const MAX: usize> {}
 
 impl<U, const MAX: usize> Codec<Region<U>> for InlineRegion<MAX> {
+    const SHAPE: Shape = Shape::Bytes { max: MAX };
     fn read(body: &mut BodyReader<'_>) -> Result<Region<U>, MigError> {
         Region::decode(body.bytes(MAX)?).map_err(|_| MigError::BadArguments)
     }
@@ -733,7 +761,7 @@ pub enum OutOfLine {}
 
 /// The bytes as they are: `Vec<u8>` itself, and each type that holds any bytes it is given.
 impl<T: From<Vec<u8>> + AsRef<[u8]>> Codec<T> for OutOfLine {
-    const REGIONS: usize = 1;
+    const SHAPE: Shape = Shape::Memory { unit: 1 };
     fn read(body: &mut BodyReader<'_>) -> Result<T, MigError> {
         body.region(1).map(|bytes| T::from(bytes.to_vec()))
     }
@@ -743,7 +771,7 @@ impl<T: From<Vec<u8>> + AsRef<[u8]>> Codec<T> for OutOfLine {
 }
 
 impl<U> Codec<Region<U>> for OutOfLine {
-    const REGIONS: usize = 1;
+    const SHAPE: Shape = Shape::Memory { unit: 1 };
     fn read(body: &mut BodyReader<'_>) -> Result<Region<U>, MigError> {
         Region::decode(body.region(1)?).map_err(|_| MigError::BadArguments)
     }
@@ -756,7 +784,9 @@ impl<U> Codec<Region<U>> for OutOfLine {
 pub enum OutOfLineList {}
 
 impl<T: Field> Codec<Vec<T>> for OutOfLineList {
-    const REGIONS: usize = 1;
+    const SHAPE: Shape = Shape::Memory {
+        unit: size_of::<U32>(),
+    };
     fn read(body: &mut BodyReader<'_>) -> Result<Vec<T>, MigError> {
         // What is left of a size that is not a multiple of four is not read.
         let (words, _) = body.region(size_of::<U32>())?.as_chunks();
@@ -776,7 +806,9 @@ impl<T: Field> Codec<Vec<T>> for OutOfLineList {
 
 /// Space ids, of two words each.
 impl Codec<Vec<SpaceId>> for OutOfLineList {
-    const REGIONS: usize = 1;
+    const SHAPE: Shape = Shape::Memory {
+        unit: size_of::<U64>(),
+    };
     fn read(body: &mut BodyReader<'_>) -> Result<Vec<SpaceId>, MigError> {
         // What is left of a size that is not a multiple of eight is not read.
         let (ids, _) = body.region(size_of::<U64>())?.as_chunks();

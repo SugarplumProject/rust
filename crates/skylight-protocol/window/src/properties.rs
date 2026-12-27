@@ -5,6 +5,7 @@ mod requests;
 
 use sugarplum_skylight_protocol_base::body::{BodyReader, Codec, OutOfLine};
 use sugarplum_skylight_protocol_base::formats::plist::{Plist, Value};
+use sugarplum_skylight_protocol_base::layout::Shape;
 use sugarplum_skylight_protocol_base::message::{MessageBuilder, MigError};
 
 pub use replies::*;
@@ -55,7 +56,7 @@ impl PropertyValue {
 }
 
 impl Codec<PropertyValue> for OutOfLine {
-    const REGIONS: usize = 1;
+    const SHAPE: Shape = <Self as Codec<Plist>>::SHAPE;
     fn read(body: &mut BodyReader<'_>) -> Result<PropertyValue, MigError> {
         <Self as Codec<Plist>>::read(body).map(PropertyValue::from_plist)
     }
