@@ -6,12 +6,12 @@ use sugarplum_models::{
     XkbKeycode,
 };
 use sugarplum_skylight_protocol::connection::ObscureCursor;
-use sugarplum_windowserver_base::{Config, Hotkey, Input};
+use sugarplum_windowserver_base::{Config, Hotkey, Input, ScrollPhase};
 
 use crate::support::{
     Client, InputAction, Outcome, Server, TRACKING_MASK, add_window, at, connect, events_to,
-    inputs, key_event, left, menu_bars, move_pointer, order, rect, request_front, send_on, server,
-    set_background_mask, set_menu_bar, two_apps,
+    gesture, inputs, key_event, left, menu_bars, move_pointer, order, rect, release, request_front,
+    scroll, send_on, server, set_background_mask, set_menu_bar, two_apps,
 };
 
 #[test]
@@ -382,4 +382,113 @@ fn key_events_carry_the_receiving_connection_as_owner_and_pointer_events_the_win
         panic!("one press");
     };
     assert_eq!((to, event.owner), (a.id, a.id));
+}
+
+#[test]
+fn a_scroll_goes_to_the_window_under_the_pointer_and_leaves_the_front_app_in_front() {
+    let (mut server, a, b, a_window, b_window) = two_apps();
+    let _ = move_pointer(&mut server, 50, 150, at(1));
+    let scrolled = server.input(scroll(-3), at(2));
+    let [(to, event)] = inputs(&scrolled)[..] else {
+        panic!("one event, got {:?}", scrolled.events);
+    };
+    assert_eq!((to, event.wid, event.owner), (a.id, a_window.1, a.id));
+    assert_eq!(event.action, InputAction::Scroll(-3));
+    assert_eq!(event.position, DesktopPoint::new(50, 150));
+    assert_eq!(event.window_position, WindowPoint::new(50, 50));
+    // The other app stays in front, its window above and the keys with it, and nobody is told anything else.
+    assert_eq!(scrolled.events.len(), 1);
+    assert!(!scrolled.redraw);
+    assert_eq!(server.active_pid(), Some(b.pid));
+    let typed = server.input(key_event(30, true), at(3));
+    assert_eq!(inputs(&typed)[0].0, b.id);
+    // Where both windows are, the one in front gets it.
+    let _ = move_pointer(&mut server, 150, 150, at(4));
+    let overlap = server.input(scroll(1), at(5));
+    let [(to, event)] = inputs(&overlap)[..] else {
+        panic!("one event, got {:?}", overlap.events);
+    };
+    assert_eq!((to, event.wid), (b.id, b_window.1));
+}
+
+#[test]
+fn a_gesture_of_scrolling_stays_with_the_window_it_began_on() {
+    let (mut server, a, b, a_window, b_window) = two_apps();
+    // The apps that a part of the gesture reached, with the window it was for.
+    let told = |fx: &Outcome| -> Vec<_> {
+        inputs(fx)
+            .iter()
+            .map(|(to, event)| (*to, event.wid))
+            .collect()
+    };
+    let (on_a, on_b) = ([(a.id, a_window.1)], [(b.id, b_window.1)]);
+    let _ = move_pointer(&mut server, 50, 150, at(1));
+    let began = server.input(gesture(ScrollPhase::Began), at(2));
+    assert_eq!(told(&began), on_a);
+    // The pointer goes to the other app, where a wheel scrolls. The gesture stays.
+    let _ = move_pointer(&mut server, 250, 150, at(3));
+    assert_eq!(told(&server.input(scroll(1), at(4))), on_b);
+    let changed = server.input(gesture(ScrollPhase::Changed), at(5));
+    assert_eq!(told(&changed), on_a);
+    let ended = server.input(gesture(ScrollPhase::Ended), at(6));
+    assert_eq!(told(&ended), on_a);
+    // The next one is for the window under the pointer.
+    let began = server.input(gesture(ScrollPhase::Began), at(7));
+    assert_eq!(told(&began), on_b);
+    // A pause of the session ends it, once.
+    let released = server.input(Input::ReleaseAll, at(8));
+    assert_eq!(told(&released), on_b);
+    assert!(inputs(&server.input(Input::ReleaseAll, at(9))).is_empty());
+}
+
+#[test]
+fn an_app_is_told_that_a_gesture_ends_whose_window_is_gone() {
+    let (mut server, a, b, a_window, b_window) = two_apps();
+    let _ = move_pointer(&mut server, 150, 150, at(1));
+    let began = server.input(gesture(ScrollPhase::Began), at(2));
+    assert_eq!(events_to(&began, b.id).len(), 1);
+    let _ = release(&mut server, b_window);
+    // It is not for the window that is now under the pointer either.
+    let changed = server.input(gesture(ScrollPhase::Changed), at(3));
+    assert!(inputs(&changed).is_empty());
+    let ended = server.input(gesture(ScrollPhase::Ended), at(4));
+    let [(to, event)] = inputs(&ended)[..] else {
+        panic!("one event, got {:?}", ended.events);
+    };
+    assert_eq!((to, event.wid, event.owner), (b.id, b_window.1, b.id));
+    let began = server.input(gesture(ScrollPhase::Began), at(5));
+    let [event] = events_to(&began, a.id)[..] else {
+        panic!("one event, got {:?}", began.events);
+    };
+    assert_eq!(event.wid, a_window.1);
+}
+
+#[test]
+fn a_gesture_whose_app_goes_reaches_nobody() {
+    let (mut server, a, b, ..) = two_apps();
+    let _ = move_pointer(&mut server, 150, 150, at(1));
+    let began = server.input(gesture(ScrollPhase::Began), at(2));
+    assert_eq!(events_to(&began, b.id).len(), 1);
+    let _ = server.disconnect(b.id);
+    for phase in [ScrollPhase::Changed, ScrollPhase::Ended] {
+        assert!(inputs(&server.input(gesture(phase), at(3))).is_empty());
+    }
+    let began = server.input(gesture(ScrollPhase::Began), at(4));
+    assert_eq!(events_to(&began, a.id).len(), 1);
+}
+
+#[test]
+fn a_scroll_while_a_button_is_held_leaves_the_click_to_happen() {
+    let (mut server, a, b, ..) = two_apps();
+    let _ = move_pointer(&mut server, 50, 150, at(1));
+    let _ = server.input(left(true), at(2));
+    // It is for the window under the pointer, not for the one that has the press.
+    let _ = move_pointer(&mut server, 250, 150, at(3));
+    let scrolled = server.input(scroll(1), at(4));
+    assert_eq!(inputs(&scrolled).len(), 1);
+    assert_eq!(events_to(&scrolled, b.id).len(), 1);
+    assert_eq!(server.active_pid(), Some(b.pid));
+    let release = server.input(left(false), at(5));
+    assert_eq!(events_to(&release, a.id).len(), 1);
+    assert_eq!(server.active_pid(), Some(a.pid));
 }

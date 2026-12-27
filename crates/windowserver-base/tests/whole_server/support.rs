@@ -36,7 +36,7 @@ use sugarplum_skylight_protocol::window::{
     SetWindowListTags, SetWindowProperty, SetWindowResolution, ShapeWindow, TerminateWindow,
 };
 use sugarplum_windowserver_base::{
-    Backings, Config, Hotkey, Input, Outgoing, WindowKey, WindowServer,
+    Backings, Config, Hotkey, Input, Outgoing, Scroll, ScrollPhase, WindowKey, WindowServer,
 };
 
 use crate::client;
@@ -198,6 +198,8 @@ pub(crate) enum InputAction {
     Exited,
     /// The pointer moved, with a button held or without.
     Motion,
+    /// A scroll of this many whole lines vertically.
+    Scroll(i32),
     Button {
         button: MouseButton,
         down: bool,
@@ -254,6 +256,9 @@ impl InputEvent {
             EventType::FLAGS_CHANGED => InputAction::Key {
                 down: !flags.is_empty(),
             },
+            EventType::SCROLL_WHEEL => {
+                InputAction::Scroll(int(FieldId::SCROLL_LINES_VERTICAL).cast_signed())
+            }
             kind if kind.is_pointer_motion() => InputAction::Motion,
             kind => {
                 assert_eq!(kind, EventType::button(button, held));
@@ -702,6 +707,23 @@ pub(crate) const fn left(down: bool) -> Input {
         code: MouseButton::Left.evdev(),
         down,
     }
+}
+
+/// A turn of the wheel by this many lines vertically.
+pub(crate) fn scroll(lines: i32) -> Input {
+    Input::Scroll(Scroll {
+        lines: euclid::vec2(0, lines),
+        ..Scroll::default()
+    })
+}
+
+/// A part of a gesture of fingers.
+pub(crate) fn gesture(phase: ScrollPhase) -> Input {
+    Input::Scroll(Scroll {
+        continuous: true,
+        phase,
+        ..Scroll::default()
+    })
 }
 
 /// Who was told it gained or lost activation in `fx`: `(connection, active)`.

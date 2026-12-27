@@ -46,11 +46,11 @@
     "skylight-protocol": {
       "flake": false,
       "locked": {
-        "lastModified": 1798360539,
-        "narHash": "sha256-cHaW/0cYrSZ3wb0cIdfnzGmbWB6jEXIfetwhX2yKID8=",
+        "lastModified": 1798368567,
+        "narHash": "sha256-+FGd+laLeGnyX3g6ApjJEWCWmrRbT5Q/xmMUbj+vHps=",
         "owner": "SugarplumProject",
         "repo": "skylight-protocol",
-        "rev": "0311cd978a8f3a71332fe07662ab660139b16b53",
+        "rev": "9cd83cfd48b2c925eeed16f56b1c948aa2349f87",
         "type": "github"
       },
       "original": {

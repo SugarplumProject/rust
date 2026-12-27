@@ -43,6 +43,8 @@ mod outgoing;
 mod pointer;
 mod presenter;
 mod scene;
+mod scroll;
+mod scroll_gesture;
 mod server;
 mod session;
 mod skylight;
@@ -64,6 +66,7 @@ pub use scene::{
     SizeConstraints, Surface, SurfaceContent, SurfaceState, Window, WindowAttributes, WindowKey,
     WindowTransform,
 };
+pub use scroll::{FixedLines, Line, Scroll, ScrollPhase, ScrollReport, Scroller, WheelStep};
 pub use server::{Config, FADE_STEP, WindowServer};
 pub use structural_regions::StructuralRegion;
 pub use tools::{FileName, ScreenshotRequest, WindowListRequest};

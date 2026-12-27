@@ -8,12 +8,13 @@
 //! record = u32 kind, u32 len, then `len` bytes
 //! kind 0 = an event:        a u32 format word (3 in every sample, stored big-endian), then fields to the end
 //! kind 1 = a notification:  a u32 notification type, a u32 sequence number, a u32 0, then its payload
-//! field  = u32 key (id = key & 0x3fff, type = key >> 14 & 3, count = key >> 16), then `count` values
-//!          type 0: 8-byte integers   type 1: 4-byte integers   type 3: 4-byte big-endian IEEE floats
+//! field  = u32 key (id = key & 0xfff, type = key >> 12 & 0xf, count = key >> 16), then `count` values
+//!          type 0: 8-byte integers   type 1: bytes   type 4: 4-byte integers   type 0xc: 4-byte big-endian IEEE floats
 //! ```
 //!
-//! Field type 2 never occurs, so a record that has one cannot be decoded (its width is unknown) and the stream is
-//! refused. A record's fields keep their order: [`EventRecord`] is an ordered list, and
+//! Type 1 is only in the scroll events of `scroll-wheel-1`, which a mouse wheel made; every event of the other recording was
+//! posted by a program or made by the server. The other types never occur, so a record that has one cannot be decoded (its
+//! width is unknown) and the stream is refused. A record's fields keep their order: [`EventRecord`] is an ordered list, and
 //! `encode(decode(bytes)) == bytes` holds for every stream that decodes (the unit tests check it over the recorded
 //! streams and over arbitrary bytes).
 //!
@@ -29,8 +30,8 @@ const KIND_NOTIFICATION: u32 = 1;
 /// The most values one field can hold (the count is 16 bits).
 pub const MAX_FIELD_VALUES: usize = 0xffff;
 
-/// The largest field id (the id is 14 bits).
-pub const MAX_FIELD_ID: FieldId = FieldId(0x3fff);
+/// The largest field id (the id is 12 bits).
+pub const MAX_FIELD_ID: FieldId = FieldId(0xfff);
 
 /// The format word every recorded event starts with.
 pub const EVENT_FORMAT: u32 = 3;
@@ -67,6 +68,14 @@ impl FieldId {
     pub const KEY_CODE: Self = Self(9);
     /// Key and flags-changed events: the keyboard type (46 in the samples).
     pub const KEY_KEYBOARD_TYPE: Self = Self(10);
+    /// Scroll events: whole lines scrolled vertically (`kCGScrollWheelEventDeltaAxis1`), an `i32` stored as a `u32`, as are
+    /// 12, 13 and 93 to 98. It is positive towards the start of the document, after any inversion
+    /// ([`Self::SCROLL_INVERTED`]). A scroll of less than a line is still 1 or -1 in the samples, which are all of a wheel.
+    pub const SCROLL_LINES_VERTICAL: Self = Self(11);
+    /// Scroll events: whole lines scrolled horizontally (`kCGScrollWheelEventDeltaAxis2`).
+    pub const SCROLL_LINES_HORIZONTAL: Self = Self(12);
+    /// Scroll events: whole lines on a third axis (`kCGScrollWheelEventDeltaAxis3`), 0 in every sample.
+    pub const SCROLL_LINES_THIRD: Self = Self(13);
     /// The receiving process's serial number, low word then high word.
     pub const TARGET_PSN: Self = Self(39);
     /// The receiving process's pid.
@@ -79,7 +88,7 @@ impl FieldId {
     pub const SOURCE_UID: Self = Self(43);
     /// The posting process's gid, 0 for an event WindowServer made.
     pub const SOURCE_GID: Self = Self(44);
-    /// 0, except in the `null` event (1).
+    /// 0, except in the `null` event and the scroll events of a mouse wheel (1). 0 is sent.
     pub const FIELD_45: Self = Self(45);
     /// The window the event is for, 0 for none.
     pub const WINDOW: Self = Self(51);
@@ -153,8 +162,12 @@ impl FieldId {
     pub const KIT_DATA: Self = Self(84);
     /// The connection the stream belongs to: the receiver, in every one of 289 samples.
     pub const RECEIVER_CONNECTION: Self = Self(85);
-    /// Always 0 (an 8-byte field).
+    /// The id of the device that made the event (an 8-byte field), in the scroll events of a mouse wheel. 0 in every other
+    /// sample, which is sent.
     pub const ZERO_87: Self = Self(87);
+    /// Scroll events: 1 if the device measures in points, as a trackpad does, and 0 if in lines, as a wheel does
+    /// (`kCGScrollWheelEventIsContinuous`). 0 in every sample.
+    pub const SCROLL_CONTINUOUS: Self = Self(88);
     /// Mouse events: 0.
     pub const MOUSE_89: Self = Self(89);
     /// Mouse events: 0.
@@ -163,7 +176,27 @@ impl FieldId {
     pub const MOUSE_WINDOW: Self = Self(91);
     /// Mouse events: the window id, like 51.
     pub const MOUSE_WINDOW_2: Self = Self(92);
-    /// Not understood: 60 on the events the probe posted and 0 on those WindowServer made, which is sent.
+    /// Scroll events: the lines scrolled vertically as signed 16.16 fixed point (`kCGScrollWheelEventFixedPtDeltaAxis1`): 6554,
+    /// a tenth of a line, for one slow notch.
+    pub const SCROLL_FIXED_LINES_VERTICAL: Self = Self(93);
+    /// Scroll events: the lines scrolled horizontally, in the same way.
+    pub const SCROLL_FIXED_LINES_HORIZONTAL: Self = Self(94);
+    /// Scroll events: the lines on a third axis, in the same way. 0 in every sample.
+    pub const SCROLL_FIXED_LINES_THIRD: Self = Self(95);
+    /// Scroll events: points scrolled vertically (`kCGScrollWheelEventPointDeltaAxis1`). In the samples ten times the lines of
+    /// 93, rounded away from 0.
+    pub const SCROLL_POINTS_VERTICAL: Self = Self(96);
+    /// Scroll events: points scrolled horizontally.
+    pub const SCROLL_POINTS_HORIZONTAL: Self = Self(97);
+    /// Scroll events: points on a third axis, 0 in every sample.
+    pub const SCROLL_POINTS_THIRD: Self = Self(98);
+    /// Scroll events: where the event is in a gesture on a trackpad (`kCGScrollWheelEventScrollPhase`). 0 in every sample, as
+    /// a wheel has no gestures.
+    pub const SCROLL_PHASE: Self = Self(99);
+    /// Scroll events: `kCGScrollWheelEventScrollCount`. 0 in every sample.
+    pub const SCROLL_COUNT: Self = Self(100);
+    /// Not understood: 60 on the events the probe posted and the scroll events of a mouse wheel, and 0 on those WindowServer
+    /// made, which is sent.
     pub const FIELD_101: Self = Self(101);
     /// Not understood: 63 on the input events the probe posted and 0 on those WindowServer made, which is sent.
     pub const FIELD_102: Self = Self(102);
@@ -179,10 +212,18 @@ impl FieldId {
     pub const DISPLAY_HEIGHT: Self = Self(107);
     /// Mouse events: 1 while a button is held, else 0.
     pub const MOUSE_BUTTON_DOWN: Self = Self(108);
+    /// The event of the device as IOKit serializes it (an `IOHIDEvent`, 236 bytes), in the scroll events of a mouse wheel.
+    pub const HID_EVENT: Self = Self(109);
+    /// Scroll events: where the event is in the scrolling that goes on after a gesture
+    /// (`kCGScrollWheelEventMomentumPhase`). 0 in every sample.
+    pub const SCROLL_MOMENTUM_PHASE: Self = Self(123);
     /// Key events: always 0.
     pub const KEY_127: Self = Self(127);
     /// Key events: always 0.
     pub const KEY_128: Self = Self(128);
+    /// Scroll events: 1 if the amounts are the opposite of the device's, as with natural scrolling, Big Sur's default. 1 in
+    /// every sample. The meaning is inferred from that and from the directions in which the wheel was turned.
+    pub const SCROLL_INVERTED: Self = Self(137);
     /// The timestamp again, on events WindowServer made itself (an 8-byte field).
     pub const TIMESTAMP_COPY: Self = Self(169);
     /// The posting process's audit token (eight integers), on posted events only.
@@ -282,9 +323,11 @@ impl KitEvent {
 pub enum FieldValue {
     /// Type 0: 8-byte integers.
     Wide(Vec<u64>),
-    /// Type 1: 4-byte integers.
+    /// Type 1: bytes, which are the value of a single thing.
+    Bytes(Vec<u8>),
+    /// Type 4: 4-byte integers.
     Int(Vec<u32>),
-    /// Type 3: 4-byte floats, big-endian on the wire.
+    /// Type 0xc: 4-byte floats, big-endian on the wire.
     Float(Vec<f32>),
 }
 
@@ -292,16 +335,18 @@ impl FieldValue {
     const fn wire_type(&self) -> u32 {
         match self {
             Self::Wide(_) => 0,
-            Self::Int(_) => 1,
-            Self::Float(_) => 3,
+            Self::Bytes(_) => 1,
+            Self::Int(_) => 4,
+            Self::Float(_) => 0xc,
         }
     }
 
-    /// How many values there are.
+    /// How many values there are, or bytes.
     #[must_use]
     pub const fn len(&self) -> usize {
         match self {
             Self::Wide(values) => values.len(),
+            Self::Bytes(bytes) => bytes.len(),
             Self::Int(values) => values.len(),
             Self::Float(values) => values.len(),
         }
@@ -317,7 +362,7 @@ impl FieldValue {
 /// One field of an event: an id and its values.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Field {
-    /// The id, below `0x4000`.
+    /// The id, at most [`MAX_FIELD_ID`].
     pub id: FieldId,
     /// The values.
     pub value: FieldValue,
@@ -534,7 +579,7 @@ pub enum StreamError {
 /// Why a record cannot be encoded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum EncodeError {
-    /// A field id that does not fit in 14 bits.
+    /// A field id that does not fit in 12 bits.
     #[error("field id {0} is over {MAX_FIELD_ID}")]
     FieldId(FieldId),
     /// A field with more values than the 16-bit count holds.
@@ -565,12 +610,13 @@ fn decode_event(body: &[u8], at: usize) -> Result<EventRecord, StreamError> {
             at: at + 8 + cursor,
         })?;
         cursor += 4;
-        let id = FieldId((key & 0x3fff) as u16);
-        let wire_type = (key >> 14) & 3;
+        let id = FieldId((key & 0xfff) as u16);
+        let wire_type = (key >> 12) & 0xf;
         let count = key >> 16;
         let width = match wire_type {
             0 => 8,
-            1 | 3 => 4,
+            1 => 1,
+            4 | 0xc => 4,
             _ => return Err(StreamError::UnknownFieldType { id, wire_type }),
         };
         let size = (count as usize) * width;
@@ -588,7 +634,8 @@ fn decode_event(body: &[u8], at: usize) -> Result<EventRecord, StreamError> {
                     .map(|chunk| u64::from_le_bytes(*chunk))
                     .collect(),
             ),
-            1 => FieldValue::Int(
+            1 => FieldValue::Bytes(values.to_vec()),
+            4 => FieldValue::Int(
                 values
                     .as_chunks::<4>()
                     .0
@@ -659,13 +706,14 @@ impl StreamRecord {
                         return Err(EncodeError::TooManyValues(count));
                     }
                     let key = u32::from(field.id.0)
-                        | (field.value.wire_type() << 14)
+                        | (field.value.wire_type() << 12)
                         | ((count as u32) << 16);
                     body.extend(key.to_le_bytes());
                     match &field.value {
                         FieldValue::Wide(values) => {
                             body.extend(values.iter().flat_map(|value| value.to_le_bytes()));
                         }
+                        FieldValue::Bytes(bytes) => body.extend(bytes),
                         FieldValue::Int(values) => {
                             body.extend(values.iter().flat_map(|value| value.to_le_bytes()));
                         }
@@ -711,9 +759,17 @@ mod tests {
     /// out-of-line region): one reply per line as hex, written by `harness/macos-probe/event-stream.py --fixture`.
     const RECORDED: &str = include_str!("recorded/event-streams-paired-3.txt");
 
+    /// Some streams with scroll events of the recording `scroll-wheel-1`, in which the wheel of the VM's emulated mouse was
+    /// turned over TextEdit. Written in the same way, with `--streams`.
+    const RECORDED_SCROLLS: &str = include_str!("recorded/event-streams-scroll-wheel-1.txt");
+
     fn recorded() -> Vec<Vec<u8>> {
-        RECORDED
-            .lines()
+        streams(RECORDED)
+    }
+
+    /// The streams of a file, one per line as hex.
+    fn streams(text: &str) -> Vec<Vec<u8>> {
+        text.lines()
             .filter(|line| !line.starts_with('#') && !line.is_empty())
             .map(|line| {
                 (0..line.len())
@@ -784,26 +840,91 @@ mod tests {
     }
 
     #[test]
+    fn recorded_scrolls_decode_and_encode_back_to_the_same_bytes() {
+        let streams = streams(RECORDED_SCROLLS);
+        let mut scrolls = Vec::new();
+        for stream in &streams {
+            let records = StreamRecord::decode_stream(stream).unwrap();
+            let again: Vec<u8> = records
+                .iter()
+                .flat_map(|record| record.encode().unwrap())
+                .collect();
+            assert_eq!(&again, stream);
+            let events = records.iter().filter_map(StreamRecord::as_event);
+            scrolls.extend(
+                events
+                    .filter(|event| event.event_type() == Some(EventType::SCROLL_WHEEL))
+                    .cloned(),
+            );
+        }
+        let signed = |event: &EventRecord, id| event.get_int(id).unwrap().cast_signed();
+        let amounts = |lines, fixed, points| -> Vec<[i32; 3]> {
+            let read = |event: &EventRecord| [lines, fixed, points].map(|id| signed(event, id));
+            scrolls.iter().map(read).collect()
+        };
+        // Slow notches down and up, two of fast runs down and up, a notch right and left, and one down behind Calculator.
+        assert_eq!(
+            amounts(
+                FieldId::SCROLL_LINES_VERTICAL,
+                FieldId::SCROLL_FIXED_LINES_VERTICAL,
+                FieldId::SCROLL_POINTS_VERTICAL
+            ),
+            [
+                [1, 6554, 1],
+                [-1, -6554, -1],
+                [3, 238_763, 37],
+                [-8, -586_832, -90],
+                [0, 0, 0],
+                [0, 0, 0],
+                [1, 6554, 1],
+            ]
+        );
+        assert_eq!(
+            amounts(
+                FieldId::SCROLL_LINES_HORIZONTAL,
+                FieldId::SCROLL_FIXED_LINES_HORIZONTAL,
+                FieldId::SCROLL_POINTS_HORIZONTAL
+            )[4..6],
+            [[1, 6554, 1], [-1, -6554, -1]]
+        );
+        for scroll in &scrolls {
+            let Some(FieldValue::Bytes(device_event)) = scroll.get(FieldId::HID_EVENT) else {
+                panic!("no bytes in {scroll:?}")
+            };
+            assert_eq!(device_event.len(), 236);
+            // It starts with the time of the event.
+            let time = scroll.get_wide(FieldId::TIMESTAMP).unwrap();
+            assert_eq!(device_event[..8], time.to_le_bytes());
+            assert_eq!(scroll.get_int(FieldId::SCROLL_CONTINUOUS), Some(0));
+            assert_eq!(scroll.get_int(FieldId::SCROLL_INVERTED), Some(1));
+        }
+    }
+
+    #[test]
     fn built_records_encode_the_documented_layout() {
         let mut event = EventRecord::new();
         event
             .int(FieldId::TYPE, 1)
             .floats(FieldId::LOCATION, &[956.0, 68.0])
             .wide(FieldId::TIMESTAMP, 0x0102_0304_0506)
-            .ints(FieldId::KIT_DATA, &[7, 8]);
+            .ints(FieldId::KIT_DATA, &[7, 8])
+            .push(FieldId::HID_EVENT, FieldValue::Bytes(vec![1, 2, 3, 4, 5]));
         let bytes = StreamRecord::Event(event.clone()).encode().unwrap();
         let mut expected = vec![0, 0, 0, 0];
-        expected.extend(((4 + 8 + 12 + 12 + 12) as u32).to_le_bytes());
+        expected.extend(((4 + 8 + 12 + 12 + 12 + 9) as u32).to_le_bytes());
         expected.extend([0, 0, 0, 3]);
-        expected.extend((55u32 | (1 << 16) | (1 << 14)).to_le_bytes());
+        expected.extend((55u32 | (1 << 16) | (4 << 12)).to_le_bytes());
         expected.extend(1u32.to_le_bytes());
-        expected.extend((56u32 | (2 << 16) | (3 << 14)).to_le_bytes());
+        expected.extend((56u32 | (2 << 16) | (0xc << 12)).to_le_bytes());
         expected.extend([0x44, 0x6f, 0, 0, 0x42, 0x88, 0, 0]);
         expected.extend((58u32 | (1 << 16)).to_le_bytes());
         expected.extend(0x0102_0304_0506_u64.to_le_bytes());
-        expected.extend((84u32 | (2 << 16) | (1 << 14)).to_le_bytes());
+        expected.extend((84u32 | (2 << 16) | (4 << 12)).to_le_bytes());
         expected.extend(7u32.to_le_bytes());
         expected.extend(8u32.to_le_bytes());
+        // Bytes have no padding.
+        expected.extend((109u32 | (5 << 16) | (1 << 12)).to_le_bytes());
+        expected.extend([1, 2, 3, 4, 5]);
         assert_eq!(bytes, expected);
         assert_eq!(
             StreamRecord::decode_stream(&bytes).unwrap(),
@@ -925,7 +1046,7 @@ mod tests {
         );
         // A count past the end of the record: three 4-byte values with room for one.
         let mut body = vec![0, 0, 0, 3];
-        body.extend((55u32 | (3 << 16) | (1 << 14)).to_le_bytes());
+        body.extend((55u32 | (3 << 16) | (4 << 12)).to_le_bytes());
         body.extend(1u32.to_le_bytes());
         let mut stream = vec![0, 0, 0, 0];
         stream.extend((body.len() as u32).to_le_bytes());
@@ -939,41 +1060,44 @@ mod tests {
         );
         // The largest count and the widest type cannot overflow the arithmetic.
         let mut body = vec![0, 0, 0, 3];
-        body.extend((0x3fffu32 | (0xffff << 16)).to_le_bytes());
+        body.extend((0xfffu32 | (0xffff << 16)).to_le_bytes());
         let mut stream = vec![0, 0, 0, 0];
         stream.extend((body.len() as u32).to_le_bytes());
         stream.extend(&body);
         assert_eq!(
             decode(&stream),
             Err(StreamError::FieldPastEnd {
-                id: FieldId(0x3fff),
+                id: MAX_FIELD_ID,
                 count: 0xffff
             })
         );
-        // Type bits 2 are not a width anyone knows.
-        let mut body = vec![0, 0, 0, 3];
-        body.extend((7u32 | (2 << 14) | (1 << 16)).to_le_bytes());
-        body.extend(0u32.to_le_bytes());
-        let mut stream = vec![0, 0, 0, 0];
-        stream.extend((body.len() as u32).to_le_bytes());
-        stream.extend(&body);
-        assert_eq!(
-            decode(&stream),
-            Err(StreamError::UnknownFieldType {
-                id: FieldId(7),
-                wire_type: 2
-            })
-        );
+        // Nobody knows the width of the other types.
+        for wire_type in (0..16).filter(|wire_type| ![0, 1, 4, 0xc].contains(wire_type)) {
+            let mut body = vec![0, 0, 0, 3];
+            body.extend((7u32 | (wire_type << 12) | (1 << 16)).to_le_bytes());
+            body.extend(0u64.to_le_bytes());
+            let mut stream = vec![0, 0, 0, 0];
+            stream.extend((body.len() as u32).to_le_bytes());
+            stream.extend(&body);
+            assert_eq!(
+                decode(&stream),
+                Err(StreamError::UnknownFieldType {
+                    id: FieldId(7),
+                    wire_type
+                })
+            );
+        }
     }
 
     #[test]
     fn unknown_field_ids_and_empty_fields_round_trip() {
         let mut event = EventRecord::new();
         event
-            .int(FieldId(0x3fff), 1)
+            .int(MAX_FIELD_ID, 1)
             .ints(FieldId(200), &[])
             .push(FieldId(201), FieldValue::Wide(vec![]))
             .push(FieldId(202), FieldValue::Float(vec![]))
+            .push(FieldId(204), FieldValue::Bytes(vec![]))
             .wide(FieldId(203), u64::MAX);
         let record = StreamRecord::Event(event);
         let bytes = record.encode().unwrap();
@@ -984,7 +1108,7 @@ mod tests {
     fn float_bits_survive_even_when_they_are_not_numbers() {
         // A NaN with a payload, a negative zero and an infinity: bytes in, the same bytes out.
         let mut body = vec![0, 0, 0, 3];
-        body.extend((56u32 | (3 << 14) | (3 << 16)).to_le_bytes());
+        body.extend((56u32 | (0xc << 12) | (3 << 16)).to_le_bytes());
         body.extend([0x7f, 0xc0, 0x12, 0x34, 0x80, 0, 0, 0, 0xff, 0x80, 0, 0]);
         let mut stream = vec![0, 0, 0, 0];
         stream.extend((body.len() as u32).to_le_bytes());
@@ -996,10 +1120,10 @@ mod tests {
     #[test]
     fn records_that_cannot_be_encoded_say_why() {
         let mut event = EventRecord::new();
-        event.int(FieldId(0x4000), 1);
+        event.int(FieldId(0x1000), 1);
         assert_eq!(
             StreamRecord::Event(event).encode(),
-            Err(EncodeError::FieldId(FieldId(0x4000)))
+            Err(EncodeError::FieldId(FieldId(0x1000)))
         );
         let mut event = EventRecord::new();
         event.push(FieldId(1), FieldValue::Int(vec![0; MAX_FIELD_VALUES + 1]));
@@ -1013,27 +1137,32 @@ mod tests {
     /// the bytes that were read, or is refused: it never panics and never loses a byte.
     #[test]
     fn hostile_bytes_never_panic_and_decoded_prefixes_round_trip() {
-        let streams = recorded();
-        let sample = streams.iter().max_by_key(|stream| stream.len()).unwrap();
-        for cut in 0..sample.len() {
-            let bytes = &sample[..cut];
-            if let Ok(records) = StreamRecord::decode_stream(bytes) {
-                let again: Vec<u8> = records.iter().flat_map(|r| r.encode().unwrap()).collect();
-                assert_eq!(again, bytes);
-            }
-        }
-        for at in (0..sample.len()).step_by(7) {
-            for flip in [0x01u8, 0x80, 0xff] {
-                let mut bytes = sample.clone();
-                bytes[at] ^= flip;
-                if let Ok(records) = StreamRecord::decode_stream(&bytes) {
-                    let again: Vec<u8> = records
-                        .iter()
-                        .flat_map(|record| record.encode().unwrap())
-                        .collect();
+        fn check(sample: &[u8]) {
+            for cut in 0..sample.len() {
+                let bytes = &sample[..cut];
+                if let Ok(records) = StreamRecord::decode_stream(bytes) {
+                    let again: Vec<u8> = records.iter().flat_map(|r| r.encode().unwrap()).collect();
                     assert_eq!(again, bytes);
                 }
             }
+            for at in (0..sample.len()).step_by(7) {
+                for flip in [0x01u8, 0x80, 0xff] {
+                    let mut bytes = sample.to_vec();
+                    bytes[at] ^= flip;
+                    if let Ok(records) = StreamRecord::decode_stream(&bytes) {
+                        let again: Vec<u8> = records
+                            .iter()
+                            .flat_map(|record| record.encode().unwrap())
+                            .collect();
+                        assert_eq!(again, bytes);
+                    }
+                }
+            }
+        }
+
+        let longest = |streams: Vec<Vec<u8>>| streams.into_iter().max_by_key(Vec::len).unwrap();
+        for sample in [longest(recorded()), longest(streams(RECORDED_SCROLLS))] {
+            check(&sample);
         }
     }
 }

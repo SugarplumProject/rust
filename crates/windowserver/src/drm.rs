@@ -31,7 +31,7 @@ use smithay::reexports::input::Libinput;
 use smithay::reexports::input::event::pointer::ButtonState;
 use smithay::reexports::rustix::fs::OFlags;
 use smithay::utils::{DeviceFd, Physical, Point, Size, Transform};
-use sugarplum_models::{DesktopPoint, DisplayScale, ScreenshotError, XkbKeycode};
+use sugarplum_models::{DesktopPoint, DesktopVector, DisplayScale, ScreenshotError, XkbKeycode};
 use sugarplum_skylight_protocol::session::SessionUser;
 use sugarplum_windowserver_base::{
     Config, FADE_STEP, Hotkey, Input, ScreenshotRequest, WindowServer, is_modifier,
@@ -529,6 +529,15 @@ impl State {
                 if event.seat_button_count()
                     > u32::from(event.button_state() == ButtonState::Pressed) =>
             {
+                return;
+            }
+            InputEvent::PointerAxis { event } => {
+                // Unlike a movement of the pointer, this is not divided by the output's scale: a point is about as large on
+                // a screen of twice the density, so the document follows the fingers there as it does at 1x.
+                let report = input::scroll_report(&event, DesktopVector::new);
+                if self.compositor.scroll(report).redraw {
+                    self.needs_redraw = true;
+                }
                 return;
             }
             InputEvent::PointerMotion { event } => {

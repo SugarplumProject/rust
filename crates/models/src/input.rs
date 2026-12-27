@@ -168,6 +168,8 @@ bitflags::bitflags! {
         const KEY_DOWN = 1 << 10;
         /// A key that is not a modifier went up.
         const KEY_UP = 1 << 11;
+        /// Something scrolled: a mouse wheel, or fingers on a trackpad.
+        const SCROLL_WHEEL = 1 << 22;
         /// Another button went down.
         const OTHER_MOUSE_DOWN = 1 << 25;
         /// Another button went up.
@@ -215,6 +217,8 @@ impl EventType {
     pub const PROCESS_DEACTIVATED: Self = Self(19);
     /// Something happened to a process or its key focus: which is in the process fields 64 to 75.
     pub const PROCESS_NOTIFICATION: Self = Self(21);
+    /// Something scrolled: a mouse wheel, or fingers on a trackpad.
+    pub const SCROLL_WHEEL: Self = Self(22);
     /// Another button went down.
     pub const OTHER_MOUSE_DOWN: Self = Self(25);
     /// Another button went up.
@@ -534,6 +538,7 @@ mod tests {
             (EventType::MOUSE_EXITED, EventMask::MOUSE_EXITED),
             (EventType::KEY_DOWN, EventMask::KEY_DOWN),
             (EventType::KEY_UP, EventMask::KEY_UP),
+            (EventType::SCROLL_WHEEL, EventMask::SCROLL_WHEEL),
             (EventType::OTHER_MOUSE_DOWN, EventMask::OTHER_MOUSE_DOWN),
             (EventType::OTHER_MOUSE_UP, EventMask::OTHER_MOUSE_UP),
             (

@@ -22,6 +22,7 @@ use crate::memory::Memory;
 use crate::menu_bar::{self, MenuBars};
 use crate::pointer::Pointer;
 use crate::scene::Scene;
+use crate::scroll_gesture::ScrollGesture;
 use crate::session::SessionState;
 use crate::spaces::Spaces;
 use crate::status_items::StatusItems;
@@ -68,6 +69,8 @@ pub struct WindowServer<B> {
     pub(crate) spaces: Spaces,
     pub(crate) pointer: Pointer,
     pub(crate) keyboard: Keyboard,
+    /// The gesture of scrolling under way.
+    pub(crate) scroll_gesture: ScrollGesture,
     pub(crate) background: Background,
     pub(crate) connections: Connections,
     pub(crate) focus: Focus,
@@ -107,6 +110,7 @@ impl<B: Backings> WindowServer<B> {
             spaces: Spaces::default(),
             pointer: Pointer::default(),
             keyboard,
+            scroll_gesture: ScrollGesture::default(),
             background: Background::default(),
             connections: Connections::default(),
             focus: Focus::default(),
@@ -196,6 +200,7 @@ impl<B: Backings> WindowServer<B> {
             session,
             spaces,
             background,
+            scroll_gesture,
             // These also change what clients are told or what is drawn, so `front_report_client_left`,
             // `client_backing_presenter_left` and `remove_connection` see to them.
             front_reports: _,
@@ -221,6 +226,7 @@ impl<B: Backings> WindowServer<B> {
         session.forget(client);
         spaces.forget_connection(client);
         background.remove_client(client);
+        scroll_gesture.forget_connection(client);
         if let Some(presenting) = self.connections.presents_for(client) {
             self.client_backing_presenter_left(presenting);
         }
