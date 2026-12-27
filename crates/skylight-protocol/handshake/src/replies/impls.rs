@@ -6,7 +6,7 @@ use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
 
 use super::{GetCoreGraphicsServerVersionReply, GetSessionPortReply};
 use crate::requests::GetSessionPort;
-use crate::{ServerVersion, UnknownWord};
+use crate::{ServerVersion, UnknownByte, UnknownWord};
 
 impl ReplyMessage for GetSessionPortReply {
     type Request = GetSessionPort;
@@ -23,7 +23,7 @@ impl Default for GetCoreGraphicsServerVersionReply {
         Self {
             version: ServerVersion(600),
             unknown: UnknownWord(0),
-            session_flag: UnknownWord(1),
+            session_flag: UnknownByte(1),
         }
     }
 }

@@ -220,7 +220,7 @@ impl Rig {
         let front = SetFrontProcess {
             psn: ProcessSerialNumber { high: 0, low: psn },
             options: Word(0),
-            window: Word(0),
+            window: WindowId::NONE,
         };
         let _ = self.send(
             app.client,
@@ -1101,7 +1101,7 @@ fn activation_queues_the_activation_event_and_deactivation_the_process_event() {
     let front = |psn| SetFrontProcess {
         psn: ProcessSerialNumber { high: 0, low: psn },
         options: Word(0),
-        window: Word(0),
+        window: WindowId::NONE,
     };
     let fx = rig.send(
         first.client,
@@ -1209,7 +1209,7 @@ fn keys_use_the_connection_of_the_active_process_and_the_oldest_of_its_connectio
             low: 0x33033,
         },
         options: Word(0),
-        window: Word(0),
+        window: WindowId::NONE,
     };
     let _ = rig.send(
         first.client,
@@ -1241,7 +1241,7 @@ fn set_front(rig: &mut Rig, app: &App, psn: u32) -> Outgoing {
     let front = SetFrontProcess {
         psn: ProcessSerialNumber { high: 0, low: psn },
         options: Word(0),
-        window: Word(0),
+        window: WindowId::NONE,
     };
     rig.send(
         app.client,
@@ -1354,7 +1354,7 @@ fn an_app_with_no_serial_number_is_not_reported_and_ends_the_wait_of_the_one_bef
     let front = SetFrontProcess {
         psn: ProcessSerialNumber::CURRENT_PROCESS,
         options: Word(0),
-        window: Word(0),
+        window: WindowId::NONE,
     };
     let front = RequestMessage::encode(&front);
     let fx = rig.send(nameless, 982, PortKind::Connection, &front);

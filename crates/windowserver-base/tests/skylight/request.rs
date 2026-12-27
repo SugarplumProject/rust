@@ -167,7 +167,7 @@ fn a_refusal_that_is_a_warning_warns_once_whatever_the_client_sends() {
             let request = SetFrontProcess {
                 psn: ProcessSerialNumber { high: 0, low },
                 options: Word(0),
-                window: Word(0),
+                window: WindowId::NONE,
             };
             let payload = request.encode();
             let _ = send(&mut server, client, 2500, 5, PortKind::Connection, &payload);

@@ -116,7 +116,7 @@ impl Handler for EventAppUnresponsiveStatus {
 #[cfg(test)]
 pub(super) mod tests {
     use sugarplum_ipc::ServerMessage;
-    use sugarplum_models::{Pid, PortHandle};
+    use sugarplum_models::{Pid, PortHandle, WindowId};
     use sugarplum_skylight_protocol::session::Word;
 
     use super::*;
@@ -167,7 +167,7 @@ pub(super) mod tests {
         let front = SetFrontProcess {
             psn: app.psn,
             options: Word(0),
-            window: Word(0),
+            window: WindowId::NONE,
         };
         let fx = send(&mut server, client, sender(30, 4), &front);
         // The activation is queued for the app as an event, and its event port is woken, ahead of the reply.

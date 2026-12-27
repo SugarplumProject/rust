@@ -256,7 +256,7 @@ fn activate(server: &mut Server, client: Client) {
     let request = SetFrontProcess {
         psn: ProcessSerialNumber::CURRENT_PROCESS,
         options: Word(0),
-        window: Word(0),
+        window: WindowId::NONE,
     };
     let _ = tell(server, client, &request);
     assert_eq!(server.active_pid(), Some(client.pid));

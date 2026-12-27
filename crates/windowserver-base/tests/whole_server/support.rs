@@ -614,7 +614,7 @@ pub(crate) fn request_front(
     let request = SetFrontProcess {
         psn: psn_of(target),
         options: Word(options.bits()),
-        window: Word(0),
+        window: WindowId::NONE,
     };
     send(server, client, &request)
 }

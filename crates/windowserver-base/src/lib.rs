@@ -61,7 +61,8 @@ pub use menu_bar::MenuBarView;
 pub use operations::DockPlace;
 pub use outgoing::{Delivery, Outgoing};
 pub use scene::{
-    Surface, SurfaceContent, SurfaceState, Window, WindowAttributes, WindowKey, WindowTransform,
+    SizeConstraints, Surface, SurfaceContent, SurfaceState, Window, WindowAttributes, WindowKey,
+    WindowTransform,
 };
 pub use server::{Config, FADE_STEP, WindowServer};
 pub use structural_regions::StructuralRegion;

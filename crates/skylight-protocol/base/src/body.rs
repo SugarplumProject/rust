@@ -46,7 +46,7 @@
 //! [`BodyReader::finish`]. The rules are from the disassembly of the server stubs in SkyLight 20G1443;
 //! `meta/tests/stub_errors.rs` names the stubs and tests each rule.
 
-use euclid::{Rect, Transform2D, Vector2D};
+use euclid::{Rect, Size2D, Transform2D, Vector2D};
 use sugarplum_models::{
     AppearanceTheme, ColorSpaceId, ConnectionId, ContextId, DesktopPoint, DesktopRect,
     DisplayChangedSeed, DisplayId, DisplayUuid, DockOrientation, DockReason, EventFlags, EventMask,
@@ -78,7 +78,8 @@ pub trait Field: Copy {
 }
 
 /// A request field of one or more words, as the type it carries: every [`Field`] is one word, and a process serial number,
-/// an event's time, a structural region id, a Space id or a window's tags are two, and a display's UUID is four.
+/// an event's time, a structural region id, a Space id or a window's tags are two, and a display's UUID and a
+/// size of two `f64`s are four.
 pub trait Words: Sized {
     /// The numbers in the field, in their order.
     const RUNS: &'static [Run];
@@ -191,6 +192,31 @@ impl Words for u64 {
     }
 }
 
+/// A 64-bit fraction: the low word of its bits, then the high. Every bit pattern is kept, also that of a NaN.
+impl Words for f64 {
+    const RUNS: &'static [Run] = &[Run::one(Number::F64)];
+    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
+        body.value().map(Self::from_bits)
+    }
+    fn write(self, message: MessageBuilder) -> MessageBuilder {
+        message.value(self.to_bits())
+    }
+}
+
+/// A size: the width, then the height.
+impl<U> Words for Size2D<f64, U> {
+    const RUNS: &'static [Run] = &[Run {
+        number: Number::F64,
+        times: 2,
+    }];
+    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
+        Ok(Self::new(body.value()?, body.value()?))
+    }
+    fn write(self, message: MessageBuilder) -> MessageBuilder {
+        message.value(self.width).value(self.height)
+    }
+}
+
 /// An event's time: its nanoseconds as a `u64`.
 impl Words for HostTime {
     const RUNS: &'static [Run] = u64::RUNS;
@@ -257,6 +283,16 @@ impl Field for u32 {
     }
     fn word(self) -> u32 {
         self
+    }
+}
+/// The low byte of its word. The other three are not read, and are sent as 0.
+impl Field for u8 {
+    const NUMBER: Number = Number::U8;
+    fn from_word(word: u32) -> Self {
+        word as Self
+    }
+    fn word(self) -> u32 {
+        self.into()
     }
 }
 impl Field for i32 {
@@ -990,6 +1026,36 @@ mod tests {
         // A flag is its low byte: the other three are not initialized.
         assert_eq!(read(&[0, 0xaa, 0xaa, 0xaa], |body| body.value()), Ok(false));
         assert_eq!(read(&[1, 0xaa, 0xaa, 0xaa], |body| body.value()), Ok(true));
+    }
+
+    #[test]
+    fn a_64_bit_fraction_keeps_every_bit() {
+        // 220.0, as a client sends it.
+        assert_eq!(
+            written(|message| message.value(220.0)),
+            0x406b_8000_0000_0000_u64.to_le_bytes()
+        );
+        // A signaling NaN with a payload, a quiet one with a sign, the smallest number and a negative zero.
+        for bits in [0x7ff0_0000_dead_beef, 0xfff8_0000_0000_0001, 1, 1 << 63_u64] {
+            let fields = written(|message| message.value(f64::from_bits(bits)));
+            assert_eq!(fields, bits.to_le_bytes());
+            let back = read(&fields, |body| body.value().map(f64::to_bits));
+            assert_eq!(back, Ok(bits), "{bits:#x}");
+        }
+    }
+
+    #[test]
+    fn a_size_is_its_width_and_then_its_height() {
+        let size = Size2D::<f64, ()>::new(1.0, 2.0);
+        let fields = written(|message| message.value(size));
+        assert_eq!(fields, [1.0_f64, 2.0].map(f64::to_le_bytes).concat());
+        assert_eq!(read(&fields, |body| body.value()), Ok(size));
+    }
+
+    #[test]
+    fn a_byte_is_the_low_one_of_its_word() {
+        assert_eq!(written(|message| message.value(0xab_u8)), [0xab, 0, 0, 0]);
+        assert_eq!(read(&[0xab, 1, 2, 3], |body| body.value()), Ok(0xab_u8));
     }
 
     #[test]

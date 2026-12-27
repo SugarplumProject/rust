@@ -4,7 +4,7 @@
 use euclid::{Rect, point2, size2};
 use sugarplum_models::{
     AppearanceTheme, DockOrientation, DockReason, Pid, PortHandle, PortKind, ProcessSerialNumber,
-    ReturnCode,
+    ReturnCode, WindowId,
 };
 use sugarplum_skylight_protocol::displays::display_state::DisplayStateSeed;
 use sugarplum_skylight_protocol::displays::{DisplayCall, GetDisplaySystemState};
@@ -404,7 +404,7 @@ fn create_application_and_set_front_process_decode_from_the_recording() {
             low: 0x3_4034
         }
     );
-    assert_eq!((front.options, front.window), (Word(0), Word(0)));
+    assert_eq!((front.options, front.window), (Word(0), WindowId::NONE));
 }
 
 #[test]

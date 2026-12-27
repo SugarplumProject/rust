@@ -8,7 +8,7 @@ use sugarplum_skylight_protocol_base::reply;
 use super::requests::{
     ConnectionGetPidAndVersion, GetCoreGraphicsServerVersion, NewConnectionPort,
 };
-use super::{ServerVersion, UnknownWord};
+use super::{ServerVersion, UnknownByte, UnknownWord};
 
 /// The reply to [`GetSessionPort`](super::GetSessionPort): a send right to the session port.
 ///
@@ -32,7 +32,7 @@ reply! {
         unknown: UnknownWord,
         /// A byte copied from the session record (`+0x48`): 1 in all 24 recordings, meaning unknown. The
         /// recorded padding after it was uninitialized stack, and is sent as zero.
-        session_flag: UnknownWord,
+        session_flag: UnknownByte,
     }
 }
 

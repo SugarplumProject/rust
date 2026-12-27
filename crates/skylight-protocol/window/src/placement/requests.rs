@@ -1,6 +1,6 @@
 //! The requests about the place of a window.
 
-use euclid::{Transform2D, Vector2D};
+use euclid::{Size2D, Transform2D, Vector2D};
 use sugarplum_models::{
     Desktop, DesktopPoint, DisplayChangedSeed, TransformPlacement, WindowId, WindowLocal,
 };
@@ -182,39 +182,19 @@ request! {
 request! {
     /// `PackagesSetWindowConstraints` (29607): a window's size constraints.
     ///
-    /// - **Request:** the window and twelve words that are six little-endian `f64`s in the samples.
     /// - **Reply:** none.
-    /// - **Samples:** 44, with values such as `0x406b8000_00000000` (220.0) and `0x40654000_00000000` (170.0).
+    /// - **Samples:** 44. Calculator's window sends 220 by 170, 100000 by 100000 and its 232 by 321 now.
     ///
-    /// The values are probably the minimum and maximum width and height and two more. They are carried as words and
-    /// stored.
+    /// Stored. What each size is, is inferred from the samples.
     #[derive(Copy)]
     PackagesSetWindowConstraints = 29607 -> () {
         /// The window.
         wid: WindowId,
-        /// The low word of the first `f64`.
-        w0: u32,
-        /// The high word of the first `f64`.
-        w1: u32,
-        /// The low word of the second `f64`.
-        w2: u32,
-        /// The high word of the second `f64`.
-        w3: u32,
-        /// The low word of the third `f64`.
-        w4: u32,
-        /// The high word of the third `f64`.
-        w5: u32,
-        /// The low word of the fourth `f64`.
-        w6: u32,
-        /// The high word of the fourth `f64`.
-        w7: u32,
-        /// The low word of the fifth `f64`.
-        w8: u32,
-        /// The high word of the fifth `f64`.
-        w9: u32,
-        /// The low word of the sixth `f64`.
-        w10: u32,
-        /// The high word of the sixth `f64`.
-        w11: u32,
+        /// The smallest size.
+        min: Size2D<f64, Desktop>,
+        /// The largest size: 100000 or the largest `f64` for no limit, each way.
+        max: Size2D<f64, Desktop>,
+        /// The size now.
+        size: Size2D<f64, Desktop>,
     }
 }

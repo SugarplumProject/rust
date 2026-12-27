@@ -46,9 +46,9 @@ fn every_field_of_a_reply_has_its_own_place() {
         body(&GetCoreGraphicsServerVersionReply {
             version: ServerVersion(0x0403_0201),
             unknown: UnknownWord(0x0807_0605),
-            session_flag: UnknownWord(0x0c0b_0a09),
+            session_flag: UnknownByte(9),
         }),
-        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        [1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 0, 0]
     );
     assert_eq!(
         body(&NewConnectionPortReply {
@@ -76,7 +76,7 @@ fn whole_replies_name_the_relays_ports() {
     let version = GetCoreGraphicsServerVersionReply {
         version: ServerVersion(2),
         unknown: UnknownWord(3),
-        session_flag: UnknownWord(4),
+        session_flag: UnknownByte(4),
     };
     #[rustfmt::skip]
     let expected = [

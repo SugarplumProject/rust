@@ -8,13 +8,14 @@ request! {
     /// [`ReenableUpdateForConnectionSync`].
     ///
     /// - **Reply:** none.
-    /// - **Samples:** 279. The word is 1 in all.
+    /// - **Samples:** 279. The flag is 1 in all.
     ///
-    /// The server counts them and does not batch anything yet.
+    /// Our server counts them, does not hold anything back yet, and does not act on the flag.
     #[derive(Copy)]
     DisableUpdateForConnection = 29236 -> () {
-        /// Probably a count of the connection's updates to disable.
-        count: u32,
+        /// Whether Apple's server also begins a transaction, if the connection has none open. It holds updates back either
+        /// way.
+        begin_transaction: bool,
     }
 }
 

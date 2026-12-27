@@ -2,7 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use sugarplum_models::{ColorSpaceId, EventMask, WindowLocal};
+use euclid::Size2D;
+use sugarplum_models::{ColorSpaceId, Desktop, EventMask, WindowLocal};
 use sugarplum_skylight_protocol::formats::plist::Plist;
 use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::window::PropertyValue;
@@ -40,8 +41,19 @@ pub struct WindowAttributes {
     pub corner_mask: Option<(Vec<u8>, Vec<u8>)>,
     /// `SetWindowRegionInline`: named regions in window coordinates (`kPkgDragRegion`, `kPkgButtonRegion`, ...).
     pub regions: BTreeMap<String, Region<WindowLocal>>,
-    /// `PackagesSetWindowConstraints`: twelve words, as sent.
-    pub constraints: [u32; 12],
+    /// `PackagesSetWindowConstraints`.
+    pub constraints: SizeConstraints,
+}
+
+/// The sizes that a client gives a window, as sent. Nothing holds the window to them yet.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SizeConstraints {
+    /// The smallest.
+    pub min: Size2D<f64, Desktop>,
+    /// The largest.
+    pub max: Size2D<f64, Desktop>,
+    /// The one that it had when the client sent them.
+    pub size: Size2D<f64, Desktop>,
 }
 
 /// The color space identifier of the Big Sur reference VM's default window color space: what `CreateWindow` and
@@ -66,7 +78,7 @@ impl Default for WindowAttributes {
             trusted_for_obscuring: false,
             corner_mask: None,
             regions: BTreeMap::new(),
-            constraints: [0; 12],
+            constraints: SizeConstraints::default(),
         }
     }
 }

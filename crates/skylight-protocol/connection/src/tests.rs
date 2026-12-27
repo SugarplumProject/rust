@@ -1,6 +1,8 @@
 use sugarplum_models::{
-    ColorSpaceId, ConnectionId, EventMask, ProcessSerialNumber, StructuralRegionId, WindowId,
+    ColorSpaceId, ConnectionId, EventMask, ProcessSerialNumber, StructuralRegionId, SymbolicHotKey,
+    WindowId,
 };
+use sugarplum_skylight_protocol_base::fields::WideBool;
 use sugarplum_skylight_protocol_base::formats::plist::{Dictionary, Plist, Value};
 use sugarplum_skylight_protocol_base::message::Message;
 use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
@@ -99,7 +101,7 @@ fn docks_connection_requests_are_as_recorded() {
     let register = RegisterForKey {
         psn,
         key: SpecialKey(2),
-        register: true,
+        register: WideBool(true),
     };
     assert_recorded(&register, &[0, 0x3_8038, 2, 1]);
     let mode = SetGlobalHotKeyOperatingMode {
@@ -154,4 +156,33 @@ fn the_whole_replies_that_are_ids_or_a_show_or_hide_request() {
         29745,
         &[0xfb3, 1],
     );
+}
+
+#[test]
+fn a_flag_is_the_part_of_its_word_that_the_stub_reads() {
+    fn with_last_word<R: RequestMessage>(request: &R, word: u32) -> R {
+        let mut bytes = request.encode();
+        let end = bytes.len() - 4;
+        bytes[end..].copy_from_slice(&word.to_le_bytes());
+        R::decode(&Message::parse(&bytes).unwrap()).unwrap()
+    }
+    let register = RegisterForKey {
+        psn: ProcessSerialNumber::default(),
+        key: SpecialKey(1),
+        register: WideBool(false),
+    };
+    let enable = SetSymbolicHotKeyEnabled {
+        hot_key: SymbolicHotKey(1),
+        enabled: WideBool(false),
+    };
+    let disable = DisableUpdateForConnection {
+        begin_transaction: false,
+    };
+    // The first byte is 0, and the word is not.
+    for (word, wide, first_byte) in [(0, false, false), (0x100, true, false), (1, true, true)] {
+        assert_eq!(with_last_word(&register, word).register.0, wide);
+        assert_eq!(with_last_word(&enable, word).enabled.0, wide);
+        let disable = with_last_word(&disable, word);
+        assert_eq!(disable.begin_transaction, first_byte);
+    }
 }

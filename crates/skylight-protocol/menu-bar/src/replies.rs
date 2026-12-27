@@ -4,6 +4,7 @@ mod helpers;
 mod impls;
 
 use sugarplum_models::DesktopRect;
+use sugarplum_skylight_protocol_base::fields::WideBool;
 use sugarplum_skylight_protocol_base::reply;
 
 use super::MenuBarExists;
@@ -22,10 +23,10 @@ pub struct GetRevealedMenuBarBoundsReply {
 reply! {
     /// The reply to [`MenuBarExists`](super::MenuBarExists): whether the session has a menu bar.
     ///
-    /// - **Layout:** 40 bytes: a status of 0 and a boolean, which is a whole word here.
+    /// - **Layout:** 40 bytes: a status of 0 and a flag, of which Apple's server writes the whole word.
     MenuBarExistsReply for MenuBarExists, 40 bytes
     status body {
         /// Whether it does: true in both samples.
-        exists: bool,
+        exists: WideBool,
     }
 }

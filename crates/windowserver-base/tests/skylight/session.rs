@@ -162,7 +162,7 @@ fn the_next_app_is_the_one_that_was_in_front_last_and_is_still_there() {
         let request = SetFrontProcess {
             psn: ProcessSerialNumber::CURRENT_PROCESS,
             options: Word(0),
-            window: Word(0),
+            window: WindowId::NONE,
         };
         let _ = ask(server, client, pid, 72, &request.encode());
     };
@@ -245,6 +245,7 @@ fn an_auxiliary_connection_belongs_to_the_application_that_names_it() {
 #[test]
 fn a_special_key_is_for_one_process_until_it_gives_it_up_or_leaves() {
     use sugarplum_skylight_protocol::connection::{RegisterForKey, SpecialKey};
+    use sugarplum_skylight_protocol::fields::WideBool;
     let mut server = server();
     let dock = connect(&mut server, 50, "com.apple.dock");
     let finder = connect(&mut server, 51, "com.apple.finder");
@@ -254,7 +255,7 @@ fn a_special_key_is_for_one_process_until_it_gives_it_up_or_leaves() {
         let request = RegisterForKey {
             psn: psn(low),
             key: SpecialKey(key),
-            register,
+            register: WideBool(register),
         };
         retcode(&ask(&mut server, client, pid, 5, &request.encode()))
     };
@@ -271,7 +272,7 @@ fn a_special_key_is_for_one_process_until_it_gives_it_up_or_leaves() {
     let request = RegisterForKey {
         psn: psn(0x1000),
         key: SpecialKey(1),
-        register: true,
+        register: WideBool(true),
     };
     let answer = ask(&mut server, dock, 50, 6, &request.encode());
     assert_eq!(retcode(&answer), 0, "the key is free again");

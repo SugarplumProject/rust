@@ -438,7 +438,7 @@ mod tests {
         // `goal27-mig-paired-3`, the whole request: hot key 0x9c off.
         let request = SetSymbolicHotKeyEnabled {
             hot_key: SymbolicHotKey(0x9c),
-            enabled: false,
+            enabled: WideBool(false),
         };
         let mut payload = MessageBuilder::request(MessageId(29814)).ndr().build();
         payload.extend([0x9c, 0, 0, 0, 0, 0, 0, 0]);

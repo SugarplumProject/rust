@@ -764,7 +764,7 @@ mod tests {
         let front = SetFrontProcess {
             psn,
             options: Word(0),
-            window: Word(0),
+            window: WindowId::NONE,
         };
         for request in [
             RequestMessage::encode(&create),
