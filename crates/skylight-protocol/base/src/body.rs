@@ -59,7 +59,7 @@ use zerocopy::FromBytes;
 use zerocopy::little_endian::{F64, U32, U64};
 
 use crate::formats::region::Region;
-use crate::layout::{Number, Run, Shape, words};
+use crate::layout::{FieldLayout, Number, Run, Shape, words};
 use crate::message::{Descriptor, Disposition, Message, MessageBuilder, MigError, NdrRecord};
 use crate::wire;
 
@@ -569,6 +569,80 @@ impl<'a> BodyReader<'a> {
             .ok_or(MigError::BadArguments)?;
         self.rest = rest;
         Ok(padded)
+    }
+}
+
+/// Reads a reply back, which only the tests do: they take a recorded one apart and compare its bytes with what is encoded
+/// from the values. It is here because the fields of a reply are known only to its type and to `reply!`.
+#[derive(Clone, Debug)]
+pub struct ReplyReader<'a> {
+    /// The ports that are fields and that no field has taken yet.
+    ports: std::vec::IntoIter<PortHandle>,
+    /// The body, after the NDR record and the status.
+    pub body: BodyReader<'a>,
+}
+
+impl<'a> ReplyReader<'a> {
+    /// What `fields` makes of `message`, a reply whose layout is `layout`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MigError::BadArguments`] if the message has another size or number of descriptors, and
+    /// [`MigError::TypeError`] if a descriptor is not the one in the layout.
+    pub fn read<T>(
+        message: &Message<'a>,
+        layout: &[FieldLayout],
+        fields: impl FnOnce(&mut Self) -> Result<T, MigError>,
+    ) -> Result<T, MigError> {
+        let wanted = layout
+            .iter()
+            .filter(|field| matches!(field.shape, Shape::Port(_) | Shape::Memory { .. }));
+        if message.descriptors.len() != wanted.clone().count() {
+            return Err(MigError::BadArguments);
+        }
+        let mut ports = Vec::new();
+        let mut regions = Vec::new();
+        for (index, field) in wanted.enumerate() {
+            match (field.shape, message.descriptors[index]) {
+                (
+                    Shape::Port(wanted),
+                    Descriptor::Port {
+                        handle,
+                        disposition,
+                    },
+                ) if disposition == wanted => ports.extend(field.name.map(|_| handle)),
+                (Shape::Memory { .. }, Descriptor::Ool { .. }) => {
+                    regions.push(message.region(index));
+                }
+                _ => return Err(MigError::TypeError),
+            }
+        }
+        let mut body = BodyReader {
+            rest: message.body,
+            regions: regions.into_iter(),
+            mismatched: false,
+        };
+        if !layout
+            .iter()
+            .all(|field| matches!(field.shape, Shape::Port(_)))
+        {
+            body.fixed::<NdrRecord>()?;
+        }
+        if layout.contains(&FieldLayout::STATUS) {
+            body.value::<i32>()?;
+        }
+        let mut reader = Self {
+            ports: ports.into_iter(),
+            body,
+        };
+        let reply = fields(&mut reader)?;
+        reader.body.finish()?;
+        Ok(reply)
+    }
+
+    /// The next port that is a field.
+    pub fn port(&mut self) -> PortHandle {
+        self.ports.next().unwrap_or(PortHandle::NULL)
     }
 }
 

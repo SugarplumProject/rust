@@ -6,7 +6,10 @@
 //! repository. Nothing in the server reads them, except for the number of descriptors and the sizes that are worked out when
 //! this compiles.
 
-use crate::message::Disposition;
+use sugarplum_models::MessageId;
+
+use crate::message::{Disposition, HEADER_LEN, NdrRecord};
+use crate::routine::{Reply, RequestMessage};
 
 /// Bytes of a word, to which every field of a body is padded.
 const WORD: usize = 4;
@@ -146,6 +149,9 @@ pub struct FieldLayout {
 }
 
 impl FieldLayout {
+    /// The status in front of the results of a simple reply.
+    pub const STATUS: Self = Self::named("status", Shape::Fixed(&[Run::one(Number::I32)]));
+
     /// A field with a name.
     #[must_use]
     pub const fn named(name: &'static str, shape: Shape) -> Self {
@@ -159,5 +165,70 @@ impl FieldLayout {
     #[must_use]
     pub const fn unnamed(shape: Shape) -> Self {
         Self { name: None, shape }
+    }
+}
+
+/// The size of a message with these fields, in which everything that varies in length is empty.
+#[must_use]
+pub const fn least_size(fields: &[FieldLayout]) -> usize {
+    let (mut descriptors, mut body) = (0, 0);
+    let mut index = 0;
+    while index < fields.len() {
+        match fields[index].shape {
+            Shape::Fixed(runs) => body += WORD * words(runs),
+            Shape::Text { .. } => body += 2 * WORD,
+            Shape::Bytes { .. } | Shape::List { .. } => body += WORD,
+            Shape::Memory { .. } => {
+                descriptors += 16;
+                body += WORD;
+            }
+            Shape::Port(_) => descriptors += 12,
+        }
+        index += 1;
+    }
+    if descriptors > 0 {
+        // The number of descriptors.
+        descriptors += WORD;
+    }
+    if body > 0 {
+        body += size_of::<NdrRecord>();
+    }
+    HEADER_LEN + descriptors + body
+}
+
+/// What a routine sends back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReplyLayout {
+    /// Nothing, not even a status.
+    None,
+    /// A reply with these fields, the status among them.
+    Fields(&'static [FieldLayout]),
+    /// A reply that is encoded by hand, whose layout is only in its code.
+    ByHand,
+}
+
+/// What the messages of a routine have on the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RoutineLayout {
+    /// The request's message id.
+    pub id: MessageId,
+    /// The name of the request's type.
+    pub name: &'static str,
+    /// The request's fields, or `None` if it is decoded by hand.
+    pub request: Option<&'static [FieldLayout]>,
+    /// The reply.
+    pub reply: ReplyLayout,
+}
+
+impl RoutineLayout {
+    /// The layout of the routine with the request `R`, whose type is called `name`.
+    #[must_use]
+    pub const fn of<R: RequestMessage>(name: &'static str) -> Self {
+        Self {
+            id: R::ID,
+            name,
+            request: R::LAYOUT,
+            reply: <R::Reply as Reply<R>>::REPLY_LAYOUT,
+        }
     }
 }
