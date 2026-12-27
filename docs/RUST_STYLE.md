@@ -157,7 +157,7 @@ The labels come in this order, each at most once, and each ends with a period:
 | request | `Client` | no | The SkyLight function that sends it. |
 | request | `Request` | no | What the fields don't show: the size, a port other than the connection port, descriptors, padding. |
 | request | `Reply` | yes | Starts with `none` (no reply port), `a status`, `a boolean`, or a link to the reply's type. Then the statuses it can have. |
-| request | `Samples` | yes | Starts with how many were recorded, as in the [reference](https://github.com/SugarplumProject/skylight-protocol/blob/main/windowserver-mig.md), or `none`. Then the recorded values. |
+| request | `Samples` | yes | Starts with how many were recorded, as in the [reference](https://github.com/SugarplumProject/macos-internals/blob/main/src/reference/overview.md), or `none`. Then the recorded values. |
 | reply | `Layout` | yes | Starts with the size, as `40 bytes`. |
 | reply | `Samples` | no | As for a request. |
 
