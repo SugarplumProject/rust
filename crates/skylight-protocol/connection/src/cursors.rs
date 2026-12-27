@@ -4,6 +4,7 @@ mod replies;
 mod requests;
 
 use sugarplum_skylight_protocol_base::body::{BodyReader, Words};
+use sugarplum_skylight_protocol_base::layout::Run;
 use sugarplum_skylight_protocol_base::message::{MessageBuilder, MigError};
 use sugarplum_skylight_protocol_base::wire;
 
@@ -39,7 +40,7 @@ impl CursorImage {
 }
 
 impl Words for CursorImage {
-    const WORDS: usize = 4;
+    const RUNS: &'static [Run] = <[u32; 4]>::RUNS;
     fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
         let [width, height, first, count] = body.value()?;
         Ok(Self {

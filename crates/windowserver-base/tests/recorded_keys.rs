@@ -20,7 +20,7 @@ mod imp {
     use sugarplum_keyboard::Key;
     use sugarplum_models::{
         ConnectionId, DesktopSize, DisplayScale, EvdevCode, EventType, HostTime, Pid, PixelSize,
-        PortHandle, PortKind, ProcessSerialNumber, Seq,
+        PortHandle, PortKind, ProcessSerialNumber, Seq, WindowId,
     };
     use sugarplum_skylight_protocol::connection::event_stream::{
         EventRecord, FieldId, StreamRecord,
@@ -134,7 +134,7 @@ mod imp {
                 &SetFrontProcess {
                     psn,
                     options: Word(0),
-                    window: Word(0),
+                    window: WindowId::NONE,
                 },
             );
             session.ask(

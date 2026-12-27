@@ -5,8 +5,8 @@ use sugarplum_skylight_protocol_base::fields::WideBool;
 use sugarplum_skylight_protocol_base::request;
 
 use super::{
-    EventTapId, EventTapLocation, EventTapOptions, EventTapPlacement, EventTapPriority,
-    PlaceTapReply,
+    EventTapId, EventTapIsEnabledReply, EventTapLocation, EventTapOptions, EventTapPlacement,
+    EventTapPriority, PlaceTapReply,
 };
 
 request! {
@@ -79,10 +79,10 @@ request! {
     ///
     /// - **Client:** `CGEventTapIsEnabled`.
     /// - **Request:** session port.
-    /// - **Reply:** a boolean, or status 1007 for a tap that does not exist.
+    /// - **Reply:** [`EventTapIsEnabledReply`](super::EventTapIsEnabledReply), or status 1007 for a tap that does not exist.
     /// - **Samples:** none; the layout is from the stub.
     #[derive(Copy, Eq)]
-    EventTapIsEnabled = 29832 -> bool {
+    EventTapIsEnabled = 29832 -> EventTapIsEnabledReply {
         /// The tap.
         id: EventTapId,
     }

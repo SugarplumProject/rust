@@ -2,6 +2,7 @@
 
 use sugarplum_models::{MessageId, PortKind};
 
+use crate::layout::{FieldLayout, ReplyLayout};
 use crate::message::{Message, MigError};
 use crate::table;
 
@@ -99,6 +100,8 @@ pub trait RequestMessage: Sized {
     const ID: MessageId;
     /// What the routine sends back when it was carried out: `()` for a status alone.
     type Reply: Reply<Self>;
+    /// The request's fields on the wire, which `request!` works out, or `None` for a request that is decoded by hand.
+    const LAYOUT: Option<&'static [FieldLayout]> = None;
 
     /// The routine's entry in the server's table.
     #[must_use]
@@ -118,26 +121,52 @@ pub trait RequestMessage: Sized {
 }
 
 /// A routine's reply, which the server builds.
-pub trait ReplyMessage {
+pub trait ReplyMessage: Sized {
     /// The routine's request, whose id the reply's follows.
     type Request: RequestMessage;
+    /// The reply's fields on the wire, which `reply!` works out, or `None` for a reply that is encoded by hand.
+    const LAYOUT: Option<&'static [FieldLayout]> = None;
 
     /// The reply payload.
     fn encode(&self) -> Vec<u8>;
+
+    /// The reply that `message` is, for the tests ([`ReplyReader`](crate::body::ReplyReader)), or `None` for one that is
+    /// encoded by hand.
+    #[must_use]
+    fn decode(_: &Message<'_>) -> Option<Result<Self, MigError>> {
+        None
+    }
 }
 
 /// What a routine sends back when it was carried out: a reply to the request `R`, or none.
 ///
 /// Every [`ReplyMessage`] is one, for its own request. So are `()`, a status of success, `bool`, a status and a boolean,
 /// and [`NoReply`](crate::replies::NoReply), for any request.
-pub trait Reply<R> {
+pub trait Reply<R>: Sized {
+    /// What it has on the wire.
+    const REPLY_LAYOUT: ReplyLayout;
+
     /// The reply payload, or `None` if there is no reply.
     fn payload(&self) -> Option<Vec<u8>>;
+
+    /// The reply that `message` is, for the tests ([`ReplyReader`](crate::body::ReplyReader)), or `None` if there is no reply
+    /// or it is encoded by hand.
+    #[must_use]
+    fn read(message: &Message<'_>) -> Option<Result<Self, MigError>>;
 }
 
 impl<T: ReplyMessage> Reply<T::Request> for T {
+    const REPLY_LAYOUT: ReplyLayout = match T::LAYOUT {
+        Some(fields) => ReplyLayout::Fields(fields),
+        None => ReplyLayout::ByHand,
+    };
+
     fn payload(&self) -> Option<Vec<u8>> {
         Some(self.encode())
+    }
+
+    fn read(message: &Message<'_>) -> Option<Result<Self, MigError>> {
+        Self::decode(message)
     }
 }
 

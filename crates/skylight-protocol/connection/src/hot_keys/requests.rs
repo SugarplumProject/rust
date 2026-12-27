@@ -5,6 +5,7 @@ mod impls;
 
 use sugarplum_models::{ProcessSerialNumber, SymbolicHotKey};
 use sugarplum_skylight_protocol_base::body::List;
+use sugarplum_skylight_protocol_base::fields::WideBool;
 use sugarplum_skylight_protocol_base::replies::WordsReply;
 use sugarplum_skylight_protocol_base::request;
 
@@ -20,17 +21,15 @@ request! {
     /// `SetSymbolicHotKeyWithOption` (29409): enable or disable a symbolic hot key.
     ///
     /// - **Reply:** a status.
-    /// - **Samples:** 56. The kind is 2 to 5, the hot key `0xa3`, `0xa4`, `0xaf`, `0xb0` or `0xbd`, and the option 0 or
+    /// - **Samples:** 56. The number is 2 to 5, the hot key `0xa3`, `0xa4`, `0xaf`, `0xb0` or `0xbd`, and the option 0 or
     ///   1.
     ///
-    /// The hot keys are Big Sur's `CGSSymbolicHotKey` numbers. The meanings of the words are from the names and are not
+    /// The hot keys are Big Sur's `CGSSymbolicHotKey` numbers. The meaning of the option is from the name and is not
     /// confirmed.
     #[derive(Copy, Eq)]
     SetSymbolicHotKeyWithOption = 29409 -> () {
-        /// Not understood: 2 to 5.
-        kind: u32,
-        /// Not understood: 0.
-        zero: u32,
+        /// The client's number for it. A process counts them up together with those of [`SetHotKey`].
+        id: HotKeyId,
         /// The hot key.
         hot_key: SymbolicHotKey,
         /// Not understood: 0 or 1.
@@ -63,7 +62,7 @@ request! {
         /// The hot key.
         hot_key: SymbolicHotKey,
         /// Whether it is on.
-        enabled: bool,
+        enabled: WideBool,
     }
 }
 
@@ -153,7 +152,7 @@ request! {
         /// The key: Dock registers for 1 and 2.
         key: SpecialKey,
         /// Whether to register, true in every sample, or to give the key back.
-        register: bool,
+        register: WideBool,
     }
 }
 

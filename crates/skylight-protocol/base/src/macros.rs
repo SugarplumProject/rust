@@ -50,8 +50,9 @@
 //! - `as` names the [`Codec`](crate::body::Codec) that reads and writes a field. Without it the field is
 //!   [`Plain`](crate::body::Plain): a type that is a fixed number of words.
 //! - `ports` are fields that hold a [`PortHandle`](sugarplum_models::PortHandle), in the order of their descriptors. The
-//!   other fields are then in a `body`. The only [`Disposition`] to name is `MoveSend`, because the stubs refuse any other.
-//!   Such a request has no out-of-line regions, which is checked when this compiles, and its reply is `()` or a plain name.
+//!   other fields are then in a `body`. The only [`Disposition`](crate::message::Disposition) to name is `MoveSend`, because
+//!   the stubs refuse any other. Such a request has no out-of-line regions, which is checked when this compiles, and its
+//!   reply is `()` or a plain name.
 //! - The documentation and attributes go to the type or field they are on. `docs/RUST_STYLE.md` sets the shape of a message's
 //!   documentation, and `scripts/check-mig-docs.py` checks it. A type with fields is `Clone`, `Debug` and
 //!   `PartialEq`, and takes the traits that only some requests can have from a `#[derive(Copy, Eq)]` of its own. A bare
@@ -60,6 +61,9 @@
 //! The decoder follows the rules in [`crate::body`]: the descriptors are checked first, then the fields are read, and the
 //! message must end where they do. A request that needs more than its codecs, such as another error for a region it cannot
 //! read, or a port next to a region, implements `RequestMessage` by hand.
+//!
+//! The codecs also give the request's [`LAYOUT`](crate::routine::RequestMessage::LAYOUT), which the tests compare with the
+//! definitions of the messages. A request that is decoded by hand has none.
 //!
 //! # `reply!`
 //!
@@ -104,12 +108,15 @@
 //!
 //! - `fixed ports` are the constants of [`PortHandle`](sugarplum_models::PortHandle) that every such reply sends. They are not
 //!   fields.
-//! - `ports` are fields that hold a `PortHandle`. Both kinds name their [`Disposition`].
+//! - `ports` are fields that hold a `PortHandle`. Both kinds name their [`Disposition`](crate::message::Disposition).
 //! - `body` is the NDR record, then the fields, each a type that is a fixed number of [`Words`](crate::body::Words).
 //!   `status body` has a status of success between the two. A reply without a body has no NDR record either.
 //!
 //! The size is that of the message, and is checked when this compiles. The type is `Copy` and `Eq`. A reply that is not a
 //! fixed sequence of words, or whose status can be another, implements `ReplyMessage` by hand.
+//!
+//! The macro also makes the reply's [`LAYOUT`](crate::routine::ReplyMessage::LAYOUT) and a decoder, both for the tests: they
+//! read a recorded reply and compare its bytes with what the type makes of the values.
 //!
 //! # `calls!`
 //!
@@ -126,11 +133,12 @@
 //! ```
 //!
 //! The enum of the requests has the ids it decodes as `IDS`, a `decode` that is `None` for any other id, and an `encode`. A
-//! variant's documentation is a link to its request.
+//! variant's documentation is a link to its request. `LAYOUTS` has what the messages of each have on the wire.
 //!
 //! The enum of the replies has the same variants. Each holds what its request declares as its
 //! [`Reply`](crate::routine::RequestMessage::Reply), and `payload` is the message that is sent, or `None` for a routine that
-//! sends none. So many variants hold a `()` or a `bool`, and the variant is what says which request it answers.
+//! sends none. So many variants hold a `()` or a `bool`, and the variant is what says which request it answers. `read` is the
+//! way back, for the tests.
 //!
 //! `request::Call`, which has every request, takes two more blocks: `groups` are variants that hold another
 //! such enum, tried in order for an id that none of its own requests has, and `otherwise` is the variant for a request that
@@ -140,7 +148,7 @@
 //!
 //! # `wire!`
 //!
-//! The [`Field`](crate::body::Field) or [`Words`](crate::body::Words) of types that are carried as the number they hold.
+//! The [`Field`] or [`Words`](crate::body::Words) of types that are carried as the number they hold.
 //!
 //! ```text
 //! wire!(newtype Field: Pid, WindowId);
@@ -154,7 +162,8 @@
 //!
 //! A type that is converted on the way, or has a layout of its own, implements the trait by hand.
 
-use crate::message::{Disposition, HEADER_LEN, NdrRecord};
+use crate::body::Field;
+use crate::layout::Number;
 
 /// Declare a request, as the [`macros`](crate::macros) module describes.
 #[macro_export]
@@ -171,6 +180,7 @@ macro_rules! request {
         impl $crate::routine::RequestMessage for $name {
             const ID: $crate::MessageId = $crate::MessageId($id);
             type Reply = $reply;
+            const LAYOUT: Option<&'static [$crate::layout::FieldLayout]> = Some(&[]);
 
             fn decode(_: &$crate::message::Message<'_>) -> Result<Self, $crate::message::MigError> {
                 Ok(Self)
@@ -194,12 +204,17 @@ macro_rules! request {
         impl $crate::routine::RequestMessage for $name {
             const ID: $crate::MessageId = $crate::MessageId($id);
             type Reply = $reply;
+            const LAYOUT: Option<&'static [$crate::layout::FieldLayout]> = Some(&[$(
+                $crate::layout::FieldLayout::named(
+                    stringify!($field),
+                    <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::SHAPE,
+                )
+            ),+]);
 
             fn decode(message: &$crate::message::Message<'_>) -> Result<Self, $crate::message::MigError> {
-                let regions = [$(
-                    <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::REGIONS
-                ),+];
-                let mut body = $crate::body::BodyReader::with_regions(message, regions.iter().sum())?;
+                const REGIONS: usize =
+                    0 $(+ <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::SHAPE.regions())+;
+                let mut body = $crate::body::BodyReader::with_regions(message, REGIONS)?;
                 let request = Self {$(
                     $field: <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::read(&mut body)?,
                 )+};
@@ -231,13 +246,23 @@ macro_rules! request {
         }
 
         const _: () = assert!(
-            0 $(+ <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::REGIONS)+ == 0,
+            0 $(+ <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::SHAPE.regions())+ == 0,
             "a request with ports can't have out-of-line regions"
         );
 
         impl $crate::routine::RequestMessage for $name {
             const ID: $crate::MessageId = $crate::MessageId($id);
             type Reply = $reply;
+            const LAYOUT: Option<&'static [$crate::layout::FieldLayout]> = Some(&[
+                $($crate::layout::FieldLayout::named(
+                    stringify!($port),
+                    $crate::layout::Shape::Port($crate::message::Disposition::MoveSend),
+                ),)+
+                $($crate::layout::FieldLayout::named(
+                    stringify!($field),
+                    <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::SHAPE,
+                ),)+
+            ]);
 
             fn decode(message: &$crate::message::Message<'_>) -> Result<Self, $crate::message::MigError> {
                 let ([$($port),+], mut body) = $crate::body::BodyReader::with_ports(message)?;
@@ -280,24 +305,33 @@ macro_rules! reply {
             $($($(#[$result_meta])* pub $result: $result_ty,)+)?
         }
 
-        const _: () = assert!(
-            $size == $crate::macros::reply_size(
-                &[
-                    $($($crate::message::Disposition::$handle_disposition,)+)?
-                    $($($crate::message::Disposition::$port_disposition,)+)?
-                ],
-                &[
-                    $($(<$ty as $crate::body::Words>::WORDS,)+)?
-                    $(
-                        <i32 as $crate::body::Words>::WORDS,
-                        $(<$result_ty as $crate::body::Words>::WORDS,)+
-                    )?
-                ],
-            )
-        );
+        const _: () = assert!(matches!(
+            <$name as $crate::routine::ReplyMessage>::LAYOUT,
+            Some(layout) if $crate::layout::least_size(layout) == $size
+        ));
 
         impl $crate::routine::ReplyMessage for $name {
             type Request = $request;
+            const LAYOUT: Option<&'static [$crate::layout::FieldLayout]> = Some(&[
+                $($($crate::layout::FieldLayout::unnamed($crate::layout::Shape::Port(
+                    $crate::message::Disposition::$handle_disposition,
+                )),)+)?
+                $($($crate::layout::FieldLayout::named(
+                    stringify!($port),
+                    $crate::layout::Shape::Port($crate::message::Disposition::$port_disposition),
+                ),)+)?
+                $($($crate::layout::FieldLayout::named(
+                    stringify!($field),
+                    $crate::layout::Shape::Fixed(<$ty as $crate::body::Words>::RUNS),
+                ),)+)?
+                $(
+                    $crate::layout::FieldLayout::STATUS,
+                    $($crate::layout::FieldLayout::named(
+                        stringify!($result),
+                        $crate::layout::Shape::Fixed(<$result_ty as $crate::body::Words>::RUNS),
+                    ),)+
+                )?
+            ]);
 
             fn encode(&self) -> Vec<u8> {
                 $crate::message::MessageBuilder::reply_to(
@@ -312,27 +346,26 @@ macro_rules! reply {
                 $(.ndr().value($crate::ReturnCode::SUCCESS.0)$(.value(self.$result))+)?
                 .build()
             }
+
+            fn decode(
+                message: &$crate::message::Message<'_>,
+            ) -> Option<Result<Self, $crate::message::MigError>> {
+                let layout = Self::LAYOUT?;
+                // Nothing reads the reader of a reply that has only fixed ports.
+                Some($crate::body::ReplyReader::read(message, layout, |_reply| Ok(Self {
+                    $($($port: _reply.port(),)+)?
+                    $($($field: _reply.body.value()?,)+)?
+                    $($($result: _reply.body.value()?,)+)?
+                })))
+            }
         }
     };
 }
 
-/// The size of a message with these ports, and an NDR record and fields of these many words if there are any fields.
+/// The number that a type of one field holds, told from its constructor.
 #[must_use]
-pub const fn reply_size(ports: &[Disposition], fields: &[usize]) -> usize {
-    let mut size = HEADER_LEN;
-    if !ports.is_empty() {
-        // The number of descriptors, then 12 bytes for each.
-        size += 4 + 12 * ports.len();
-    }
-    if !fields.is_empty() {
-        size += size_of::<NdrRecord>();
-    }
-    let mut index = 0;
-    while index < fields.len() {
-        size += 4 * fields[index];
-        index += 1;
-    }
-    size
+pub const fn number_in<T: Field, S>(_: fn(T) -> S) -> Number {
+    T::NUMBER
 }
 
 /// Declare the enums of a list of requests and of their replies, as the [`macros`](crate::macros) module describes.
@@ -354,6 +387,10 @@ macro_rules! calls {
             /// The ids of the requests it decodes.
             pub const IDS: &[$crate::MessageId] =
                 &[$(<$request as $crate::routine::RequestMessage>::ID),+];
+
+            /// What the messages of each request have on the wire.
+            pub const LAYOUTS: &[$crate::layout::RoutineLayout] =
+                &[$($crate::layout::RoutineLayout::of::<$request>(stringify!($request))),+];
 
             /// Decode a request that passed the generic check, or `None` if `id` is not one of these.
             ///
@@ -398,6 +435,26 @@ macro_rules! calls {
                     $(Self::$variant(reply) => $crate::routine::Reply::<$request>::payload(reply),)+
                 }
             }
+
+            /// The reply to the request `id` that `message` is, for the tests. `None` if none of these has `id`, or if it
+            /// has no reply or one that is encoded by hand.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if the message is not laid out as the reply.
+            pub fn read(
+                id: $crate::MessageId,
+                message: &$crate::message::Message<'_>,
+            ) -> Option<Result<Self, $crate::message::MigError>> {
+                match id {
+                    $(<$request as $crate::routine::RequestMessage>::ID => {
+                        <<$request as $crate::routine::RequestMessage>::Reply
+                            as $crate::routine::Reply<$request>>::read(message)
+                            .map(|reply| reply.map(Self::$variant))
+                    })+
+                    _ => None,
+                }
+            }
         }
     };
 
@@ -426,6 +483,12 @@ macro_rules! calls {
             /// The ids of the requests it decodes itself, without those of its groups.
             pub const IDS: &[$crate::MessageId] =
                 &[$(<$request as $crate::routine::RequestMessage>::ID),+];
+
+            /// What the messages of each request have on the wire: its own, and then those of each group.
+            pub const LAYOUTS: &[&[$crate::layout::RoutineLayout]] = &[
+                &[$($crate::layout::RoutineLayout::of::<$request>(stringify!($request))),+],
+                $($calls::LAYOUTS),+
+            ];
 
             /// Decode a request that passed the generic check, or `None` if neither this enum nor one of its groups has `id`.
             fn decode(
@@ -473,6 +536,26 @@ macro_rules! calls {
                     $(Self::$group(reply) => reply.payload(),)+
                 }
             }
+
+            /// The reply to the request `id` that `message` is, for the tests. `None` if neither this enum nor one of its
+            /// groups has `id`, or if it has no reply or one that is encoded by hand.
+            ///
+            /// # Errors
+            ///
+            /// Returns an error if the message is not laid out as the reply.
+            pub fn read(
+                id: $crate::MessageId,
+                message: &$crate::message::Message<'_>,
+            ) -> Option<Result<Self, $crate::message::MigError>> {
+                match id {
+                    $(<$request as $crate::routine::RequestMessage>::ID => {
+                        <<$request as $crate::routine::RequestMessage>::Reply
+                            as $crate::routine::Reply<$request>>::read(message)
+                            .map(|reply| reply.map(Self::$variant))
+                    })+
+                    _ => None$(.or_else(|| Some($group_replies::read(id, message)?.map(Self::$group))))+,
+                }
+            }
         }
     };
 }
@@ -483,6 +566,7 @@ macro_rules! calls {
 macro_rules! wire {
     (newtype Field: $($name:ty),+ $(,)?) => {$(
         impl $crate::body::Field for $name {
+            const NUMBER: $crate::layout::Number = $crate::macros::number_in(Self);
             fn from_word(word: u32) -> Self {
                 Self($crate::body::Field::from_word(word))
             }
@@ -494,6 +578,7 @@ macro_rules! wire {
 
     (bitflags Field: $($name:ty),+ $(,)?) => {$(
         impl $crate::body::Field for $name {
+            const NUMBER: $crate::layout::Number = $crate::layout::Number::U32;
             fn from_word(word: u32) -> Self {
                 Self::from_bits_retain(word)
             }
@@ -506,7 +591,7 @@ macro_rules! wire {
     (newtype u64: $($name:ty),+ $(,)?) => {$(
         /// A `u64`: its low word, then its high.
         impl $crate::body::Words for $name {
-            const WORDS: usize = <u64 as $crate::body::Words>::WORDS;
+            const RUNS: &'static [$crate::layout::Run] = <u64 as $crate::body::Words>::RUNS;
             fn read(body: &mut $crate::body::BodyReader<'_>) -> Result<Self, $crate::message::MigError> {
                 body.value().map(Self)
             }
@@ -522,6 +607,7 @@ mod tests {
     use sugarplum_models::{PortHandle, WindowId};
 
     use crate::body::{List, Name, OutOfLine, OutOfLineList};
+    use crate::layout::{FieldLayout, Number, ReplyLayout, RoutineLayout, Run, Shape, least_size};
     use crate::message::{Disposition, Message, MessageBuilder, MigError};
     use crate::replies::NoReply;
     use crate::routine::{Reply, ReplyMessage, RequestMessage};
@@ -815,6 +901,146 @@ mod tests {
         let message = Message::parse(&bare).unwrap();
         assert_eq!(AnyCall::decode(Everything::ID, &message), None);
         assert_eq!(AnyCall::Other(1).encode(), None);
+    }
+
+    #[test]
+    fn a_layout_has_what_the_codecs_and_types_take() {
+        const WORD: &[Run] = &[Run::one(Number::U32)];
+        const BYTE: &[Run] = &[Run::one(Number::U8)];
+        let word = Shape::Fixed(WORD);
+        assert_eq!(
+            Everything::LAYOUT.unwrap(),
+            [
+                FieldLayout::named("wid", word),
+                FieldLayout::named("bytes", Shape::Memory { unit: 1 }),
+                FieldLayout::named("name", Shape::Text { max: 0x80 }),
+                FieldLayout::named("windows", Shape::Memory { unit: 4 }),
+                FieldLayout::named("list", Shape::List { item: WORD, max: 2 }),
+            ]
+        );
+        assert_eq!(Bare::LAYOUT, Some(&[][..]));
+        let port = Shape::Port(Disposition::MoveSend);
+        assert_eq!(
+            Ports::LAYOUT.unwrap()[..2],
+            [
+                FieldLayout::named("first", port),
+                FieldLayout::named("second", port)
+            ]
+        );
+        assert_eq!(
+            PortsReply::LAYOUT.unwrap()[0],
+            FieldLayout::unnamed(Shape::Port(Disposition::MakeSend))
+        );
+        let flag = Shape::Fixed(BYTE);
+        assert_eq!(
+            ResultReply::LAYOUT.unwrap(),
+            [
+                FieldLayout::STATUS,
+                FieldLayout::named("wid", word),
+                FieldLayout::named("flag", flag)
+            ]
+        );
+    }
+
+    #[test]
+    fn the_least_size_is_that_of_a_message_whose_fields_are_empty() {
+        let empty = Everything {
+            wid: WindowId(0),
+            bytes: vec![],
+            name: String::new(),
+            windows: vec![],
+            list: vec![],
+        };
+        // The string has its NUL, padded to a word.
+        let size = least_size(Everything::LAYOUT.unwrap());
+        assert_eq!(empty.encode().len(), size + 4);
+        assert_eq!(Bare.encode().len(), least_size(Bare::LAYOUT.unwrap()));
+        assert_eq!(least_size(Ports::LAYOUT.unwrap()), 24 + 28 + 8 + 12);
+    }
+
+    #[test]
+    fn an_enum_has_the_layouts_of_its_requests_and_of_its_groups() {
+        let of = |layouts: &[RoutineLayout]| -> Vec<_> {
+            layouts
+                .iter()
+                .map(|routine| (routine.id, routine.name, routine.reply))
+                .collect()
+        };
+        let [own, group] = AnyCall::LAYOUTS else {
+            panic!("one group");
+        };
+        assert_eq!(*group, GroupCall::LAYOUTS);
+        let status = ReplyLayout::Fields(&[FieldLayout::STATUS]);
+        assert_eq!(of(own), [(Bare::ID, "Bare", status)]);
+        let [question, silent, port] = &of(group)[..] else {
+            panic!("three requests");
+        };
+        assert!(matches!(question.2, ReplyLayout::Fields([_, flag]) if flag.name.is_none()));
+        assert_eq!(*silent, (Silent::ID, "Silent", ReplyLayout::None));
+        assert_eq!(
+            port.2,
+            ReplyLayout::Fields(PortOfReply::LAYOUT.unwrap()),
+            "a reply declared with `reply!`"
+        );
+    }
+
+    #[test]
+    fn a_reply_is_read_back_and_only_with_its_own_descriptors_and_size() {
+        fn read<T: ReplyMessage>(payload: &[u8]) -> Option<Result<T, MigError>> {
+            T::decode(&Message::parse(payload).unwrap())
+        }
+        let ports = PortsReply {
+            first: PortHandle(7),
+            second: PortHandle(8),
+            long: 3,
+            wid: WindowId(5),
+        };
+        assert_eq!(read(&ports.encode()), Some(Ok(ports)));
+        let result = ResultReply {
+            wid: WindowId(5),
+            flag: true,
+        };
+        assert_eq!(read(&result.encode()), Some(Ok(result)));
+        let port = PortReply {
+            port: PortHandle(7),
+        };
+        assert_eq!(read(&port.encode()), Some(Ok(port)));
+
+        let bad = Some(Err(MigError::BadArguments));
+        assert_eq!(read::<ResultReply>(&port.encode()), bad);
+        let longer = MessageBuilder::reply_to(Bare::ID)
+            .ndr()
+            .value([0_u32, 5, 1, 1])
+            .build();
+        assert_eq!(read::<ResultReply>(&longer), bad);
+        let copied = MessageBuilder::reply_to(Bare::ID)
+            .port(PortHandle(7), Disposition::CopySend)
+            .build();
+        let wrong = Some(Err(MigError::TypeError));
+        assert_eq!(read::<PortReply>(&copied), wrong);
+    }
+
+    #[test]
+    fn the_reply_to_an_id_is_read_by_the_enum_or_by_its_group() {
+        let read = |id, payload: &[u8]| AnyReply::read(id, &Message::parse(payload).unwrap());
+        for reply in [
+            AnyReply::Bare(()),
+            AnyReply::Group(GroupReply::Question(true)),
+            AnyReply::Group(GroupReply::Port(PortOfReply {
+                port: PortHandle(7),
+            })),
+        ] {
+            let payload = reply.payload().unwrap();
+            let id = match reply {
+                AnyReply::Bare(()) => Bare::ID,
+                AnyReply::Group(GroupReply::Question(_)) => Question::ID,
+                AnyReply::Group(_) => Port::ID,
+            };
+            assert_eq!(read(id, &payload), Some(Ok(reply)));
+        }
+        let status = Reply::<Bare>::payload(&()).unwrap();
+        assert_eq!(read(Silent::ID, &status), None, "it has no reply");
+        assert_eq!(read(Everything::ID, &status), None, "no request has the id");
     }
 
     #[test]

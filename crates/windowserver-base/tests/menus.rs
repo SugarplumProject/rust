@@ -22,7 +22,7 @@ use sugarplum_skylight_protocol::connection::{
 };
 use sugarplum_skylight_protocol::displays::AcceleratorForDisplayNumber;
 use sugarplum_skylight_protocol::displays::display_state::DisplayUnit;
-use sugarplum_skylight_protocol::fields::DisplayIdentifier;
+use sugarplum_skylight_protocol::fields::{DisplayIdentifier, WideBool};
 use sugarplum_skylight_protocol::formats::plist::{Plist, Value};
 use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::handshake::{ClientFlags, NewConnectionPort};
@@ -122,7 +122,7 @@ fn activate(server: &mut Server, client: Client) {
     let front = SetFrontProcess {
         psn: ProcessSerialNumber::CURRENT_PROCESS,
         options: Word(0),
-        window: Word(0),
+        window: WindowId::NONE,
     };
     assert_eq!(status(&call(server, client, &front)), 0);
 }
@@ -987,6 +987,7 @@ fn a_symbolic_hot_key_that_is_turned_off_is_off_for_every_client() {
     let other = connect(&mut server, 200);
     let set = |server: &mut Server, client, hot_key, enabled| {
         let hot_key = SymbolicHotKey(hot_key);
+        let enabled = WideBool(enabled);
         let request = SetSymbolicHotKeyEnabled { hot_key, enabled };
         ask(server, client, &request)
     };

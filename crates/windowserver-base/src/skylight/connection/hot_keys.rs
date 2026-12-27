@@ -9,6 +9,7 @@ use sugarplum_skylight_protocol::connection::{
     LAST_SYMBOLIC_HOT_KEY, RegisterForKey, RemoveHotKey, SetGlobalHotKeyOperatingMode, SetHotKey,
     SetSymbolicHotKeyEnabled, SetSymbolicHotKeyWithOption, SpecialKey,
 };
+use sugarplum_skylight_protocol::fields::WideBool;
 use sugarplum_skylight_protocol::replies::WordsReply;
 
 use crate::Backings;
@@ -23,7 +24,10 @@ impl Handler for SetSymbolicHotKeyEnabled {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let Self { hot_key, enabled } = self;
+        let Self {
+            hot_key,
+            enabled: WideBool(enabled),
+        } = self;
         if hot_key > LAST_SYMBOLIC_HOT_KEY {
             return Err(Reason::NoSymbolicHotKey(hot_key).with(ReturnCode::CG_RANGE_CHECK));
         }
@@ -160,7 +164,11 @@ impl Handler for RegisterForKey {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.app()?;
-        let Self { psn, key, register } = self;
+        let Self {
+            psn,
+            key,
+            register: WideBool(register),
+        } = self;
         if key > SpecialKey::LAST {
             return Err(Reason::NoSpecialKey(key).with(ReturnCode::PARAM_ERR));
         }

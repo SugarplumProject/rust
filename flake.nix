@@ -3,6 +3,10 @@
 # On macOS the shell deliberately avoids Nix's compiler wrapper and SDK so that
 # `just check` and `just build-mach-o` use Apple's Command Line Tools (clang, ar,
 # otool, MacOSX.sdk) as they hard-code.
+#
+# The tests compare the types of crates/skylight-protocol with the definitions of
+# the messages, which are in a repository of their own, at the commit that
+# flake.lock pins. README.md says how to change both together.
 {
   description = "Sugarplum's WindowServer, Mach relay and layer readback library";
 
@@ -12,10 +16,19 @@
       url = "github:oxalica/rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    skylight-protocol = {
+      url = "github:SugarplumProject/skylight-protocol";
+      flake = false;
+    };
   };
 
   outputs =
-    { nixpkgs, rust-overlay, ... }:
+    {
+      nixpkgs,
+      rust-overlay,
+      skylight-protocol,
+      ...
+    }:
     let
       systems = [
         "aarch64-darwin"
@@ -76,6 +89,21 @@
             python3
           ]);
 
+          # The definitions of the messages, as the JSON file that the tests read.
+          migDefinitions = pkgs.runCommand "mig-definitions.json" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+            python3 -B ${skylight-protocol}/tools/protospec.py export ${skylight-protocol}/definitions > $out
+          '';
+
+          # A file that the caller names wins, for definitions that are not pushed yet. A file of another such shell does
+          # not: it can be of an older flake.lock.
+          shellHook = ''
+            case "''${SUGARPLUM_HARNESS_MIG_DEFINITIONS:-}" in
+              "" | ${builtins.storeDir}/*-mig-definitions.json)
+                export SUGARPLUM_HARNESS_MIG_DEFINITIONS=${migDefinitions}
+                ;;
+            esac
+          '';
+
           # Libraries that winit/smithay load at runtime.
           runtimeLibs = with pkgs; [
             wayland
@@ -90,9 +118,13 @@
         {
           default =
             if stdenv.hostPlatform.isDarwin then
-              pkgs.mkShellNoCC { packages = tools; }
+              pkgs.mkShellNoCC {
+                inherit shellHook;
+                packages = tools;
+              }
             else
               pkgs.mkShell {
+                inherit shellHook;
                 packages = tools ++ [ pkgs.pkg-config ];
                 buildInputs = runtimeLibs ++ [ pkgs.libdrm ];
                 LD_LIBRARY_PATH = lib.makeLibraryPath runtimeLibs;

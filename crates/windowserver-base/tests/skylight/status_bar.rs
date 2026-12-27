@@ -7,7 +7,7 @@ use sugarplum_models::{
     WindowId, WindowLevel,
 };
 use sugarplum_skylight_protocol::connection::event_stream::{FieldId, FieldValue, StreamRecord};
-use sugarplum_skylight_protocol::fields::DisplayIdentifier;
+use sugarplum_skylight_protocol::fields::{DisplayIdentifier, WideBool};
 use sugarplum_skylight_protocol::menu_bar::{
     GetMenuBarUsesRTLLayoutOnDisplayLegacy, MenuBarExists, MenuBarExistsReply,
 };
@@ -112,7 +112,7 @@ fn front_app(server: &mut Server) -> ConnectionId {
     let request = SetFrontProcess {
         psn: ProcessSerialNumber::CURRENT_PROCESS,
         options: Word(0),
-        window: Word(0),
+        window: WindowId::NONE,
     };
     assert_eq!(status(server, front, FRONT_APP, &request), 0);
     let _ = bar(server, front, 1280, false);
@@ -345,7 +345,9 @@ fn the_questions_about_the_bar_are_answered_for_its_one_display() {
     let front = front_app(&mut server);
     let client = connect(&mut server, SYSTEM_UI, "com.apple.systemuiserver");
     let asked = |server: &mut Server, request: &[u8]| ask(server, client, SYSTEM_UI, 5, request);
-    let exists = MenuBarExistsReply { exists: true };
+    let exists = MenuBarExistsReply {
+        exists: WideBool(true),
+    };
     assert_eq!(asked(&mut server, &MenuBarExists.encode()), exists.encode());
 
     let light = AppearanceTheme::LIGHT;

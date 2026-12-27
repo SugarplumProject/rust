@@ -1,6 +1,6 @@
 //! The requests about applications.
 
-use sugarplum_models::{Pid, ProcessSerialNumber};
+use sugarplum_models::{Pid, ProcessSerialNumber, WindowId};
 use sugarplum_skylight_protocol_base::body::{LossyText, MAX_NAME};
 use sugarplum_skylight_protocol_base::request;
 
@@ -46,8 +46,8 @@ request! {
         psn: ProcessSerialNumber,
         /// Options: the `_SLPSSetFrontProcessWithOptions` option bits, 0 in the recordings.
         options: Word,
-        /// The window number, 0 in the recordings.
-        window: Word,
+        /// The window, 0 in the recordings. Apple's server reads the number with a sign, which a [`WindowId`] does not have.
+        window: WindowId,
     }
 }
 

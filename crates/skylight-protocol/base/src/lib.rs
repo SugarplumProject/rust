@@ -9,6 +9,7 @@
 //! - [`body`]: the fields of a message body: a reader that follows the stubs' rules and the matching methods of the
 //!   message builder, and the codecs that lay out a request's fields.
 //! - [`fields`] and [`replies`]: the types of fields and the replies that several of the groups use.
+//! - [`layout`]: what each message has on the wire, as constants, which the tests compare with the definitions.
 //! - [`macros`]: [`request!`] and [`reply!`], which declare a request and a reply of a fixed size from the list of their
 //!   fields, [`calls!`], which declares two enums for a list of requests, one that decodes them and one of their replies, and
 //!   [`wire!`], which lays out the types that only wrap a number or a set of flags.
@@ -28,6 +29,7 @@ pub use sugarplum_models::{MessageId, PortHandle, ReturnCode};
 pub mod body;
 pub mod fields;
 pub mod formats;
+pub mod layout;
 pub mod macros;
 pub mod message;
 pub mod replies;

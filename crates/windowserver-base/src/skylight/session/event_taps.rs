@@ -1,8 +1,10 @@
 //! Event taps: clients place them, but no events are sent to them yet (`SugarplumProject/sugarplum#159`).
 
 use sugarplum_models::{EventMask, ReturnCode};
+use sugarplum_skylight_protocol::fields::WideBool;
 use sugarplum_skylight_protocol::session::{
-    EnableEventTap, EventTapIsEnabled, EventTapOptions, PlaceTap, PlaceTapReply, ReleaseEventTap,
+    EnableEventTap, EventTapIsEnabled, EventTapIsEnabledReply, EventTapOptions, PlaceTap,
+    PlaceTapReply, ReleaseEventTap,
 };
 
 use crate::Backings;
@@ -77,7 +79,9 @@ impl Handler for EventTapIsEnabled {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         match cx.server.event_taps.get(self.id) {
-            Some(tap) => Ok(tap.enabled),
+            Some(tap) => Ok(EventTapIsEnabledReply {
+                enabled: WideBool(tap.enabled),
+            }),
             None => Err(Reason::NoEventTap(self.id).with(ReturnCode::CG_RANGE_CHECK)),
         }
     }
@@ -86,8 +90,7 @@ impl Handler for EventTapIsEnabled {
 #[cfg(test)]
 mod tests {
     use sugarplum_models::{ConnectionId, Pid, PortHandle, PortKind};
-    use sugarplum_skylight_protocol::fields::WideBool;
-    use sugarplum_skylight_protocol::routine::{Reply, RequestMessage};
+    use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
     use sugarplum_skylight_protocol::session::{
         EventTapId, EventTapLocation, EventTapPlacement, EventTapPriority,
     };
@@ -197,8 +200,8 @@ mod tests {
             let reply = ask(server, relay, who, &EventTapIsEnabled { id });
             let value = reply.get(36) == Some(&1);
             if retcode(&reply) == 0 {
-                let whole = Reply::<EventTapIsEnabled>::payload(&value);
-                assert_eq!(Some(&reply), whole.as_ref());
+                let enabled = WideBool(value);
+                assert_eq!(reply, EventTapIsEnabledReply { enabled }.encode());
             }
             (retcode(&reply), value)
         };

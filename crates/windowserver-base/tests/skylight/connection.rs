@@ -177,7 +177,7 @@ fn reserved_ranges_and_regions_are_bounded() {
 #[test]
 fn connection_state_is_bounded_and_keyed() {
     use sugarplum_skylight_protocol::connection::{
-        GetConnectionProperty, SetConnectionProperty, SetKeyTranslationTable,
+        GetConnectionProperty, HotKeyId, SetConnectionProperty, SetKeyTranslationTable,
         SetSymbolicHotKeyWithOption,
     };
     use sugarplum_windowserver_base::limits::{MAX_CONNECTION_PROPERTIES, MAX_KEY_TABLE_BYTES};
@@ -186,8 +186,7 @@ fn connection_state_is_bounded_and_keyed() {
     // Hot keys are kept by hot key id: the same id three times is one entry holding the last option.
     for option in 0..3 {
         let hot = SetSymbolicHotKeyWithOption {
-            kind: 2,
-            zero: 0,
+            id: HotKeyId(2),
             hot_key: SymbolicHotKey(0xa3),
             option,
         };
@@ -207,8 +206,7 @@ fn connection_state_is_bounded_and_keyed() {
     assert_eq!(
         held.hot_keys[&SymbolicHotKey(0xa3)],
         SetSymbolicHotKeyWithOption {
-            kind: 2,
-            zero: 0,
+            id: HotKeyId(2),
             hot_key: SymbolicHotKey(0xa3),
             option: 2,
         }
@@ -450,7 +448,9 @@ fn reenabling_updates_signals_the_clients_semaphore_once() {
             })
             .collect()
     };
-    let disable = RequestMessage::encode(&DisableUpdateForConnection { count: 1 });
+    let disable = RequestMessage::encode(&DisableUpdateForConnection {
+        begin_transaction: true,
+    });
     let reenable = |semaphore| {
         RequestMessage::encode(&ReenableUpdateForConnectionSync {
             coalescing_port: PortHandle::NULL,

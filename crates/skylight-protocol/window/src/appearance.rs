@@ -6,6 +6,7 @@ mod requests;
 use std::time::Duration;
 
 use sugarplum_skylight_protocol_base::body::Field;
+use sugarplum_skylight_protocol_base::layout::Number;
 
 pub use replies::*;
 pub use requests::*;
@@ -45,6 +46,7 @@ impl FadeTime {
 }
 
 impl Field for FadeTime {
+    const NUMBER: Number = f32::NUMBER;
     fn from_word(word: u32) -> Self {
         Self::from_secs_f32(f32::from_word(word))
     }

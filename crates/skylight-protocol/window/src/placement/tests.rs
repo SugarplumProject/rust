@@ -217,3 +217,34 @@ fn movement_groups_are_changed_and_answered_as_recorded() {
     assert_eq!(message.region(0), Some(&[0x4b, 0, 0, 0][..]));
     assert_eq!(message.body[8..], [4, 0, 0, 0]);
 }
+
+#[test]
+fn size_constraints_keep_every_bit() {
+    // Calculator's window: 220 by 170, 100000 by 100000 and 232 by 321.
+    let sizes = [220.0, 170.0, 100_000.0, 100_000.0, 232.0, 321.0];
+    // And two NaNs, whose payload is kept, a negative zero and the smallest numbers.
+    let odd = [
+        0x7ff0_0000_dead_beef,
+        0xfff8_0000_0000_0001,
+        1 << 63_u64,
+        1,
+        0,
+        2,
+    ]
+    .map(f64::from_bits);
+    for numbers in [sizes, odd] {
+        let [min_width, min_height, max_width, max_height, width, height] = numbers;
+        let request = PackagesSetWindowConstraints {
+            wid: WindowId(0x40),
+            min: euclid::size2(min_width, min_height),
+            max: euclid::size2(max_width, max_height),
+            size: euclid::size2(width, height),
+        };
+        let bytes = request.encode();
+        assert_eq!(bytes.len(), 84);
+        let sent = numbers.map(|number| number.to_bits().to_le_bytes());
+        assert_eq!(bytes[36..], *sent.as_flattened());
+        let back = PackagesSetWindowConstraints::decode(&Message::parse(&bytes).unwrap()).unwrap();
+        assert_eq!(back.encode(), bytes);
+    }
+}

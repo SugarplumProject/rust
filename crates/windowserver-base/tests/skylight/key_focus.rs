@@ -3,7 +3,7 @@
 use evdev::KeyCode;
 use sugarplum_models::{
     ConnectionId, EvdevCode, EventType, HostTime, KeyFocusId, KeyFocusOptions, Pid,
-    ProcessSerialNumber, ReturnCode,
+    ProcessSerialNumber, ReturnCode, WindowId,
 };
 use sugarplum_skylight_protocol::connection::event_stream::{
     EventRecord, FieldId, FieldValue, ProcessNotification, StreamRecord,
@@ -83,7 +83,7 @@ fn activate(server: &mut WindowServer<NoPixels>, app: &App) {
     let request = SetFrontProcess {
         psn: app.psn,
         options: Word(0),
-        window: Word(0),
+        window: WindowId::NONE,
     };
     let _ = status(server, app.client, app.pid, &request);
 }

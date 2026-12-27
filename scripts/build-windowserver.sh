@@ -8,7 +8,8 @@
 #   --test   does what --check does, then runs each test binary in a linux/amd64 container (emulated on an arm64 Mac; image
 #            `sugarplum/windowserver-test:debian13` from crates/windowserver/Dockerfile.test, built once and cached), prints
 #            each binary's result line and exits nonzero if any binary fails. The recordings test runs too when
-#            SUGARPLUM_HARNESS_MIG_RECORDINGS names the directory of recorded scenarios. `just test-linux` runs it.
+#            SUGARPLUM_HARNESS_MIG_RECORDINGS names the directory of recorded scenarios. SUGARPLUM_HARNESS_MIG_DEFINITIONS must
+#            name the exported message definitions, as it does in the development shell. `just test-linux` runs it.
 #   --docs   writes the Linux section of the API documentation to OUT (build-docs.sh). `just docs` runs it.
 set -Eeuo pipefail
 
@@ -31,6 +32,16 @@ recordings=${SUGARPLUM_HARNESS_MIG_RECORDINGS:-}
 if [[ -n $recordings ]]; then
     [[ -d $recordings ]] || die "SUGARPLUM_HARNESS_MIG_RECORDINGS: there is no directory $recordings"
     recordings=$(cd "$recordings" && pwd)
+fi
+definitions=
+if [[ $mode == --test ]]; then
+    # Checked before the build, which takes minutes. The path is resolved because the container has no Nix store.
+    definitions=${SUGARPLUM_HARNESS_MIG_DEFINITIONS:-}
+    [[ -n $definitions ]] ||
+        die "--test needs SUGARPLUM_HARNESS_MIG_DEFINITIONS, which the development shell sets: nix develop -c $0 --test"
+    [[ -f $definitions && -r $definitions ]] ||
+        die "SUGARPLUM_HARNESS_MIG_DEFINITIONS: there is no readable file $definitions"
+    definitions=$(realpath "$definitions")
 fi
 mkdir -p "$OUT_DIR"
 OUT_DIR=$(cd "$OUT_DIR" && pwd)
@@ -87,9 +98,9 @@ docker run --rm --network=host \
 if [[ $mode == --test ]]; then
     TEST_IMAGE="sugarplum/windowserver-test:debian13"
     docker build --network=host --platform linux/amd64 -t "$TEST_IMAGE" -f "$CRATE_DIR/Dockerfile.test" "$CRATE_DIR"
-    mounts=()
+    mounts=(-v "$definitions:/mig-definitions.json:ro" -e SUGARPLUM_HARNESS_MIG_DEFINITIONS=/mig-definitions.json)
     if [[ -n $recordings ]]; then
-        mounts=(-v "$recordings:/recordings:ro" -e SUGARPLUM_HARNESS_MIG_RECORDINGS=/recordings)
+        mounts+=(-v "$recordings:/recordings:ro" -e SUGARPLUM_HARNESS_MIG_RECORDINGS=/recordings)
     fi
     failed=()
     for test in "$OUT_DIR"/tests/*; do

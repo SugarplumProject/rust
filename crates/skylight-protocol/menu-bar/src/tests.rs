@@ -1,4 +1,5 @@
 use sugarplum_models::{DesktopRect, DisplayUuid};
+use sugarplum_skylight_protocol_base::fields::WideBool;
 use sugarplum_skylight_protocol_base::message::Message;
 use sugarplum_skylight_protocol_base::routine::ReplyMessage;
 
@@ -31,7 +32,9 @@ fn the_revealed_bar_is_four_unaligned_doubles() {
 
 #[test]
 fn the_menu_bar_exists_as_recorded() {
-    let reply = ReplyMessage::encode(&MenuBarExistsReply { exists: true });
+    let reply = ReplyMessage::encode(&MenuBarExistsReply {
+        exists: WideBool(true),
+    });
     assert_eq!(reply.len(), 40);
     assert_eq!(body(&reply), [0, 0, 0, 0, 1, 0, 0, 0]);
 }

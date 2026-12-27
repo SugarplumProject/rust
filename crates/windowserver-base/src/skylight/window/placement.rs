@@ -13,7 +13,7 @@ use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
 use crate::skylight::refusal::Reason;
 use crate::skylight::window::handler::{WindowHandler, on_window, stored};
 use crate::skylight::window::helpers::window_transform;
-use crate::{Backings, Window, WindowKey, WindowTransform};
+use crate::{Backings, SizeConstraints, Window, WindowKey, WindowTransform};
 
 /// For any window of any process. A window that does not exist has the displays and no frame, as on Big Sur.
 impl Handler for GetWindowSnappingRects2 {
@@ -180,8 +180,9 @@ impl WindowHandler for SetWindowOriginRelativeToWindow {
 }
 
 stored! {
-    PackagesSetWindowConstraints => |held, sent| held.constraints = [
-        sent.w0, sent.w1, sent.w2, sent.w3, sent.w4, sent.w5,
-        sent.w6, sent.w7, sent.w8, sent.w9, sent.w10, sent.w11,
-    ];
+    PackagesSetWindowConstraints => |held, sent| held.constraints = SizeConstraints {
+        min: sent.min,
+        max: sent.max,
+        size: sent.size,
+    };
 }

@@ -1,0 +1,55 @@
+//! Every recorded request decodes, and encodes back to the bytes it arrived as.
+
+use sugarplum_models::{MessageId, PortKind, ReturnCode};
+use sugarplum_skylight_protocol::request::{Call, decode};
+
+use crate::exceptions::What;
+use crate::export::{Export, Vector};
+use crate::report::{Report, describe};
+
+#[test]
+fn every_recorded_request_encodes_back_to_its_bytes() {
+    let export = Export::load();
+    let mut report = Report::default();
+    let mut compared = 0;
+    for (name, routine) in &export.routines {
+        if routine.vectors.is_empty() {
+            report.unless_excepted(&What::NoVector, name, "it has no vector");
+        }
+        for vector in &routine.vectors {
+            let label = format!("{name}.{}", vector.name);
+            for &port in &routine.ports {
+                compare(&mut report, &label, vector, port, routine.id);
+            }
+            compared += 1;
+        }
+    }
+    println!("{compared} requests");
+    report.finish(|what| matches!(what, What::NoVector | What::Refused));
+}
+
+fn compare(report: &mut Report, label: &str, vector: &Vector, port: PortKind, id: MessageId) {
+    let payload = match vector.forwarded_request() {
+        Ok(payload) => payload,
+        Err(error) => return report.problem(label, format!("the vector can't be read: {error}")),
+    };
+    let call = match decode(port, id, &payload) {
+        Ok(call) => call,
+        // Big Sur refused it with the same error.
+        Err(refusal) if vector.status == Some(ReturnCode(refusal.error().into())) => return,
+        Err(refusal) => return report.problem(label, format!("it is refused: {refusal}")),
+    };
+    if let Some(status) = vector.status {
+        let text = format!("Big Sur refused it with {status}, and it decodes");
+        report.unless_excepted(&What::Refused, label, text);
+    }
+    let Some(encoded) = call.encode() else {
+        let Call::Unhandled(routine) = call else {
+            unreachable!("only a request without a type is not encoded");
+        };
+        return report.problem(label, format!("no type decodes {}", routine.name));
+    };
+    if encoded != payload {
+        report.problem(label, describe(&encoded, &payload));
+    }
+}

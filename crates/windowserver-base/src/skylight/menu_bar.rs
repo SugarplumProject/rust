@@ -1,6 +1,7 @@
 //! Apple's routines about the menu bar: what an app says about its own, and what it can ask about the bar and its display.
 
 use sugarplum_models::{DisplayUuid, ReturnCode};
+use sugarplum_skylight_protocol::fields::WideBool;
 use sugarplum_skylight_protocol::menu_bar::{
     CopyActiveMenuBarDisplayIdentifier, GetMenuBarAutohideEnabled,
     GetMenuBarUsesRTLLayoutOnDisplayLegacy, GetRevealedMenuBarBounds,
@@ -91,7 +92,9 @@ impl Handler for MenuBarExists {
     const OUTCOME: Outcome = Outcome::Provisional;
 
     fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
-        Ok(MenuBarExistsReply { exists: true })
+        Ok(MenuBarExistsReply {
+            exists: WideBool(true),
+        })
     }
 }
 
