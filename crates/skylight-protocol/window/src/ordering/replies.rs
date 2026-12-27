@@ -1,11 +1,11 @@
 //! The replies to the requests about the order of the windows.
 
+mod generated;
 mod impls;
 
-use sugarplum_models::{WindowId, WindowLevel};
-use sugarplum_skylight_protocol_base::reply;
+use sugarplum_models::WindowId;
 
-use super::GetWindowLevel;
+pub use generated::*;
 
 /// The reply to [`GetWindowOrderingGroup`](super::GetWindowOrderingGroup): the windows of the group.
 ///
@@ -16,15 +16,4 @@ use super::GetWindowLevel;
 pub struct OrderingGroupReply {
     /// The whole group of the window, itself included, from the top one to the bottom one. Nothing for a window in no group.
     pub windows: Vec<WindowId>,
-}
-
-reply! {
-    /// The reply to [`GetWindowLevel`](super::GetWindowLevel): the window's level.
-    ///
-    /// - **Layout:** 40 bytes: a status of 0 and the level as an `i32`.
-    GetWindowLevelReply for GetWindowLevel, 40 bytes
-    status body {
-        /// The level.
-        level: WindowLevel,
-    }
 }

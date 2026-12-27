@@ -2,7 +2,7 @@
 # the wire and what it means is in the definitions, and never here. A setting that nothing needs is an error.
 
 # The routines of each group and subject, in the order of the file: `spaces` is spaces/src/requests/generated.rs and
-# replies/generated.rs.
+# replies/generated.rs, and `window/shape` is window/src/shape/requests/generated.rs.
 [subjects]
 spaces = [
     "SpaceCopyName",
@@ -25,54 +25,182 @@ spaces = [
     "CopySpacesForWindows",
     "GetSpaceManagementMode",
 ]
+"window/appearance" = [
+    "SetWindowResolution",
+    "GetWindowResolution",
+    "SetWindowHasAlpha",
+    "GetWindowHasAlpha",
+    "GetWindowDepth",
+    "SetWindowListAlpha",
+    "SetWindowColorProfile",
+    "GetWindowColorProfile",
+    "SetWindowShadowParametersWithStretch",
+    "WindowSetActiveShadowLegacy",
+    "SetWindowHasKeyAppearance",
+    "SetWindowHasMainAppearance",
+    "WindowSetShadowProperties",
+]
+"window/events" = [
+    "SetMouseFocusWindow",
+    "FindWindow",
+    "WindowRoutingRecordsForScreenLocation",
+    "SetWindowEventMask",
+    "PackagesEnableWindowOcclusionNotifications",
+    "WindowSetTrustedForObscuring",
+]
+"window/lifetime" = [
+    "TerminateWindow",
+    "SetWindowIsOneShot",
+    "CreateWindow",
+]
+"window/lists" = [
+    "GetOnScreenWindowCount",
+    "GetWindowListWithTags",
+]
+"window/ordering" = [
+    "DoDeferredOrdering",
+    "OrderWindow",
+    "BlockWindowOrdering",
+    "SetWindowLevel",
+    "GetWindowLevel",
+    "WindowIsOrderedIn",
+    "GetWindowOrderingGroup",
+    "AddWindowToWindowOrderingGroup",
+    "RemoveWindowFromWindowOrderingGroup",
+    "OrderFrontConditionally",
+    "ReorderWindows",
+]
+"window/ownership" = [
+    "GetWindowRightHolder",
+    "GetWindowOwner",
+]
+"window/placement" = [
+    "GetWindowTransform",
+    "SetWindowTransform",
+    "GetWindowSnappingRects2",
+    "GetWindowMovementGroup",
+    "AddWindowToWindowMovementGroup",
+    "RemoveWindowFromWindowMovementGroup",
+    "ClearWindowMovementGroup",
+    "CopyManagedDisplayForWindow",
+    "MoveWindowOnMatchingDisplayChangedSeed",
+    "SetWindowOriginRelativeToWindow",
+    "PackagesSetWindowConstraints",
+]
+"window/properties" = [
+    "SetWindowListTags",
+    "GetWindowTags",
+    "SetWindowProperty",
+    "DeleteWindowProperty",
+]
+"window/shape" = [
+    "GetWindowShapeBounds",
+    "SetWindowOpaqueShape",
+    "SetWindowEventShape",
+    "ShapeWindow",
+    "SetWindowCornerMask",
+    "SetWindowRegionInline",
+    "DeleteWindowRegion",
+]
 
 # The page of the book that has the entries of a subject, below reference/, and of the routines that are on another one.
 [book]
 spaces = "displays-and-spaces/spaces"
+"window/appearance" = "windows/attributes"
+"window/events" = "events/hit-testing"
+"window/lifetime" = "windows/attributes"
+"window/lists" = "windows/ordering"
+"window/ordering" = "windows/ordering"
+"window/ownership" = "windows/attributes"
+"window/placement" = "windows/geometry"
+"window/properties" = "windows/attributes"
+"window/shape" = "windows/geometry"
+AddWindowToWindowMovementGroup = "windows/ordering"
+ClearWindowMovementGroup = "windows/ordering"
+CopyManagedDisplayForWindow = "displays-and-spaces/displays"
 CopyWindowsWithOptionsAndTags = "windows/ordering"
+GetWindowMovementGroup = "windows/ordering"
+PackagesEnableWindowOcclusionNotifications = "windows/attributes"
+PackagesSetWindowConstraints = "windows/attributes"
+RemoveWindowFromWindowMovementGroup = "windows/ordering"
+SetWindowEventMask = "events/choosing"
+SetWindowHasKeyAppearance = "windows/appearance"
+SetWindowHasMainAppearance = "windows/appearance"
+SetWindowShadowParametersWithStretch = "windows/appearance"
+WindowSetActiveShadowLegacy = "windows/appearance"
+WindowSetShadowProperties = "windows/appearance"
+WindowSetTrustedForObscuring = "windows/attributes"
 
 # --- Types ---
 
 # Where each type, codec and constant is that a declaration names. The path of the crate itself becomes `crate`.
 [use]
+euclid = ["Size2D", "Transform2D", "Vector2D"]
 sugarplum_models = [
+    "ColorSpaceId",
     "ConnectionId",
+    "Desktop",
+    "DesktopPoint",
+    "DisplayChangedSeed",
     "DisplayUuid",
+    "EventMask",
+    "GroupOrdering",
+    "HostTime",
+    "OrderMode",
+    "PixelScale",
+    "ProcessSerialNumber",
     "SpaceId",
     "SpaceMask",
     "SpaceType",
+    "TransformPlacement",
     "WindowId",
+    "WindowLevel",
+    "WindowLocal",
     "WindowRole",
     "WindowTags",
 ]
-"sugarplum_skylight_protocol_base::body" = ["LossyText", "MAX_NAME", "OutOfLine", "OutOfLineList"]
-"sugarplum_skylight_protocol_base::fields" = ["DisplayIdentifier"]
+"sugarplum_skylight_protocol_base::body" = ["InlineRegion", "List", "LossyText", "MAX_NAME", "Name", "OutOfLine", "OutOfLineList"]
+"sugarplum_skylight_protocol_base::fields" = ["DisplayIdentifier", "WideBool"]
 "sugarplum_skylight_protocol_base::formats::plist" = ["Plist"]
 "sugarplum_skylight_protocol_base::formats::region" = ["Region"]
-"sugarplum_skylight_protocol_base::replies" = ["ArrayReply"]
+"sugarplum_skylight_protocol_base::replies" = ["ArrayReply", "WordsReply"]
 sugarplum_skylight_protocol_spaces = ["SpaceCreateOptions", "WindowListOptions"]
+sugarplum_skylight_protocol_window = ["FadeTime", "MAX_LIST_WINDOWS", "PropertyValue", "WindowRight"]
+"sugarplum_skylight_protocol_window::shape::requests::helpers" = ["MAX_INLINE_REGION"]
 
 # The usual Rust type for a type of the definitions, if it is not one of the same name in `use`.
 [types]
 PropertyList = "Plist"
+Region = "Region<WindowLocal>"
+Transform = "Transform2D<f32, WindowLocal, WindowLocal>"
+u8 = "bool" # The stub reads its low byte. A yes or no of which it reads the whole word is a `WideBool`, below.
 
 # The usual codec for a field that has a count or a length.
 [codecs]
 memory = "OutOfLine"
 memory_list = "OutOfLineList"
+text = "Name"
 
 # The types that are not `Copy` or not `Eq`. A request derives what all of its fields have.
 [not]
-Copy = ["DisplayIdentifier", "Plist", "Vec"]
+Copy = ["DisplayIdentifier", "Plist", "PropertyValue", "Region", "String", "Vec"]
+Eq = ["FadeTime", "PixelScale", "PropertyValue", "f32", "f64"]
 
 # --- Names ---
 
 # The usual name in Rust for a field of the definitions, where they differ. The tests in meta/tests/definitions/ get these too,
 # also for the messages that are written by hand.
 [names]
+against = "relative"
 connection = "cid"
+time = "event_time"
 type = "kind"
 window = "wid"
+
+# Fields that are one in Rust, wherever they follow each other. `each` is their type in the definitions, and `doc` takes the
+# place of their texts, which it needs if those differ.
+[joined]
+point = { fields = ["x", "y"], each = "i32", type = "DesktopPoint", doc = "The point on the desktop." }
 
 # --- Routines ---
 
@@ -86,6 +214,16 @@ window = "wid"
 # - `doc`, also for a field: a sentence about our code to add to the comment, such as a link. Facts about macOS go in the
 #   definitions. That of a join only sums up what the definition says.
 
+[routines.AddWindowToWindowMovementGroup.request]
+parent = { name = "wid" }
+window = { name = "member" }
+
+[routines.AddWindowToWindowOrderingGroup.request]
+place = { name = "ordering", type = "GroupOrdering" }
+
+[routines.BlockWindowOrdering]
+reply = "WordsReply<Self, 1>"
+
 [routines.CopyManagedDisplaySpaces]
 doc = "[`managed_displays`](crate::managed_displays) makes the property list."
 
@@ -93,12 +231,112 @@ doc = "[`managed_displays`](crate::managed_displays) makes the property list."
 all_clear = { name = "clear", doc = "See also [`WindowListOptions::ANY_CLEAR`]." }
 any_set = { name = "set", doc = "See also [`WindowListOptions::ALL_SET`]." }
 
+[routines.CreateWindow]
+by_hand = true
+
+[routines.CreateWindow.reply_fields]
+owner = { name = "connection" }
+state = { doc = "The relay makes the memory entry, and this is the relay's handle." }
+unknown_56 = { name = "unknown" }
+unknown_60 = { name = "one" }
+
+[routines.DoDeferredOrdering.request]
+activate = { type = "WideBool" }
+force = { type = "WideBool" }
+
+[routines.FindWindow]
+reply = "FindWindowReply"
+
+[routines.FindWindow.request]
+relation = { type = "OrderMode", doc = "-1 is [`OrderPlace::Below`](sugarplum_models::OrderPlace::Below)." }
+unknown_48 = { name = "flag_a" }
+unknown_52 = { name = "flag_b" }
+
+[routines.GetOnScreenWindowCount]
+reply = "WordsReply<Self, 1>"
+
+[routines.GetWindowDepth]
+reply = "WordsReply<Self, 1>"
+
+[routines.GetWindowListWithTags]
+reply = "GetWindowListWithTagsReply"
+
+[routines.GetWindowMovementGroup]
+reply = "MovementGroupReply"
+
+[routines.GetWindowOrderingGroup]
+reply = "OrderingGroupReply"
+
+[routines.GetWindowOwner.reply_fields]
+sharing = { type = "u32" }
+
+[routines.GetWindowResolution]
+reply = "ResolutionReply"
+
+[routines.GetWindowShapeBounds]
+reply = "ShapeBoundsReply"
+
+[routines.GetWindowSnappingRects2]
+reply = "GetWindowSnappingRects2Reply"
+doc = "[`MAX_SNAPPING_RECTS`](crate::MAX_SNAPPING_RECTS) is the server's limit for both."
+
+[routines.GetWindowSnappingRects2.request]
+max_displays = { name = "max_screens" }
+max_rectangles = { name = "max_rects" }
+
+[routines.GetWindowTransform]
+reply = "WindowTransformReply"
+
+[routines.GetWindowTransform.request]
+placement = { doc = "The main one is [`TransformPlacement::MAIN`]." }
+
 [routines.ManagedDisplaySetRoleWindow.request]
 display = { type = "DisplayIdentifier", codec = "LossyText<MAX_NAME>" }
 role = { type = "WindowRole" }
 
+[routines.PackagesSetWindowConstraints.joined]
+max = { fields = ["max_width", "max_height"], each = "f64", type = "Size2D<f64, Desktop>", doc = "The largest width and height. Each is 100000 or the largest double for no limit." }
+min = { fields = ["min_width", "min_height"], each = "f64", type = "Size2D<f64, Desktop>", doc = "The smallest width and height." }
+size = { fields = ["width", "height"], each = "f64", type = "Size2D<f64, Desktop>", doc = "The width and height now." }
+
+[routines.RemoveWindowFromWindowMovementGroup.request]
+parent = { name = "wid" }
+window = { name = "member" }
+
 [routines.SetPreferencesForWorkspaces.request]
 preferences = { doc = "[`Self::switches_on_activation`] reads it." }
+
+[routines.SetWindowCornerMask]
+by_hand = true
+
+[routines.SetWindowListAlpha.request]
+duration = { type = "FadeTime" }
+opacity = { name = "alpha" }
+
+[routines.SetWindowListTags.request]
+windows = { codec = "List<MAX_LIST_WINDOWS>" }
+
+[routines.SetWindowOriginRelativeToWindow.joined]
+offset = { fields = ["x", "y"], each = "f32", type = "Vector2D<f32, Desktop>" }
+
+[routines.SetWindowOriginRelativeToWindow.request]
+attach = { type = "WideBool" }
+
+[routines.SetWindowProperty.request]
+value = { type = "PropertyValue" }
+
+[routines.SetWindowRegionInline.request]
+region = { codec = "InlineRegion<MAX_INLINE_REGION>" }
+
+[routines.SetWindowResolution.request]
+resolution = { type = "PixelScale" }
+
+[routines.SetWindowShadowParametersWithStretch.request]
+unknown_36 = { names = ["w0", "w1", "w2", "w3", "w4", "w5"] }
+unknown_60 = { name = "w6" }
+
+[routines.ShapeWindow]
+by_hand = true
 
 [routines.SpaceCopyName]
 reply = "SpaceCopyNameReply"
@@ -106,3 +344,9 @@ reply = "SpaceCopyNameReply"
 [routines.SpaceCreate.request]
 attributes = { doc = "[`Self::new_space`] reads it." }
 options = { type = "SpaceCreateOptions" }
+
+[routines.WindowRoutingRecordsForScreenLocation]
+doc = "[`routing_records`](crate::routing_records) makes the property list."
+
+[routines.WindowSetShadowProperties.request]
+properties = { name = "plist" }
