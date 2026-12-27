@@ -20,5 +20,8 @@
 
 mod exceptions;
 mod export;
+mod layouts;
+mod names;
+mod pieces;
 mod report;
 mod requests;
