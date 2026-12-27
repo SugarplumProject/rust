@@ -19,11 +19,14 @@ nix develop                        # or direnv: Rust and the other tools
 just build-windowserver            # the compositor for Linux x86_64, in Docker
 just build-mach-o OUT              # the relay and the readback library, on macOS with the Command Line Tools
 just check                         # formatting, Clippy, tests, rustdoc and the other checks, on macOS
-just test-linux                    # the compositor's Clippy and tests, in Docker
+just test-linux                    # the compositor's Clippy, rustdoc and tests, in Docker
+just install-git-hooks             # once per clone: the fast checks before a commit, Clippy before a push
 just docs                          # the API documentation, into dist/docs, on macOS with Docker
 ```
 
-On Linux, `nix build` makes the compositor without Docker. To run it all with Apple's programs, use the [Sugarplum repository](https://github.com/SugarplumProject/sugarplum), which pins this one and has the test harness. Paths such as `harness/…`, `skylight-protocol/…`, `macos-internals/…` and `docs/ENVIRONMENT_VARIABLES.md` in the comments are in that repository.
+[CI](.github/workflows/check.yml) runs `just check` on macOS and the compositor's checks on Linux, for every pull request and push to `main`.
+
+On Linux, `nix build` makes the compositor without Docker, and `scripts/check-linux.sh clippy` and `test` check it. To run it all with Apple's programs, use the [Sugarplum repository](https://github.com/SugarplumProject/sugarplum), which pins this one and has the test harness. Paths such as `harness/…`, `skylight-protocol/…`, `macos-internals/…` and `docs/ENVIRONMENT_VARIABLES.md` in the comments are in that repository.
 
 ## Changing a message
 

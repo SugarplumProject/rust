@@ -70,12 +70,11 @@ docker run --rm --network=host \
         export PKG_CONFIG_LIBDIR=/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig
         if [[ $1 == --docs ]]; then exec scripts/build-docs.sh linux /out; fi
         if [[ $1 == --check || $1 == --test ]]; then
-            packages=(-p sugarplum-windowserver -p sugarplum-windowserver-base -p sugarplum-keyboard -p "sugarplum-skylight-protocol*" -p sugarplum-logging)
-            cargo clippy --locked "${packages[@]}" --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
+            scripts/check-linux.sh clippy
             scripts/build-docs.sh linux
             rm -rf /out/tests
             mkdir /out/tests
-            cargo test --locked --no-run "${packages[@]}" --target x86_64-unknown-linux-gnu 2>&1 |
+            scripts/check-linux.sh test --no-run 2>&1 |
                 tee /dev/stderr |
                 sed -n "s/.*Executable .*(\(.*\))$/\1/p" |
                 while read -r test; do

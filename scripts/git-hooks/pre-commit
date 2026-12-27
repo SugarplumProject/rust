@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Refuses a commit that would leave the docs of the sugarplum-skylight-protocol crates' requests and replies out of shape
-# (scripts/check-mig-docs.py). In a checkout that is a submodule of the metarepo, the metarepo's hook runs first: it refuses
-# a commit while another AI agent holds that working tree. Enable the hooks in this folder with `just install-git-hooks`.
+# Refuses a commit if `just check-commit` fails, or if it would leave the docs of the sugarplum-skylight-protocol crates'
+# requests and replies out of shape (scripts/check-mig-docs.py). In a checkout that is a submodule of the metarepo, the
+# metarepo's hook runs first: it refuses a commit while another AI agent holds that working tree. Enable the hooks in this
+# folder with `just install-git-hooks`.
 root=$(git rev-parse --show-toplevel)
 
 outer=$(git rev-parse --show-superproject-working-tree)/scripts/git-hooks/pre-commit
-if [[ -f $outer ]]; then bash "$outer" || exit 1; fi
+if [[ -f $outer ]]; then bash "$outer" lock-only || exit 1; fi
 
 docs=$root/scripts/check-mig-docs.py
 if ! git -C "$root" diff --cached --quiet -- ":(glob)crates/skylight-protocol/*/src/**" "$docs"; then
@@ -17,4 +18,19 @@ commit was refused. Fix them and stage the files again.
 MESSAGE
         exit 1
     fi
+fi
+
+# Only the check above reads what is staged. These read the files on disk, so a commit of only some of the changes can slip
+# through. CI catches that.
+grep -qs '^check-commit:' "$root/Justfile" || exit 0
+# Git sets variables for a hook that would lead Git and Nix in the checks to the wrong repository or index.
+# shellcheck disable=SC2046 # a list of names
+if ! out=$(unset $(git rev-parse --local-env-vars); cd "$root" && nix develop "$root" -c just check-commit 2>&1); then
+    cat >&2 <<MESSAGE
+$out
+pre-commit: \`just check-commit\` failed in $root, so the commit was refused.
+Fix what it reports. It reads every file on disk, so the cause can be one that is not in this commit, even an untracked one.
+The user, to commit anyway: git commit --no-verify.
+MESSAGE
+    exit 1
 fi

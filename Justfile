@@ -22,12 +22,24 @@ check-quick: check-links
     python3 scripts/check-mig-docs.py
     @version=$(rustc -V | cut -d' ' -f2); grep -q -- "--default-toolchain $version " crates/windowserver/Dockerfile.build || { echo "crates/windowserver/Dockerfile.build does not install rustc $version, the version of this shell" >&2; exit 1; }
 
+# What the commit hook runs
+check-commit: check-quick
+
 # Clippy, the tests and rustdoc of the crates that build on macOS
-check-cargo:
+check-cargo: clippy test check-docs
+
+# Clippy for the crates that build on macOS; the push hook runs it
+clippy:
     cargo clippy {{ mac }} --all-targets -- -D warnings
+
+# The tests of the crates that build on macOS. Nothing else should run beside the relay's, which counts port names
+test:
     cargo test {{ mac }}
     # Natively, to count the relay's port names: under Rosetta some appear that are not its own (SugarplumProject/sugarplum#126).
     cargo test -p sugarplum-mach-relay --test relay
+
+# Rustdoc of the crates that build on macOS, without keeping it
+check-docs:
     RUSTDOCFLAGS="-D warnings" cargo doc --locked {{ mac }} --no-deps --document-private-items
 
 # Check the links between the files and to their headings; `just check-links --web` also checks web links
@@ -65,6 +77,6 @@ test-linux:
 build-mach-o out="dist/mach-o":
     bash scripts/build-mach-o.sh "$1"
 
-# Use the Git hooks in scripts/git-hooks (once per clone): no commit with the docs of the MIG messages out of shape
+# Use the Git hooks in scripts/git-hooks (once per clone): `check-commit` before a commit, Clippy before a push from macOS
 install-git-hooks:
     git config core.hooksPath scripts/git-hooks
