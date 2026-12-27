@@ -119,6 +119,7 @@ const fn event_type(action: InputAction, pressed: Option<MouseButton>) -> Option
         InputAction::Exited => EventType::MOUSE_EXITED,
         InputAction::Motion => EventType::motion(pressed),
         InputAction::Button { button, down } => EventType::button(button, down),
+        InputAction::Scroll(_) => EventType::SCROLL_WHEEL,
         InputAction::Key { .. } => return None,
     })
 }
@@ -230,6 +231,22 @@ impl<B: Backings> WindowServer<B> {
         for (client, tag) in sent {
             self.send_background(client, action, tag, fx);
         }
+    }
+
+    /// The apps that get a scroll at the pointer besides `owner`, whose window it is for. As with a press, they are those whose
+    /// region is under the pointer and that want it.
+    pub(crate) fn background_scroll_clients(
+        &self,
+        owner: Option<ConnectionId>,
+    ) -> Vec<ConnectionId> {
+        self.background
+            .shapes
+            .iter()
+            .filter(|&(&client, shape)| {
+                shape.inside && owner != Some(client) && shape.wants(EventType::SCROLL_WHEEL)
+            })
+            .map(|(&client, _)| client)
+            .collect()
     }
 
     fn owner_of(&self, target: Option<Target>) -> Option<ConnectionId> {

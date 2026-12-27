@@ -11,8 +11,8 @@ use sugarplum_windowserver_base::{Window, WindowKey};
 use crate::support::{
     Client, Event, InputAction, InputEvent, Outcome, Server, TRACKING_MASK, add_window,
     add_window_quietly, at, commit, connect, create, events_to, flush, highlight_x, inputs, left,
-    menu_bars, move_pointer, move_to, rect, register_item, release, request_front, resize, server,
-    set_background_mask, set_menu_bar, status_item,
+    menu_bars, move_pointer, move_to, rect, register_item, release, request_front, resize, scroll,
+    server, set_background_mask, set_menu_bar, status_item,
 };
 
 fn x_of(server: &Server, item: WindowKey) -> i32 {
@@ -276,6 +276,25 @@ fn bar_presses_drags_and_releases_go_to_the_owner_for_the_bar() {
         event.action,
         InputAction::Button { down: false, .. }
     ));
+}
+
+#[test]
+fn a_scroll_on_the_bar_goes_to_the_owner_and_one_over_nothing_to_nobody() {
+    let mut server = server();
+    let (a, _) = bar_owner(&mut server, 10);
+    let _ = move_pointer(&mut server, 500, 10, at(1));
+    let scrolled = server.input(scroll(1), at(2));
+    let [(to, event)] = inputs(&scrolled)[..] else {
+        panic!("one event, got {:?}", scrolled.events);
+    };
+    assert_eq!(
+        (to, event.wid, event.owner),
+        (a.id, WindowId::MENU_BAR, a.id)
+    );
+    assert_eq!(event.window_position, WindowPoint::new(500, 10));
+    assert_eq!(event.action, InputAction::Scroll(1));
+    let _ = move_pointer(&mut server, 900, 700, at(3));
+    assert!(server.input(scroll(1), at(4)).events.is_empty());
 }
 
 #[test]

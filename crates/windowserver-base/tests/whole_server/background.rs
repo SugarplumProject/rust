@@ -8,7 +8,7 @@ use sugarplum_windowserver_base::Input;
 
 use crate::support::{
     InputAction, Outcome, Shape, TRACKING_MASK, add_window, at, connect, events_to, inputs, left,
-    move_pointer, rect, server, set_background, set_background_mask,
+    move_pointer, rect, scroll, server, set_background, set_background_mask,
 };
 
 /// The mask of an app that asks only for the pointer entering and leaving its shape.
@@ -336,6 +336,60 @@ fn a_mask_without_a_shape_sends_presses_over_a_desktop_window_with_that_window()
     assert_eq!((event.wid, event.owner), (desktop.1, finder.id));
     assert_eq!(event.window_position, WindowPoint::new(600, 500));
     assert_eq!(events_to(&press, finder.id).len(), 1);
+}
+
+#[test]
+fn an_app_tracking_a_menu_gets_the_scrolls_over_other_apps_windows_with_that_window() {
+    let mut server = server();
+    let tracker = connect(&mut server, 10);
+    let other = connect(&mut server, 20);
+    let normal = WindowLevel::Normal;
+    let window = add_window(
+        &mut server,
+        other,
+        "Other",
+        normal,
+        rect(200, 100, 300, 300),
+    );
+    let menu = add_window(
+        &mut server,
+        tracker,
+        "Menu",
+        WindowLevel::PopUpMenu,
+        rect(600, 300, 100, 100),
+    );
+    let _ = set_background_mask(&mut server, tracker, TRACKING_MASK);
+    let _ = move_pointer(&mut server, 250, 150, at(1));
+    let scrolled = server.input(scroll(2), at(2));
+    // Both the window's owner and the tracking app get it, for that window and not for the menu.
+    for to in [tracker.id, other.id] {
+        let [event] = events_to(&scrolled, to)[..] else {
+            panic!("one event for each app, got {:?}", scrolled.events);
+        };
+        assert_eq!(event.action, InputAction::Scroll(2));
+        assert_eq!((event.wid, event.owner), (window.1, other.id));
+        assert_eq!(event.window_position, WindowPoint::new(50, 50));
+    }
+    // Over its own menu the app gets it once, and over nothing for no window.
+    let _ = move_pointer(&mut server, 650, 350, at(3));
+    let own = server.input(scroll(2), at(4));
+    assert_eq!(
+        actions(&own, tracker.id),
+        [(InputAction::Scroll(2), menu.1)]
+    );
+    let _ = move_pointer(&mut server, 900, 700, at(5));
+    let nowhere = server.input(scroll(2), at(6));
+    assert_eq!(
+        actions(&nowhere, tracker.id),
+        [(InputAction::Scroll(2), WindowId::NONE)]
+    );
+    // A mask without the type, and a shape that the pointer is not over, get none.
+    let wheel = EventMask::SCROLL_WHEEL;
+    let _ = set_background_mask(&mut server, tracker, TRACKING_MASK.difference(wheel));
+    assert!(server.input(scroll(2), at(7)).events.is_empty());
+    let away = Shape::Rect(rect(0, 100, 50, 50));
+    let _ = set_background(&mut server, tracker, wheel, Some(away));
+    assert!(server.input(scroll(2), at(8)).events.is_empty());
 }
 
 #[test]

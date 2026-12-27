@@ -29,7 +29,9 @@ use sugarplum_skylight_protocol::connection::event_stream::{
 };
 
 use crate::limits::{MAX_QUEUED_EVENT_BYTES, MAX_QUEUED_EVENTS};
-use crate::{Backings, Delivery, InputAction, InputEvent, Outgoing, WindowKey, WindowServer};
+use crate::{
+    Backings, Delivery, InputAction, InputEvent, Outgoing, Scroll, WindowKey, WindowServer,
+};
 
 /// Field 53, 3 in all 289 events of `goal27-mig-paired-3`.
 const CONSTANT_3: u32 = 3;
@@ -216,7 +218,67 @@ impl Recipient {
         event
     }
 
-    /// The event for a pointer action, and what lets a newer move replace it.
+    /// The start of an event of the pointer, for the window it names.
+    fn pointer(&self, kind: EventType, input: &InputEvent, window_height: u32) -> EventRecord {
+        let window_location = if input.wid == WindowId::NONE {
+            WindowPoint::zero()
+        } else {
+            input.window_position
+        };
+        self.base(
+            kind,
+            input.position,
+            window_location,
+            input.modifiers.event_flags(),
+            input.wid,
+            input.owner,
+            window_height,
+        )
+    }
+
+    /// A scroll event, in the layout of the recorded ones of a mouse wheel (`scroll-wheel-1`).
+    ///
+    /// Those also have field 109 before the others here ([`FieldId::HID_EVENT`]), the device's event as IOKit serializes it.
+    /// It is left out: there is no such event here, and nothing is known to read it.
+    fn scroll(&self, input: &InputEvent, scroll: &Scroll, window_height: u32) -> EventRecord {
+        let mut event = self.pointer(EventType::SCROLL_WHEEL, input, window_height);
+        let Scroll {
+            lines,
+            fixed_lines: fixed,
+            points,
+            continuous,
+            inverted,
+            phase,
+        } = *scroll;
+        for (id, value) in [
+            (FieldId::SCROLL_LINES_VERTICAL, lines.y.cast_unsigned()),
+            (FieldId::SCROLL_LINES_HORIZONTAL, lines.x.cast_unsigned()),
+            (FieldId::SCROLL_LINES_THIRD, 0),
+            (FieldId::SCROLL_CONTINUOUS, continuous.into()),
+            (FieldId::SCROLL_INVERTED, inverted.into()),
+            (
+                FieldId::SCROLL_FIXED_LINES_VERTICAL,
+                fixed.y.0.cast_unsigned(),
+            ),
+            (
+                FieldId::SCROLL_FIXED_LINES_HORIZONTAL,
+                fixed.x.0.cast_unsigned(),
+            ),
+            (FieldId::SCROLL_FIXED_LINES_THIRD, 0),
+            (FieldId::SCROLL_POINTS_VERTICAL, points.y.cast_unsigned()),
+            (FieldId::SCROLL_POINTS_HORIZONTAL, points.x.cast_unsigned()),
+            (FieldId::SCROLL_POINTS_THIRD, 0),
+            // Nothing makes scrolling go on after a gesture.
+            (FieldId::SCROLL_MOMENTUM_PHASE, 0),
+            (FieldId::SCROLL_PHASE, phase as u32),
+            (FieldId::SCROLL_COUNT, 0),
+        ] {
+            event.int(id, value);
+        }
+        event
+    }
+
+    /// The event for a move, a button or a crossing, and what lets a newer move replace it.
     fn mouse(&self, input: &InputEvent, window_height: u32) -> (EventRecord, Option<Motion>) {
         let snapshot = input.snapshot;
         // A move with a button held is a drag of the lowest held button.
@@ -229,7 +291,7 @@ impl Recipient {
             ),
             InputAction::Entered => (EventType::MOUSE_ENTERED, false, 0, 0),
             InputAction::Exited => (EventType::MOUSE_EXITED, false, 0, 0),
-            InputAction::Motion | InputAction::Key { .. } => {
+            InputAction::Motion | InputAction::Scroll(_) | InputAction::Key { .. } => {
                 let held = snapshot.first_pressed();
                 let (down, click, button_number) = held.map_or((false, 0, 0), |button| {
                     (true, snapshot.click_count, u32::from(button))
@@ -237,20 +299,7 @@ impl Recipient {
                 (EventType::motion(held), down, click, button_number)
             }
         };
-        let window_location = if input.wid == WindowId::NONE {
-            WindowPoint::zero()
-        } else {
-            input.window_position
-        };
-        let mut event = self.base(
-            kind,
-            input.position,
-            window_location,
-            input.modifiers.event_flags(),
-            input.wid,
-            input.owner,
-            window_height,
-        );
+        let mut event = self.pointer(kind, input, window_height);
         let tracking = matches!(input.action, InputAction::Entered | InputAction::Exited);
         if tracking {
             event
@@ -524,7 +573,15 @@ impl<B: Backings> WindowServer<B> {
                 };
                 (recipient.key(kind, key.code, &characters, event), None)
             }
-            _ => recipient.mouse(event, self.event_window_height(event)),
+            // Not replaced by a newer one, as each is a distance of its own.
+            InputAction::Scroll(scroll) => (
+                recipient.scroll(event, &scroll, self.event_window_height(event)),
+                None,
+            ),
+            InputAction::Button { .. }
+            | InputAction::Motion
+            | InputAction::Entered
+            | InputAction::Exited => recipient.mouse(event, self.event_window_height(event)),
         };
         self.queue_record(to, pid, &StreamRecord::Event(record), motion, out);
     }

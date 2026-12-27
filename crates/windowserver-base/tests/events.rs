@@ -34,7 +34,8 @@ use sugarplum_skylight_protocol::window::{
     CreateWindow, MoveWindowOnMatchingDisplayChangedSeed, OrderWindow, ShapeWindow,
 };
 use sugarplum_windowserver_base::{
-    Backings, Config, FRONT_REPORT_TIMEOUT, Input, Outgoing, WindowKey, WindowServer,
+    Backings, Config, FRONT_REPORT_TIMEOUT, FixedLines, Input, Outgoing, Scroll, ScrollPhase,
+    WindowKey, WindowServer,
 };
 
 /// The event port handle of every test client, and its connections' pids.
@@ -45,6 +46,11 @@ const MS: Duration = Duration::from_millis(1);
 /// The recorded event streams of `goal27-mig-paired-3`.
 const RECORDED_STREAMS: &str =
     include_str!("../../skylight-protocol/connection/src/recorded/event-streams-paired-3.txt");
+
+/// Some of the recorded event streams of `scroll-wheel-1`, with scrolls of a mouse wheel over TextEdit's window.
+const RECORDED_SCROLLS: &str = include_str!(
+    "../../skylight-protocol/connection/src/recorded/event-streams-scroll-wheel-1.txt"
+);
 
 /// `goal27-mig-paired-3`: Calculator's first mouse-down, at (956, 68) over its window, which was at (840, 60), 232 by 321.
 const RECORDED_MOUSE_DOWN: &str = "00000000980100000000000335400100030000003640010000000000374001000100000038c00200446f00004288000039c0020042e80000410000003a000100cf2bcab70e0000003b400100000000003340010040000000344001003333000029400100f80200002b400100f50100002c40010014000000654001003c0000002a00010000000000000000002d40010000000000664001003f00000067400100000000006840010000000000570001000000000000000000ac400800f5010000f501000014000000f501000014000000f8020000a68601000507000028400100d4030000274002003330030000000000554001003333000069400100000000006a400100410100006b4001002003000007400100000000000040010000000000014001000100000002400100ff000000034001000000000004400100000000000540010000000000064001000000000059400100000000005a400100000000005b400100400000005c400100400000006c400100010000003c400100000000003d00010000000000000000003e00010000000000000000003f40010000000000";
@@ -650,6 +656,141 @@ fn characters(event: &EventRecord) -> ([u32; 5], Vec<u32>) {
         panic!("{event:?}")
     };
     (fields.map(|id| event.get_int(id).unwrap()), text.clone())
+}
+
+/// A scroll of a wheel by whole lines, 16.16 lines and points on each axis, with natural scrolling.
+fn wheel(vertical: [i32; 3], horizontal: [i32; 3]) -> Scroll {
+    let [lines, fixed, points] = [0, 1, 2].map(|at| (horizontal[at], vertical[at]));
+    Scroll {
+        lines: lines.into(),
+        fixed_lines: euclid::vec2(FixedLines(fixed.0), FixedLines(fixed.1)),
+        points: points.into(),
+        continuous: false,
+        inverted: true,
+        phase: ScrollPhase::None,
+    }
+}
+
+#[test]
+fn a_scroll_has_the_fields_and_layout_of_the_recorded_ones() {
+    /// What the server does not have of an event of a real device: the device's own event and its id, and two fields that are
+    /// not understood.
+    const DEVICE_ONLY: [FieldId; 4] = [
+        FieldId::HID_EVENT,
+        FieldId::ZERO_87,
+        FieldId::FIELD_45,
+        FieldId::FIELD_101,
+    ];
+    let mut rig = Rig::new();
+    let mut app = rig.app(1137, 0x3f03f);
+    // TextEdit's window and the pointer, as they were in the recording.
+    rig.window(&mut app, DesktopPoint::new(118, 69), (586, 491));
+    let _ = rig.input(Input::Motion(DesktopPoint::new(508, 204)), 900 * MS);
+    let _ = rig.fetch(&app);
+    let turns = [
+        wheel([1, 6554, 1], [0; 3]),
+        wheel([-1, -6554, -1], [0; 3]),
+        wheel([3, 238_763, 37], [0; 3]),
+        wheel([-8, -586_832, -90], [0; 3]),
+        wheel([0; 3], [1, 6554, 1]),
+        wheel([0; 3], [-1, -6554, -1]),
+        wheel([1, 6554, 1], [0; 3]),
+    ];
+    for turn in turns {
+        let _ = rig.input(Input::Scroll(turn), 1000 * MS);
+    }
+    let (records, _) = rig.fetch(&app);
+    let ours = events(&records);
+    let recorded: Vec<StreamRecord> = RECORDED_SCROLLS
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .flat_map(|line| StreamRecord::decode_stream(&hex(line)).unwrap())
+        .collect();
+    let mut theirs = events(&recorded);
+    theirs.retain(|event| event.event_type() == Some(EventType::SCROLL_WHEEL));
+    assert_eq!((ours.len(), theirs.len()), (turns.len(), turns.len()));
+    for (ours, theirs) in ours.into_iter().zip(theirs) {
+        // The same fields in the same order, but for the one that is left out.
+        let ids = |event: &EventRecord| -> Vec<FieldId> {
+            let ids = event.fields.iter().map(|field| field.id);
+            ids.filter(|&id| id != FieldId::HID_EVENT).collect()
+        };
+        assert_eq!(ids(ours), ids(theirs));
+        assert_eq!(ours.get(FieldId::HID_EVENT), None);
+        for field in &theirs.fields {
+            let (id, value) = (field.id, &field.value);
+            if [FieldId::LOCATION, FieldId::WINDOW_LOCATION].contains(&id) {
+                // Big Sur keeps parts of a point.
+                let FieldValue::Float(exact) = value else {
+                    panic!("{value:?}")
+                };
+                let whole = exact.iter().map(|at| at.floor()).collect();
+                assert_eq!(ours.get(id), Some(&FieldValue::Float(whole)), "field {id}");
+            } else if ![FieldId::TIMESTAMP_COPY, FieldId::TARGET_PSN].contains(&id)
+                && !RUN_ONLY.contains(&id)
+                && !DEVICE_ONLY.contains(&id)
+            {
+                assert_eq!(ours.get(id), Some(value), "field {id}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_gesture_on_a_trackpad_is_continuous_and_has_its_phase() {
+    let (mut rig, app, _) = calculator();
+    let _ = rig.input(Input::Motion(DesktopPoint::new(900, 100)), 900 * MS);
+    let _ = rig.fetch(&app);
+    for (phase, number) in [
+        (ScrollPhase::Began, 1),
+        (ScrollPhase::Changed, 2),
+        (ScrollPhase::Ended, 4),
+    ] {
+        let scroll = Scroll {
+            continuous: true,
+            phase,
+            ..Scroll::default()
+        };
+        let _ = rig.input(Input::Scroll(scroll), 1000 * MS);
+        let (records, _) = rig.fetch(&app);
+        let [event] = events(&records)[..] else {
+            panic!("{records:?}")
+        };
+        assert_eq!(event.get_int(FieldId::SCROLL_PHASE), Some(number));
+        assert_eq!(event.get_int(FieldId::SCROLL_CONTINUOUS), Some(1));
+        assert_eq!(event.get_int(FieldId::SCROLL_INVERTED), Some(0));
+    }
+}
+
+#[test]
+fn a_full_queue_merges_moves_but_keeps_every_scroll_in_its_place() {
+    let (mut rig, app, _) = calculator();
+    let moves = |rig: &mut Rig, count: i32| {
+        for step in 0..count {
+            let point = DesktopPoint::new(850 + step % 200, 100);
+            let _ = rig.input(Input::Motion(point), 1000 * MS);
+        }
+    };
+    let turn = Input::Scroll(wheel([1, 6554, 1], [0; 3]));
+    moves(&mut rig, 50);
+    let _ = rig.input(turn, 1000 * MS);
+    let _ = rig.input(turn, 1000 * MS);
+    moves(&mut rig, 50);
+    let _ = rig.input(turn, 1000 * MS);
+    // More than the queue holds.
+    moves(&mut rig, 400);
+    let mut kinds = Vec::new();
+    loop {
+        let (records, _) = rig.fetch(&app);
+        if records.is_empty() {
+            break;
+        }
+        kinds.extend(types(&records));
+    }
+    assert!(kinds.len() < 503, "some moves were merged");
+    let (moved, scrolled) = (EventType::MOUSE_MOVED, EventType::SCROLL_WHEEL);
+    kinds.dedup_by(|next, last| next == last && *next == moved);
+    assert_eq!(kinds, [moved, scrolled, scrolled, moved, scrolled, moved]);
 }
 
 /// The fields of a key that types one character, the same with every modifier.

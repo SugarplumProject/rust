@@ -10,7 +10,7 @@ use sugarplum_models::{
     Modifiers, MouseButton, Pid, WindowId, WindowLevel, WindowPoint, WindowTags, XkbKeycode,
 };
 
-use crate::{Backings, Event, Outgoing, Window, WindowKey, WindowServer};
+use crate::{Backings, Event, Outgoing, Scroll, Window, WindowKey, WindowServer};
 
 use crate::menu_bar::bar_rect;
 
@@ -34,6 +34,8 @@ pub enum Input {
         /// Down rather than up.
         down: bool,
     },
+    /// Something scrolled where the pointer is.
+    Scroll(Scroll),
     /// A key went down or up.
     Key {
         /// The key.
@@ -84,6 +86,8 @@ pub(crate) enum InputAction {
     },
     /// The pointer moved.
     Motion,
+    /// Something scrolled.
+    Scroll(Scroll),
     /// The pointer entered the shape of the app's background events.
     Entered,
     /// The pointer left the shape of the app's background events.
@@ -194,6 +198,15 @@ impl Press {
     }
 }
 
+/// Who gets a scroll.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ScrollReceivers {
+    /// What it is for, and the connection that has it.
+    pub target: Option<(Target, ConnectionId)>,
+    /// The connections that get it for their background event masks.
+    pub background: Vec<ConnectionId>,
+}
+
 /// Keyboard state, what the keys type, and the presses forwarded to apps.
 pub(crate) struct Keyboard {
     /// Forwarded and not yet released, with where each went.
@@ -280,6 +293,7 @@ impl<B: Backings> WindowServer<B> {
                 self.motion_to(position, timestamp, &mut fx);
             }
             Input::Button { code, down } => self.button(code, down, timestamp, &mut fx),
+            Input::Scroll(scroll) => self.scroll(scroll, timestamp, &mut fx),
             Input::Key { code, down } => self.key(code, down, timestamp, &mut fx),
             Input::ReleaseAll => self.release_all(timestamp, &mut fx),
         }
@@ -453,6 +467,48 @@ impl<B: Backings> WindowServer<B> {
         self.background_button(Press::Button(button).action(pressed), target, fx);
     }
 
+    /// Deliver a scroll to the window under the pointer, whichever app is in front and whatever button is held, or on the menu
+    /// bar to its owner, and to the apps that want it in the background. It changes no focus, order or pending click.
+    fn scroll(&mut self, scroll: Scroll, timestamp: HostTime, fx: &mut Outgoing) {
+        self.pointer.timestamp = timestamp;
+        let receivers = self.scroll_receivers();
+
+        // The VM harness reads both messages with all their fields.
+        let (x, y, phase) = (scroll.points.x, scroll.points.y, scroll.phase);
+        let action = InputAction::Scroll(scroll);
+        if let Some((target, owner)) = receivers.target {
+            tracing::debug!(
+                pid = self.connections.pid_of(owner).map(|pid| pid.0),
+                wid = match target {
+                    Target::Window(key) => key.1.0,
+                    Target::Bar(_) | Target::KeyTaker(_) => WindowId::MENU_BAR.0,
+                },
+                x,
+                y,
+                ?phase,
+                "scroll"
+            );
+            self.send_to(owner, target, self.input_event(action), fx);
+        } else {
+            tracing::debug!(x, y, ?phase, "scroll without a target");
+        }
+        let tag = receivers.target.map(|(target, _)| target);
+        for client in receivers.background {
+            self.send_background(client, action, tag, fx);
+        }
+    }
+
+    /// Who gets a scroll at the pointer.
+    fn scroll_receivers(&self) -> ScrollReceivers {
+        let target = self
+            .target_at(self.pointer.position())
+            .and_then(|target| Some((target, self.target_owner(target)?)));
+        ScrollReceivers {
+            target,
+            background: self.background_scroll_clients(target.map(|(_, owner)| owner)),
+        }
+    }
+
     /// Carry out a click activation: raise the window, then make its app the front app, unless the
     /// window prevents activation (tag bit 16). Then the app gets the keys, as a nonactivating
     /// panel's does, while the front app keeps the front and the menu bar. Returns whether the
@@ -581,7 +637,10 @@ impl<B: Backings> WindowServer<B> {
         let button = match action {
             InputAction::Button { button, .. } => Some(button),
             InputAction::Motion => self.pointer.snapshot(None).first_pressed(),
-            InputAction::Key { .. } | InputAction::Entered | InputAction::Exited => None,
+            InputAction::Scroll(_)
+            | InputAction::Key { .. }
+            | InputAction::Entered
+            | InputAction::Exited => None,
         };
         InputEvent {
             wid: WindowId::NONE,
@@ -602,6 +661,7 @@ impl<B: Backings> WindowServer<B> {
             }
             InputAction::Key { .. }
             | InputAction::Motion
+            | InputAction::Scroll(_)
             | InputAction::Entered
             | InputAction::Exited => {}
         }
@@ -609,10 +669,20 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// Deliver an event to the connection that created the window, or owns the menu bar.
-    fn send_input(&self, target: Target, mut event: InputEvent, fx: &mut Outgoing) {
-        let Some(owner) = self.target_owner(target) else {
-            return;
-        };
+    fn send_input(&self, target: Target, event: InputEvent, fx: &mut Outgoing) {
+        if let Some(owner) = self.target_owner(target) {
+            self.send_to(owner, target, event, fx);
+        }
+    }
+
+    /// Deliver an event for `target` to `owner`, which has or had it.
+    fn send_to(
+        &self,
+        owner: ConnectionId,
+        target: Target,
+        mut event: InputEvent,
+        fx: &mut Outgoing,
+    ) {
         let pid = match target {
             Target::Window(key) => key.0,
             Target::Bar(_) | Target::KeyTaker(_) => match self.connections.pid_of(owner) {
