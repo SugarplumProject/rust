@@ -156,7 +156,8 @@ request! {
     /// - **Request:** a process serial number, the window, and a 64-bit event time in nanoseconds.
     /// - **Reply:** none.
     /// - **Samples:** 20. The high word of the serial number is 0 and the low word is the app's own (`0x2f02f` is
-    ///   TextEdit's). The time is 0 at launch (`macos-internals/events-and-menus.md`).
+    ///   TextEdit's). The time is 0
+    ///   [at launch](https://sugarplumproject.github.io/macos-internals/desktop/ordering.html#transactions).
     ///
     /// The server orders the window in front whatever the time.
     #[derive(Copy, Eq)]

@@ -128,8 +128,8 @@ impl WindowHandler for RemoveWindowFromWindowOrderingGroup {
     }
 }
 
-/// The window is ordered in front whatever the event time, which is 0 at launch (macos-internals/events-and-menus.md); whether
-/// WindowServer skips a stale one is not established.
+/// The window is ordered in front whatever the event time, which is 0 [at launch](https://sugarplumproject.github.io/macos-internals/desktop/ordering.html#transactions).
+/// Whether WindowServer skips a stale one is not established.
 impl WindowHandler for OrderFrontConditionally {
     on_window!(Change, Answered);
 
