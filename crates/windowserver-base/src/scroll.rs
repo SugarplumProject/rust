@@ -1,10 +1,13 @@
-//! What a scroll is to the server: amounts as macOS has them. How far a turn of a wheel or a move on a trackpad scrolls is
-//! for whoever reads the device to say.
+//! What a scroll is to the server: amounts as macOS has them. A [`Scroller`] says how far a turn of a wheel or a move on a
+//! trackpad scrolls, for whoever reads the devices.
 
+mod scroller;
 mod wheel;
 
 use euclid::Vector2D;
 use sugarplum_models::Desktop;
+
+pub use scroller::{ScrollReport, Scroller};
 
 /// The unit of a distance in lines of text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

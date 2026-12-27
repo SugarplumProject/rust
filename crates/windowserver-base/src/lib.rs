@@ -66,7 +66,7 @@ pub use scene::{
     SizeConstraints, Surface, SurfaceContent, SurfaceState, Window, WindowAttributes, WindowKey,
     WindowTransform,
 };
-pub use scroll::{FixedLines, Line, Scroll, ScrollPhase};
+pub use scroll::{FixedLines, Line, Scroll, ScrollPhase, ScrollReport, Scroller, WheelStep};
 pub use server::{Config, FADE_STEP, WindowServer};
 pub use structural_regions::StructuralRegion;
 pub use tools::{FileName, ScreenshotRequest, WindowListRequest};
