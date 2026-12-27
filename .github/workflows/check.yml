@@ -1,0 +1,56 @@
+# Checks every pull request and every push to main: the crates that build on macOS there, and the compositor on Linux.
+# Linux rustdoc is in docs.yml. Nix gives the runners the toolchain that flake.lock pins, the one of the local checks.
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces the older run. On main every commit has a run of its own.
+concurrency:
+  group: check-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Together the two macOS jobs run what `just check` does.
+jobs:
+  macos-lint:
+    name: Lints and rustdoc (macOS)
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - run: nix develop -c just check-quick
+      - run: nix develop -c just clippy
+      - run: nix develop -c just check-docs
+
+  # The relay's test is not tried again if it fails, because that would hide SugarplumProject/sugarplum#126.
+  macos-test:
+    name: Tests (macOS)
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - run: nix develop -c just test
+
+  linux:
+    name: Compositor (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - run: nix develop -c scripts/check-linux.sh clippy
+      - run: nix develop -c scripts/check-linux.sh test

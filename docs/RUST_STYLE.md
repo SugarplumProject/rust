@@ -4,11 +4,11 @@ Rules and conventions for all Rust crates under `crates/`.
 
 ## Lints
 
-Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inherited by every crate. `just check` runs Clippy and `cargo doc` (private items included) with `-D warnings`; `just build-windowserver --check` does the same for the compositor on Linux. Inherit the lints with `[lints]` and `workspace = true` in every member manifest.
+Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inherited by every crate. `just check` runs Clippy and `cargo doc` (private items included) with `-D warnings`; `just build-windowserver --check` does the same for the compositor on Linux. CI runs both, and the push hook runs Clippy on macOS. Inherit the lints with `[lints]` and `workspace = true` in every member manifest.
 
 ## Cargo Manifests
 
-[`scripts/check-cargo-manifests.py`](../scripts/check-cargo-manifests.py) enforces everything in this section and runs in `just check`. It also checks the inherited lints, the `sugarplum-` prefix and that no crate directory is called `core`. It only reports, so fix the manifest by hand.
+[`scripts/check-cargo-manifests.py`](../scripts/check-cargo-manifests.py) enforces everything in this section and runs in `just check` and the commit hook. It also checks the inherited lints, the `sugarplum-` prefix and that no crate directory is called `core`. It only reports, so fix the manifest by hand.
 
 - **Package fields:** every member uses `version.workspace = true`, `edition.workspace = true` and `license.workspace = true`.
 - **Root:** name every crate in `members`, sorted and without a glob: the crates of `crates/skylight-protocol/` are one level deeper than the others, and Cargo takes a folder without a manifest that a glob matches as an error. Declare all dependencies in the root [`Cargo.toml`](../Cargo.toml) under `[workspace.dependencies]`, with their versions, paths and features. This includes every workspace crate (`sugarplum-*`) and any build, dev and target-specific dependencies.
@@ -136,7 +136,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 
 ## Documentation of Requests and Replies
 
-Every request and reply of the `sugarplum-skylight-protocol` crates has a one-paragraph summary, a list with fixed labels, and then anything else in ordinary paragraphs. [`scripts/check-mig-docs.py`](../scripts/check-mig-docs.py) enforces this in `just check`, and in the pre-commit hook (`just install-git-hooks`) for a commit that touches a `crates/skylight-protocol/*/src`.
+Every request and reply of the `sugarplum-skylight-protocol` crates has a one-paragraph summary, a list with fixed labels, and then anything else in ordinary paragraphs. [`scripts/check-mig-docs.py`](../scripts/check-mig-docs.py) enforces this in `just check` and in the commit hook (`just install-git-hooks`), which also checks what is staged if the commit touches a `crates/skylight-protocol/*/src`.
 
 ```rust
 /// `OrderWindow` (29210): put a window above or below another, or take it off the screen.
