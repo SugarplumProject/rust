@@ -243,3 +243,5 @@ mod tests {
         );
     }
 }
+
+const BROKEN_ON_PURPOSE: u32 = "not a number";

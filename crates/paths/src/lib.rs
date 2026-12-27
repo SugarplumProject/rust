@@ -273,3 +273,11 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[cfg(test)]
+mod broken_on_purpose {
+    #[test]
+    fn fails() {
+        assert_eq!(1 + 1, 3, "broken on purpose, to see that CI notices");
+    }
+}
