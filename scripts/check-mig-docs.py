@@ -4,7 +4,8 @@ docs/RUST_STYLE.md sets ("Documentation of Requests and Replies").
 
 Run from anywhere in the repository: python3 scripts/check-mig-docs.py [--staged | --self-test]
 Covers `request!`, `reply!` and the types that implement RequestMessage or ReplyMessage by hand. The **Reply:** of a
-request must agree with the reply type it declares.
+request must agree with the reply type it declares. The ones in a `generated.rs` have fewer labels, because the book has the
+rest (scripts/generate-protocol.py writes them), and are otherwise checked like the others.
 With --staged it reads the files as they are in Git's index, which is what a commit would have. Prints each violation as
 FILE:LINE and exits nonzero if there is one. It only reports; it does not rewrite the docs.
 """
@@ -19,6 +20,9 @@ SKIPPED = ("macros.rs", "tests.rs")  # The macros' own examples and patterns, an
 # The labels in their order, and whether each is required.
 REQUEST_LABELS = {"Client": False, "Request": False, "Reply": True, "Samples": True}
 REPLY_LABELS = {"Layout": True, "Samples": False}
+GENERATED = "generated.rs"
+GENERATED_REQUEST_LABELS = {"Reply": True}
+GENERATED_REPLY_LABELS = {"Layout": True}
 STARTS = {
     "Reply": (re.compile(r"none\b|a status\b|a boolean\b|\[`"), "`none`, `a status`, `a boolean` or a link to the reply"),
     "Samples": (re.compile(r"none\b|\d+\b"), "a number or `none`"),
@@ -143,7 +147,10 @@ def check_item(item, routines, requests):
     summary, bullets, rest = split(doc)
     for message in check_summary(item, summary, routines, requests):
         yield line, message
-    labels = REQUEST_LABELS if item["kind"] == "request" else REPLY_LABELS
+    if Path(item["path"]).name == GENERATED:
+        labels = GENERATED_REQUEST_LABELS if item["kind"] == "request" else GENERATED_REPLY_LABELS
+    else:
+        labels = REQUEST_LABELS if item["kind"] == "request" else REPLY_LABELS
     order = " ".join(f"**{label}:**" for label in labels)
     seen = []
     for offset, label, text in bullets:
@@ -285,6 +292,37 @@ def self_test():
     for old, new, line, message in cases:
         found, _ = run(old, new)
         assert any(f.startswith(f"a/replies.rs:{line}: ") and message in f for f in found), (new, found)
+
+    generated = """request! {
+    /// `GetPIDOf` (1): gets a process.
+    ///
+    /// - **Reply:** [`GetPidOfReply`](crate::GetPidOfReply), or a status:
+    ///   - 1000: there is none.
+    ///   - 1001: another reason.
+    GetPidOf = 1 -> GetPidOfReply
+}
+
+reply! {
+    /// The reply to [`GetPidOf`](crate::GetPidOf): `pid`.
+    ///
+    /// - **Layout:** 40 bytes: a status of 0, then the fields.
+    GetPidOfReply for GetPidOf, 40 bytes
+    status body {
+        /// The process.
+        pid: Pid,
+    }
+}
+"""
+    files = {"table.rs": SAMPLE_TABLE, "a/generated.rs": generated}
+    assert check(files) == ([], 2), check(files)
+    for old, new, message in [
+        ("`GetPIDOf` (1)", "`GetPIDOf` (2)", "start with"),
+        ("GetPidOf = 1 -> GetPidOfReply", "GetPidOf = 1 -> bool", "the declared reply, `bool`"),
+        ("40 bytes: a status", "44 bytes: a status", "says 44 bytes"),
+        ("    ///   - 1001: another reason.\n", "    /// - **Samples:** 3.\n", "a list of only **Reply:**,"),
+    ]:
+        found, _ = check(files | {"a/generated.rs": generated.replace(old, new, 1)})
+        assert any(message in line for line in found), (new, found)
     print("self-test ok", file=sys.stderr)
 
 

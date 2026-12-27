@@ -13,14 +13,20 @@ default:
 # Run every check that works on macOS; `just test-linux` covers the compositor and its crates on Linux
 check: check-quick check-cargo
 
-# The checks that take seconds: links, formatting, Cargo manifests and the docs of the MIG messages
+# The checks that take seconds: links, formatting, Cargo manifests, and the docs and generated declarations of the MIG messages
 check-quick: check-links
     cargo fmt --all -- --check
     python3 scripts/check-cargo-manifests.py --self-test
     python3 scripts/check-cargo-manifests.py
     python3 scripts/check-mig-docs.py --self-test
     python3 scripts/check-mig-docs.py
+    python3 -B scripts/generate-protocol.py --self-test
+    python3 -B scripts/generate-protocol.py --check
     @version=$(rustc -V | cut -d' ' -f2); grep -q -- "--default-toolchain $version " crates/windowserver/Dockerfile.build || { echo "crates/windowserver/Dockerfile.build does not install rustc $version, the version of this shell" >&2; exit 1; }
+
+# Write the declarations of the MIG messages that come from the definitions, after changing those or generate.toml
+generate:
+    python3 -B scripts/generate-protocol.py
 
 # What the commit hook runs
 check-commit: check-quick

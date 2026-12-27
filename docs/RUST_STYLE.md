@@ -43,6 +43,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
      | `src/lib.rs` | `src/lib.rs` | The crate's documentation. With several subjects also the `calls!` enums, and only those types of fields that more than one of them uses |
      | `src/lib.rs` | `src/<subject>.rs` | The types of fields, with their methods, codecs and constants |
      | `src/requests.rs` | `src/<subject>/requests.rs` | The `request!` blocks and the structs of requests decoded by hand. With one subject the `calls!` enums (`SpaceCall` and `SpaceReply`) come first |
+     | `src/requests/generated.rs`, `src/replies/generated.rs` | `src/<subject>/requests/generated.rs`, `src/<subject>/replies/generated.rs` | The `request!` and `reply!` blocks that [`generate-protocol.py`](../scripts/generate-protocol.py) writes. Never edit them. The parent re-exports them and holds only what is written by hand |
      | `src/requests/helpers.rs` | `src/<subject>/requests/helpers.rs` | The constants of the requests, such as the most items one may list |
      | `src/requests/impls.rs` | `src/<subject>/requests/impls.rs` | Hand-written `impl`s of the requests: `RequestMessage` and methods |
      | `src/replies.rs` | `src/<subject>/replies.rs` | The `reply!` blocks, the structs of the other replies, and the types that are part of one |
@@ -51,6 +52,8 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
      | | `src/helpers.rs` | A helper that several subjects share, such as `window_ids_reply` in `window` |
      | `src/display_state.rs` in `displays`, `src/operation_list.rs` in `transaction` | `src/event_stream.rs` in `connection` | A data format that only this group uses, as a public module, with a private `raw` or `helpers` submodule if it needs one |
      | `src/tests.rs` | `src/<subject>/tests.rs` | The unit tests. Those that span subjects are in `src/tests.rs` |
+
+     In a group that [`generate.toml`](../crates/skylight-protocol/generate.toml) lists (now `spaces`), don't write a `request!` or `reply!`: add the routine to its subject there and run `just generate`. A fact about macOS that its comment should have goes in the definition, and only what is about Rust goes in `generate.toml`. A message that has to be written by hand is marked there, with `by_hand` for a request and `reply` for a reply. The rest of this rule is for those and for the other groups.
 
      Declare a request with `request!`, also one that carries ports: they are in its `ports` section and the other fields in its `body`. Decode one by hand only if the macro can't describe it, such as one with a port next to an out-of-line region, or one that is refused with an error of its own. `NewConnectionPort` stays decoded by hand although the macro could describe it, because the relay treats it specially and its id and decoder document that.
 
@@ -169,6 +172,7 @@ The labels come in this order, each at most once, and each ends with a period:
   - Give any other new reply a type of its own, also for a single value that has a type, such as a `SpaceId`. Use `WordsReply` in a new request only for words that have no type.
 - The request links its reply's type. The checker compares the label with the type in the code, and names, ids and sizes too.
 - This also covers the messages written by hand. Fields are documented as usual.
+- In a `generated.rs` a request has only `Reply` and a reply only `Layout`, and a request links its entry in the book, which has the samples and the client. `Reply` also says what a reply holds that many routines share, and "(inferred)" marks a statement that the definition has only as inferred. The checker compares names, ids, sizes and reply types there too.
 
 ## Logging
 

@@ -1,0 +1,108 @@
+# What scripts/generate-protocol.py has to know about Rust to declare the messages of the groups below. What a message has on
+# the wire and what it means is in the definitions, and never here. A setting that nothing needs is an error.
+
+# The routines of each group and subject, in the order of the file: `spaces` is spaces/src/requests/generated.rs and
+# replies/generated.rs.
+[subjects]
+spaces = [
+    "SpaceCopyName",
+    "SpaceGetType",
+    "ManagedDisplayGetCurrentSpace",
+    "ManagedDisplayCurrentSpaceAllowsWindow",
+    "SpaceCopyManagedShape",
+    "ManagedDisplaySetRoleWindow",
+    "CopyWindowsWithOptionsAndTags",
+    "SpaceCreate",
+    "SpaceDestroy",
+    "ShowSpaces",
+    "AddWindowsToSpaces",
+    "ReassociateWindowsSpacesByGeometry",
+    "CopyManagedDisplaySpaces",
+    "SetPreferencesForWorkspaces",
+    "SetNotificationConnectionForWorkspaces",
+    "EnsureSpaceSwitchToActiveProcess",
+    "CopySpaces",
+    "CopySpacesForWindows",
+    "GetSpaceManagementMode",
+]
+
+# The page of the book that has the entries of a subject, below reference/, and of the routines that are on another one.
+[book]
+spaces = "displays-and-spaces/spaces"
+CopyWindowsWithOptionsAndTags = "windows/ordering"
+
+# --- Types ---
+
+# Where each type, codec and constant is that a declaration names. The path of the crate itself becomes `crate`.
+[use]
+sugarplum_models = [
+    "ConnectionId",
+    "DisplayUuid",
+    "SpaceId",
+    "SpaceMask",
+    "SpaceType",
+    "WindowId",
+    "WindowRole",
+    "WindowTags",
+]
+"sugarplum_skylight_protocol_base::body" = ["LossyText", "MAX_NAME", "OutOfLine", "OutOfLineList"]
+"sugarplum_skylight_protocol_base::fields" = ["DisplayIdentifier"]
+"sugarplum_skylight_protocol_base::formats::plist" = ["Plist"]
+"sugarplum_skylight_protocol_base::formats::region" = ["Region"]
+"sugarplum_skylight_protocol_base::replies" = ["ArrayReply"]
+sugarplum_skylight_protocol_spaces = ["SpaceCreateOptions", "WindowListOptions"]
+
+# The usual Rust type for a type of the definitions, if it is not one of the same name in `use`.
+[types]
+PropertyList = "Plist"
+
+# The usual codec for a field that has a count or a length.
+[codecs]
+memory = "OutOfLine"
+memory_list = "OutOfLineList"
+
+# The types that are not `Copy` or not `Eq`. A request derives what all of its fields have.
+[not]
+Copy = ["DisplayIdentifier", "Plist", "Vec"]
+
+# --- Names ---
+
+# The usual name in Rust for a field of the definitions, where they differ. The tests in meta/tests/definitions/ get these too,
+# also for the messages that are written by hand.
+[names]
+connection = "cid"
+type = "kind"
+window = "wid"
+
+# --- Routines ---
+
+# For one routine:
+# - `by_hand = true`: its request is written by hand.
+# - `reply`: the type of its reply, if that is written by hand or shared. `()`, `bool`, `ArrayReply<Self>` and a type of its own
+#   for a reply of a fixed size need no setting.
+# - `request` and `reply_fields`: for a field of its definition, another `name`, `type` or `codec` than the usual, or `names` for
+#   one that is several fields in Rust.
+# - `joined`: as above, for this routine.
+# - `doc`, also for a field: a sentence about our code to add to the comment, such as a link. Facts about macOS go in the
+#   definitions. That of a join only sums up what the definition says.
+
+[routines.CopyManagedDisplaySpaces]
+doc = "[`managed_displays`](crate::managed_displays) makes the property list."
+
+[routines.CopyWindowsWithOptionsAndTags.request]
+all_clear = { name = "clear", doc = "See also [`WindowListOptions::ANY_CLEAR`]." }
+any_set = { name = "set", doc = "See also [`WindowListOptions::ALL_SET`]." }
+
+[routines.ManagedDisplaySetRoleWindow.request]
+display = { type = "DisplayIdentifier", codec = "LossyText<MAX_NAME>" }
+role = { type = "WindowRole" }
+
+[routines.SetPreferencesForWorkspaces.request]
+preferences = { doc = "[`Self::switches_on_activation`] reads it." }
+
+[routines.SpaceCopyName]
+reply = "SpaceCopyNameReply"
+
+[routines.SpaceCreate.request]
+attributes = { doc = "[`Self::new_space`] reads it." }
+options = { type = "SpaceCreateOptions" }
