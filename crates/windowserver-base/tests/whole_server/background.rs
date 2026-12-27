@@ -4,11 +4,11 @@ use sugarplum_models::{
     ConnectionId, DesktopPoint, DesktopRect, EventMask, MouseButton, WindowId, WindowLevel,
     WindowPoint,
 };
-use sugarplum_windowserver_base::Input;
+use sugarplum_windowserver_base::{Input, ScrollPhase};
 
 use crate::support::{
-    InputAction, Outcome, Shape, TRACKING_MASK, add_window, at, connect, events_to, inputs, left,
-    move_pointer, rect, scroll, server, set_background, set_background_mask,
+    InputAction, Outcome, Shape, TRACKING_MASK, add_window, at, connect, events_to, gesture,
+    inputs, left, move_pointer, rect, scroll, server, set_background, set_background_mask,
 };
 
 /// The mask of an app that asks only for the pointer entering and leaving its shape.
@@ -390,6 +390,50 @@ fn an_app_tracking_a_menu_gets_the_scrolls_over_other_apps_windows_with_that_win
     let away = Shape::Rect(rect(0, 100, 50, 50));
     let _ = set_background(&mut server, tracker, wheel, Some(away));
     assert!(server.input(scroll(2), at(8)).events.is_empty());
+}
+
+#[test]
+fn a_gesture_stays_with_the_apps_that_got_its_start_in_the_background() {
+    let mut server = server();
+    let [stays, leaves, late, owner] = [10, 20, 30, 40].map(|pid| connect(&mut server, pid));
+    let normal = WindowLevel::Normal;
+    let window = add_window(
+        &mut server,
+        owner,
+        "Window",
+        normal,
+        rect(200, 100, 300, 300),
+    );
+    let wheel = EventMask::SCROLL_WHEEL;
+    let hot = || Some(Shape::Rect(rect(200, 100, 100, 100)));
+    for app in [stays, leaves] {
+        let _ = set_background(&mut server, app, wheel, hot());
+    }
+    // The apps that a part of the gesture reached, all of them for the window that it began on.
+    let told = |fx: &Outcome| -> Vec<ConnectionId> {
+        assert!(inputs(fx).iter().all(|(_, event)| event.wid == window.1));
+        let mut to: Vec<_> = inputs(fx).iter().map(|&(to, _)| to).collect();
+        to.sort_unstable();
+        to
+    };
+    let _ = move_pointer(&mut server, 250, 150, at(1));
+    let began = server.input(gesture(ScrollPhase::Began), at(2));
+    assert_eq!(told(&began), [stays.id, leaves.id, owner.id]);
+    // The pointer leaves the regions, one app wants nothing any more, and another wants everything.
+    let _ = move_pointer(&mut server, 450, 350, at(3));
+    let _ = set_background_mask(&mut server, stays, EventMask::empty());
+    let _ = set_background_mask(&mut server, late, wheel);
+    let changed = server.input(gesture(ScrollPhase::Changed), at(4));
+    assert_eq!(told(&changed), [stays.id, leaves.id, owner.id]);
+    let _ = server.disconnect(leaves.id);
+    let changed = server.input(gesture(ScrollPhase::Changed), at(5));
+    assert_eq!(told(&changed), [stays.id, owner.id]);
+    // A wheel in the meantime is not part of it.
+    assert_eq!(told(&server.input(scroll(1), at(6))), [late.id, owner.id]);
+    let ended = server.input(gesture(ScrollPhase::Ended), at(7));
+    assert_eq!(told(&ended), [stays.id, owner.id]);
+    let began = server.input(gesture(ScrollPhase::Began), at(8));
+    assert_eq!(told(&began), [late.id, owner.id]);
 }
 
 #[test]

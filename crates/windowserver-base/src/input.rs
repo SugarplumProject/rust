@@ -10,7 +10,7 @@ use sugarplum_models::{
     Modifiers, MouseButton, Pid, WindowId, WindowLevel, WindowPoint, WindowTags, XkbKeycode,
 };
 
-use crate::{Backings, Event, Outgoing, Scroll, Window, WindowKey, WindowServer};
+use crate::{Backings, Event, Outgoing, Scroll, ScrollPhase, Window, WindowKey, WindowServer};
 
 use crate::menu_bar::bar_rect;
 
@@ -198,7 +198,7 @@ impl Press {
     }
 }
 
-/// Who gets a scroll.
+/// Who gets a scroll. For a gesture, they are those that were told that it began.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ScrollReceivers {
     /// What it is for, and the connection that has it.
@@ -468,10 +468,25 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// Deliver a scroll to the window under the pointer, whichever app is in front and whatever button is held, or on the menu
-    /// bar to its owner, and to the apps that want it in the background. It changes no focus, order or pending click.
+    /// bar to its owner, and to the apps that want it in the background. A gesture of fingers stays with those it began with,
+    /// wherever the pointer or the window is and whatever they want by then, so that who was told that it began is told that it
+    /// ended, even if the window is gone. It changes no focus, order or pending click.
     fn scroll(&mut self, scroll: Scroll, timestamp: HostTime, fx: &mut Outgoing) {
         self.pointer.timestamp = timestamp;
-        let receivers = self.scroll_receivers();
+        let mut receivers = match scroll.phase {
+            ScrollPhase::None | ScrollPhase::Began => self.scroll_receivers(),
+            ScrollPhase::Changed => self.scroll_gesture.receivers(),
+            ScrollPhase::Ended => self.scroll_gesture.take(),
+        };
+        if scroll.phase == ScrollPhase::Began {
+            self.scroll_gesture.begin(scroll, receivers.clone());
+        }
+        if scroll.phase != ScrollPhase::Ended {
+            // Nothing is left to scroll in a window that is gone.
+            receivers.target = receivers
+                .target
+                .filter(|&(target, _)| self.target_owner(target).is_some());
+        }
 
         // The VM harness reads both messages with all their fields.
         let (x, y, phase) = (scroll.points.x, scroll.points.y, scroll.phase);
@@ -498,7 +513,7 @@ impl<B: Backings> WindowServer<B> {
         }
     }
 
-    /// Who gets a scroll at the pointer.
+    /// Who gets a scroll that belongs to no gesture yet.
     fn scroll_receivers(&self) -> ScrollReceivers {
         let target = self
             .target_at(self.pointer.position())
@@ -627,6 +642,9 @@ impl<B: Backings> WindowServer<B> {
                 Press::Key(_) => self.deliver_key(target, action, fx),
                 Press::Button(_) => self.send_input(target, self.input_event(action), fx),
             }
+        }
+        if let Some(end) = self.scroll_gesture.end() {
+            self.scroll(end, timestamp, fx);
         }
         self.pointer.reset();
         self.keyboard.reset();

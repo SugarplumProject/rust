@@ -66,6 +66,16 @@ impl Scroll {
     pub(crate) const fn is_only_an_amount(self) -> bool {
         matches!(self.phase, ScrollPhase::None | ScrollPhase::Changed)
     }
+
+    /// The end of the gesture that this scroll belongs to, which moves nothing.
+    pub(crate) fn end(self) -> Self {
+        Self {
+            continuous: self.continuous,
+            inverted: self.inverted,
+            phase: ScrollPhase::Ended,
+            ..Self::default()
+        }
+    }
 }
 
 /// Where a [`Scroll`] is in a gesture on a trackpad. The numbers are those of `kCGScrollPhase`, which Apple publishes. No event

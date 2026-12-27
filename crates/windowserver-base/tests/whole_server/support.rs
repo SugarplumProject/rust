@@ -36,7 +36,7 @@ use sugarplum_skylight_protocol::window::{
     SetWindowListTags, SetWindowProperty, SetWindowResolution, ShapeWindow, TerminateWindow,
 };
 use sugarplum_windowserver_base::{
-    Backings, Config, Hotkey, Input, Outgoing, Scroll, WindowKey, WindowServer,
+    Backings, Config, Hotkey, Input, Outgoing, Scroll, ScrollPhase, WindowKey, WindowServer,
 };
 
 use crate::client;
@@ -713,6 +713,15 @@ pub(crate) const fn left(down: bool) -> Input {
 pub(crate) fn scroll(lines: i32) -> Input {
     Input::Scroll(Scroll {
         lines: euclid::vec2(0, lines),
+        ..Scroll::default()
+    })
+}
+
+/// A part of a gesture of fingers.
+pub(crate) fn gesture(phase: ScrollPhase) -> Input {
+    Input::Scroll(Scroll {
+        continuous: true,
+        phase,
         ..Scroll::default()
     })
 }

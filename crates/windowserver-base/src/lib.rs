@@ -44,6 +44,7 @@ mod pointer;
 mod presenter;
 mod scene;
 mod scroll;
+mod scroll_gesture;
 mod server;
 mod session;
 mod skylight;
