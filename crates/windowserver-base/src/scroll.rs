@@ -1,12 +1,18 @@
 //! What a scroll is to the server: amounts as macOS has them. How far a turn of a wheel or a move on a trackpad scrolls is
 //! for whoever reads the device to say.
 
+mod wheel;
+
 use euclid::Vector2D;
 use sugarplum_models::Desktop;
 
 /// The unit of a distance in lines of text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Line {}
+
+/// The unit of how far a wheel turned: a 120th of a notch, as evdev and libinput count.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WheelStep {}
 
 /// A number of lines as signed 16.16 fixed point: 65536 is one line.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
