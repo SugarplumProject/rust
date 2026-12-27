@@ -10,7 +10,7 @@ use sugarplum_skylight_protocol::routine::{RequestSize, routine_by_id};
 
 use crate::exceptions::What;
 use crate::export::{Export, Message, Routine, Size};
-use crate::names::Names;
+use crate::names;
 use crate::pieces::{Kind, Piece, of_definition, of_layout};
 use crate::report::Report;
 
@@ -24,23 +24,21 @@ fn every_field_is_where_its_definition_has_it() {
         .map(|routine| (routine.id, routine))
         .collect();
     let mut report = Report::default();
-    let mut names = Names::default();
     for (name, routine) in &export.routines {
         compare_with_table(&mut report, name, routine);
         let Some(ours) = types.remove(&routine.id) else {
             report.problem(name, format!("no type has its id, {}", routine.id));
             continue;
         };
-        if !names.routine(ours.name, name) {
+        if !names::is_routine(ours.name, name) {
             report.problem(name, format!("the type is called {}", ours.name));
         }
-        compare(&mut report, &mut names, &export, name, routine, ours);
+        compare(&mut report, &export, name, routine, ours);
     }
     for ours in types.values() {
         let text = format!("no definition has its id, {}", ours.id);
         report.problem(ours.name, text);
     }
-    names.finish(&mut report);
     report.finish(|what| {
         matches!(
             what,
@@ -73,7 +71,6 @@ fn compare_with_table(report: &mut Report, name: &str, routine: &Routine) {
 
 fn compare(
     report: &mut Report,
-    names: &mut Names,
     export: &Export,
     name: &str,
     routine: &Routine,
@@ -85,7 +82,6 @@ fn compare(
         Some(layout) => {
             let mut message = Comparison {
                 report,
-                names,
                 routine: name,
                 message: &request,
             };
@@ -122,7 +118,6 @@ fn compare(
             let reply = format!("{name}.reply");
             let mut message = Comparison {
                 report,
-                names,
                 routine: name,
                 message: &reply,
             };
@@ -134,7 +129,6 @@ fn compare(
 /// The comparison of one message.
 struct Comparison<'a> {
     report: &'a mut Report,
-    names: &'a mut Names,
     routine: &'a str,
     /// What the report calls it.
     message: &'a str,
@@ -196,7 +190,7 @@ impl Comparison<'_> {
             self.report.problem(&label, text);
         }
         if let (Some(name), Some(known)) = (&ours.field, &theirs.field)
-            && !self.names.field(self.routine, name, known)
+            && !names::is_field(self.routine, name, known)
         {
             let text = format!("at {} the definition has `{known}`", ours.at);
             self.report.problem(&label, text);

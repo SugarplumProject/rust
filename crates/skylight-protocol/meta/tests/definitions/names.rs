@@ -1,94 +1,28 @@
 //! What the types call the routines and fields of the definitions.
 //!
-//! The definitions use whole words for a reader who knows nothing yet, and Rust the names of its own types. The names in
-//! the groups that `scripts/generate-protocol.py` writes are in its settings, `generate.toml`, and it puts them in
-//! `generated` for the tests. They count for every message, so the tables here only have what the settings do not. A name
-//! that is equal on both sides needs none. The definitions' `unknown_N` have no name to compare, and neither have the Rust
-//! fields of a reply that several routines share. One of several numbers in a field has a name of its own, as `pieces`
-//! says, so that two of them can't change places.
+//! The definitions use whole words for a reader who knows nothing yet, and Rust the names of its own types. Those are in the
+//! settings of `scripts/generate-protocol.py`, `generate.toml`, and it puts them in `generated` for the tests. They count
+//! for the hand-written messages too. A name that is equal on both sides needs none. The definitions' `unknown_N` have no
+//! name to compare, and neither have the Rust fields of a reply that several routines share. One of several numbers in a
+//! field has a name of its own, as `pieces` says, so that two of them can't change places.
 
 mod generated;
 
-use std::collections::BTreeSet;
-
-use crate::report::Report;
-
-/// The definition's name of a field, and the type's, in every routine that has none of its own for it below.
-const EVERYWHERE: &[(&str, &str)] = &[
-    // The things that ids name. A request about one of them calls its id `id`, except a window's and a connection's.
-    ("tap", "id"),
-    // Structures, whose numbers are counted in Rust: a process serial number, a point and a key with its modifiers.
-    ("process.high", "psn.0"),
-    ("process.low", "psn.1"),
-    // Words that Rust or this project uses for something else.
-    ("events", "mask"),
-];
-
-/// The same in one routine, where the definition's field has this name in the type and no other.
-const IN_ROUTINE: &[(&str, &str, &str)] = &[
-    ("CopySessionClientDictionary", "session", "audit_session"),
-    ("CopySessionClientDictionary", "user", "uid"),
-    ("CreateApplication", "connection", "trailer.1"),
-    ("CreateApplication", "for_other", "trailer.0"),
-    ("CreateApplication", "notifications", "trailer.2"),
-    ("CreateApplication", "session", "constants.0"),
-    ("PlaceTap", "tap", "port"),
-    ("SessionDeathWatchPort", "watch", "port"),
-    ("SetDockRectWithReason", "dock.height", "rect.3"),
-    ("SetDockRectWithReason", "dock.orientation", "orientation"),
-    ("SetDockRectWithReason", "dock.reason", "reason"),
-    ("SetDockRectWithReason", "dock.width", "rect.2"),
-    ("SetDockRectWithReason", "dock.x", "rect.0"),
-    ("SetDockRectWithReason", "dock.y", "rect.1"),
-];
-
-/// The entries of the tables above that something needed.
-#[derive(Default)]
-pub struct Names {
-    everywhere: BTreeSet<usize>,
-    in_routine: BTreeSet<usize>,
+/// Whether `ours` is what the types call the routine `theirs` of the definitions.
+pub fn is_routine(ours: &str, theirs: &str) -> bool {
+    ours == theirs || generated::ROUTINES.contains(&(theirs, ours))
 }
 
-impl Names {
-    /// Whether `ours` is what the types call the routine `theirs` of the definitions.
-    pub fn routine(&self, ours: &str, theirs: &str) -> bool {
-        ours == theirs || generated::ROUTINES.contains(&(theirs, ours))
+/// Whether `ours` is what the type of `routine` calls the field `theirs` of its definition.
+pub fn is_field(routine: &str, ours: &str, theirs: &str) -> bool {
+    if theirs.starts_with("unknown_") {
+        return true;
     }
-
-    /// Whether `ours` is what the type of `routine` calls the field `theirs` of its definition.
-    pub fn field(&mut self, routine: &str, ours: &str, theirs: &str) -> bool {
-        if theirs.starts_with("unknown_") {
-            return true;
-        }
-        let own = |&&(known, field, _): &&(&str, &str, &str)| (known, field) == (routine, theirs);
-        if let Some((_, _, name)) = generated::IN_ROUTINE.iter().find(own) {
-            return ours == *name;
-        }
-        if IN_ROUTINE.iter().any(|entry| own(&entry)) {
-            return find(IN_ROUTINE, &(routine, theirs, ours), &mut self.in_routine);
-        }
-        ours == theirs
-            || generated::EVERYWHERE.contains(&(theirs, ours))
-            || find(EVERYWHERE, &(theirs, ours), &mut self.everywhere)
-    }
-
-    /// Report the entries that nothing needed. The generator does that for its own.
-    pub fn finish(&self, report: &mut Report) {
-        unused(EVERYWHERE, &self.everywhere, report);
-        unused(IN_ROUTINE, &self.in_routine, report);
-    }
-}
-
-fn find<T: PartialEq>(table: &[T], entry: &T, used: &mut BTreeSet<usize>) -> bool {
-    let found = table.iter().position(|known| known == entry);
-    used.extend(found);
-    found.is_some()
-}
-
-fn unused(table: &[impl std::fmt::Debug], used: &BTreeSet<usize>, report: &mut Report) {
-    for (index, entry) in table.iter().enumerate() {
-        if !used.contains(&index) {
-            report.problem("names.rs", format!("nothing needs {entry:?}: remove it"));
-        }
-    }
+    let own = generated::IN_ROUTINE
+        .iter()
+        .find(|(known, field, _)| (*known, *field) == (routine, theirs));
+    own.map_or_else(
+        || ours == theirs || generated::EVERYWHERE.contains(&(theirs, ours)),
+        |(_, _, name)| ours == *name,
+    )
 }

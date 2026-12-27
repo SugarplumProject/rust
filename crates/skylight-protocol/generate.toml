@@ -100,6 +100,43 @@ menu-bar = [
     "MenuBarExists",
     "GetMenuBarUsesRTLLayoutOnDisplayLegacy",
 ]
+"session/applications" = [
+    "CreateApplication",
+    "SetFrontProcess",
+    "GetNextToFrontProcess",
+    "EventAppUnresponsiveStatus",
+    "SetUniversalOwner",
+]
+"session/dock" = [
+    "SetDockRectWithReason",
+    "GetDockRectWithReason",
+]
+"session/environment" = [
+    "InitialEnableOfDisplayUpdates",
+    "GetAppearanceTheme",
+    "GetSystemUIHasRTLDirection",
+    "ServerMightHaveAcceleration",
+    "GetWindowServerTimebase",
+    "GetDebugOptions",
+    "SessionDeathWatchPort",
+    "GetDevices",
+    "CopySessionClientDictionary",
+]
+"session/event_taps" = [
+    "PlaceTap",
+    "ReleaseEventTap",
+    "EnableEventTap",
+    "EventTapIsEnabled",
+]
+"session/notifications" = [
+    "SetProcessNotifyInterests",
+    "SetConnectionNotifyInterests",
+    "SetGestureEventSubmask",
+    "SetNotifications",
+    "PackagesEnableConnectionWindowModificationNotifications",
+    "PackagesEnableConnectionOcclusionNotifications",
+    "PostBroadcastNotification",
+]
 shmem = [
     "GetEventShmem",
     "GetDisplayShmem",
@@ -237,6 +274,11 @@ backing = "windows/backing"
 displays = "displays-and-spaces/displays"
 handshake = "connections/handshake"
 menu-bar = "displays-and-spaces/menu-bar"
+"session/applications" = "connections/processes"
+"session/dock" = "displays-and-spaces/appearance-and-dock"
+"session/environment" = "connections/handshake"
+"session/event_taps" = "events/taps"
+"session/notifications" = "connections/state"
 shmem = "displays-and-spaces/displays"
 spaces = "displays-and-spaces/spaces"
 status-bar = "displays-and-spaces/menu-bar"
@@ -255,13 +297,23 @@ ClearWindowMovementGroup = "windows/ordering"
 ConnectionSetSpinning = "connections/state"
 CopyManagedDisplayForWindow = "displays-and-spaces/displays"
 CopyWindowsWithOptionsAndTags = "windows/ordering"
+GetAppearanceTheme = "displays-and-spaces/appearance-and-dock"
+GetDevices = "events/receiving"
 GetEventShmem = "events/receiving"
 GetPortStreamOutofline = "events/receiving"
+GetSystemUIHasRTLDirection = "displays-and-spaces/appearance-and-dock"
 GetWindowMovementGroup = "windows/ordering"
+InitialEnableOfDisplayUpdates = "displays-and-spaces/displays"
 PackagesEnableWindowOcclusionNotifications = "windows/attributes"
 PackagesSetWindowConstraints = "windows/attributes"
+PostBroadcastNotification = "events/choosing"
 RemoveWindowFromWindowMovementGroup = "windows/ordering"
+ServerMightHaveAcceleration = "displays-and-spaces/displays"
+SetGestureEventSubmask = "events/choosing"
 SetKeyTranslationTable = "events/keyboard"
+SetNotifications = "connections/processes"
+SetProcessNotifyInterests = "connections/processes"
+SetUniversalOwner = "connections/state"
 SetWindowEventMask = "events/choosing"
 SetWindowHasKeyAppearance = "windows/appearance"
 SetWindowHasMainAppearance = "windows/appearance"
@@ -274,8 +326,9 @@ WindowSetTrustedForObscuring = "windows/attributes"
 
 # Where each type, codec and constant is that a declaration names. The path of the crate itself becomes `crate`.
 [use]
-euclid = ["Size2D", "Transform2D", "Vector2D"]
+euclid = ["Rect", "Size2D", "Transform2D", "Vector2D"]
 sugarplum_models = [
+    "AppearanceTheme",
     "ColorSpaceId",
     "ConnectionId",
     "ContextId",
@@ -284,6 +337,8 @@ sugarplum_models = [
     "DisplayChangedSeed",
     "DisplayId",
     "DisplayUuid",
+    "DockOrientation",
+    "DockReason",
     "EventMask",
     "GroupOrdering",
     "HostTime",
@@ -310,6 +365,7 @@ sugarplum_models = [
     "WindowTags",
 ]
 "sugarplum_skylight_protocol_base::body" = [
+    "InlineBytes",
     "InlineRegion",
     "List",
     "LossyText",
@@ -338,15 +394,29 @@ sugarplum_skylight_protocol_connection = [
 sugarplum_skylight_protocol_displays = ["AcceleratorId"]
 "sugarplum_skylight_protocol_displays::display_state" = ["DisplayStateSeed", "DisplayUnit"]
 sugarplum_skylight_protocol_handshake = ["ServerVersion", "UnknownByte", "UnknownWord"]
+sugarplum_skylight_protocol_session = [
+    "EventTapId",
+    "EventTapLocation",
+    "EventTapOptions",
+    "EventTapPlacement",
+    "EventTapPriority",
+    "GestureMask",
+    "NotifyKind",
+    "ProcessNotificationMask",
+    "Word",
+]
+"sugarplum_skylight_protocol_session::notifications::requests::helpers" = ["MAX_BROADCAST", "MAX_KINDS"]
 sugarplum_skylight_protocol_spaces = ["SpaceCreateOptions", "WindowListOptions"]
 sugarplum_skylight_protocol_window = ["FadeTime", "MAX_LIST_WINDOWS", "PropertyValue", "WindowRight"]
 "sugarplum_skylight_protocol_window::shape::requests::helpers" = ["MAX_INLINE_REGION"]
 
 # The usual Rust type for a type of the definitions, if it is not one of the same name in `use`.
 [types]
+AuditSessionId = "u32"
 HotKeyId = "SymbolicHotKey"
 HotKeyNumber = "HotKeyId"
 LayerContextId = "ContextId"
+NotificationKind = "NotifyKind"
 PropertyList = "Plist"
 Region = "Region<WindowLocal>"
 ShowHideOperation = "u32"
@@ -372,10 +442,12 @@ Eq = ["FadeTime", "PixelScale", "PropertyValue", "f32", "f64"]
 [names]
 against = "relative"
 connection = "cid"
+events = "mask"
 number = "id"
 operation = "op"
 process = "psn"
 region = "id"
+tap = "id"
 time = "event_time"
 type = "kind"
 window = "wid"
@@ -451,12 +523,28 @@ doc = "[`display_info_dictionary`](crate::display_info_dictionary) makes the pro
 [routines.CopyManagedDisplaySpaces]
 doc = "[`managed_displays`](crate::managed_displays) makes the property list."
 
+[routines.CopySessionClientDictionary]
+doc = "[`session_dictionary`](crate::session_dictionary) makes the property list."
+
+[routines.CopySessionClientDictionary.request]
+session = { name = "audit_session" }
+unknown_40 = { name = "zero" }
+user = { name = "uid" }
+
 [routines.CopySystemStatusBarMetrics]
 doc = "[`status_bar_metrics`](crate::status_bar_metrics) makes the property list."
 
 [routines.CopyWindowsWithOptionsAndTags.request]
 all_clear = { name = "clear", doc = "See also [`WindowListOptions::ANY_CLEAR`]." }
 any_set = { name = "set", doc = "See also [`WindowListOptions::ALL_SET`]." }
+
+[routines.CreateApplication.joined]
+constants = { fields = ["session", "unknown_44", "unknown_48"], each = ["AuditSessionId", "u32", "u32"], type = "[Word; 3]", doc = "Probably the audit session, then two words that are not understood. The last has to be 2, 3 or 4." }
+trailer = { fields = ["for_other", "connection", "notifications"], each = ["u32", "ConnectionId", "u32"], type = "[Word; 3]", doc = "Whether to register the app for another connection of its process, that connection, and the first word of notification bits." }
+
+[routines.CreateApplication.request]
+name = { codec = "LossyText<MAX_NAME>" }
+pid = { type = "Pid" }
 
 [routines.CreateWindow]
 by_hand = "a `backing` other than 2, 3 or 5 and a `shape` that is no region each get a status that the codecs don't give"
@@ -483,6 +571,19 @@ reply = "WordsReply<Self, 4>"
 activate = { type = "WideBool" }
 force = { type = "WideBool" }
 
+[routines.EnableEventTap.request]
+enable = { type = "WideBool" }
+tap = { type = "EventTapId", doc = "0 is [`EventTapId::ALL`]." }
+
+[routines.EventAppUnresponsiveStatus]
+reply_by_hand = "it has a `Duration`, which is an `f32` of seconds on the wire"
+
+[routines.EventTapIsEnabled.request]
+tap = { type = "EventTapId" }
+
+[routines.EventTapIsEnabled.reply_fields]
+enabled = { type = "WideBool" }
+
 [routines.ExitSpecialKeyMode.request]
 key = { doc = "It can be [`SpecialKey::ANY`]." }
 
@@ -497,6 +598,9 @@ unknown_52 = { name = "flag_b" }
 [routines.FlushRegion]
 by_hand = "a shape of no bytes is `None`, one that is no region gets another error than the codec has, and our server never sends a reply"
 
+[routines.GetAppearanceTheme.reply_fields]
+theme = { type = "AppearanceTheme" }
+
 [routines.GetConnectionProperty.request]
 key = { name = "name" }
 
@@ -509,6 +613,9 @@ version = { type = "ServerVersion" }
 [routines.GetCursorScale]
 reply_by_hand = "its scale is an `f32`, which is not `Eq`, and `reply!` derives that"
 
+[routines.GetDebugOptions.reply_fields]
+options = { type = "Word" }
+
 [routines.GetDisplayShmem.reply_fields]
 state = { doc = "It is [`Page::DisplayState`](crate::Page::DisplayState)." }
 read_only_info = { doc = "It is [`Page::DisplayReadOnlyInfo`](crate::Page::DisplayReadOnlyInfo)." }
@@ -519,6 +626,9 @@ doc = "[`DisplaySystemState`](crate::display_state::DisplaySystemState) is the s
 
 [routines.GetDisplaySystemState.request]
 seed = { type = "DisplayStateSeed" }
+
+[routines.GetDockRectWithReason]
+reply_by_hand = "its rectangle has `f32`s, which are not `Eq`, and `reply!` derives that"
 
 [routines.GetEventShmem.reply_fields]
 scoreboard = { doc = "It is [`Page::EventScoreboard`](crate::Page::EventScoreboard)." }
@@ -634,6 +744,24 @@ max = { fields = ["max_width", "max_height"], each = "f64", type = "Size2D<f64, 
 min = { fields = ["min_width", "min_height"], each = "f64", type = "Size2D<f64, Desktop>", doc = "The smallest width and height." }
 size = { fields = ["width", "height"], each = "f64", type = "Size2D<f64, Desktop>", doc = "The width and height now." }
 
+[routines.PlaceTap.request]
+events = { type = "EventMask" }
+location = { type = "EventTapLocation" }
+options = { type = "EventTapOptions" }
+placement = { type = "EventTapPlacement" }
+priority = { type = "EventTapPriority" }
+tap = { name = "port", doc = "It is the relay's handle, which is only valid until the request is answered." }
+
+[routines.PlaceTap.reply_fields]
+events = { type = "EventMask" }
+id = { type = "EventTapId" }
+
+[routines.PostBroadcastNotification]
+doc = "[`NotifyKind::BROADCASTS`](crate::NotifyKind::BROADCASTS) has these kinds."
+
+[routines.PostBroadcastNotification.request]
+payload = { codec = "InlineBytes<MAX_BROADCAST>" }
+
 [routines.ReenableUpdateForConnectionSync.request]
 coalescing = { name = "coalescing_port" }
 seed = { type = "UpdateSeed" }
@@ -653,6 +781,9 @@ seed = { type = "CursorSeed" }
 [routines.RegisterForKey.request]
 register = { type = "WideBool" }
 
+[routines.ReleaseEventTap.request]
+tap = { type = "EventTapId" }
+
 [routines.RemoveWindowFromWindowMovementGroup.request]
 parent = { name = "wid" }
 window = { name = "member" }
@@ -663,6 +794,9 @@ unknown_36 = { name = "zero" }
 [routines.ServiceForDisplayNumber.reply_fields]
 service = { constant = "NULL" }
 
+[routines.SessionDeathWatchPort.reply_fields]
+watch = { name = "port", doc = "Our server sends the relay's session port, because it dies with the relay, which ends the session." }
+
 [routines.SetActiveMenuBarDisplayIdentifier.request]
 display = { type = "DisplayIdentifier", codec = "LossyText<MAX_NAME>", doc = "That is [`DisplayUuid::MAIN`](sugarplum_models::DisplayUuid::MAIN)." }
 time = { name = "time" }
@@ -670,11 +804,29 @@ time = { name = "time" }
 [routines.SetBackgroundEventMaskAndShape.request]
 shape = { type = "Region<Unestablished>" }
 
+[routines.SetConnectionNotifyInterests.request]
+kinds = { codec = "List<MAX_KINDS>" }
+
 [routines.SetConnectionProperty.request]
 value = { name = "plist" }
 
+[routines.SetDockRectWithReason.joined]
+rect = { fields = ["dock.x", "dock.y", "dock.width", "dock.height"], each = "f32", type = "Rect<f32, Desktop>", doc = "The Dock's bounds in points." }
+
+[routines.SetDockRectWithReason.request]
+"dock.orientation" = { name = "orientation", type = "DockOrientation" }
+"dock.reason" = { name = "reason", type = "DockReason" }
+dock = { split = true }
+
 [routines.SetEventCapture.request]
 options = { type = "EventCaptureOptions" }
+
+[routines.SetFrontProcess.request]
+unknown_40 = { name = "options", type = "Word" }
+window = { name = "window", type = "WindowId" }
+
+[routines.SetGestureEventSubmask.request]
+mask = { type = "GestureMask" }
 
 [routines.SetGlobalHotKeyOperatingMode.request]
 mode = { type = "HotKeyMode" }
@@ -694,11 +846,22 @@ layout = { name = "table" }
 [routines.SetMenuBars]
 by_hand = "its memory is an array of structures, which are no words and which Rust has as `MenuBar`"
 
+[routines.SetNotifications]
+reply_by_hand = "its status can be another than 0, and then it has no word"
+
+[routines.SetNotifications.request]
+clear = { type = "ProcessNotificationMask" }
+set = { type = "ProcessNotificationMask" }
+
 [routines.SetPreferencesForWorkspaces.request]
 preferences = { doc = "[`Self::switches_on_activation`] reads it." }
 
 [routines.SetPressureConfigurationOverride.request]
 configuration = { type = "PressureConfiguration" }
+
+[routines.SetProcessNotifyInterests.request]
+kinds = { codec = "List<MAX_KINDS>" }
+unknown_32 = { name = "option", type = "Word" }
 
 [routines.SetSurfaceResolution.request]
 resolution = { type = "PixelScale" }
