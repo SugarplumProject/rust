@@ -1,12 +1,12 @@
 //! Where a window is on the desktop, and what it is placed by and with.
 
-use sugarplum_models::{DesktopRect, DisplayUuid, ReturnCode};
+use sugarplum_models::{DesktopPoint, DesktopRect, DisplayUuid, ReturnCode};
 use sugarplum_skylight_protocol::window::{
     AddWindowToWindowMovementGroup, ClearWindowMovementGroup, CopyManagedDisplayForWindow,
     CopyManagedDisplayForWindowReply, GetWindowMovementGroup, GetWindowSnappingRects2,
     GetWindowSnappingRects2Reply, GetWindowTransform, MoveWindowOnMatchingDisplayChangedSeed,
     MovementGroupReply, PackagesSetWindowConstraints, RemoveWindowFromWindowMovementGroup,
-    SetWindowTransform, SnappingEdges, SnappingRect,
+    SetWindowOriginRelativeToWindow, SetWindowTransform, SnappingEdges, SnappingRect,
 };
 
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
@@ -150,6 +150,31 @@ impl WindowHandler for MoveWindowOnMatchingDisplayChangedSeed {
             cx.server.move_window(key, self.point, cx.fx);
             cx.server.tell_clients(cx.fx);
         }
+        Ok(())
+    }
+}
+
+/// The other window may be of any process. The place is rounded to whole points, as every window of this server is at one, and a
+/// place that is no point of the desktop, such as one with a NaN, changes nothing.
+///
+/// On Big Sur the sender may attach its window to any other. Here, as in [`AddWindowToWindowMovementGroup`], it may only do so
+/// if it may change both.
+impl WindowHandler for SetWindowOriginRelativeToWindow {
+    on_window!(Change, Answered);
+
+    fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let reference = cx.server.find_window(self.reference);
+        let from = reference.map_or_else(DesktopPoint::zero, |win| win.rect().origin);
+        let place = from.to_f64() + self.offset.to_f64();
+        let Some(origin) = place.round().try_cast() else {
+            return Err(Reason::OriginOffDesktop(self.wid).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
+        };
+        cx.server.move_window(key, origin, cx.fx);
+        if self.attach.0 {
+            cx.server
+                .add_to_movement_group(cx.client, cx.pid, self.reference, self.wid);
+        }
+        cx.server.tell_clients(cx.fx);
         Ok(())
     }
 }

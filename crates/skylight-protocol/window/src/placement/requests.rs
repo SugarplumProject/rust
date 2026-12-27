@@ -1,9 +1,10 @@
 //! The requests about the place of a window.
 
-use euclid::Transform2D;
+use euclid::{Transform2D, Vector2D};
 use sugarplum_models::{
-    DesktopPoint, DisplayChangedSeed, TransformPlacement, WindowId, WindowLocal,
+    Desktop, DesktopPoint, DisplayChangedSeed, TransformPlacement, WindowId, WindowLocal,
 };
+use sugarplum_skylight_protocol_base::fields::WideBool;
 use sugarplum_skylight_protocol_base::request;
 
 use super::{
@@ -153,6 +154,28 @@ request! {
         point: DesktopPoint,
         /// The display configuration the point was chosen for.
         seed: DisplayChangedSeed,
+    }
+}
+
+request! {
+    /// `SetWindowOriginRelativeToWindow` (29386): move a window to a place relative to another window.
+    ///
+    /// - **Client:** `SLSSetWindowOriginRelativeToWindow`.
+    /// - **Reply:** none.
+    /// - **Samples:** 24. The offsets include `-10 89`, `151 90` and `0 271`.
+    ///
+    /// The window moves alone, as with [`MoveWindowOnMatchingDisplayChangedSeed`].
+    #[derive(Copy)]
+    SetWindowOriginRelativeToWindow = 29386 -> () {
+        /// The window that the place is relative to. The desktop's origin takes its place if it does not exist.
+        reference: WindowId,
+        /// The window to move.
+        wid: WindowId,
+        /// Where its top-left corner goes, from the top-left corner of the other window.
+        offset: Vector2D<f32, Desktop>,
+        /// Whether the window is also attached to the other one, as with [`AddWindowToWindowMovementGroup`]: false in every
+        /// sample.
+        attach: WideBool,
     }
 }
 

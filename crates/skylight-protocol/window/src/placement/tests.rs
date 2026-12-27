@@ -1,4 +1,5 @@
 use sugarplum_models::{DesktopRect, TransformPlacement, WindowId, WindowLocal};
+use sugarplum_skylight_protocol_base::fields::WideBool;
 use sugarplum_skylight_protocol_base::message::Message;
 use sugarplum_skylight_protocol_base::routine::{Reply, ReplyMessage, RequestMessage};
 
@@ -54,6 +55,35 @@ fn a_window_transform_is_set_as_recorded() {
         };
         let message = Message::parse(&recorded).unwrap();
         assert_eq!(SetWindowTransform::decode(&message), Ok(request));
+        assert_eq!(request.encode(), recorded);
+    }
+}
+
+#[test]
+fn a_window_is_moved_relative_to_another_as_recorded() {
+    // Three of the six in `goal27-mig-paired`.
+    for (reference, wid, bits, offset) in [
+        (0x3e, 0x46, [0xc120_0000, 0x42b2_0000], [-10.0, 89.0]),
+        (0x3e, 0x48, [0x4317_0000, 0x42b4_0000], [151.0, 90.0]),
+        (0x48, 0x4a, [0, 0x4387_8000], [0.0, 271.0]),
+    ] {
+        let [x, y] = bits;
+        let recorded = recorded_request(
+            SetWindowOriginRelativeToWindow::ID,
+            &[0, 1, reference, wid, x, y, 0],
+        );
+        assert_eq!(recorded.len(), 52);
+        let request = SetWindowOriginRelativeToWindow {
+            reference: WindowId(reference),
+            wid: WindowId(wid),
+            offset: offset.into(),
+            attach: WideBool(false),
+        };
+        let message = Message::parse(&recorded).unwrap();
+        assert_eq!(
+            SetWindowOriginRelativeToWindow::decode(&message),
+            Ok(request)
+        );
         assert_eq!(request.encode(), recorded);
     }
 }

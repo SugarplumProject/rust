@@ -66,6 +66,7 @@ pub(super) fn window_call<B: Backings>(
         RightHolder,
         ManagedDisplay,
         MoveOnSeed,
+        MoveRelative,
         SetRegion,
         DeleteRegion,
         OrderFront,

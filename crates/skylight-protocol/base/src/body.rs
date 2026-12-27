@@ -46,7 +46,7 @@
 //! [`BodyReader::finish`]. The rules are from the disassembly of the server stubs in SkyLight 20G1443;
 //! `meta/tests/stub_errors.rs` names the stubs and tests each rule.
 
-use euclid::{Rect, Transform2D};
+use euclid::{Rect, Transform2D, Vector2D};
 use sugarplum_models::{
     AppearanceTheme, ColorSpaceId, ConnectionId, ContextId, DesktopPoint, DesktopRect,
     DisplayChangedSeed, DisplayId, DisplayUuid, DockOrientation, DockReason, EventFlags, EventMask,
@@ -136,6 +136,17 @@ impl<T: Field, U> Words for Rect<T, U> {
     fn write(self, message: MessageBuilder) -> MessageBuilder {
         let Self { origin, size } = self;
         message.value([origin.x, origin.y, size.width, size.height])
+    }
+}
+
+/// An offset: x, then y.
+impl<T: Field, U> Words for Vector2D<T, U> {
+    const WORDS: usize = 2;
+    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
+        body.value::<[T; 2]>().map(Self::from)
+    }
+    fn write(self, message: MessageBuilder) -> MessageBuilder {
+        message.value(self.to_array())
     }
 }
 

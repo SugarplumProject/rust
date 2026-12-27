@@ -80,6 +80,7 @@ calls! {
         RightHolder(GetWindowRightHolder),
         ManagedDisplay(CopyManagedDisplayForWindow),
         MoveOnSeed(MoveWindowOnMatchingDisplayChangedSeed),
+        MoveRelative(SetWindowOriginRelativeToWindow),
         ShadowParameters(SetWindowShadowParametersWithStretch),
         ActiveShadow(WindowSetActiveShadowLegacy),
         KeyAppearance(SetWindowHasKeyAppearance),

@@ -8,8 +8,8 @@
 use rustc_hash::FxHashMap;
 use sugarplum_ipc::ServerMessage;
 use sugarplum_models::{
-    BackingType, ColorSpaceId, DesktopPoint, EventMask, HostTime, MessageId, OrderPlace, Pid,
-    PixelScale, PortKind, WindowId, WindowTags,
+    BackingType, ColorSpaceId, DesktopPoint, DisplayChangedSeed, EventMask, HostTime, MessageId,
+    OrderPlace, Pid, PixelScale, PortKind, WindowId, WindowTags,
 };
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
@@ -1201,6 +1201,112 @@ fn a_movement_group_is_answered_as_recorded_and_changed_only_by_its_owner() {
     assert_eq!(tags(&mut server, menu), 0);
     let gone = GetWindowMovementGroup { wid: sheet };
     assert_eq!(status(&mut server, client, PID, &gone), 1001);
+}
+
+#[test]
+fn a_window_is_moved_relative_to_another_if_the_sender_may_change_it() {
+    use sugarplum_skylight_protocol::fields::WideBool;
+    use sugarplum_skylight_protocol::window::{
+        GetWindowMovementGroup, MoveWindowOnMatchingDisplayChangedSeed,
+        SetWindowOriginRelativeToWindow,
+    };
+    const PID: u32 = 1200;
+    let mut server = server();
+    let (client, document) = client_with_window(&mut server, PID);
+    let sheet = client_window(&mut server, client, PID);
+    let menu = client_window(&mut server, client, PID);
+    let (other, foreign) = client_with_window(&mut server, 1300);
+    let place = |server: &mut WindowServer<NoPixels>, from, pid, wid, x, y| {
+        let request = MoveWindowOnMatchingDisplayChangedSeed {
+            wid,
+            point: DesktopPoint::new(x, y),
+            seed: DisplayChangedSeed(4),
+        };
+        assert_eq!(status(server, from, pid, &request), 0);
+    };
+    place(&mut server, client, PID, document, 118, 54);
+    place(&mut server, other, 1300, foreign, -20, 300);
+    place(&mut server, client, PID, menu, 7, 8);
+    let origin = |server: &WindowServer<NoPixels>, wid| {
+        let origin = server.find_window(wid).unwrap().rect().origin;
+        (origin.x, origin.y)
+    };
+    assert_eq!(origin(&server, document), (118, 54));
+    let relative = |reference, wid, x, y| SetWindowOriginRelativeToWindow {
+        reference,
+        wid,
+        offset: euclid::vec2(x, y),
+        attach: WideBool(false),
+    };
+    let unknown = WindowId(999);
+    for (request, code, expected) in [
+        (relative(document, sheet, 110.0, 56.0), 0, (228, 110)),
+        // Another process's window may be named.
+        (relative(foreign, sheet, 10.0, 1.0), 0, (-10, 301)),
+        // Without the other window it is a place on the desktop.
+        (relative(unknown, sheet, 3.0, 4.0), 0, (3, 4)),
+        (relative(WindowId::NONE, sheet, -5.0, 6.0), 0, (-5, 6)),
+        // Relative to itself.
+        (relative(sheet, sheet, 1.0, 1.0), 0, (-4, 7)),
+        (relative(document, sheet, 0.4, -0.6), 0, (118, 53)),
+        // Places that are no points of the desktop.
+        (relative(document, sheet, f32::NAN, 1.0), 1001, (118, 53)),
+        (
+            relative(document, sheet, 1.0, f32::INFINITY),
+            1001,
+            (118, 53),
+        ),
+        (relative(document, sheet, -1e30, 1.0), 1001, (118, 53)),
+        // Windows that the sender may not move.
+        (relative(document, unknown, 1.0, 1.0), 1000, (118, 53)),
+        (relative(document, foreign, 1.0, 1.0), -304, (118, 53)),
+    ] {
+        let answer = status(&mut server, client, PID, &request);
+        assert_eq!(answer, code, "{request:?}");
+        assert_eq!(origin(&server, sheet), expected, "{request:?}");
+    }
+    assert_eq!(origin(&server, foreign), (-20, 300));
+
+    // The flag also attaches the window, if the sender may change both. The windows attached to it stay where they are.
+    // Anything but 0 is true, also a word whose low byte is 0.
+    let attached = |server: &mut WindowServer<NoPixels>,
+                    request: SetWindowOriginRelativeToWindow,
+                    flag: u32| {
+        let mut payload = request.encode();
+        payload[48..].copy_from_slice(&flag.to_le_bytes());
+        retcode(&ask(server, client, PID, 5, &payload))
+    };
+    let group = |server: &mut WindowServer<NoPixels>, wid| {
+        let answer = ask(
+            server,
+            client,
+            PID,
+            5,
+            &GetWindowMovementGroup { wid }.encode(),
+        );
+        let message = Message::parse(&answer).unwrap();
+        message.region(0).unwrap_or(&[]).to_vec()
+    };
+    assert!(group(&mut server, document).is_empty());
+    for (request, flag) in [
+        (relative(sheet, menu, 1.0, 1.0), 1),
+        (relative(document, sheet, 10.0, 20.0), 0x100),
+    ] {
+        assert_eq!(attached(&mut server, request, flag), 0);
+    }
+    assert_eq!(group(&mut server, document), sheet.0.to_le_bytes());
+    assert_eq!(group(&mut server, sheet), menu.0.to_le_bytes());
+    assert_eq!(origin(&server, sheet), (128, 74));
+    assert_eq!(origin(&server, menu), (119, 54));
+    let request = relative(foreign, menu, 0.0, 0.0);
+    assert_eq!(attached(&mut server, request, 1), 0);
+    assert_eq!(origin(&server, menu), (-20, 300));
+    assert!(group(&mut server, foreign).is_empty());
+
+    // It is a one-way request, and nobody is told of the move.
+    let request = relative(document, sheet, 0.0, 0.0).encode();
+    let fx = send(&mut server, client, PID, 0, PortKind::Connection, &request);
+    assert!(fx.redraw && fx.deliveries.is_empty(), "{fx:?}");
 }
 
 #[test]

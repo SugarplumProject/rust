@@ -113,6 +113,8 @@ pub(super) enum Reason {
     EmptyWindow(WindowId),
     #[error("the shape of window {0} does not fit in desktop points")]
     ShapeOffDesktop(WindowId),
+    #[error("the new origin of window {0} does not fit in desktop points")]
+    OriginOffDesktop(WindowId),
     #[error("there is no window at {0:?}")]
     NoWindowAt(DesktopPoint),
     #[error("there is no order mode {}", i32::from(*.0))]
@@ -180,8 +182,6 @@ pub(super) enum Reason {
     NoKeyFocus(KeyFocusId),
     #[error("another connection has all events to itself")]
     EventsCaptured,
-    #[error("there is no structural region {0}")]
-    NoRegion(StructuralRegionId),
     #[error("there is no event tap {:#x}", .0.0)]
     NoEventTap(EventTapId),
     #[error("there is no location {} for an event tap", .0.0)]
@@ -190,6 +190,8 @@ pub(super) enum Reason {
     ChangingTap,
     #[error("an event tap for keys alone, which no client may see")]
     KeyTap,
+    #[error("there is no structural region {0}")]
+    NoRegion(StructuralRegionId),
     #[error("structural region {0} is another process's")]
     OtherRegion(StructuralRegionId),
     #[error("structural region {id} for window {wid} is in no range the connection reserved")]
@@ -291,10 +293,10 @@ impl Reason {
             Self::SurfaceLimit { .. } => Some("surface limit"),
             Self::CursorLimit => Some("cursor limit"),
             Self::KeyFocusLimit => Some("key focus limit"),
-            Self::ShowHideLimit { .. } => Some("show or hide request refused"),
-            Self::UnreservedRegion { .. }
             Self::EventTapLimit => Some("event tap limit"),
             Self::ChangingTap | Self::KeyTap => Some("event tap refused"),
+            Self::ShowHideLimit { .. } => Some("show or hide request refused"),
+            Self::UnreservedRegion { .. }
             | Self::UsedRegion { .. }
             | Self::RegionType { .. }
             | Self::RegionInTwo(_)
