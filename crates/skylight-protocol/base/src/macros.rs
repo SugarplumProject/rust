@@ -25,6 +25,19 @@
 //!         value: PropertyValue as OutOfLine,
 //!     }
 //! }
+//! request! {
+//!     /// `PlaceTap` (29828): ...
+//!     PlaceTap = 29828 -> PlaceTapReply
+//!     ports {
+//!         /// The port that the events go to.
+//!         port: MoveSend,
+//!     }
+//!     body {
+//!         /// Where the tap goes.
+//!         location: EventTapLocation,
+//!         // ...
+//!     }
+//! }
 //! ```
 //!
 //! - The name and the number are the type's and the request's message id.
@@ -36,6 +49,9 @@
 //!   order of their descriptors, and each is a field where its count is in the body.
 //! - `as` names the [`Codec`](crate::body::Codec) that reads and writes a field. Without it the field is
 //!   [`Plain`](crate::body::Plain): a type that is a fixed number of words.
+//! - `ports` are fields that hold a [`PortHandle`](sugarplum_models::PortHandle), in the order of their descriptors. The
+//!   other fields are then in a `body`. The only [`Disposition`] to name is `MoveSend`, because the stubs refuse any other.
+//!   Such a request has no out-of-line regions, which is checked when this compiles, and its reply is `()` or a plain name.
 //! - The documentation and attributes go to the type or field they are on. `docs/RUST_STYLE.md` sets the shape of a message's
 //!   documentation, and `scripts/check-mig-docs.py` checks it. A type with fields is `Clone`, `Debug` and
 //!   `PartialEq`, and takes the traits that only some requests can have from a `#[derive(Copy, Eq)]` of its own. A bare
@@ -43,7 +59,7 @@
 //!
 //! The decoder follows the rules in [`crate::body`]: the descriptors are checked first, then the fields are read, and the
 //! message must end where they do. A request that needs more than its codecs, such as another error for a region it cannot
-//! read, implements `RequestMessage` by hand.
+//! read, or a port next to a region, implements `RequestMessage` by hand.
 //!
 //! # `reply!`
 //!
@@ -193,6 +209,50 @@ macro_rules! request {
 
             fn encode(&self) -> Vec<u8> {
                 let message = $crate::message::MessageBuilder::request(Self::ID).ndr();
+                $(let message = <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::write(
+                    &self.$field,
+                    message,
+                );)+
+                message.build()
+            }
+        }
+    };
+
+    // The reply is a token tree because `ports` may not follow a type.
+    ($(#[$meta:meta])* $name:ident = $id:literal -> $reply:tt
+        ports { $($(#[$port_meta:meta])* $port:ident: MoveSend),+ $(,)? }
+        body { $($(#[$field_meta:meta])* $field:ident: $ty:ty $(as $codec:ty)?),+ $(,)? }
+    ) => {
+        $(#[$meta])*
+        #[derive(Clone, Debug, PartialEq)]
+        pub struct $name {
+            $($(#[$port_meta])* pub $port: $crate::PortHandle,)+
+            $($(#[$field_meta])* pub $field: $ty,)+
+        }
+
+        const _: () = assert!(
+            0 $(+ <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::REGIONS)+ == 0,
+            "a request with ports can't have out-of-line regions"
+        );
+
+        impl $crate::routine::RequestMessage for $name {
+            const ID: $crate::MessageId = $crate::MessageId($id);
+            type Reply = $reply;
+
+            fn decode(message: &$crate::message::Message<'_>) -> Result<Self, $crate::message::MigError> {
+                let ([$($port),+], mut body) = $crate::body::BodyReader::with_ports(message)?;
+                let request = Self {
+                    $($port,)+
+                    $($field: <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::read(&mut body)?,)+
+                };
+                body.finish()?;
+                Ok(request)
+            }
+
+            fn encode(&self) -> Vec<u8> {
+                let message = $crate::message::MessageBuilder::request(Self::ID)
+                    $(.port(self.$port, $crate::message::Disposition::MoveSend))+
+                    .ndr();
                 $(let message = <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::write(
                     &self.$field,
                     message,
@@ -462,7 +522,7 @@ mod tests {
     use sugarplum_models::{PortHandle, WindowId};
 
     use crate::body::{List, Name, OutOfLine, OutOfLineList};
-    use crate::message::{Message, MessageBuilder, MigError};
+    use crate::message::{Disposition, Message, MessageBuilder, MigError};
     use crate::replies::NoReply;
     use crate::routine::{Reply, ReplyMessage, RequestMessage};
 
@@ -486,6 +546,23 @@ mod tests {
     request! {
         /// A bare header.
         Bare = 2 -> ()
+    }
+
+    request! {
+        /// A request with two ports, and fields of two codecs.
+        Ports = 6 -> ()
+        ports {
+            /// The first port.
+            first: MoveSend,
+            /// The second.
+            second: MoveSend,
+        }
+        body {
+            /// Words.
+            wid: WindowId,
+            /// A string.
+            name: String as Name,
+        }
     }
 
     fn everything() -> Everything {
@@ -522,6 +599,51 @@ mod tests {
             .build();
         let message = Message::parse(&one).unwrap();
         assert_eq!(Everything::decode(&message), Err(MigError::BadArguments));
+    }
+
+    #[test]
+    fn the_ports_of_a_request_are_before_its_ndr_record_and_its_fields() {
+        let request = Ports {
+            first: PortHandle(7),
+            second: PortHandle(8),
+            wid: WindowId(5),
+            name: "abc".to_owned(),
+        };
+        #[rustfmt::skip]
+        let expected = [
+            0x8000_0000, 76, 0, 0, 0, 6, 2,
+            7, 0, 0x11_0000,
+            8, 0, 0x11_0000,
+            0, 1, 5, 0, 4, u32::from_le_bytes(*b"abc\0"),
+        ];
+        let expected = expected.map(u32::to_le_bytes).concat();
+        assert_eq!(request.encode(), expected);
+        let message = Message::parse(&expected).unwrap();
+        assert_eq!(Ports::decode(&message), Ok(request));
+    }
+
+    #[test]
+    fn a_request_has_as_many_ports_as_it_names_and_each_is_a_moved_send_right() {
+        let refused = |sent: &[Disposition], region: bool| {
+            let ports = sent.iter().fold(
+                MessageBuilder::request(Ports::ID),
+                |message, &disposition| message.port(PortHandle(7), disposition),
+            );
+            let ports = if region { ports.region(&[]) } else { ports };
+            let payload = ports.ndr().value(5_u32).string("abc").build();
+            Ports::decode(&Message::parse(&payload).unwrap()).err()
+        };
+        use Disposition::{CopySend, MakeSend, MoveReceive, MoveSend, MoveSendOnce};
+        assert_eq!(refused(&[MoveSend, MoveSend], false), None);
+        for sent in [&[][..], &[MoveSend], &[MoveSend; 3]] {
+            assert_eq!(refused(sent, false), Some(MigError::BadArguments));
+        }
+        for other in [CopySend, MakeSend, MoveReceive, MoveSendOnce] {
+            for sent in [[other, MoveSend], [MoveSend, other]] {
+                assert_eq!(refused(&sent, false), Some(MigError::TypeError));
+            }
+        }
+        assert_eq!(refused(&[MoveSend], true), Some(MigError::TypeError));
     }
 
     #[test]

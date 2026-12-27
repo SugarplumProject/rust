@@ -1,8 +1,6 @@
 //! The requests about holding back updates.
 
-mod impls;
-
-use sugarplum_models::{PortHandle, UpdateSeed};
+use sugarplum_models::UpdateSeed;
 use sugarplum_skylight_protocol_base::request;
 
 request! {
@@ -20,20 +18,25 @@ request! {
     }
 }
 
-/// `ReenableUpdateForConnectionSync` (29238): the counterpart of [`DisableUpdateForConnection`].
-///
-/// - **Request:** complex: two port descriptors, both `MOVE_SEND`, which the relay turns into handles, then one word.
-/// - **Reply:** none. It is synchronous all the same, because the thread that sent it waits on the semaphore it
-///   carries, for at most a second, so the server must have that signalled.
-/// - **Samples:** 279.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ReenableUpdateForConnectionSync {
-    /// The first descriptor: the port `SLSReenableUpdateTokenCoalescing` was given, which Apple's server coalesces the
-    /// connection's visual updates on. Null in all 72 decoded samples, and not acted on.
-    pub coalescing_port: PortHandle,
-    /// The second descriptor: a send right to a semaphore the client made, to signal once the update has been shown. Null
-    /// if the client has none to wait on.
-    pub semaphore: PortHandle,
-    /// The highest seed given to `SLSReenableUpdateTokenWithSeed` since the last call, 0 if none was.
-    pub seed: UpdateSeed,
+request! {
+    /// `ReenableUpdateForConnectionSync` (29238): the counterpart of [`DisableUpdateForConnection`].
+    ///
+    /// - **Request:** complex: two port descriptors, both `MOVE_SEND`, which the relay turns into handles, then one word.
+    /// - **Reply:** none. It is synchronous all the same, because the thread that sent it waits on the semaphore it
+    ///   carries, for at most a second, so the server must have that signalled.
+    /// - **Samples:** 279.
+    #[derive(Copy, Eq)]
+    ReenableUpdateForConnectionSync = 29238 -> ()
+    ports {
+        /// The first descriptor: the port `SLSReenableUpdateTokenCoalescing` was given, which Apple's server coalesces the
+        /// connection's visual updates on. Null in all 72 decoded samples, and not acted on.
+        coalescing_port: MoveSend,
+        /// The second descriptor: a send right to a semaphore the client made, to signal once the update has been shown.
+        /// Null if the client has none to wait on.
+        semaphore: MoveSend,
+    }
+    body {
+        /// The highest seed given to `SLSReenableUpdateTokenWithSeed` since the last call, 0 if none was.
+        seed: UpdateSeed,
+    }
 }

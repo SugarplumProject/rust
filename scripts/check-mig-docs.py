@@ -252,6 +252,8 @@ def self_test():
         return check({"table.rs": SAMPLE_TABLE, "a/replies.rs": SAMPLE.replace(old, new, 1)})
 
     assert run() == ([], 4), run()
+    ports = " GetPidOfReply\n    ports {\n        /// The port.\n        port: MoveSend,\n    }\n    body {"
+    assert run(" GetPidOfReply {", ports) == ([], 4), run(" GetPidOfReply {", ports)
     cases = [
         ("`GetPIDOf` (1)", "`GetPidOf` (1)", 2, "start with `` `GetPIDOf` (1): ``"),
         ("`GetPIDOf` (1)", "`GetPIDOf` (1, 3 samples)", 2, "start with"),
@@ -275,6 +277,7 @@ def self_test():
         ("40 bytes: a status and the flag", "a status and the flag", 35, "must start with the size"),
         ("GetPidOf = 1 -> GetPidOfReply {", "GetPidOf = 1 {", 11, "can't read this declaration"),
         ("-> GetPidOfReply {", "-> bool {", 5, "the declared reply, `bool`"),
+        ("-> GetPidOfReply {", "-> bool\n    ports { port: MoveSend }\n    body {", 5, "the declared reply, `bool`"),
         ("**Reply:** none.", "**Reply:** a boolean.", 19, "the declared reply, `()`"),
         ("    type Reply = ();\n", "", 39, "or its id or reply type"),
         ("///\n/// - **Reply:** none.\n/// - **Samples:** none; the layout is from the stub.\n", "", 17, "is missing"),
