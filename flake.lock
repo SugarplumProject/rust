@@ -19,7 +19,8 @@
     "root": {
       "inputs": {
         "nixpkgs": "nixpkgs",
-        "rust-overlay": "rust-overlay"
+        "rust-overlay": "rust-overlay",
+        "skylight-protocol": "skylight-protocol"
       }
     },
     "rust-overlay": {
@@ -39,6 +40,22 @@
       "original": {
         "owner": "oxalica",
         "repo": "rust-overlay",
+        "type": "github"
+      }
+    },
+    "skylight-protocol": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798359420,
+        "narHash": "sha256-MHhnp3WKuJOT/NYid3HTDVPdahgYbGa82AkW9ZIpZtk=",
+        "owner": "SugarplumProject",
+        "repo": "skylight-protocol",
+        "rev": "c8f6bcda0d8dda90a94da5ad870fe75455f1203d",
+        "type": "github"
+      },
+      "original": {
+        "owner": "SugarplumProject",
+        "repo": "skylight-protocol",
         "type": "github"
       }
     }
