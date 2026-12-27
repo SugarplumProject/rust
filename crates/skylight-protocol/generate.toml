@@ -10,6 +10,70 @@ backing = [
     "GetWindowBackingPort",
     "FlushRegion",
 ]
+"connection/color_spaces" = [
+    "CopyColorSpace",
+    "RegisterColorSpace",
+]
+"connection/cursors" = [
+    "ForceWaitCursorActive",
+    "IsCursorRegistered",
+    "SetRegisteredCursor",
+    "RegisterCursorImages",
+    "ShowCursor",
+    "ObscureCursor",
+    "GetCursorScale",
+]
+"connection/events" = [
+    "CoalesceEventsInMask",
+    "ConnectionSetSpinning",
+    "SetPressureConfigurationOverride",
+    "GetPortStreamOutofline",
+    "SetKeyTranslationTable",
+    "SetBackgroundEventMaskAndShape",
+    "SetEventCapture",
+]
+"connection/hot_keys" = [
+    "SetSymbolicHotKeyWithOption",
+    "IsSymbolicHotKeyEnabled",
+    "SetSymbolicHotKeyEnabled",
+    "GetSymbolicHotKeyRepresentation",
+    "GetSymbolicHotKeyValue",
+    "GetSymbolicHotKeyValuesAndStates",
+    "SetHotKey",
+    "RemoveHotKey",
+    "RegisterForKey",
+    "SetGlobalHotKeyOperatingMode",
+    "ExitSpecialKeyMode",
+]
+"connection/key_focus" = [
+    "GetKeyFocusProcess",
+    "StealKeyFocusReturningID",
+    "ReleaseKeyFocusWithID",
+]
+"connection/properties" = [
+    "GetConnectionProperty",
+    "SetConnectionProperty",
+    "SetAuxConn",
+]
+"connection/show_hide" = [
+    "CompleteServiceReq",
+    "AppShowHideOp",
+    "DequeueHideOrShowServiceReq",
+]
+"connection/structural_regions" = [
+    "ReserveStructuralRegionIDRange",
+    "StructuralRegionSetEventMask",
+    "StructuralRegionSetClippedByWindow",
+    "RemoveStructuralRegion",
+    "TrackingRegionSetIsEnabled",
+    "TrackingRegionSetForceConfig",
+    "AddStructuralRegionOfType",
+    "StructuralRegionSetShape",
+]
+"connection/updates" = [
+    "DisableUpdateForConnection",
+    "ReenableUpdateForConnectionSync",
+]
 displays = [
     "DisplayChangedSeedCheckValidity",
     "DisplayGetRefreshTiming",
@@ -161,6 +225,15 @@ transaction = [
 # The page of the book that has the entries of a subject, below reference/, and of the routines that are on another one.
 [book]
 backing = "windows/backing"
+"connection/color_spaces" = "displays-and-spaces/color"
+"connection/cursors" = "events/cursors"
+"connection/events" = "events/choosing"
+"connection/hot_keys" = "events/keyboard"
+"connection/key_focus" = "connections/processes"
+"connection/properties" = "connections/state"
+"connection/show_hide" = "connections/processes"
+"connection/structural_regions" = "events/regions"
+"connection/updates" = "connections/state"
 displays = "displays-and-spaces/displays"
 handshake = "connections/handshake"
 menu-bar = "displays-and-spaces/menu-bar"
@@ -179,13 +252,16 @@ surface = "windows/surfaces"
 "window/shape" = "windows/geometry"
 AddWindowToWindowMovementGroup = "windows/ordering"
 ClearWindowMovementGroup = "windows/ordering"
+ConnectionSetSpinning = "connections/state"
 CopyManagedDisplayForWindow = "displays-and-spaces/displays"
 CopyWindowsWithOptionsAndTags = "windows/ordering"
 GetEventShmem = "events/receiving"
+GetPortStreamOutofline = "events/receiving"
 GetWindowMovementGroup = "windows/ordering"
 PackagesEnableWindowOcclusionNotifications = "windows/attributes"
 PackagesSetWindowConstraints = "windows/attributes"
 RemoveWindowFromWindowMovementGroup = "windows/ordering"
+SetKeyTranslationTable = "events/keyboard"
 SetWindowEventMask = "events/choosing"
 SetWindowHasKeyAppearance = "windows/appearance"
 SetWindowHasMainAppearance = "windows/appearance"
@@ -202,6 +278,7 @@ euclid = ["Size2D", "Transform2D", "Vector2D"]
 sugarplum_models = [
     "ColorSpaceId",
     "ConnectionId",
+    "ContextId",
     "Desktop",
     "DesktopPoint",
     "DisplayChangedSeed",
@@ -210,6 +287,8 @@ sugarplum_models = [
     "EventMask",
     "GroupOrdering",
     "HostTime",
+    "KeyFocusId",
+    "KeyFocusOptions",
     "OrderMode",
     "Pid",
     "PixelScale",
@@ -218,8 +297,12 @@ sugarplum_models = [
     "SpaceMask",
     "SpaceType",
     "Stride",
+    "StructuralRegionId",
+    "StructuralRegionType",
     "SurfaceId",
+    "SymbolicHotKey",
     "TransformPlacement",
+    "UpdateSeed",
     "WindowId",
     "WindowLevel",
     "WindowLocal",
@@ -237,8 +320,21 @@ sugarplum_models = [
 ]
 "sugarplum_skylight_protocol_base::fields" = ["DisplayIdentifier", "WideBool"]
 "sugarplum_skylight_protocol_base::formats::plist" = ["Plist"]
-"sugarplum_skylight_protocol_base::formats::region" = ["Region"]
+"sugarplum_skylight_protocol_base::formats::region" = ["Region", "Unestablished"]
 "sugarplum_skylight_protocol_base::replies" = ["ArrayReply", "WordsReply"]
+sugarplum_skylight_protocol_connection = [
+    "CursorSeed",
+    "EventCaptureOptions",
+    "HotKeyId",
+    "HotKeyMode",
+    "HotKeyOptions",
+    "KeyEquivalent",
+    "MAX_ASKED_HOT_KEYS",
+    "PressureConfiguration",
+    "SerializedColorSpace",
+    "ServiceRequestId",
+    "SpecialKey",
+]
 sugarplum_skylight_protocol_displays = ["AcceleratorId"]
 "sugarplum_skylight_protocol_displays::display_state" = ["DisplayStateSeed", "DisplayUnit"]
 sugarplum_skylight_protocol_handshake = ["ServerVersion", "UnknownByte", "UnknownWord"]
@@ -248,9 +344,14 @@ sugarplum_skylight_protocol_window = ["FadeTime", "MAX_LIST_WINDOWS", "PropertyV
 
 # The usual Rust type for a type of the definitions, if it is not one of the same name in `use`.
 [types]
+HotKeyId = "SymbolicHotKey"
+HotKeyNumber = "HotKeyId"
+LayerContextId = "ContextId"
 PropertyList = "Plist"
 Region = "Region<WindowLocal>"
+ShowHideOperation = "u32"
 Transform = "Transform2D<f32, WindowLocal, WindowLocal>"
+bytes = "Vec<u8>"
 u8 = "bool" # The stub reads its low byte. A yes or no of which it reads the whole word is a `WideBool`, below.
 
 # The usual codec for a field that has a count or a length.
@@ -261,7 +362,7 @@ text = "Name"
 
 # The types that are not `Copy` or not `Eq`. A request derives what all of its fields have.
 [not]
-Copy = ["DisplayIdentifier", "Plist", "PropertyValue", "Region", "String", "Vec"]
+Copy = ["DisplayIdentifier", "Plist", "PressureConfiguration", "PropertyValue", "Region", "SerializedColorSpace", "String", "Vec"]
 Eq = ["FadeTime", "PixelScale", "PropertyValue", "f32", "f64"]
 
 # --- Names ---
@@ -271,6 +372,10 @@ Eq = ["FadeTime", "PixelScale", "PropertyValue", "f32", "f64"]
 [names]
 against = "relative"
 connection = "cid"
+number = "id"
+operation = "op"
+process = "psn"
+region = "id"
 time = "event_time"
 type = "kind"
 window = "wid"
@@ -299,6 +404,9 @@ point = { fields = ["x", "y"], each = "i32", type = "DesktopPoint", doc = "The p
 accelerator = { constant = "NULL" }
 id = { type = "AcceleratorId" }
 
+[routines.AddStructuralRegionOfType.request]
+y_points_up = { name = "origin_at_bottom" }
+
 [routines.AddWindowToWindowMovementGroup.request]
 parent = { name = "wid" }
 window = { name = "member" }
@@ -312,6 +420,15 @@ by_hand = "`content` is made from the kind and the id, and the flags are between
 [routines.BlockWindowOrdering]
 reply = "WordsReply<Self, 1>"
 
+[routines.BlockWindowOrdering.request]
+number = { name = "number" }
+
+[routines.CoalesceEventsInMask.request]
+mask = { type = "u32" }
+
+[routines.CompleteServiceReq.request]
+result = { name = "zero" }
+
 [routines.ConnectionGetPIDAndVersion]
 name = "ConnectionGetPidAndVersion"
 
@@ -321,6 +438,12 @@ unknown_40 = { name = "version", type = "UnknownWord", doc = "Our server sends 0
 
 [routines.CopyActiveMenuBarDisplayIdentifier]
 doc = "[`display_identifier`](crate::display_identifier) makes the property list."
+
+[routines.CopyColorSpace]
+doc = "[`recorded_color_space`](crate::recorded_color_space) has the replies for both."
+
+[routines.CopyColorSpace.request]
+color_space = { name = "id" }
 
 [routines.CopyDisplayInfoDictionary]
 doc = "[`display_info_dictionary`](crate::display_info_dictionary) makes the property list."
@@ -344,6 +467,12 @@ state = { doc = "The relay makes the memory entry, and this is the relay's handl
 unknown_56 = { name = "unknown" }
 unknown_60 = { name = "one" }
 
+[routines.DequeueHideOrShowServiceReq]
+doc = "Our server answers zeros when no request waits."
+
+[routines.DisableUpdateForConnection]
+doc = "Our server only counts these requests. It holds nothing back yet, and ignores `begin_transaction`."
+
 [routines.DisplayGetPresetCount]
 reply = "WordsReply<Self, 1>"
 
@@ -353,6 +482,9 @@ reply = "WordsReply<Self, 4>"
 [routines.DoDeferredOrdering.request]
 activate = { type = "WideBool" }
 force = { type = "WideBool" }
+
+[routines.ExitSpecialKeyMode.request]
+key = { doc = "It can be [`SpecialKey::ANY`]." }
 
 [routines.FindWindow]
 reply_by_hand = "no window is `None` in Rust, and zeros and the smallest `i32` on the wire"
@@ -365,11 +497,17 @@ unknown_52 = { name = "flag_b" }
 [routines.FlushRegion]
 by_hand = "a shape of no bytes is `None`, one that is no region gets another error than the codec has, and our server never sends a reply"
 
+[routines.GetConnectionProperty.request]
+key = { name = "name" }
+
 [routines.GetCoreGraphicsServerVersion.reply_fields]
 session = { constant = "SESSION" }
 unknown_52 = { name = "unknown", type = "UnknownWord" }
 unknown_56 = { name = "session_flag", type = "UnknownByte" }
 version = { type = "ServerVersion" }
+
+[routines.GetCursorScale]
+reply_by_hand = "its scale is an `f32`, which is not `Eq`, and `reply!` derives that"
 
 [routines.GetDisplayShmem.reply_fields]
 state = { doc = "It is [`Page::DisplayState`](crate::Page::DisplayState)." }
@@ -386,11 +524,17 @@ seed = { type = "DisplayStateSeed" }
 scoreboard = { doc = "It is [`Page::EventScoreboard`](crate::Page::EventScoreboard)." }
 event_source = { doc = "It is [`Page::EventSource`](crate::Page::EventSource)." }
 
+[routines.GetKeyFocusProcess.reply_fields]
+valid = { name = "has_focus" }
+
 [routines.GetMenuBarUsesRTLLayoutOnDisplayLegacy.request]
 display = { type = "DisplayIdentifier", codec = "LossyText<MAX_NAME>", doc = "That is [`DisplayUuid::MAIN`](sugarplum_models::DisplayUuid::MAIN)." }
 
 [routines.GetOnScreenWindowCount]
 reply = "WordsReply<Self, 1>"
+
+[routines.GetPortStreamOutofline]
+doc = "[`event_stream`](crate::event_stream) reads and writes the stream."
 
 [routines.GetRealtimeDisplayInfoShmem.reply_fields]
 info = { doc = "It is [`Page::RealtimeDisplayInfo`](crate::Page::RealtimeDisplayInfo)." }
@@ -400,6 +544,23 @@ reply_by_hand = "no bounds are `None` in Rust, and infinite and empty on the wir
 
 [routines.GetSessionPort]
 reply_by_hand = "it is a unit struct, which `reply!` can't make"
+
+[routines.GetSymbolicHotKeyRepresentation]
+reply_by_hand = "what its words are depends on the kind, and Rust has an enum for that"
+doc = "0xbd is [`LAST_SYMBOLIC_HOT_KEY`](crate::LAST_SYMBOLIC_HOT_KEY)."
+
+[routines.GetSymbolicHotKeyValue]
+doc = "0xbd is [`LAST_SYMBOLIC_HOT_KEY`](crate::LAST_SYMBOLIC_HOT_KEY)."
+
+[routines.GetSymbolicHotKeyValue.joined]
+key = { fields = ["character", "key", "modifiers"], each = ["u32", "KeyCode", "EventFlags"], type = "KeyEquivalent", doc = "The character in UTF-16, or 0xffff for none, the key code and the modifiers." }
+
+[routines.GetSymbolicHotKeyValuesAndStates]
+reply_by_hand = "it has four lists, which `reply!` can't have, and Rust has one of `HotKeyState`"
+doc = "0xbd is [`LAST_SYMBOLIC_HOT_KEY`](crate::LAST_SYMBOLIC_HOT_KEY)."
+
+[routines.GetSymbolicHotKeyValuesAndStates.request]
+hot_keys = { codec = "List<MAX_ASKED_HOT_KEYS>" }
 
 [routines.GetWindowBackingInfo.reply_fields]
 page = { name = "info" }
@@ -447,6 +608,10 @@ reply_by_hand = "it depends on the request whether it is the main transform or a
 [routines.GetWindowTransform.request]
 placement = { doc = "The main one is [`TransformPlacement::MAIN`]." }
 
+[routines.IsSymbolicHotKeyEnabled]
+reply = "WordsReply<Self, 1>"
+doc = "0xbd is [`LAST_SYMBOLIC_HOT_KEY`](crate::LAST_SYMBOLIC_HOT_KEY)."
+
 [routines.ManagedDisplaySetRoleWindow.request]
 display = { type = "DisplayIdentifier", codec = "LossyText<MAX_NAME>" }
 role = { type = "WindowRole" }
@@ -469,9 +634,31 @@ max = { fields = ["max_width", "max_height"], each = "f64", type = "Size2D<f64, 
 min = { fields = ["min_width", "min_height"], each = "f64", type = "Size2D<f64, Desktop>", doc = "The smallest width and height." }
 size = { fields = ["width", "height"], each = "f64", type = "Size2D<f64, Desktop>", doc = "The width and height now." }
 
+[routines.ReenableUpdateForConnectionSync.request]
+coalescing = { name = "coalescing_port" }
+seed = { type = "UpdateSeed" }
+
+[routines.RegisterColorSpace.request]
+plist = { name = "color_space", type = "SerializedColorSpace" }
+
+[routines.RegisterColorSpace.reply_fields]
+color_space = { name = "id" }
+
+[routines.RegisterCursorImages]
+by_hand = "its words are put together into images, and each has to be inside the pixels in its memory"
+
+[routines.RegisterCursorImages.reply_fields]
+seed = { type = "CursorSeed" }
+
+[routines.RegisterForKey.request]
+register = { type = "WideBool" }
+
 [routines.RemoveWindowFromWindowMovementGroup.request]
 parent = { name = "wid" }
 window = { name = "member" }
+
+[routines.ReserveStructuralRegionIDRange.request]
+unknown_36 = { name = "zero" }
 
 [routines.ServiceForDisplayNumber.reply_fields]
 service = { constant = "NULL" }
@@ -480,14 +667,47 @@ service = { constant = "NULL" }
 display = { type = "DisplayIdentifier", codec = "LossyText<MAX_NAME>", doc = "That is [`DisplayUuid::MAIN`](sugarplum_models::DisplayUuid::MAIN)." }
 time = { name = "time" }
 
+[routines.SetBackgroundEventMaskAndShape.request]
+shape = { type = "Region<Unestablished>" }
+
+[routines.SetConnectionProperty.request]
+value = { name = "plist" }
+
+[routines.SetEventCapture.request]
+options = { type = "EventCaptureOptions" }
+
+[routines.SetGlobalHotKeyOperatingMode.request]
+mode = { type = "HotKeyMode" }
+
+[routines.SetHotKey]
+doc = "[`Self::has_valid_modifiers`] checks the modifiers."
+
+[routines.SetHotKey.joined]
+key = { fields = ["character", "key", "modifiers"], each = ["u16", "KeyCode", "EventFlags"], type = "KeyEquivalent", doc = "The character in UTF-16, or 0xffff for any, the key code, and the modifiers, or 0xffffffff for any." }
+
+[routines.SetHotKey.request]
+options = { type = "HotKeyOptions" }
+
+[routines.SetKeyTranslationTable.request]
+layout = { name = "table" }
+
 [routines.SetMenuBars]
 by_hand = "its memory is an array of structures, which are no words and which Rust has as `MenuBar`"
 
 [routines.SetPreferencesForWorkspaces.request]
 preferences = { doc = "[`Self::switches_on_activation`] reads it." }
 
+[routines.SetPressureConfigurationOverride.request]
+configuration = { type = "PressureConfiguration" }
+
 [routines.SetSurfaceResolution.request]
 resolution = { type = "PixelScale" }
+
+[routines.SetSymbolicHotKeyEnabled]
+doc = "0xbd is [`LAST_SYMBOLIC_HOT_KEY`](crate::LAST_SYMBOLIC_HOT_KEY)."
+
+[routines.SetSymbolicHotKeyEnabled.request]
+enabled = { type = "WideBool" }
 
 [routines.SetWindowCornerMask]
 by_hand = "the words and doubles after the mask's size are kept as the bytes they are"
@@ -509,7 +729,7 @@ attach = { type = "WideBool" }
 value = { type = "PropertyValue" }
 
 [routines.SetWindowRegionInline.request]
-region = { codec = "InlineRegion<MAX_INLINE_REGION>" }
+region = { name = "region", codec = "InlineRegion<MAX_INLINE_REGION>" }
 
 [routines.SetWindowResolution.request]
 resolution = { type = "PixelScale" }
@@ -524,6 +744,9 @@ by_hand = "a shape of no bytes is `None`, and one that is no region gets another
 [routines.ShapeWindow]
 by_hand = "the server reads a second region, which the type leaves out"
 
+[routines.ShowCursor.request]
+reset = { name = "force" }
+
 [routines.SpaceCopyName]
 reply_by_hand = "it has a text, which `reply!` can't have, and one that is too long is cut where it is written"
 
@@ -531,9 +754,15 @@ reply_by_hand = "it has a text, which `reply!` can't have, and one that is too l
 attributes = { doc = "[`Self::new_space`] reads it." }
 options = { type = "SpaceCreateOptions" }
 
+[routines.StructuralRegionSetClippedByWindow.request]
+unknown_40 = { name = "window", type = "WindowId" }
+
 [routines.SystemStatusBarGetWindowPreferredPosition]
 reply_by_hand = "no position is `None` in Rust, and the largest `f32` on the wire"
 reply = "PreferredPositionReply"
+
+[routines.TrackingRegionSetForceConfig.request]
+configuration = { type = "PressureConfiguration" }
 
 [routines.TransactionCommitAsync]
 by_hand = "the list of operations is in the message or in memory of its own, depending on its length"

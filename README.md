@@ -30,7 +30,7 @@ On Linux, `nix build` makes the compositor without Docker, and `scripts/check-li
 
 ## Changing a message
 
-The tests in [`meta/tests/definitions/`](crates/skylight-protocol/meta/tests/definitions/main.rs) compare the types in `crates/skylight-protocol` with the definitions in [`skylight-protocol`](https://github.com/SugarplumProject/skylight-protocol): where each field is, what it takes, and the bytes of every recorded message. The declarations are generated from the definitions, into the files called `generated.rs`, except for those of `connection` and `session` and those that [`generate.toml`](crates/skylight-protocol/generate.toml) says are written by hand, and `just check-quick` fails if one is not up to date. `nix develop` exports the definitions of the commit in `flake.lock` and names the file in `SUGARPLUM_HARNESS_MIG_DEFINITIONS`. To change a definition and its type together:
+The tests in [`meta/tests/definitions/`](crates/skylight-protocol/meta/tests/definitions/main.rs) compare the types in `crates/skylight-protocol` with the definitions in [`skylight-protocol`](https://github.com/SugarplumProject/skylight-protocol): where each field is, what it takes, and the bytes of every recorded message. The declarations are generated from the definitions, into the files called `generated.rs`, except for those of `session` and those that [`generate.toml`](crates/skylight-protocol/generate.toml) says are written by hand, and `just check-quick` fails if one is not up to date. `nix develop` exports the definitions of the commit in `flake.lock` and names the file in `SUGARPLUM_HARNESS_MIG_DEFINITIONS`. To change a definition and its type together:
 
 1. Export the changed definitions, in `skylight-protocol`: `just export > /tmp/definitions.json`.
 2. Change the type, and test it with that file, which wins over the pinned one. `just generate` changes it, unless it is written by hand. What it can't know, such as the Rust type of a new field, it asks for, and that goes in `generate.toml`:
@@ -38,7 +38,7 @@ The tests in [`meta/tests/definitions/`](crates/skylight-protocol/meta/tests/def
    SUGARPLUM_HARNESS_MIG_DEFINITIONS=/tmp/definitions.json nix develop -c just generate
    SUGARPLUM_HARNESS_MIG_DEFINITIONS=/tmp/definitions.json nix develop -c cargo test -p sugarplum-skylight-protocol --test definitions
    ```
-   What can't agree yet goes in `exceptions.rs` there, with the reason, and a new name of a field in `generate.toml`, or for `connection` and `session` in `names.rs`.
+   What can't agree yet goes in `exceptions.rs` there, with the reason, and a new name of a field in `generate.toml`, or for `session` in `names.rs`.
 3. Push the definitions, lock their commit here, and commit `flake.lock` with the type and the generated files:
    ```sh
    nix flake lock --override-input skylight-protocol github:SugarplumProject/skylight-protocol/COMMIT

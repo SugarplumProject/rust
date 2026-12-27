@@ -16,56 +16,30 @@ use crate::report::Report;
 /// The definition's name of a field, and the type's, in every routine that has none of its own for it below.
 const EVERYWHERE: &[(&str, &str)] = &[
     // The things that ids name. A request about one of them calls its id `id`, except a window's and a connection's.
-    ("color_space", "id"),
-    ("number", "id"),
-    ("region", "id"),
     ("tap", "id"),
     // Structures, whose numbers are counted in Rust: a process serial number, a point and a key with its modifiers.
     ("process.high", "psn.0"),
     ("process.low", "psn.1"),
-    ("psn.high", "psn.0"),
-    ("psn.low", "psn.1"),
-    ("character", "key.0"),
-    ("key", "key.1"),
-    ("modifiers", "key.2"),
     // Words that Rust or this project uses for something else.
     ("events", "mask"),
-    ("operation", "op"),
 ];
 
 /// The same in one routine, where the definition's field has this name in the type and no other.
 const IN_ROUTINE: &[(&str, &str, &str)] = &[
-    (
-        "AddStructuralRegionOfType",
-        "y_points_up",
-        "origin_at_bottom",
-    ),
-    ("CompleteServiceReq", "result", "zero"),
     ("CopySessionClientDictionary", "session", "audit_session"),
     ("CopySessionClientDictionary", "user", "uid"),
     ("CreateApplication", "connection", "trailer.1"),
     ("CreateApplication", "for_other", "trailer.0"),
     ("CreateApplication", "notifications", "trailer.2"),
     ("CreateApplication", "session", "constants.0"),
-    ("GetConnectionProperty", "key", "name"),
-    ("GetKeyFocusProcess", "valid", "has_focus"),
     ("PlaceTap", "tap", "port"),
-    (
-        "ReenableUpdateForConnectionSync",
-        "coalescing",
-        "coalescing_port",
-    ),
-    ("RegisterColorSpace", "plist", "color_space"),
     ("SessionDeathWatchPort", "watch", "port"),
-    ("SetConnectionProperty", "value", "plist"),
     ("SetDockRectWithReason", "dock.height", "rect.3"),
     ("SetDockRectWithReason", "dock.orientation", "orientation"),
     ("SetDockRectWithReason", "dock.reason", "reason"),
     ("SetDockRectWithReason", "dock.width", "rect.2"),
     ("SetDockRectWithReason", "dock.x", "rect.0"),
     ("SetDockRectWithReason", "dock.y", "rect.1"),
-    ("SetKeyTranslationTable", "layout", "table"),
-    ("ShowCursor", "reset", "force"),
 ];
 
 /// The entries of the tables above that something needed.
