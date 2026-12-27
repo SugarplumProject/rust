@@ -5,16 +5,16 @@ use std::time::{Duration, Instant};
 
 use calloop::timer::{TimeoutAction, Timer};
 use calloop::{EventLoop, LoopHandle, LoopSignal, PostAction};
-use smithay::backend::input::AbsolutePositionEvent;
+use smithay::backend::input::{AbsolutePositionEvent, InputEvent};
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
 use smithay::backend::renderer::{Frame, Renderer, TextureFilter};
 use smithay::backend::winit::{self, WinitEvent, WinitGraphicsBackend};
 use smithay::reexports::winit::dpi::LogicalSize;
 use smithay::reexports::winit::window::WindowAttributes;
 use smithay::utils::{Physical, Point, Transform};
-use sugarplum_models::{DisplayScale, ScreenshotError};
+use sugarplum_models::{DesktopVector, DisplayScale, ScreenshotError};
 use sugarplum_skylight_protocol::session::SessionUser;
-use sugarplum_windowserver_base::{Config, FADE_STEP, Input, WindowServer};
+use sugarplum_windowserver_base::{Config, FADE_STEP, Input, ScrollReport, WindowServer};
 
 use crate::compositor::{Compositor, IDLE_REDRAW, Mappings, insert_error};
 use crate::input;
@@ -157,6 +157,14 @@ impl State {
             WinitEvent::Focus(false) => {
                 self.needs_redraw |= self.compositor.input(Input::ReleaseAll).redraw;
             }
+            WinitEvent::Input(InputEvent::PointerAxis { event }) => {
+                let layout = self.refresh_layout();
+                // The host scaled the amount to its pixels, and so to ours.
+                let report = input::scroll_report(&event, |x, y| layout.delta_to_desktop(x, y));
+                if allows_scroll(report, &layout, self.pointer) {
+                    self.needs_redraw |= self.compositor.scroll(report).redraw;
+                }
+            }
             WinitEvent::Input(event) => {
                 let layout = self.refresh_layout();
                 let input = input::translate(event, |event| {
@@ -295,6 +303,16 @@ fn allows_input(input: &Input, layout: &Layout, pointer: Option<Point<f64, Physi
         || pointer.is_some_and(|p| layout.contains(p))
 }
 
+/// Nothing in the margins scrolls, but fingers lifted there still end what they began.
+fn allows_scroll(
+    report: ScrollReport,
+    layout: &Layout,
+    pointer: Option<Point<f64, Physical>>,
+) -> bool {
+    matches!(report, ScrollReport::Fingers { moved, .. } if moved == DesktopVector::zero())
+        || pointer.is_some_and(|p| layout.contains(p))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -316,5 +334,25 @@ mod tests {
             &layout,
             Some((430., 202.).into())
         ));
+    }
+    #[test]
+    fn margins_do_not_scroll_but_end_a_gesture() {
+        let layout = Layout::at_scale((3420, 2004).into(), DesktopSize::new(1280, 800), 2.0);
+        let (inside, margin) = (Some((430., 202.).into()), Some((429., 202.).into()));
+        let time = sugarplum_models::HostTime::default();
+        let fingers = |y| ScrollReport::Fingers {
+            moved: DesktopVector::new(0.0, y),
+            time,
+        };
+        let wheel = ScrollReport::Wheel {
+            steps: euclid::vec2(0, 120),
+            time,
+        };
+        for report in [fingers(4.0), wheel] {
+            assert!(allows_scroll(report, &layout, inside));
+            assert!(!allows_scroll(report, &layout, margin));
+            assert!(!allows_scroll(report, &layout, None));
+        }
+        assert!(allows_scroll(fingers(0.0), &layout, margin));
     }
 }

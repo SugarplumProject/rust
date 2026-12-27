@@ -14,7 +14,8 @@ use rustc_hash::FxHashMap;
 use sugarplum_models::{HostTime, PixelSize, ScreenshotError, Stride};
 use sugarplum_paths as paths;
 use sugarplum_windowserver_base::{
-    Backings, Input, Outgoing, ScreenshotRequest, WindowKey, WindowListRequest, WindowServer,
+    Backings, Input, Outgoing, ScreenshotRequest, ScrollReport, Scroller, WindowKey,
+    WindowListRequest, WindowServer,
 };
 
 use crate::ipc::IpcServer;
@@ -126,16 +127,18 @@ pub fn insert_error<T>(error: InsertError<T>) -> anyhow::Error {
 pub struct Compositor {
     pub server: WindowServer<Mappings>,
     ipc: IpcServer,
+    scroller: Scroller,
     screenshots: Vec<ScreenshotRequest>,
     /// Where window lists go: the screenshot directory.
     debug_dir: PathBuf,
 }
 
 impl Compositor {
-    pub const fn new(server: WindowServer<Mappings>, ipc: IpcServer, debug_dir: PathBuf) -> Self {
+    pub fn new(server: WindowServer<Mappings>, ipc: IpcServer, debug_dir: PathBuf) -> Self {
         Self {
             server,
             ipc,
+            scroller: Scroller::default(),
             screenshots: Vec::new(),
             debug_dir,
         }
@@ -195,8 +198,20 @@ impl Compositor {
 
     /// Route input. The returned effects have no deliveries left in them.
     pub fn input(&mut self, input: Input) -> Outgoing {
+        if input == Input::ReleaseAll {
+            self.scroller.release();
+        }
         let mut effects = self.server.input(input, host_time());
         self.deliver(&mut effects);
+        effects
+    }
+
+    /// Route what a wheel or a trackpad did, if it is enough to scroll.
+    pub fn scroll(&mut self, report: ScrollReport) -> Outgoing {
+        let mut effects = Outgoing::default();
+        for scroll in self.scroller.report(report) {
+            effects.redraw |= self.input(Input::Scroll(scroll)).redraw;
+        }
         effects
     }
 
