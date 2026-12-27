@@ -13,9 +13,6 @@ use std::collections::BTreeSet;
 
 use crate::report::Report;
 
-/// The definition's name of a routine, and the type's.
-const ROUTINES: &[(&str, &str)] = &[("ConnectionGetPIDAndVersion", "ConnectionGetPidAndVersion")];
-
 /// The definition's name of a field, and the type's, in every routine that has none of its own for it below.
 const EVERYWHERE: &[(&str, &str)] = &[
     // The things that ids name. A request about one of them calls its id `id`, except a window's and a connection's.
@@ -46,11 +43,12 @@ const IN_ROUTINE: &[(&str, &str, &str)] = &[
     ("CompleteServiceReq", "result", "zero"),
     ("CopySessionClientDictionary", "session", "audit_session"),
     ("CopySessionClientDictionary", "user", "uid"),
+    ("CreateApplication", "connection", "trailer.1"),
+    ("CreateApplication", "for_other", "trailer.0"),
+    ("CreateApplication", "notifications", "trailer.2"),
     ("CreateApplication", "session", "constants.0"),
     ("GetConnectionProperty", "key", "name"),
     ("GetKeyFocusProcess", "valid", "has_focus"),
-    ("GetWindowBackingInfo", "page", "info"),
-    ("NewConnectionPort", "id", "cid"),
     ("PlaceTap", "tap", "port"),
     (
         "ReenableUpdateForConnectionSync",
@@ -73,15 +71,14 @@ const IN_ROUTINE: &[(&str, &str, &str)] = &[
 /// The entries of the tables above that something needed.
 #[derive(Default)]
 pub struct Names {
-    routines: BTreeSet<usize>,
     everywhere: BTreeSet<usize>,
     in_routine: BTreeSet<usize>,
 }
 
 impl Names {
     /// Whether `ours` is what the types call the routine `theirs` of the definitions.
-    pub fn routine(&mut self, ours: &str, theirs: &str) -> bool {
-        ours == theirs || find(ROUTINES, &(theirs, ours), &mut self.routines)
+    pub fn routine(&self, ours: &str, theirs: &str) -> bool {
+        ours == theirs || generated::ROUTINES.contains(&(theirs, ours))
     }
 
     /// Whether `ours` is what the type of `routine` calls the field `theirs` of its definition.
@@ -103,7 +100,6 @@ impl Names {
 
     /// Report the entries that nothing needed. The generator does that for its own.
     pub fn finish(&self, report: &mut Report) {
-        unused(ROUTINES, &self.routines, report);
         unused(EVERYWHERE, &self.everywhere, report);
         unused(IN_ROUTINE, &self.in_routine, report);
     }

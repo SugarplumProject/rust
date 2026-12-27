@@ -1,32 +1,13 @@
 //! The handshake requests.
 
+mod generated;
 mod impls;
 
-use sugarplum_models::{ConnectionId, PortHandle};
-use sugarplum_skylight_protocol_base::request;
+use sugarplum_models::PortHandle;
 
 use super::ClientFlags;
-use crate::replies::{
-    ConnectionGetPidAndVersionReply, GetCoreGraphicsServerVersionReply, GetSessionPortReply,
-};
 
-request! {
-    /// `GetSessionPort` (29010): the client asks for a send right to the session port.
-    ///
-    /// - **Request:** service port, a bare 24-byte header: its only argument is the reply port.
-    /// - **Reply:** [`GetSessionPortReply`](super::GetSessionPortReply), or status 1000 (`kCGErrorFailure`).
-    /// - **Samples:** 145. 139 got the port, and the other 6 the 36-byte status reply 1000.
-    GetSessionPort = 29010 -> GetSessionPortReply
-}
-
-request! {
-    /// `GetCoreGraphicsServerVersion` (29000): the server's version.
-    ///
-    /// - **Request:** service and session ports, a bare 24-byte header.
-    /// - **Reply:** [`GetCoreGraphicsServerVersionReply`](super::GetCoreGraphicsServerVersionReply).
-    /// - **Samples:** 51.
-    GetCoreGraphicsServerVersion = 29000 -> GetCoreGraphicsServerVersionReply
-}
+pub use generated::*;
 
 /// `NewConnectionPort` (29800): the client asks for a connection.
 ///
@@ -44,17 +25,4 @@ pub struct NewConnectionPort {
     pub bundle: String,
     /// The flag words, carried and not used.
     pub flags: ClientFlags,
-}
-
-request! {
-    /// `ConnectionGetPIDAndVersion` (29801): the process behind a connection id.
-    ///
-    /// - **Request:** session port, simple, 36 bytes: the NDR record and the connection id.
-    /// - **Reply:** [`ConnectionGetPidAndVersionReply`](super::ConnectionGetPidAndVersionReply).
-    /// - **Samples:** 8.
-    #[derive(Copy, Eq)]
-    ConnectionGetPidAndVersion = 29801 -> ConnectionGetPidAndVersionReply {
-        /// The connection id, as `NewConnectionPort` replied it.
-        cid: ConnectionId,
-    }
 }

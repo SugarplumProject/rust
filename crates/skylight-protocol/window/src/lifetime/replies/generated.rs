@@ -8,7 +8,7 @@ reply! {
     /// The reply to [`CreateWindow`](crate::CreateWindow): `state`, `wid`, `connection`, `unknown`, `one` and
     /// `color_space`.
     ///
-    /// - **Layout:** 68 bytes, complex: the ports, then the other fields without a status.
+    /// - **Layout:** 68 bytes, complex: the port, then the other fields without a status.
     CreateWindowReply for CreateWindow, 68 bytes
     ports {
         /// The window's state page, 0x28 bytes. Its first word is a backing generation. The relay makes the memory entry,

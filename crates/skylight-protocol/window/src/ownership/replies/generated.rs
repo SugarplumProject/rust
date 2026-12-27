@@ -27,7 +27,7 @@ reply! {
         /// of one more call that is not read yet.
         access: u32,
         /// The window's sharing state, or 0 if the caller may not capture the screen
-        /// (`_WSAuditTrailerIsScreenCaptureAllowed`).
+        /// (`_WSAuditTrailerIsScreenCaptureAllowed`). 0 is `NONE`, 1 is `READ_ONLY`, 2 is `READ_WRITE`.
         sharing: u32,
     }
 }

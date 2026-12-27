@@ -1,12 +1,13 @@
 //! The requests of a window's backing, and the enum that decodes them.
 
+mod generated;
 mod impls;
 
 use sugarplum_models::{WindowId, WindowLocal};
+use sugarplum_skylight_protocol_base::calls;
 use sugarplum_skylight_protocol_base::formats::region::Region;
-use sugarplum_skylight_protocol_base::{calls, request};
 
-use crate::replies::{GetWindowBackingInfoReply, GetWindowBackingPortReply};
+pub use generated::*;
 
 calls! {
     /// A decoded request of a window's backing.
@@ -15,44 +16,6 @@ calls! {
         Info(GetWindowBackingInfo),
         Port(GetWindowBackingPort),
         Flush(FlushRegion),
-    }
-}
-
-request! {
-    /// `SynchronizeWindowBackingStore` (29286): wait until the client may draw into a window's backing again, which it
-    /// may once it has the reply.
-    ///
-    /// - **Request:** 36 bytes.
-    /// - **Reply:** a status that is always 0, for a window that does not exist too.
-    /// - **Samples:** 960.
-    #[derive(Copy)]
-    SynchronizeWindowBackingStore = 29286 -> () {
-        /// The window.
-        wid: WindowId,
-    }
-}
-request! {
-    /// `GetWindowBackingInfo` (29283): the info page of a window's backing.
-    ///
-    /// - **Request:** 36 bytes.
-    /// - **Reply:** [`GetWindowBackingInfoReply`](super::GetWindowBackingInfoReply).
-    /// - **Samples:** 48.
-    #[derive(Copy)]
-    GetWindowBackingInfo = 29283 -> GetWindowBackingInfoReply {
-        /// The window.
-        wid: WindowId,
-    }
-}
-request! {
-    /// `GetWindowBackingPort` (29284): the pixels of a window's backing.
-    ///
-    /// - **Request:** 36 bytes.
-    /// - **Reply:** [`GetWindowBackingPortReply`](super::GetWindowBackingPortReply).
-    /// - **Samples:** 96.
-    #[derive(Copy)]
-    GetWindowBackingPort = 29284 -> GetWindowBackingPortReply {
-        /// The window.
-        wid: WindowId,
     }
 }
 
