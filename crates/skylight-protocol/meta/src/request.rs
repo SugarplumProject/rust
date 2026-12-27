@@ -13,14 +13,14 @@ use crate::menu_bar::{MenuBarCall, MenuBarReply};
 use crate::message::{Message, MessageError, MigError};
 use crate::routine::{Routine, routine_by_id, served_on};
 use crate::session::{
-    CopySessionClientDictionary, CreateApplication, EventAppUnresponsiveStatus, GetAppearanceTheme,
-    GetDebugOptions, GetDevices, GetDockRectWithReason, GetNextToFrontProcess,
-    GetSystemUIHasRTLDirection, GetWindowServerTimebase, InitialEnableOfDisplayUpdates,
-    PackagesEnableConnectionOcclusionNotifications,
-    PackagesEnableConnectionWindowModificationNotifications, PostBroadcastNotification,
-    ServerMightHaveAcceleration, SessionDeathWatchPort, SetConnectionNotifyInterests,
-    SetDockRectWithReason, SetFrontProcess, SetGestureEventSubmask, SetNotifications,
-    SetProcessNotifyInterests, SetUniversalOwner,
+    CopySessionClientDictionary, CreateApplication, EnableEventTap, EventAppUnresponsiveStatus,
+    EventTapIsEnabled, GetAppearanceTheme, GetDebugOptions, GetDevices, GetDockRectWithReason,
+    GetNextToFrontProcess, GetSystemUIHasRTLDirection, GetWindowServerTimebase,
+    InitialEnableOfDisplayUpdates, PackagesEnableConnectionOcclusionNotifications,
+    PackagesEnableConnectionWindowModificationNotifications, PlaceTap, PostBroadcastNotification,
+    ReleaseEventTap, ServerMightHaveAcceleration, SessionDeathWatchPort,
+    SetConnectionNotifyInterests, SetDockRectWithReason, SetFrontProcess, SetGestureEventSubmask,
+    SetNotifications, SetProcessNotifyInterests, SetUniversalOwner,
 };
 use crate::shmem::{
     GetDisplayShmem, GetEventShmem, GetRealtimeDisplayDataShmemPort, GetRealtimeDisplayInfoShmem,
@@ -64,6 +64,10 @@ calls! {
         EventAppUnresponsiveStatus(EventAppUnresponsiveStatus),
         InitialEnableOfDisplayUpdates(InitialEnableOfDisplayUpdates),
         CopySessionClientDictionary(CopySessionClientDictionary),
+        PlaceTap(PlaceTap),
+        ReleaseEventTap(ReleaseEventTap),
+        EnableEventTap(EnableEventTap),
+        EventTapIsEnabled(EventTapIsEnabled),
     }
     groups {
         /// A window routine, see [`window`](crate::window).
@@ -183,11 +187,11 @@ mod tests {
         RegisterColorSpace, RegisterColorSpaceReply, SetSymbolicHotKeyEnabled,
         recorded_color_space,
     };
+    use crate::fields::WideBool;
     use crate::handshake::{
         ClientFlags, ConnectionGetPidAndVersionReply, GetCoreGraphicsServerVersionReply,
         GetSessionPortReply, NewConnectionPortReply, UnknownWord,
     };
-    use crate::fields::WideBool;
     use crate::message::{Disposition, MessageBuilder, encode_request};
     use crate::replies::WordsReply;
     use crate::routine::{Reply, ReplyMessage, RequestMessage};

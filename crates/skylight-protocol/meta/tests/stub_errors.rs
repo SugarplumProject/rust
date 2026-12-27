@@ -6,11 +6,11 @@
 //!   `CreateWindow`, `FlushRegion`, `CopySpacesForWindows`, `CopyWindowsWithOptionsAndTags`,
 //!   `SetPressureConfigurationOverride`, `TrackingRegionSetForceConfig`, `TransactionCommitAsync`, `AddStructuralRegionOfType`, `StructuralRegionSetShape`,
 //!   `SetWindowProperty`, `SetConnectionProperty`, `RegisterCursorImages`, `SetMenuBars`, `SpaceCreate`, `SetPreferencesForWorkspaces`, `ShowSpaces`,
-//!   `AddWindowsToSpaces`, `ReenableUpdateForConnectionSync` and `NewConnectionPort`,
+//!   `AddWindowsToSpaces`, `ReenableUpdateForConnectionSync`, `NewConnectionPort` and `PlaceTap`,
 //!   in this order:
 //!   1. A message that is not complex, has another number of descriptors than the routine or has the wrong size is
 //!      `MIG_BAD_ARGUMENTS`.
-//!   2. A descriptor that is not out-of-line, or for the last two not a port sent with `MOVE_SEND`, is `MIG_TYPE_ERROR`.
+//!   2. A descriptor that is not out-of-line, or for the last three not a port sent with `MOVE_SEND`, is `MIG_TYPE_ERROR`.
 //!   3. An out-of-line region whose size is not the body's count is `MIG_TYPE_ERROR`. `CopySpacesForWindows` counts windows of
 //!      four bytes and ignores what is left of a size that is not a multiple of four, and `CopyWindowsWithOptionsAndTags`
 //!      does the same with Spaces of eight. `ShowSpaces` and `AddWindowsToSpaces` count like these two.
@@ -51,7 +51,7 @@ use sugarplum_skylight_protocol::message::{Disposition, Message, MessageBuilder,
 use sugarplum_skylight_protocol::request::{Call, Rejection, decode};
 use sugarplum_skylight_protocol::routine::{RequestMessage, RequestSize, routine_by_id};
 use sugarplum_skylight_protocol::session::{
-    CreateApplication, SetConnectionNotifyInterests, SetProcessNotifyInterests,
+    CreateApplication, PlaceTap, SetConnectionNotifyInterests, SetProcessNotifyInterests,
 };
 use sugarplum_skylight_protocol::spaces::{
     AddWindowsToSpaces, CopySpacesForWindows, CopyWindowsWithOptionsAndTags,
@@ -570,7 +570,7 @@ const EMPTY_REGION_BYTES: &[u8] = &[0, 0, 0, 0x80, 2, 0, 0, 0, 0xff, 0xff, 0xff,
 const NAME_WORDS: [u32; 4] = [0, 5, u32::from_le_bytes(*b"name"), 0];
 
 /// Every typed request with descriptors.
-static DESCRIBED: [Described; 27] = {
+static DESCRIBED: [Described; 28] = {
     /// A request on the connection port with one out-of-line region.
     const fn one(
         routine: &'static str,
@@ -814,6 +814,11 @@ static DESCRIBED: [Described; 27] = {
                 &NAME_WORDS,
                 &[0, 0, 1],
             )
+        },
+        Described {
+            port: PortKind::Session,
+            descriptors: &[None],
+            ..one("PlaceTap", PlaceTap::ID, BYTES, &[1, 0, 0, 1, 0x1000], &[])
         },
     ]
 };

@@ -32,6 +32,9 @@ pub const MAX_SESSION_CURSORS: usize = 256;
 pub const MAX_CURSORS_PER_CONNECTION: usize = 256;
 /// How often one connection may take the keys without releasing them (`StealKeyFocusReturningID`). Observed: 1.
 pub const MAX_KEY_FOCUS_PER_CONNECTION: usize = 64;
+/// Event taps one process may have (`PlaceTap`). Observed: 1. A panel places one, and a tap that an app forgets to release stays
+/// until the app quits.
+pub const MAX_EVENT_TAPS_PER_PROCESS: usize = 256;
 /// Structural regions one connection may hold. Observed: 246.
 pub const MAX_STRUCTURAL_REGIONS_PER_CONNECTION: usize = 4096;
 /// Structural region ids one connection may reserve in all (`ReserveStructuralRegionIDRange`; one request asked for

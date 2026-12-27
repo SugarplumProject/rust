@@ -121,6 +121,10 @@ impl<B: Backings> WindowServer<B> {
             SetDockRectWithReason,
             PostBroadcastNotification,
             CopySessionClientDictionary,
+            PlaceTap,
+            ReleaseEventTap,
+            EnableEventTap,
+            EventTapIsEnabled,
         }
         groups {
             Window: window::window_call,
@@ -414,8 +418,8 @@ pub(crate) mod tests {
     fn unhandled_routines_are_answered_with_bad_id_and_remembered_by_name() {
         let mut server = server();
         let socket = server.connect(None).unwrap();
-        // `ReleaseEventTap` (29830), a valid 36-byte simple request on the session port that is not written yet.
-        let request = MessageBuilder::request(MessageId(29830))
+        // `SetEventTapTimeout` (29836), a valid 36-byte simple request on the session port that is not written yet.
+        let request = MessageBuilder::request(MessageId(29836))
             .body(&[0; 12])
             .build();
         for token in 1..=2 {
@@ -427,10 +431,10 @@ pub(crate) mod tests {
                 &request,
             );
             assert_eq!(retcode(&reply), code(MigError::BadId));
-            assert_eq!(&reply[20..24], &29930i32.to_le_bytes());
+            assert_eq!(&reply[20..24], &29936i32.to_le_bytes());
         }
         assert!(
-            !server.connections.first_unhandled(socket, MessageId(29830)),
+            !server.connections.first_unhandled(socket, MessageId(29836)),
             "already seen"
         );
         assert!(server.connections.first_unhandled(socket, MessageId(29807)));

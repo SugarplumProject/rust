@@ -12,7 +12,7 @@ use sugarplum_skylight_protocol::connection::{HotKeyId, SpecialKey};
 use sugarplum_skylight_protocol::displays::display_state::DisplayUnit;
 use sugarplum_skylight_protocol::fields::DisplayIdentifier;
 use sugarplum_skylight_protocol::request::Rejection;
-use sugarplum_skylight_protocol::session::NotifyKind;
+use sugarplum_skylight_protocol::session::{EventTapId, EventTapLocation, NotifyKind};
 use sugarplum_skylight_protocol::spaces::{NewSpaceType, SpaceCreateOptions};
 use sugarplum_skylight_protocol::window::WindowRight;
 
@@ -93,6 +93,8 @@ pub(super) enum Reason {
     CursorLimit,
     #[error("over the limit of times a connection can take the keys")]
     KeyFocusLimit,
+    #[error("over the limit of event taps for the process")]
+    EventTapLimit,
     #[error("over the limit of show and hide requests that wait for process {psn}: operation {op}")]
     ShowHideLimit { op: u32, psn: ProcessSerialNumber },
     #[error("over the limit of color spaces, with one of {bytes} bytes")]
@@ -180,6 +182,14 @@ pub(super) enum Reason {
     EventsCaptured,
     #[error("there is no structural region {0}")]
     NoRegion(StructuralRegionId),
+    #[error("there is no event tap {:#x}", .0.0)]
+    NoEventTap(EventTapId),
+    #[error("there is no location {} for an event tap", .0.0)]
+    NoTapLocation(EventTapLocation),
+    #[error("an event tap that is not listen-only, which no client may have")]
+    ChangingTap,
+    #[error("an event tap for keys alone, which no client may see")]
+    KeyTap,
     #[error("structural region {0} is another process's")]
     OtherRegion(StructuralRegionId),
     #[error("structural region {id} for window {wid} is in no range the connection reserved")]
@@ -283,6 +293,8 @@ impl Reason {
             Self::KeyFocusLimit => Some("key focus limit"),
             Self::ShowHideLimit { .. } => Some("show or hide request refused"),
             Self::UnreservedRegion { .. }
+            Self::EventTapLimit => Some("event tap limit"),
+            Self::ChangingTap | Self::KeyTap => Some("event tap refused"),
             | Self::UsedRegion { .. }
             | Self::RegionType { .. }
             | Self::RegionInTwo(_)

@@ -29,6 +29,7 @@ mod cursors;
 mod display_description;
 mod event;
 mod event_queue;
+mod event_taps;
 mod focus;
 mod front_report;
 mod hot_keys;
@@ -53,6 +54,7 @@ mod window_list;
 
 pub use backing::Backings;
 pub use connection::{AppConnection, Application, ServiceRequest};
+pub use event_taps::EventTap;
 pub use front_report::FRONT_REPORT_TIMEOUT;
 pub use input::{Hotkey, Input, is_modifier};
 pub use menu_bar::MenuBarView;

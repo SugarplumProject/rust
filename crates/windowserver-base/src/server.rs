@@ -13,6 +13,7 @@ use crate::color_spaces::ColorSpaces;
 use crate::connection::Connections;
 use crate::cursors::Cursors;
 use crate::display_description::DisplayDescription;
+use crate::event_taps::EventTaps;
 use crate::focus::Focus;
 use crate::front_report::FrontReports;
 use crate::hot_keys::HotKeys;
@@ -26,7 +27,8 @@ use crate::spaces::Spaces;
 use crate::status_items::StatusItems;
 use crate::structural_regions::{StructuralRegion, StructuralRegions};
 use crate::{
-    AppConnection, Backings, Event, Input, MenuBarView, Outgoing, Window, WindowKey, tools,
+    AppConnection, Backings, Event, EventTap, Input, MenuBarView, Outgoing, Window, WindowKey,
+    tools,
 };
 
 /// How often a fade wants a new frame: about 34 ms, as Big Sur's WindowServer steps its fades.
@@ -85,6 +87,8 @@ pub struct WindowServer<B> {
     pub(crate) structural_regions: StructuralRegions,
     /// The symbolic hot keys that are off, and the special keys that processes hold.
     pub(crate) hot_keys: HotKeys,
+    /// The event taps that clients placed.
+    pub(crate) event_taps: EventTaps,
     /// The cursors clients registered, for the whole session.
     pub(crate) cursors: Cursors,
     /// What LaunchServices is told about the front app, through the relay.
@@ -115,6 +119,7 @@ impl<B: Backings> WindowServer<B> {
             color_spaces: ColorSpaces::default(),
             structural_regions: StructuralRegions::default(),
             hot_keys: HotKeys::default(),
+            event_taps: EventTaps::default(),
             cursors: Cursors::default(),
             front_reports: FrontReports::default(),
         }
@@ -187,6 +192,7 @@ impl<B: Backings> WindowServer<B> {
             memory,
             structural_regions,
             hot_keys,
+            event_taps,
             session,
             spaces,
             background,
@@ -211,6 +217,7 @@ impl<B: Backings> WindowServer<B> {
         memory.forget(client);
         structural_regions.forget_connection(client);
         hot_keys.forget_connection(client);
+        event_taps.forget_connection(client);
         session.forget(client);
         spaces.forget_connection(client);
         background.remove_client(client);
@@ -240,6 +247,11 @@ impl<B: Backings> WindowServer<B> {
         &self,
     ) -> impl Iterator<Item = (StructuralRegionId, &StructuralRegion)> {
         self.structural_regions.iter()
+    }
+
+    /// The event taps that clients placed. Those with the same location are in the order in which an event reaches them.
+    pub fn event_taps(&self) -> impl Iterator<Item = &EventTap> {
+        self.event_taps.iter()
     }
 
     /// Whether a connection is a presenter, which no app pid is bound to.
@@ -272,6 +284,7 @@ impl<B: Backings> WindowServer<B> {
                 Event::WindowReleased(win) => self.window_released(&win, fx),
                 Event::ProcessLeft(pid) => {
                     self.drop_pages(pid, fx);
+                    self.event_taps.forget_process(pid);
                     self.detach_presenter(pid);
                 }
             }
@@ -567,11 +580,14 @@ impl<B: Backings> WindowServer<B> {
 mod tests {
     use euclid::{Rect, point2, size2};
     use sugarplum_models::{
-        ContextId, DesktopRect, DockOrientation, DockReason, EventMask, ProcessSerialNumber,
-        StructuralRegionId, StructuralRegionType,
+        ContextId, DesktopRect, DockOrientation, DockReason, EventMask, PortHandle,
+        ProcessSerialNumber, StructuralRegionId, StructuralRegionType,
     };
     use sugarplum_skylight_protocol::connection::SpecialKey;
     use sugarplum_skylight_protocol::formats::region::Region;
+    use sugarplum_skylight_protocol::session::{
+        EventTapLocation, EventTapOptions, EventTapPlacement, EventTapPriority, PlaceTap,
+    };
     use sugarplum_skylight_protocol::shmem::GetEventShmem;
 
     use super::*;
@@ -621,6 +637,16 @@ mod tests {
             enabled: false,
         };
         assert_eq!(server.structural_regions.insert(id, region), Ok(()));
+        let tap = PlaceTap {
+            port: PortHandle(5),
+            location: EventTapLocation::SESSION,
+            priority: EventTapPriority(0),
+            placement: EventTapPlacement::HEAD,
+            options: EventTapOptions::LISTEN_ONLY,
+            mask: EventMask::MOUSE_MOVED,
+        };
+        let relay = server.connect(None).unwrap();
+        assert!(server.event_taps.place(relay, pid, &tap).is_some());
         let key = SpecialKey(1);
         let [own, others] = [1, 2].map(|low| ProcessSerialNumber { high: 0, low });
         let registered = server.hot_keys.register_special(key, own, client);
@@ -648,6 +674,7 @@ mod tests {
         assert_eq!(server.structural_regions().count(), 0);
         let used = server.structural_regions.use_id(client, id);
         assert_eq!(used, Err(IdError::NotReserved));
+        assert_eq!(server.event_taps().count(), 0);
         let other = server.connect(None).unwrap();
         let registered = server.hot_keys.register_special(key, others, other);
         assert_eq!(registered, Ok(()));
