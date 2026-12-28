@@ -32,10 +32,10 @@ pub const EVENT_FORMAT: u32 = 3;
 
 /// The id of an event's field.
 ///
-/// The constants are all the fields of the definition ([`Event.toml`]) and come from it. What our server writes into them is in
+/// The constants are all the fields of the definition ([`Event.sky`]) and come from it. What our server writes into them is in
 /// the `event_queue` module of `sugarplum-windowserver-base`.
 ///
-/// [`Event.toml`]: https://github.com/SugarplumProject/skylight-protocol/blob/main/definitions/formats/Event.toml
+/// [`Event.sky`]: https://github.com/SugarplumProject/skylight-protocol/blob/main/definitions/formats/Event.sky
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, derive_more::Display)]
 #[repr(transparent)]
 pub struct FieldId(pub u16);

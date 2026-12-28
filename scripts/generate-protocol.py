@@ -34,7 +34,7 @@ from protocol_shared import ONLY_IN_BOOK, SharedDocs
 from protocol_text import WIDTH, flowed, known, paragraphs, sentence, uncapitalized
 
 VARIABLE = "SUGARPLUM_HARNESS_MIG_DEFINITIONS"
-FORMAT = 6  # The version of the export that this reads.
+FORMAT = 7  # The version of the export that this reads.
 CRATES = "crates/skylight-protocol"
 SETTINGS = f"{CRATES}/generate.toml"
 CALL = f"{CRATES}/meta/src/request/generated.rs"
@@ -753,7 +753,7 @@ def self_test():
             for key, usual in {"facts": [], "rules": [], "unknowns": []}.items():
                 definition.setdefault(key, usual)
         for definition in export["formats"].values():
-            for key, usual in {"panels": [], "parts": [], "examples": [], "kind": "data", "sent_by": "server"}.items():
+            for key, usual in {"panels": [], "examples": [], "kind": "data", "sent_by": "server"}.items():
                 definition.setdefault(key, usual)
         for definition in export["types"].values():
             for key, usual in {"summary": "A type.", "evidence": "mac", "kind": "id", "wire": "u32"}.items():
@@ -832,7 +832,7 @@ def self_test():
     ]
     counts = samples.EXPORT[samples.EXPORT.index('"count_of": "list"') : samples.EXPORT.index('"count_of": "more"}') + 19]
     changed_exports = [
-        ('"format": 6', '"format": 3', "an export of format 3"),
+        ('"format": 7', '"format": 3', "an export of format 3"),
         ('"times": 2, "big_endian": true, ', '"times": 2, ', "field 7 of an event is of a type that no recorded one has"),
         ('"apple": "kOn", ', '"apple": "kOn", "note": "Lost.", ', "the definitions have types.Mode.values.0.note, and nothing here knows what to do with a `note` there"),
         ('"facts": [{"text": "It is short."', '"facts": [{"when": "Now.", "text": "It is short."', "the definitions have formats.Mode.facts.0.when, and nothing"),

@@ -1,4 +1,4 @@
-//! The definitions, as `tools/protospec.py export` of the `skylight-protocol` repository writes them, and the bytes of the
+//! The definitions, as `skylight-idl export` writes them from the `skylight-protocol` repository, and the bytes of the
 //! recorded messages in them.
 
 use std::collections::BTreeMap;
@@ -8,7 +8,7 @@ use sugarplum_models::{MessageId, PortHandle, PortKind, ReturnCode};
 use sugarplum_skylight_protocol::message::{Bits, encode_request};
 
 /// The version of the export that these types read.
-const FORMAT: u32 = 6;
+const FORMAT: u32 = 7;
 
 /// All definitions.
 #[derive(Deserialize)]
