@@ -5,7 +5,10 @@
 //! `NewConnectionPort`; the client then fetches the queue with `GetPortStreamOutofline` (see
 //! [`sugarplum_skylight_protocol::connection::event_stream`] for the record format). This module is that queue and
 //! the translation of what the session's state machine reports ([`Event`](crate::Event)) into records.
-//! What a key types is worked out here, with the session's keyboard layout ([`sugarplum_keyboard::KeyTranslation`]).
+//!
+//! The queue holds what happened, with the values that can change as they were then. The records are only made when the client
+//! fetches. What a key types is worked out when it is queued, with the session's keyboard layout
+//! ([`sugarplum_keyboard::KeyTranslation`]).
 //!
 //! A record is queued where its event is handled ([`WindowServer::tell_clients`]), and one [`ServerMessage::MachWake`] is added
 //! when the connection has none pending.
@@ -48,87 +51,47 @@ const PROCESS_65: u32 = 64;
 /// Field 75 of a key focus event, 3 in all 24 samples of `goal27-mig-status-items`.
 const KEY_FOCUS_75: u32 = 3;
 
-/// What lets a record become one with the next.
+/// What waits for a connection, which becomes one record of its stream.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Mergeable {
-    /// A move, which a newer one replaces.
-    Motion(Motion),
-    /// A scroll that is only an amount, which adds to that of a newer one.
-    Scroll(Box<QueuedScroll>),
-}
-
-/// What a record that is a pointer motion must have in common with the newer one that replaces it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Motion {
-    kind: EventType,
-    window: WindowId,
-}
-
-/// All that the record of a scroll is made of.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct QueuedScroll {
-    to: ConnectionId,
-    pid: Pid,
-    at: Snapshot,
-    place: Place,
-    scroll: Scroll,
-}
-
-impl QueuedScroll {
-    /// This and the scroll right after it as one, at the later's time and place. `None` if they are not for the same window with
-    /// the same modifiers, or cannot be [one scroll](Scroll::merged).
-    fn merged(&self, later: &Self) -> Option<Self> {
-        let whose = |queued: &Self| {
-            let Place {
-                window,
-                owner,
-                flags,
-                ..
-            } = queued.place;
-            (queued.to, window, owner, flags)
-        };
-        if whose(self) != whose(later) {
-            return None;
-        }
-        let scroll = self.scroll.merged(later.scroll)?;
-        Some(Self { scroll, ..*later })
-    }
-
-    fn record(&self) -> EventRecord {
-        let Self {
-            to,
-            pid,
-            at,
-            place,
-            scroll,
-        } = *self;
-        let kind = EventKind::Scroll { place, scroll };
-        QueuedEvent { at, kind }.to_record(to, pid)
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Queued {
-    bytes: Vec<u8>,
-    merge: Option<Mergeable>,
+pub(crate) enum Queued {
+    Event(QueuedEvent),
+    Notification(NotificationRecord),
 }
 
 impl Queued {
+    /// The record for the connection `to` of process `pid`, in whose queue this is.
+    fn to_record(&self, to: ConnectionId, pid: Pid) -> StreamRecord {
+        match self {
+            Self::Event(event) => StreamRecord::Event(event.to_record(to, pid)),
+            Self::Notification(notification) => StreamRecord::Notification(notification.clone()),
+        }
+    }
+
+    /// How many bytes of a client's this holds.
+    const fn payload_len(&self) -> usize {
+        match self {
+            Self::Event(_) => 0,
+            Self::Notification(notification) => notification.payload.len(),
+        }
+    }
+
     /// What takes the place of this and the record right after it, if they can be one.
     fn merged(&self, later: &Self) -> Option<Self> {
-        match (self.merge.as_ref()?, later.merge.as_ref()?) {
-            (Mergeable::Motion(motion), Mergeable::Motion(newer)) => {
-                (motion == newer).then(|| later.clone())
-            }
-            (Mergeable::Scroll(scroll), Mergeable::Scroll(newer)) => {
-                let merged = scroll.merged(newer)?;
-                Some(Self {
-                    bytes: StreamRecord::Event(merged.record()).encode().ok()?,
-                    merge: Some(Mergeable::Scroll(Box::new(merged))),
-                })
-            }
+        match (self, later) {
+            (Self::Event(event), Self::Event(newer)) => event.merged(newer).map(Self::Event),
             _ => None,
         }
+    }
+
+    /// Whether this is a scroll that neither begins nor ends a gesture.
+    const fn is_only_an_amount(&self) -> bool {
+        matches!(
+            self,
+            Self::Event(QueuedEvent {
+                kind: EventKind::Scroll { scroll, .. },
+                ..
+            }) if scroll.is_only_an_amount()
+        )
     }
 }
 
@@ -136,7 +99,8 @@ impl Queued {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct EventQueue {
     records: VecDeque<Queued>,
-    bytes: usize,
+    /// The bytes of the notifications' payloads.
+    payload_bytes: usize,
     /// A wakeup was sent and the client has not fetched since.
     pub(crate) wake_pending: bool,
     /// How many records were dropped to make room, in all.
@@ -148,7 +112,7 @@ impl EventQueue {
     pub(crate) const fn new() -> Self {
         Self {
             records: VecDeque::new(),
-            bytes: 0,
+            payload_bytes: 0,
             wake_pending: false,
             dropped: 0,
         }
@@ -159,32 +123,29 @@ impl EventQueue {
         self.records.is_empty()
     }
 
-    /// How many records are queued.
-    #[cfg(test)]
-    pub(crate) fn len(&self) -> usize {
-        self.records.len()
-    }
-
-    /// Queue an encoded record. A queue that this overfills first merges the oldest two consecutive moves or scrolls for the
-    /// same window. If there are none it loses its oldest scroll, since an app can do without a part of the way, but not without
-    /// a release or the start of a gesture. Then it loses its oldest record. Returns whether this drop is one worth a warning
-    /// (the first, then every thousandth).
-    pub(crate) fn push(&mut self, bytes: Vec<u8>, merge: Option<Mergeable>) -> bool {
-        self.bytes += bytes.len();
-        self.records.push_back(Queued { bytes, merge });
+    /// Queue a record. Returns whether this drops one that is worth a warning (the first, then every thousandth).
+    ///
+    /// A queue with too many records first merges the oldest two consecutive moves or scrolls for the same window. If there are
+    /// none it loses its oldest scroll, since an app can do without a part of the way, but not without a release or the start
+    /// of a gesture. Then it loses its oldest record. A queue with too many bytes of payload loses the oldest notifications
+    /// that have one, but keeps the one that is new, whatever its size.
+    pub(crate) fn push(&mut self, record: Queued) -> bool {
+        let payload = record.payload_len();
+        self.payload_bytes += payload;
+        self.records.push_back(record);
         let mut warn = false;
-        while self.records.len() > 1
-            && (self.records.len() > MAX_QUEUED_EVENTS || self.bytes > MAX_QUEUED_EVENT_BYTES)
-        {
-            if !self.coalesce() {
-                let scroll = self
-                    .records
-                    .iter()
-                    .position(|record| matches!(record.merge, Some(Mergeable::Scroll(_))));
-                self.remove(scroll.unwrap_or(0));
-                self.dropped += 1;
-                warn |= self.dropped == 1 || self.dropped.is_multiple_of(1000);
-            }
+        // A record without a payload takes no room from the others, also after one that is over the limit by itself.
+        while payload > 0 && self.payload_bytes > MAX_QUEUED_EVENT_BYTES {
+            let older = self.records.len() - 1;
+            let mut older = self.records.iter().take(older);
+            let Some(oldest) = older.position(|record| record.payload_len() > 0) else {
+                break;
+            };
+            warn |= self.drop_at(oldest);
+        }
+        if self.records.len() > MAX_QUEUED_EVENTS && !self.coalesce() {
+            let scroll = self.records.iter().position(Queued::is_only_an_amount);
+            warn |= self.drop_at(scroll.unwrap_or(0));
         }
         warn
     }
@@ -192,8 +153,8 @@ impl EventQueue {
     /// Queue every record of `later` after these. Returns what [`Self::push`] does, for all of them.
     pub(crate) fn append(&mut self, later: Self) -> bool {
         let mut warn = false;
-        for Queued { bytes, merge } in later.records {
-            warn |= self.push(bytes, merge);
+        for record in later.records {
+            warn |= self.push(record);
         }
         warn
     }
@@ -208,33 +169,42 @@ impl EventQueue {
         let Some((next, merged)) = found else {
             return false;
         };
-        self.bytes += merged.bytes.len();
-        self.bytes -= self.records[next].bytes.len();
+        // Only events merge, which have no payload.
         self.records[next] = merged;
-        self.remove(next - 1);
+        self.records.remove(next - 1);
         true
     }
 
-    fn remove(&mut self, at: usize) {
+    /// Lose a record to make room. Returns whether that is worth a warning.
+    fn drop_at(&mut self, at: usize) -> bool {
         if let Some(old) = self.records.remove(at) {
-            self.bytes -= old.bytes.len();
+            self.payload_bytes -= old.payload_len();
         }
+        self.dropped += 1;
+        self.dropped == 1 || self.dropped.is_multiple_of(1000)
     }
 
-    /// Take records, oldest first, until the next would take the stream over `max` bytes (one is always taken). Returns
-    /// the stream and how many records it holds.
-    pub(crate) fn take(&mut self, max: usize) -> (Vec<u8>, usize) {
+    /// Take the records of the connection `to` of process `pid`, whose queue this is, oldest first, until the next would take
+    /// the stream over `max` bytes (one is always taken). Returns the stream and how many records it holds. One that cannot be
+    /// encoded is lost.
+    pub(crate) fn take(&mut self, max: usize, to: ConnectionId, pid: Pid) -> (Vec<u8>, usize) {
         let mut stream = Vec::new();
         let mut taken = 0;
         while let Some(front) = self.records.front() {
-            if !stream.is_empty() && stream.len() + front.bytes.len() > max {
-                break;
+            match front.to_record(to, pid).encode() {
+                Ok(bytes) => {
+                    if taken > 0 && stream.len() + bytes.len() > max {
+                        break;
+                    }
+                    stream.extend(bytes);
+                    taken += 1;
+                }
+                Err(error) => {
+                    tracing::warn!(%error, cid = to.0, "an event record could not be encoded");
+                }
             }
-            if let Some(record) = self.records.pop_front() {
-                self.bytes -= record.bytes.len();
-                stream.extend(record.bytes);
-                taken += 1;
-            }
+            self.payload_bytes -= front.payload_len();
+            self.records.pop_front();
         }
         (stream, taken)
     }
@@ -242,7 +212,7 @@ impl EventQueue {
 
 /// An event for a connection as it was when it was queued, so that a client that fetches late is told of nothing newer.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct QueuedEvent {
+pub(crate) struct QueuedEvent {
     at: Snapshot,
     kind: EventKind,
 }
@@ -499,6 +469,37 @@ impl QueuedEvent {
             .add_to(&mut event),
         }
         event
+    }
+
+    /// What takes the place of this and the event right after it, if they can be one: the newer of two moves or drags of the
+    /// same type for the same window, or [one scroll](Scroll::merged), at the later's time and place, of two for the same
+    /// window with the same modifiers.
+    fn merged(&self, later: &Self) -> Option<Self> {
+        match (&self.kind, &later.kind) {
+            (EventKind::Mouse { place, .. }, EventKind::Mouse { place: newer, .. }) => {
+                let kind = self.event_type();
+                let alike = (kind, place.window) == (later.event_type(), newer.window);
+                (alike && kind.is_pointer_motion()).then(|| later.clone())
+            }
+            (
+                EventKind::Scroll { place, scroll },
+                &EventKind::Scroll {
+                    place: newer,
+                    scroll: more,
+                },
+            ) => {
+                let whose = |place: &Place| (place.window, place.owner, place.flags);
+                if whose(place) != whose(&newer) {
+                    return None;
+                }
+                let kind = EventKind::Scroll {
+                    place: newer,
+                    scroll: scroll.merged(more)?,
+                };
+                Some(Self { at: later.at, kind })
+            }
+            _ => None,
+        }
     }
 
     /// Field 55.
@@ -832,52 +833,21 @@ impl<B: Backings> WindowServer<B> {
             psn: self.connections.psn_of(pid).unwrap_or_default(),
             display_height: Length::new(self.desktop().height),
         };
-        let merge = match kind {
-            EventKind::Mouse { place, action, .. } if action.event_type().is_pointer_motion() => {
-                Some(Mergeable::Motion(Motion {
-                    kind: action.event_type(),
-                    window: place.window,
-                }))
-            }
-            EventKind::Scroll { place, scroll } if scroll.is_only_an_amount() => {
-                Some(Mergeable::Scroll(Box::new(QueuedScroll {
-                    to,
-                    pid,
-                    at,
-                    place,
-                    scroll,
-                })))
-            }
-            _ => None,
-        };
-        let record = QueuedEvent { at, kind }.to_record(to, pid);
-        if self.hold_record(to, pid, &StreamRecord::Event(record), merge) {
+        let event = Queued::Event(QueuedEvent { at, kind });
+        if self.hold_record(to, pid, event) {
             self.wake_for_events(to, pid, out);
         }
     }
 
     /// Queue one record for a connection. Returns whether the connection can be woken for it: the records of an app
     /// whose activation waits for LaunchServices are held instead ([`crate::front_report`]).
-    fn hold_record(
-        &mut self,
-        to: ConnectionId,
-        pid: Pid,
-        record: &StreamRecord,
-        merge: Option<Mergeable>,
-    ) -> bool {
-        let bytes = match record.encode() {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                tracing::warn!(%error, cid = to.0, "an event record could not be encoded");
-                return false;
-            }
-        };
+    fn hold_record(&mut self, to: ConnectionId, pid: Pid, record: Queued) -> bool {
         let Some(app) = self.connections.app_mut(to) else {
             return false;
         };
         let held = self.front_reports.queue_of(to);
         let holding = held.is_some();
-        if held.unwrap_or(&mut app.events).push(bytes, merge) {
+        if held.unwrap_or(&mut app.events).push(record) {
             warn_dropped(to, pid);
         }
         !holding
@@ -909,8 +879,8 @@ impl<B: Backings> WindowServer<B> {
         out: &mut Vec<Delivery>,
     ) {
         let kind = notification.kind;
-        let record = StreamRecord::Notification(notification);
-        if self.hold_record(to, pid, &record, None) && self.connections.wakes_for(to, pid, kind) {
+        let record = Queued::Notification(notification);
+        if self.hold_record(to, pid, record) && self.connections.wakes_for(to, pid, kind) {
             self.wake_for_events(to, pid, out);
         }
     }
@@ -948,8 +918,10 @@ impl<B: Backings> WindowServer<B> {
 #[cfg(test)]
 mod tests {
     use sugarplum_models::{Modifiers, MouseButtons};
+    use sugarplum_skylight_protocol::session::NotifyKind;
 
     use super::*;
+    use crate::ScrollPhase;
     use crate::skylight::request::tests::{new_client, server};
 
     fn button_field(action: InputAction, buttons: MouseButtons) -> u32 {
@@ -970,7 +942,7 @@ mod tests {
         };
         server.queue_input(to, pid, &input, &mut Vec::new());
         let queue = &mut server.connections.app_mut(to).unwrap().events;
-        let (stream, _) = queue.take(usize::MAX);
+        let (stream, _) = queue.take(usize::MAX, to, pid);
         let records = StreamRecord::decode_stream(&stream).unwrap();
         let [StreamRecord::Event(event)] = &records[..] else {
             panic!("{records:?}")
@@ -1010,98 +982,282 @@ mod tests {
         assert_eq!(button_field(InputAction::Exited, MouseButtons::empty()), 0);
     }
 
-    fn record(tag: u8) -> Vec<u8> {
-        vec![tag; 100]
+    const TO: ConnectionId = ConnectionId(0x10001);
+    const PID: Pid = Pid(7);
+
+    /// An event that is told from others by its `tag`, which is its time.
+    fn event(tag: u32, kind: EventKind) -> Queued {
+        let at = Snapshot {
+            timestamp: HostTime::from_nanos(tag.into()),
+            psn: ProcessSerialNumber::default(),
+            display_height: Length::new(800),
+        };
+        Queued::Event(QueuedEvent { at, kind })
     }
 
-    fn motion(window: u32) -> Option<Mergeable> {
-        Some(Mergeable::Motion(Motion {
-            kind: EventType::MOUSE_MOVED,
+    fn mouse(tag: u32, action: MouseAction, window: u32) -> Queued {
+        let place = Place {
             window: WindowId(window),
-        }))
+            ..Place::default()
+        };
+        let kind = EventKind::Mouse {
+            place,
+            action,
+            event_number: 1,
+        };
+        event(tag, kind)
+    }
+
+    fn moved(tag: u32, window: u32) -> Queued {
+        mouse(tag, MouseAction::Moved, window)
+    }
+
+    fn pressed(tag: u32) -> Queued {
+        let action = MouseAction::Button {
+            button: MouseButton::Left,
+            down: true,
+            clicks: 1,
+        };
+        mouse(tag, action, 1)
+    }
+
+    fn scrolled(tag: u32, place: Place, lines: i32, phase: ScrollPhase) -> Queued {
+        let scroll = Scroll {
+            lines: euclid::vec2(0, lines),
+            phase,
+            ..Scroll::default()
+        };
+        event(tag, EventKind::Scroll { place, scroll })
+    }
+
+    /// A notification that has its `tag` as its number.
+    fn notification(tag: u32, payload: usize) -> Queued {
+        Queued::Notification(NotificationRecord {
+            kind: NotifyKind::DOCK_RECT,
+            sequence: tag,
+            payload: vec![0; payload],
+        })
+    }
+
+    /// What is queued, oldest first.
+    fn tags(queue: &EventQueue) -> Vec<u64> {
+        let tag = |record: &Queued| match record {
+            Queued::Event(event) => event.at.timestamp.as_nanos(),
+            Queued::Notification(notification) => notification.sequence.into(),
+        };
+        queue.records.iter().map(tag).collect()
+    }
+
+    fn queue_of(records: impl IntoIterator<Item = Queued>) -> EventQueue {
+        let mut queue = EventQueue::new();
+        for record in records {
+            assert!(!queue.push(record));
+        }
+        queue
     }
 
     #[test]
     fn records_come_out_in_order_and_in_batches_under_the_cap() {
-        let mut queue = EventQueue::default();
-        for tag in 1..=5 {
-            assert!(!queue.push(record(tag), None));
+        // Each is 100 bytes, 20 of them its headers.
+        let mut queue = queue_of((1..=6).map(|tag| notification(tag, 80)));
+        for (max, left) in [(299, vec![3, 4, 5, 6]), (200, vec![5, 6])] {
+            let (stream, taken) = queue.take(max, TO, PID);
+            assert_eq!((stream.len(), taken), (200, 2));
+            assert_eq!(tags(&queue), left);
         }
-        assert_eq!(queue.len(), 5);
-        // 250 bytes hold two records of 100; the third would pass the cap.
-        let (first, taken) = queue.take(250);
-        assert_eq!(taken, 2);
-        assert_eq!(first.len(), 200);
-        assert_eq!((first[0], first[100]), (1, 2));
-        assert_eq!(queue.len(), 3);
         // A record bigger than the cap is still taken alone, so a stream always moves.
-        let (alone, _) = queue.take(10);
-        assert_eq!(alone.len(), 100);
-        let (rest, count) = queue.take(10_000);
-        assert_eq!((rest.len(), count, rest[0], rest[100]), (200, 2, 4, 5));
+        let (alone, taken) = queue.take(10, TO, PID);
+        assert_eq!((alone.len(), taken), (100, 1));
+        // Behind another it waits for its turn.
+        queue.push(notification(7, 5000));
+        assert_eq!(queue.take(1000, TO, PID).1, 1);
+        assert_eq!(tags(&queue), [7]);
+        assert_eq!(queue.take(1000, TO, PID).0.len(), 5020);
         assert!(queue.is_empty());
-        assert_eq!(queue.bytes, 0);
+        assert_eq!(queue.payload_bytes, 0);
+    }
+
+    #[test]
+    fn a_record_that_cannot_be_encoded_is_skipped() {
+        // More text than the count of a field can say.
+        let endless = |tag| {
+            let characters = KeyCharacters {
+                text: vec![0; 0x1_0000],
+                ..KeyCharacters::default()
+            };
+            let key = KeyPress {
+                code: VirtualKeycode(0),
+                position: DesktopPoint::zero(),
+                owner: TO,
+            };
+            let kind = EventKind::Key {
+                key,
+                down: true,
+                characters,
+            };
+            event(tag, kind)
+        };
+        let mut queue = queue_of([endless(1), pressed(2), endless(3), pressed(4), endless(5)]);
+        let (stream, taken) = queue.take(usize::MAX, TO, PID);
+        let times: Vec<_> = StreamRecord::decode_stream(&stream)
+            .unwrap()
+            .iter()
+            .map(|record| record.as_event()?.get_wide(FieldId::TIMESTAMP))
+            .collect();
+        assert_eq!((taken, times), (2, vec![Some(2), Some(4)]));
+        assert!(queue.is_empty());
+        assert_eq!(queue_of([endless(1)]).take(10, TO, PID), (Vec::new(), 0));
+    }
+
+    #[test]
+    fn a_move_or_drag_becomes_the_next_one_of_the_same_type_and_window() {
+        let dragged = |tag, button| mouse(tag, MouseAction::Dragged { button, clicks: 1 }, 1);
+        let (left, right) = (MouseButton::Left, MouseButton::Right);
+        for (one, newer) in [
+            (moved(1, 1), moved(2, 1)),
+            (dragged(1, left), dragged(2, left)),
+            // Every button but the left and the right one has the same type.
+            (
+                dragged(1, MouseButton::Center),
+                dragged(2, MouseButton::Side),
+            ),
+        ] {
+            assert_eq!(one.merged(&newer), Some(newer));
+        }
+        let amount = scrolled(2, Place::default(), 1, ScrollPhase::None);
+        for (one, other) in [
+            (moved(1, 1), moved(2, 2)),
+            (moved(1, 1), dragged(2, left)),
+            (dragged(1, left), dragged(2, right)),
+            (pressed(1), pressed(2)),
+            (moved(1, 0), amount),
+            (notification(1, 0), notification(1, 0)),
+        ] {
+            assert_eq!(one.merged(&other), None);
+        }
+    }
+
+    #[test]
+    fn scrolls_add_up_at_the_time_and_place_of_the_later_one() {
+        let place = Place {
+            window: WindowId(1),
+            owner: TO,
+            window_height: Length::new(50),
+            ..Place::default()
+        };
+        let one = scrolled(1, place, 2, ScrollPhase::Changed);
+        let later = Place {
+            position: DesktopPoint::new(3, 4),
+            window_height: Length::new(60),
+            ..place
+        };
+        assert_eq!(
+            one.merged(&scrolled(2, later, 5, ScrollPhase::Changed)),
+            Some(scrolled(2, later, 7, ScrollPhase::Changed))
+        );
+        let elsewhere = [
+            Place {
+                window: WindowId(2),
+                ..place
+            },
+            Place {
+                owner: ConnectionId(1),
+                ..place
+            },
+            Place {
+                flags: EventFlags::SHIFT,
+                ..place
+            },
+        ];
+        for other in elsewhere {
+            assert_eq!(
+                one.merged(&scrolled(2, other, 5, ScrollPhase::Changed)),
+                None
+            );
+        }
+        let end = scrolled(2, place, 0, ScrollPhase::Ended);
+        assert_eq!(one.merged(&end), None);
     }
 
     #[test]
     fn a_full_queue_merges_consecutive_moves_for_one_window_before_dropping_anything() {
-        let mut queue = EventQueue::default();
-        // Records by count: fill to the cap with one button record and then moves of two windows alternating in pairs.
-        queue.push(record(0), None);
-        for index in 1..MAX_QUEUED_EVENTS {
-            queue.push(record(index as u8), motion(if index < 100 { 1 } else { 2 }));
-        }
-        assert_eq!(queue.len(), MAX_QUEUED_EVENTS);
-        assert_eq!(queue.dropped, 0);
+        // A press, and then moves of one window and of another.
+        let moves = (1..MAX_QUEUED_EVENTS as u32).map(|tag| moved(tag, 1 + tag / 100));
+        let mut queue = queue_of(std::iter::once(pressed(0)).chain(moves));
+        assert_eq!(queue.records.len(), MAX_QUEUED_EVENTS);
         // One more: the oldest of two consecutive moves for window 1 goes, nothing else, and no warning.
-        assert!(!queue.push(record(255), None));
-        assert_eq!((queue.len(), queue.dropped), (MAX_QUEUED_EVENTS, 0));
-        let (stream, _) = queue.take(usize::MAX);
-        // The first move record (tag 1) was merged away; the button record and the newer moves are all there.
-        assert_eq!(stream[0], 0);
-        assert_eq!(stream[100], 2);
-        assert_eq!(stream.len(), MAX_QUEUED_EVENTS * 100);
+        assert!(!queue.push(pressed(1000)));
+        assert_eq!((queue.records.len(), queue.dropped), (MAX_QUEUED_EVENTS, 0));
+        assert_eq!(tags(&queue)[..3], [0, 2, 3]);
+        assert_eq!(tags(&queue).last(), Some(&1000));
     }
 
     #[test]
-    fn moves_of_different_windows_or_with_a_press_between_are_not_merged() {
-        let mut queue = EventQueue::default();
-        for index in 0..MAX_QUEUED_EVENTS {
-            // A move for window 1, 2, 1, 2 ...: no two consecutive ones match.
-            queue.push(record(index as u8), motion(1 + (index as u32 % 2)));
-        }
+    fn a_full_queue_that_cannot_merge_drops_its_oldest_amount_of_a_scroll_and_then_its_oldest_record()
+     {
+        let count = MAX_QUEUED_EVENTS as u32;
+        let scroll = |tag, phase| scrolled(tag, Place::default(), 1, phase);
+        // A move for window 1, 2, 1, 2 ...: no two consecutive ones match.
+        let mut queue = queue_of((0..count).map(|tag| match tag {
+            1 => scroll(tag, ScrollPhase::Began),
+            2 => pressed(tag),
+            3 => scroll(tag, ScrollPhase::Changed),
+            _ => moved(tag, 1 + tag % 2),
+        }));
         assert!(
-            queue.push(record(200), None),
+            queue.push(pressed(1000)),
             "the first drop is worth a warning"
         );
-        assert_eq!((queue.len(), queue.dropped), (MAX_QUEUED_EVENTS, 1));
-        assert!(!queue.push(record(201), None), "later drops are quiet");
-        assert_eq!(queue.dropped, 2);
-        // The oldest were dropped.
-        let (stream, _) = queue.take(usize::MAX);
-        assert_eq!(stream[0], 2);
-        assert_eq!(stream[stream.len() - 100], 201);
+        assert_eq!(tags(&queue)[..4], [0, 1, 2, 4]);
+        assert!(!queue.push(pressed(1001)), "later drops are quiet");
+        assert_eq!(tags(&queue)[..3], [1, 2, 4]);
+        assert_eq!((queue.records.len(), queue.dropped), (MAX_QUEUED_EVENTS, 2));
     }
 
     #[test]
-    fn the_byte_cap_bounds_the_queue_too() {
-        let mut queue = EventQueue::default();
-        let big = vec![7u8; MAX_QUEUED_EVENT_BYTES / 4 + 1];
-        for _ in 0..10 {
-            queue.push(big.clone(), None);
-        }
-        assert!(queue.bytes <= MAX_QUEUED_EVENT_BYTES);
-        assert_eq!(queue.len(), 3);
-        assert_eq!(queue.dropped, 7);
+    fn too_many_bytes_of_payload_cost_the_oldest_notifications_that_have_one() {
+        const HALF: usize = MAX_QUEUED_EVENT_BYTES / 2;
+        let mut queue = queue_of([
+            pressed(0),
+            notification(1, 0),
+            notification(2, HALF),
+            moved(3, 1),
+            notification(4, HALF),
+        ]);
+        assert!(queue.push(notification(5, 1)));
+        assert_eq!(tags(&queue), [0, 1, 3, 4, 5]);
+        assert_eq!(queue.payload_bytes, HALF + 1);
+        // One that is over the limit by itself takes the place of all others.
+        assert!(!queue.push(notification(6, MAX_QUEUED_EVENT_BYTES + 1)));
+        assert_eq!(tags(&queue), [0, 1, 3, 6]);
+        assert_eq!(queue.dropped, 3);
+        // What needs no room leaves it alone.
+        queue.push(pressed(7));
+        queue.push(notification(8, 0));
+        assert_eq!(tags(&queue), [0, 1, 3, 6, 7, 8]);
+        queue.push(notification(9, 1));
+        assert_eq!(tags(&queue), [0, 1, 3, 7, 8, 9]);
+        assert_eq!((queue.payload_bytes, queue.dropped), (1, 4));
+    }
+
+    #[test]
+    fn records_are_appended_in_order_and_under_the_same_limits() {
+        const HALF: usize = MAX_QUEUED_EVENT_BYTES / 2;
+        let mut queue = queue_of([pressed(0), notification(1, HALF)]);
+        let later = queue_of([pressed(2), notification(3, HALF + 1), moved(4, 1)]);
+        assert!(queue.append(later));
+        assert_eq!(tags(&queue), [0, 2, 3, 4]);
+        // A move at the end merges with one that is appended.
+        let count = MAX_QUEUED_EVENTS as u32;
+        assert!(!queue.append(queue_of((5..count + 2).map(|tag| moved(tag, 1)))));
+        assert_eq!((queue.records.len(), queue.dropped), (MAX_QUEUED_EVENTS, 1));
+        assert_eq!(tags(&queue)[..5], [0, 2, 3, 5, 6]);
     }
 
     #[test]
     fn a_drop_warns_the_first_time_and_then_every_thousandth() {
-        let mut queue = EventQueue::default();
-        for _ in 0..MAX_QUEUED_EVENTS {
-            queue.push(record(0), None);
-        }
-        let warnings = (0..2100).filter(|_| queue.push(record(0), None)).count();
+        let mut queue = queue_of((0..MAX_QUEUED_EVENTS as u32).map(pressed));
+        let warnings = (0..2100).filter(|_| queue.push(pressed(0))).count();
         assert_eq!(warnings, 3, "drops 1, 1000 and 2000");
     }
 }
