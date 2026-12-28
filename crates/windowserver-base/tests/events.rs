@@ -1080,6 +1080,69 @@ fn layout_with_q(character: u8) -> Vec<u8> {
 }
 
 #[test]
+fn an_event_says_what_was_so_when_it_was_queued() {
+    let (mut rig, app, wid) = calculator();
+    rig.activate(&app, 0x33033);
+    rig.set_key_table(&app, layout_with_q(b'1'));
+    let q = Input::Key {
+        code: EvdevCode::from_key(KeyCode::KEY_Q).xkb(),
+        down: true,
+    };
+    let _ = rig.input(Input::Motion(DesktopPoint::new(956, 68)), 1000 * MS);
+    let _ = rig.input(q, 1001 * MS);
+    // Everything changes before the app fetches: the window's size, the layout, the serial number and the time.
+    let shape = ShapeWindow {
+        wid,
+        shape: Region::from_box(WindowBox::new(
+            euclid::point2(0, 0),
+            euclid::point2(232, 400),
+        )),
+        mode: 1,
+        flag: false,
+    };
+    let application = CreateApplication {
+        psn: ProcessSerialNumber {
+            high: 0,
+            low: 0x34034,
+        },
+        pid: Pid(app.pid),
+        name: "Calculator".into(),
+        constants: [Word(0); 3],
+        trailer: [Word(0); 3],
+    };
+    for request in [
+        RequestMessage::encode(&shape),
+        RequestMessage::encode(&application),
+    ] {
+        let _ = rig.send(app.client, app.pid, PortKind::Connection, &request);
+    }
+    rig.set_key_table(&app, layout_with_q(b'2'));
+    let _ = rig.input(Input::Motion(DesktopPoint::new(957, 68)), 2000 * MS);
+    let _ = rig.input(q, 2001 * MS);
+
+    let (records, _) = rig.fetch(&app);
+    let [moved, key, later_move, later_key] = events(&records)[..] else {
+        panic!("{records:?}")
+    };
+    let state = |event: &EventRecord| {
+        let Some(FieldValue::Int(psn)) = event.get(FieldId::TARGET_PSN) else {
+            panic!("{event:?}")
+        };
+        (event.get_wide(FieldId::TIMESTAMP).unwrap(), psn[0])
+    };
+    let height = |event: &EventRecord| event.get_int(FieldId::WINDOW_HEIGHT);
+    assert_eq!(state(moved), (1_000_000_000, 0x33033));
+    assert_eq!(state(key), (1_001_000_000, 0x33033));
+    assert_eq!(state(later_move), (2_000_000_000, 0x34034));
+    assert_eq!(state(later_key), (2_001_000_000, 0x34034));
+    assert_eq!((height(moved), height(later_move)), (Some(321), Some(400)));
+    assert_eq!(
+        (characters(key), characters(later_key)),
+        (typed(49), typed(50))
+    );
+}
+
+#[test]
 fn an_empty_table_falls_back_to_the_first_one_sent() {
     let (mut rig, app) = typing();
     rig.set_key_table(&app, Vec::new());
@@ -1596,6 +1659,27 @@ fn an_app_hears_of_its_activation_after_launch_services_has() {
     );
     // The app that is already in front is not reported again.
     assert!(reports(&set_front(&mut rig, &b, 0x34034)).is_empty());
+}
+
+#[test]
+fn what_is_held_for_launch_services_comes_after_what_is_queued() {
+    let mut rig = Rig::new();
+    let relay = relay(&mut rig);
+    let mut app = rig.app(980, 0x33033);
+    rig.window(&mut app, DesktopPoint::new(840, 60), (232, 321));
+    // The click activates the app: the move and the press were queued before that.
+    click(&mut rig, DesktopPoint::new(900, 100), 1000 * MS);
+    let _ = answer(&mut rig, relay, Seq(1), TOLD);
+    assert!(!rig.server.awaits_front_report());
+    assert_eq!(
+        types(&rig.fetch(&app).0),
+        [
+            EventType::MOUSE_MOVED,
+            EventType::LEFT_MOUSE_DOWN,
+            EventType::KIT_DEFINED,
+            EventType::LEFT_MOUSE_UP
+        ]
+    );
 }
 
 #[test]

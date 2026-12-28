@@ -1,0 +1,63 @@
+// Renovate (https://docs.renovatebot.com) opens pull requests for new versions of crates and GitHub Actions. It never merges.
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: ["config:recommended", "helpers:pinGitHubActionDigestsToSemver"],
+
+  // Not Nix: a new rustc in flake.lock needs the same version in Dockerfile.build, and skylight-protocol moves together with
+  // the pin in SugarplumProject/sugarplum. Not Docker: the images are Debian 13, as the VM is.
+  enabledManagers: ["cargo", "github-actions"],
+
+  // Issues exist only in SugarplumProject/sugarplum.
+  dependencyDashboard: { enabled: false },
+  semanticCommits: "disabled",
+
+  // Every pull request runs about ten minutes of tests on macOS.
+  schedule: ["before 6am on monday"],
+  prConcurrentLimit: 3,
+  // Time for others to find a broken or malicious release.
+  minimumReleaseAge: "3 days",
+
+  // Later rules win.
+  packageRules: [
+    // One pull request for all compatible updates. For a 0.x crate a new minor version can break, so it gets its own.
+    {
+      matchManagers: ["cargo"],
+      matchUpdateTypes: ["patch"],
+      groupName: "compatible crates",
+    },
+    {
+      matchManagers: ["cargo"],
+      matchUpdateTypes: ["minor"],
+      matchCurrentVersion: "!/^0/",
+      groupName: "compatible crates",
+    },
+    // The objc2 crates use each other's types.
+    {
+      matchManagers: ["cargo"],
+      matchPackageNames: ["block2", "dispatch2", "objc2", "objc2-**"],
+      matchUpdateTypes: ["minor", "major"],
+      groupName: "objc2 crates",
+    },
+    // Smithay is pinned to a commit and moved by hand, together with the calloop that it uses.
+    {
+      matchManagers: ["cargo"],
+      matchPackageNames: ["smithay", "https://github.com/Smithay/smithay"],
+      enabled: false,
+    },
+    {
+      matchManagers: ["cargo"],
+      matchPackageNames: ["calloop"],
+      matchUpdateTypes: ["minor", "major"],
+      enabled: false,
+    },
+    {
+      matchManagers: ["github-actions"],
+      groupName: "GitHub Actions",
+    },
+    // The runners' systems (macos-15, ubuntu-24.04) are chosen by hand.
+    {
+      matchDatasources: ["github-runners"],
+      enabled: false,
+    },
+  ],
+}
