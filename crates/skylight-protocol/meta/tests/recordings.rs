@@ -276,7 +276,7 @@ impl Maxima {
         let connection = (scenario.to_owned(), local);
         let region_len = |index: i64| exchange.ool.get(&index).map_or(0, Vec::len);
         match call {
-            Call::Window(WindowCall::SetProperty(r)) => {
+            Call::Window(WindowCall::SetWindowProperty(r)) => {
                 let window = (connection.0.clone(), connection.1.clone(), r.wid);
                 self.properties_by_window
                     .entry(window)
@@ -294,7 +294,7 @@ impl Maxima {
                     self.title_bytes = self.title_bytes.max(title.len());
                 }
             }
-            Call::Window(WindowCall::SetRegion(r)) => {
+            Call::Window(WindowCall::SetWindowRegionInline(r)) => {
                 let window = (connection.0, connection.1, r.wid);
                 self.regions_by_window
                     .entry(window)
@@ -302,41 +302,43 @@ impl Maxima {
                     .insert(r.name.clone());
             }
             Call::Window(
-                WindowCall::Shape(_) | WindowCall::OpaqueShape(_) | WindowCall::EventShape(_),
+                WindowCall::ShapeWindow(_)
+                | WindowCall::SetWindowOpaqueShape(_)
+                | WindowCall::SetWindowEventShape(_),
             ) => {
                 self.shape_bytes = self.shape_bytes.max(region_len(0));
             }
-            Call::Window(WindowCall::ShadowProperties(_)) => {
+            Call::Window(WindowCall::WindowSetShadowProperties(_)) => {
                 self.shadow_bytes = self.shadow_bytes.max(region_len(0))
             }
-            Call::Window(WindowCall::CornerMask(_)) => {
+            Call::Window(WindowCall::SetWindowCornerMask(_)) => {
                 self.corner_mask_bytes = self.corner_mask_bytes.max(region_len(0) + region_len(1));
             }
-            Call::Connection(ConnectionCall::SetProperty(r)) => {
+            Call::Connection(ConnectionCall::SetConnectionProperty(r)) => {
                 self.connection_properties
                     .entry(connection)
                     .or_default()
                     .insert(r.key.clone());
                 self.connection_value_bytes = self.connection_value_bytes.max(r.plist.len());
             }
-            Call::Connection(ConnectionCall::AddRegion(r)) => {
+            Call::Connection(ConnectionCall::AddStructuralRegionOfType(r)) => {
                 self.structural
                     .entry(connection)
                     .or_default()
                     .insert(r.id.0);
                 self.shape_bytes = self.shape_bytes.max(region_len(0));
             }
-            Call::Connection(ConnectionCall::ReserveRegions(r)) => {
+            Call::Connection(ConnectionCall::ReserveStructuralRegionIDRange(r)) => {
                 self.max_reserve = self.max_reserve.max(r.count);
                 *self.reserved_by_connection.entry(connection).or_default() += u64::from(r.count);
             }
-            Call::Connection(ConnectionCall::HotKey(r)) => {
+            Call::Connection(ConnectionCall::SetSymbolicHotKeyWithOption(r)) => {
                 self.hot_keys
                     .entry(connection)
                     .or_default()
                     .insert(r.hot_key);
             }
-            Call::Connection(ConnectionCall::ShowHide(r)) => {
+            Call::Connection(ConnectionCall::AppShowHideOp(r)) => {
                 *self
                     .service_requests
                     .entry((connection.0, r.psn.high, r.psn.low))
@@ -348,7 +350,7 @@ impl Maxima {
                     .or_default()
                     .insert(r.color_space.as_ref().to_vec());
             }
-            Call::Window(WindowCall::Commit(r)) => {
+            Call::Window(WindowCall::TransactionCommitAsync(r)) => {
                 // Every recorded list has only operations this crate reads, and is written back as it was.
                 let list = OperationList::read(&r.list);
                 assert_eq!(list.unread_opcode, None, "{:02x?}", r.list);
@@ -362,7 +364,7 @@ impl Maxima {
                     .or_default()
                     .insert(r.id);
             }
-            Call::Backing(BackingCall::Port(r)) => {
+            Call::Backing(BackingCall::GetWindowBackingPort(r)) => {
                 let size = exchange
                     .reply
                     .as_ref()

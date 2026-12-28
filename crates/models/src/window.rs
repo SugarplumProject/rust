@@ -4,7 +4,8 @@ use std::cmp::Ordering;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 
-/// A `CGWindowLevel`, with standard levels resolved for Big Sur (20G1443).
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/WindowLevel.txt"))]
+/// The names are those of Apple's header, with the levels resolved for Big Sur (20G1443).
 #[derive(Clone, Copy, num_enum::FromPrimitive, num_enum::IntoPrimitive)]
 #[repr(i32)]
 pub enum WindowLevel {
@@ -64,7 +65,7 @@ pub enum WindowRole {
     Other(u64),
 }
 
-/// What a structural region of a window is for (`SLSAddStructuralRegionOfType`).
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/StructuralRegionType.txt"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, num_enum::FromPrimitive, num_enum::IntoPrimitive)]
 #[repr(u32)]
 pub enum StructuralRegionType {
@@ -209,7 +210,8 @@ impl From<OrderPlace> for i32 {
     }
 }
 
-/// The order mode a client sent: an [`OrderPlace`], or a number that is none.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/OrderMode.txt"))]
+/// An [`OrderPlace`], or a number that is none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OrderMode {
     /// A mode Big Sur accepts.
@@ -233,7 +235,7 @@ impl From<OrderMode> for i32 {
     }
 }
 
-/// A `CGSBackingType`: how a window's pixels are buffered.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/BackingType.txt"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BackingType {
     /// `kCGSBackingRetained`, which callers also pass to mean the default.
@@ -276,7 +278,8 @@ bitflags::bitflags! {
     }
 }
 
-/// A window's 128 tag bits.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/WindowTags.txt"))]
+/// The type holds 128 tags. The messages carry the low 64.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, derive_more::From, derive_more::Into)]
 pub struct WindowTags(pub [u8; 16]);
 

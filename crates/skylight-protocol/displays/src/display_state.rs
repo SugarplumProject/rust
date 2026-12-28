@@ -101,7 +101,7 @@ pub struct DisplaySystemState {
     pub displays: Vec<DisplayRecord>,
 }
 
-/// The number of a display's unit in the server, which Apple also calls its device alias: 0 for the main display.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/DisplayUnit.txt"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DisplayUnit(pub u32);
 

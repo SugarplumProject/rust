@@ -62,6 +62,7 @@ section() { # NAME [OUT]
     fresh "$2"
     cp -R "$doc/." "$2/"
     rm -f "$2/.lock"
+    python3 -B scripts/place-generated-sources.py "$2"
 }
 
 # Rustdoc writes no index.html beside the crates (only with an unstable option), so list them.

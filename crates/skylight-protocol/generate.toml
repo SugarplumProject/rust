@@ -1,8 +1,34 @@
 # What scripts/generate-protocol.py has to know about Rust to declare the messages of the groups below. What a message has on
-# the wire and what it means is in the definitions, and never here. A setting that nothing needs is an error.
+# the wire and what it means is in the definitions, and never here. The one exception is `client`, the function of SkyLight that
+# sends a message, for which the definitions have no key. A setting that nothing needs is an error.
 
-# The routines of each group and subject, in the order of the file: `spaces` is spaces/src/requests/generated.rs and
-# replies/generated.rs, and `window/shape` is window/src/shape/requests/generated.rs.
+# The types and formats of the definitions that have no type of ours. Only the book describes them, and the documentation links there.
+# A text, an evidence or a value seen that should be in no documentation goes in a table `unsaid`, by its place and with the reason. There is none.
+only_in_book = [
+    "AuditSessionId",
+    "Callbacks",
+    "Connecting",
+    "DisplayInfo",
+    "DisplayState",
+    "DockFrame",
+    "EventSource",
+    "HotKeyKind",
+    "KeyFocusEvents",
+    "RealtimeDisplayData",
+    "RealtimeDisplayInfo",
+    "Rect",
+    "Scoreboard",
+    "SharingState",
+    "ShowHideOperation",
+    "StatusItemEvents",
+    "SurfaceContentKind",
+    "Transform",
+    "Wakeup",
+    "WindowBacking",
+]
+
+# The routines of each group and subject, in the order of the generated file: `spaces` is spaces/src/requests/generated.rs and
+# replies/generated.rs, and `window/shape` is window/src/shape/requests/generated.rs. A build has them in `OUT_DIR`.
 [subjects]
 backing = [
     "SynchronizeWindowBackingStore",
@@ -259,6 +285,18 @@ transaction = [
     "DeleteWindowRegion",
 ]
 
+# The enums that decode the requests, each with those of whole crates, the first of which has it. `request::Call` in `meta` has
+# each as the variant `group`, and the requests of every other crate itself. `about` is what one of the requests is.
+[calls]
+WindowCall = { crates = ["window", "transaction"], group = "Window", about = "window routine" }
+ConnectionCall = { crates = ["connection"], group = "Connection", about = "connection-level routine" }
+DisplayCall = { crates = ["displays"], group = "Displays", about = "routine about the displays" }
+SpaceCall = { crates = ["spaces"], group = "Spaces", about = "routine about Spaces" }
+BackingCall = { crates = ["backing"], group = "Backing", about = "routine of a window's backing" }
+SurfaceCall = { crates = ["surface"], group = "Surface", about = "routine of a window's surfaces" }
+MenuBarCall = { crates = ["menu-bar"], group = "MenuBar", about = "routine about the menu bar" }
+StatusBarCall = { crates = ["status-bar"], group = "StatusBar", about = "routine about the menu bar's status items" }
+
 # The page of the book that has the entries of a subject, below reference/, and of the routines that are on another one.
 [book]
 backing = "windows/backing"
@@ -283,6 +321,7 @@ shmem = "displays-and-spaces/displays"
 spaces = "displays-and-spaces/spaces"
 status-bar = "displays-and-spaces/menu-bar"
 surface = "windows/surfaces"
+transaction = "windows/ordering"
 "window/appearance" = "windows/attributes"
 "window/events" = "events/hit-testing"
 "window/lifetime" = "windows/attributes"
@@ -322,12 +361,41 @@ WindowSetActiveShadowLegacy = "windows/appearance"
 WindowSetShadowProperties = "windows/appearance"
 WindowSetTrustedForObscuring = "windows/attributes"
 
+# And of the formats.
+Event = "formats/events"
+EventStream = "formats/events"
+Notification = "formats/events"
+PropertyList = "formats/data"
+Region = "formats/data"
+
+# Where the book has what a link with words of its own is about.
+[topics]
+"flow:drawing" = "reference/formats/sequences.html#window-backing"
+"format:display-state" = "reference/displays-and-spaces/displays.html#display-state"
+"format:event" = "reference/formats/events.html#event"
+"format:event-stream" = "reference/formats/events.html#event-stream"
+"format:key-focus-events" = "reference/formats/events.html#key-focus-events"
+"format:notification" = "reference/formats/events.html#notification"
+"format:operations" = "reference/windows/ordering.html#the-list-of-operations"
+"format:property-list" = "reference/formats/data.html#property-list"
+"format:region" = "reference/formats/data.html#region"
+"format:shared-pages" = "reference/formats/shared-pages.html#shared-pages"
+"format:status-item-events" = "reference/formats/events.html#status-item-events"
+"format:wakeup" = "reference/formats/events.html#wakeup"
+"note:background-events" = "desktop/background-events.html"
+"note:key-characters" = "appendix/evidence.html#key-characters"
+"note:levels" = "desktop/ordering.html#transactions"
+"note:menu-bar" = "desktop/menu-bar.html#the-apps-side"
+"note:ordering" = "desktop/ordering.html#how-the-order-works"
+"note:status-items" = "desktop/status-items.html"
+
 # --- Types ---
 
 # Where each type, codec and constant is that a declaration names. The path of the crate itself becomes `crate`.
 [use]
 euclid = ["Rect", "Size2D", "Transform2D", "Vector2D"]
 sugarplum_models = [
+    "BackingType",
     "AppearanceTheme",
     "ColorSpaceId",
     "ConnectionId",
@@ -339,7 +407,9 @@ sugarplum_models = [
     "DisplayUuid",
     "DockOrientation",
     "DockReason",
+    "EventFlags",
     "EventMask",
+    "EventType",
     "GroupOrdering",
     "HostTime",
     "KeyFocusId",
@@ -358,6 +428,7 @@ sugarplum_models = [
     "SymbolicHotKey",
     "TransformPlacement",
     "UpdateSeed",
+    "VirtualKeycode",
     "WindowId",
     "WindowLevel",
     "WindowLocal",
@@ -392,9 +463,11 @@ sugarplum_skylight_protocol_connection = [
     "ServiceRequestId",
     "SpecialKey",
 ]
+"sugarplum_skylight_protocol_connection::event_stream" = ["EventRecord", "FieldId", "NotificationRecord", "StreamRecord"]
 sugarplum_skylight_protocol_displays = ["AcceleratorId"]
 "sugarplum_skylight_protocol_displays::display_state" = ["DisplayStateSeed", "DisplayUnit"]
 sugarplum_skylight_protocol_handshake = ["ServerVersion", "UnknownByte", "UnknownWord"]
+sugarplum_skylight_protocol_menu_bar = ["MenuBar"]
 sugarplum_skylight_protocol_session = [
     "EventTapId",
     "EventTapLocation",
@@ -409,7 +482,7 @@ sugarplum_skylight_protocol_session = [
 ]
 "sugarplum_skylight_protocol_session::notifications::requests::helpers" = ["MAX_BROADCAST", "MAX_KINDS"]
 sugarplum_skylight_protocol_spaces = ["SpaceCreateOptions", "WindowListOptions"]
-sugarplum_skylight_protocol_window = ["FadeTime", "MAX_LIST_WINDOWS", "PropertyValue", "WindowRight"]
+sugarplum_skylight_protocol_window = ["FadeTime", "MAX_LIST_WINDOWS", "PropertyValue", "SnappingEdges", "WindowRight"]
 "sugarplum_skylight_protocol_window::shape::requests::helpers" = ["MAX_INLINE_REGION"]
 
 # The usual Rust type for a type of the definitions, if it is not one of the same name in `use`.
@@ -417,11 +490,13 @@ sugarplum_skylight_protocol_window = ["FadeTime", "MAX_LIST_WINDOWS", "PropertyV
 AuditSessionId = "u32"
 HotKeyId = "SymbolicHotKey"
 HotKeyNumber = "HotKeyId"
+KeyCode = "VirtualKeycode"
 LayerContextId = "ContextId"
 NotificationKind = "NotifyKind"
 PropertyList = "Plist"
 Region = "Region<WindowLocal>"
 ShowHideOperation = "u32"
+SnapEdges = "SnappingEdges"
 Transform = "Transform2D<f32, WindowLocal, WindowLocal>"
 bytes = "Vec<u8>"
 u8 = "bool" # The stub reads its low byte. A yes or no of which it reads the whole word is a `WideBool`, below.
@@ -459,10 +534,145 @@ window = "wid"
 [joined]
 point = { fields = ["x", "y"], each = "i32", type = "DesktopPoint", doc = "The point on the desktop." }
 
+# The names in Rust of the fields of a type or a format, where they differ. The names above are only for messages.
+[shared.MenuBar]
+image_window = "image.window"
+image_window_light = "image.light"
+image_window_dark = "image.dark"
+inactive_image_window = "inactive_image.window"
+inactive_image_window_light = "inactive_image.light"
+inactive_image_window_dark = "inactive_image.dark"
+revealed = "reveal"
+status_bar_space = "available_space"
+title = "titles[0]"
+second_title = "titles[1]"
+
+[shared.Notification]
+type = "kind"
+rest = "payload"
+
+# --- Types and formats that are described ---
+
+# The type of ours that has the documentation of a format. That of a type is the one above.
+[formats]
+Event = "EventRecord"
+EventStream = "StreamRecord"
+Notification = "NotificationRecord"
+PropertyList = "Plist"
+Region = "Region"
+
+# --- Events ---
+
+# What the constants of `FieldId` are called, by the number of the field. Those of `EventType` have the names of the definition.
+[events.names]
+0 = "MOUSE_NUMBER"
+1 = "MOUSE_CLICK"
+2 = "MOUSE_PRESSURE"
+3 = "MOUSE_BUTTON_NUMBER"
+4 = "MOUSE_DELTA_X"
+5 = "MOUSE_DELTA_Y"
+6 = "MOUSE_INSTANT_MOUSER"
+7 = "MOUSE_SUBTYPE"
+8 = "KEY_AUTOREPEAT"
+9 = "KEY_CODE"
+10 = "KEY_KEYBOARD_TYPE"
+11 = "SCROLL_LINES_VERTICAL"
+12 = "SCROLL_LINES_HORIZONTAL"
+13 = "SCROLL_LINES_THIRD"
+39 = "TARGET_PSN"
+40 = "TARGET_PID"
+41 = "SOURCE_PID"
+42 = "SOURCE_USER_DATA"
+43 = "SOURCE_UID"
+44 = "SOURCE_GID"
+45 = "SOURCE_STATE"
+51 = "WINDOW"
+52 = "OWNER_CONNECTION"
+53 = "CONSTANT_3"
+54 = "ZERO_54"
+55 = "TYPE"
+56 = "LOCATION"
+57 = "WINDOW_LOCATION"
+58 = "TIMESTAMP"
+59 = "FLAGS"
+60 = "TRACKING_60"
+61 = "TRACKING_REGION"
+62 = "TRACKING_62"
+63 = "TRACKING_63"
+64 = "PROCESS_FLAGS"
+65 = "PROCESS_65"
+66 = "PROCESS_66"
+67 = "PROCESS_PSN_LOW"
+68 = "PROCESS_PSN_HIGH"
+69 = "PROCESS_REASON"
+70 = "PROCESS_70"
+71 = "PROCESS_71"
+72 = "PROCESS_72"
+73 = "PROCESS_PID"
+74 = "PROCESS_74"
+75 = "PROCESS_75"
+76 = "KEY_CHARACTER_SET"
+77 = "KEY_CHARACTER"
+78 = "KEY_PLAIN_CHARACTER"
+79 = "KEY_79"
+80 = "KEY_CONTENTS"
+81 = "KEY_DEAD_STATE"
+82 = "KEY_TEXT"
+83 = "SUBTYPE"
+84 = "KIT_DATA"
+85 = "RECEIVER_CONNECTION"
+87 = "DEVICE"
+88 = "SCROLL_CONTINUOUS"
+89 = "MOUSE_89"
+90 = "MOUSE_90"
+91 = "MOUSE_WINDOW"
+92 = "MOUSE_WINDOW_2"
+93 = "SCROLL_FIXED_LINES_VERTICAL"
+94 = "SCROLL_FIXED_LINES_HORIZONTAL"
+95 = "SCROLL_FIXED_LINES_THIRD"
+96 = "SCROLL_POINTS_VERTICAL"
+97 = "SCROLL_POINTS_HORIZONTAL"
+98 = "SCROLL_POINTS_THIRD"
+99 = "SCROLL_PHASE"
+100 = "SCROLL_COUNT"
+101 = "FIELD_101"
+102 = "FIELD_102"
+103 = "ZERO_103"
+104 = "ZERO_104"
+105 = "BACKGROUND"
+106 = "WINDOW_HEIGHT"
+107 = "DISPLAY_HEIGHT"
+108 = "MOUSE_BUTTON_DOWN"
+109 = "HID_EVENT"
+123 = "SCROLL_MOMENTUM_PHASE"
+127 = "KEY_127"
+128 = "KEY_128"
+137 = "SCROLL_INVERTED"
+169 = "TIMESTAMP_COPY"
+172 = "SOURCE_AUDIT_TOKEN"
+
+# Which events have the fields of a group of the definition that don't say it themselves, as it goes on after "in".
+[events.groups]
+"Every event" = "every event"
+Mouse = "mouse events"
+Scrolling = "scroll events"
+"Entered and exited" = "entered, exited and mouse events"
+"Types 19, 20 and 21" = "events of types 19, 20 and 21"
+"Type 13" = "events of type 13"
+
+# What only we know about a field, such as a type for its values.
+[events.docs]
+64 = "On type 21 it is a [`ProcessNotification`](crate::event_stream::ProcessNotification)."
+69 = "Our server writes an [`ActivationReason`](crate::event_stream::ActivationReason) on types 19 and 20 (SugarplumProject/sugarplum#211)."
+80 = "They are `KeyContents` of `sugarplum-keyboard`."
+83 = "[`KitEvent::subtype`](crate::event_stream::KitEvent::subtype) writes it."
+84 = "[`KitEvent::data`](crate::event_stream::KitEvent::data) writes them."
+
 # --- Routines ---
 
 # For one routine:
 # - `name`: what Rust calls it.
+# - `client`: the function of SkyLight that sends it, as it goes on after "Client:".
 # - `by_hand`: why its request is written by hand.
 # - `reply_by_hand`: why its reply is.
 # - `reply`: the type of its reply, if that is one that many routines share, or a hand-written one that is not called after the
@@ -490,6 +700,9 @@ place = { name = "ordering", type = "GroupOrdering" }
 
 [routines.BindSurface]
 by_hand = "`content` is made from the kind and the id, and the flags are between the two"
+
+[routines.BindSurface.request]
+unknown_44 = { name = "flags" }
 
 [routines.BlockWindowOrdering]
 reply = "WordsReply<Self, 1>"
@@ -551,6 +764,9 @@ pid = { type = "Pid" }
 [routines.CreateWindow]
 by_hand = "a `backing` other than 2, 3 or 5 and a `shape` that is no region each get a status that the codecs don't give"
 
+[routines.CreateWindow.request]
+unknown_72 = { name = "extra" }
+
 [routines.CreateWindow.reply_fields]
 owner = { name = "connection" }
 state = { doc = "The relay makes the memory entry, and this is the relay's handle." }
@@ -580,6 +796,9 @@ tap = { type = "EventTapId", doc = "0 is [`EventTapId::ALL`]." }
 [routines.EventAppUnresponsiveStatus]
 reply_by_hand = "it has a `Duration`, which is an `f32` of seconds on the wire"
 
+[routines.EventAppUnresponsiveStatus.reply_fields]
+seconds = { name = "unresponsive_for" }
+
 [routines.EventTapIsEnabled.request]
 tap = { type = "EventTapId" }
 
@@ -599,6 +818,9 @@ unknown_52 = { name = "flag_b" }
 
 [routines.FlushRegion]
 by_hand = "a shape of no bytes is `None`, one that is no region gets another error than the codec has, and our server never sends a reply"
+
+[routines.FlushRegion.request]
+region = { name = "shape" }
 
 [routines.GetAppearanceTheme.reply_fields]
 theme = { type = "AppearanceTheme" }
@@ -713,6 +935,12 @@ reply_by_hand = "it has lists, which `reply!` can't have, and the bounds of no w
 max_displays = { name = "max_screens" }
 max_rectangles = { name = "max_rects" }
 
+[routines.GetWindowSnappingRects2.reply_fields]
+all_displays = { name = "total_screens" }
+all_rectangles = { name = "total_rects" }
+displays = { name = "screens" }
+frame = { name = "bounds" }
+
 [routines.GetWindowTransform]
 reply = "WindowTransformReply"
 reply_by_hand = "it depends on the request whether it is the main transform or a stored one with its options"
@@ -733,6 +961,11 @@ exists = { type = "WideBool" }
 
 [routines.NewConnectionPort]
 by_hand = "the relay treats it specially, which the comments of its id and its decoder explain"
+
+[routines.NewConnectionPort.request]
+unknown_56 = { name = "flags.0" }
+unknown_60 = { name = "flags.1" }
+unknown_64 = { name = "flags.2" }
 
 [routines.NewConnectionPort.reply_fields]
 connection = { constant = "CONNECTION" }
@@ -776,6 +1009,11 @@ color_space = { name = "id" }
 
 [routines.RegisterCursorImages]
 by_hand = "its words are put together into images, and each has to be inside the pixels in its memory"
+
+[routines.RegisterCursorImages.request]
+frame_time = { name = "frame_duration" }
+hot_x = { name = "hot_spot.0" }
+hot_y = { name = "hot_spot.1" }
 
 [routines.RegisterCursorImages.reply_fields]
 seed = { type = "CursorSeed" }
@@ -849,8 +1087,15 @@ layout = { name = "table" }
 [routines.SetMenuBars]
 by_hand = "its memory is an array of structures, which are no words and which Rust has as `MenuBar`"
 
+[routines.SetMenuBars.request]
+has_hidden_bar = { name = "hidden_userspace_bar" }
+right_to_left = { name = "rtl" }
+
 [routines.SetNotifications]
 reply_by_hand = "its status can be another than 0, and then it has no word"
+
+[routines.SetNotifications.reply_fields]
+bits = { name = "word" }
 
 [routines.SetNotifications.request]
 clear = { type = "ProcessNotificationMask" }
@@ -910,6 +1155,10 @@ by_hand = "a shape of no bytes is `None`, and one that is no region gets another
 [routines.ShapeWindow]
 by_hand = "the server reads a second region, which the type leaves out"
 
+[routines.ShapeWindow.request]
+unknown_72 = { name = "mode" }
+unknown_76 = { name = "flag" }
+
 [routines.ShowCursor.request]
 reset = { name = "force" }
 
@@ -931,6 +1180,7 @@ reply = "PreferredPositionReply"
 configuration = { type = "PressureConfiguration" }
 
 [routines.TransactionCommitAsync]
+client = "`SLSTransactionCommit`"
 by_hand = "the list of operations is in the message or in memory of its own, depending on its length"
 
 [routines.WindowRoutingRecordsForScreenLocation]

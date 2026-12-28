@@ -5,11 +5,8 @@ mod impls;
 use euclid::Rect;
 use sugarplum_models::{Desktop, DockOrientation, DockReason};
 
-/// The reply to [`GetDockRectWithReason`](super::GetDockRectWithReason): where the Dock is and why.
-///
-/// - **Layout:** 60 bytes: a status, the rectangle as four `f32` (x, y, width, height), the reason and the orientation.
-///   The client's `SLSGetDockRectWithOrientation` returns the last two in the same order.
-/// - **Samples:** 34. The reason is 5 in all, and the orientation is 2 (the bottom) in the 17 that were decoded.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/dock/generated/GetDockRectWithReasonReply.txt"))]
+/// The client's `SLSGetDockRectWithOrientation` returns the reason and the orientation in the same order.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GetDockRectWithReasonReply {
     /// The Dock's bounds in points.

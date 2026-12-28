@@ -7,6 +7,9 @@
 
 #![forbid(unsafe_code)]
 
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/generated.rs"));
+}
 mod replies;
 mod requests;
 
@@ -14,12 +17,13 @@ use bitflags::bitflags;
 use sugarplum_models::{Pid, SpaceType};
 use sugarplum_skylight_protocol_base::wire;
 
+pub use generated::*;
 pub use replies::*;
 pub use requests::*;
 
 bitflags! {
-    /// Which windows [`CopyWindowsWithOptionsAndTags`] lists. The names are ours; the meanings are read from the server's
-    /// binary. The samples have `0x2a2` and `0x282`.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/WindowListOptions.txt"))]
+    /// The names are ours.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct WindowListOptions: u32 {
         /// Also list windows that are not ordered in.

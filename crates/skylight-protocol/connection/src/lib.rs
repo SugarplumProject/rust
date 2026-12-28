@@ -15,6 +15,9 @@ mod color_spaces;
 mod cursors;
 pub mod event_stream;
 mod events;
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/generated.rs"));
+}
 mod hot_keys;
 mod key_focus;
 mod properties;
@@ -23,70 +26,18 @@ mod structural_regions;
 mod updates;
 
 use derive_more::{AsRef, From};
-use sugarplum_skylight_protocol_base::calls;
 use sugarplum_skylight_protocol_base::formats::plist::{Plist, Value};
 
 pub use color_spaces::*;
 pub use cursors::*;
 pub use events::*;
+pub use generated::*;
 pub use hot_keys::*;
 pub use key_focus::*;
 pub use properties::*;
 pub use show_hide::*;
 pub use structural_regions::*;
 pub use updates::*;
-
-calls! {
-    /// A decoded connection-level call.
-    ConnectionCall -> ConnectionReply {
-        HotKeyRepresentation(GetSymbolicHotKeyRepresentation),
-        HotKeyEnabled(IsSymbolicHotKeyEnabled),
-        SetHotKeyEnabled(SetSymbolicHotKeyEnabled),
-        HotKeyValue(GetSymbolicHotKeyValue),
-        HotKeyValues(GetSymbolicHotKeyValuesAndStates),
-        SetHotKey(SetHotKey),
-        RemoveHotKey(RemoveHotKey),
-        WaitCursor(ForceWaitCursorActive),
-        Spinning(ConnectionSetSpinning),
-        PressureConfiguration(SetPressureConfigurationOverride),
-        RegisterColorSpace(RegisterColorSpace),
-        Coalesce(CoalesceEventsInMask),
-        DisableUpdate(DisableUpdateForConnection),
-        ReenableUpdate(ReenableUpdateForConnectionSync),
-        HotKey(SetSymbolicHotKeyWithOption),
-        CompleteService(CompleteServiceReq),
-        ShowHide(AppShowHideOp),
-        ColorSpace(CopyColorSpace),
-        KeyFocus(GetKeyFocusProcess),
-        StealKeyFocus(StealKeyFocusReturningID),
-        ReleaseKeyFocus(ReleaseKeyFocusWithID),
-        Dequeue(DequeueHideOrShowServiceReq),
-        CursorRegistered(IsCursorRegistered),
-        SetCursor(SetRegisteredCursor),
-        RegisterCursor(RegisterCursorImages),
-        ShowCursor(ShowCursor),
-        ObscureCursor(ObscureCursor),
-        GetProperty(GetConnectionProperty),
-        SetProperty(SetConnectionProperty),
-        EventStream(GetPortStreamOutofline),
-        ReserveRegions(ReserveStructuralRegionIDRange),
-        AddRegion(AddStructuralRegionOfType),
-        RegionEventMask(StructuralRegionSetEventMask),
-        RegionClipped(StructuralRegionSetClippedByWindow),
-        RegionShape(StructuralRegionSetShape),
-        RemoveRegion(RemoveStructuralRegion),
-        TrackingEnabled(TrackingRegionSetIsEnabled),
-        TrackingForceConfig(TrackingRegionSetForceConfig),
-        KeyTable(SetKeyTranslationTable),
-        BackgroundMask(SetBackgroundEventMaskAndShape),
-        AuxConnection(SetAuxConn),
-        RegisterKey(RegisterForKey),
-        HotKeyMode(SetGlobalHotKeyOperatingMode),
-        ExitKeyMode(ExitSpecialKeyMode),
-        EventCapture(SetEventCapture),
-        CursorScale(GetCursorScale),
-    }
-}
 
 /// What a trackpad with pressure sensing does: a property list, or no bytes for no configuration.
 #[derive(Clone, Debug, PartialEq, Eq, From, AsRef)]

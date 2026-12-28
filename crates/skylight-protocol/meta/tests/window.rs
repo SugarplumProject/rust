@@ -98,7 +98,10 @@ fn a_window_transform_is_asked_for_and_answered_as_recorded() {
         wid: WindowId(0x3f),
         placement: TransformPlacement::MAIN,
     };
-    assert_eq!(decoded, Call::Window(WindowCall::GetTransform(request)));
+    assert_eq!(
+        decoded,
+        Call::Window(WindowCall::GetWindowTransform(request))
+    );
     assert_eq!(decoded.encode(), Some(recorded));
     // Its reply, and the one of `goal27-mig-paired-nohost` while the window was scaled, from the status on.
     // Those are main transforms; a stored one has its options in front.
@@ -139,7 +142,10 @@ fn a_window_right_is_asked_for_and_answered_as_recorded() {
         wid: WindowId(0x49),
         right: WindowRight(1),
     };
-    assert_eq!(decoded, Call::Window(WindowCall::RightHolder(request)));
+    assert_eq!(
+        decoded,
+        Call::Window(WindowCall::GetWindowRightHolder(request))
+    );
     assert_eq!(decoded.encode(), Some(recorded));
     let reply = ReplyMessage::encode(&GetWindowRightHolderReply {
         holder: ConnectionId(0x3793),
@@ -172,7 +178,7 @@ fn recorded_requests_have_the_fields_the_stubs_read() {
     };
     // Calculator's CreateWindow: buffered backing 2 or 5, an empty region or 1x1, and the reply's recorded words.
     let (request, reply) = &find(29463)[0];
-    let Call::Window(WindowCall::Create(create)) =
+    let Call::Window(WindowCall::CreateWindow(create)) =
         decode(PortKind::Connection, CreateWindow::ID, request).unwrap()
     else {
         panic!()
@@ -205,7 +211,7 @@ fn recorded_requests_have_the_fields_the_stubs_read() {
     assert_eq!(reply.len(), 40);
     // The kCGSWindowTitle property: key and a one-object plist.
     let title = find(29248)[0].0.clone();
-    let Call::Window(WindowCall::SetProperty(property)) =
+    let Call::Window(WindowCall::SetWindowProperty(property)) =
         decode(PortKind::Connection, SetWindowProperty::ID, &title).unwrap()
     else {
         panic!()
@@ -223,10 +229,10 @@ fn the_routines_the_fixture_lacks_round_trip_too() {
     use sugarplum_skylight_protocol::session::CopySessionClientDictionary;
     use sugarplum_skylight_protocol::spaces::{CopySpaces, CopySpacesForWindows, SpaceCall};
     let windows = [
-        WindowCall::Owner(GetWindowOwner { wid: WindowId(7) }),
-        WindowCall::IsOrderedIn(WindowIsOrderedIn { wid: WindowId(7) }),
-        WindowCall::Reorder(ReorderWindows),
-        WindowCall::OrderFront(OrderFrontConditionally {
+        WindowCall::GetWindowOwner(GetWindowOwner { wid: WindowId(7) }),
+        WindowCall::WindowIsOrderedIn(WindowIsOrderedIn { wid: WindowId(7) }),
+        WindowCall::ReorderWindows(ReorderWindows),
+        WindowCall::OrderFrontConditionally(OrderFrontConditionally {
             psn: sugarplum_models::ProcessSerialNumber {
                 high: 0,
                 low: 0x2f02f,
@@ -234,7 +240,7 @@ fn the_routines_the_fixture_lacks_round_trip_too() {
             wid: WindowId(9),
             event_time: HostTime::from_nanos(0x12_7e19_cb79),
         }),
-        WindowCall::SetRegion(SetWindowRegionInline {
+        WindowCall::SetWindowRegionInline(SetWindowRegionInline {
             wid: WindowId(3),
             name: "kPkgDragRegion".into(),
             region: Region::from_box(sugarplum_models::WindowBox::new(
@@ -242,7 +248,7 @@ fn the_routines_the_fixture_lacks_round_trip_too() {
                 euclid::point2(1280, 24),
             )),
         }),
-        WindowCall::DeleteRegion(DeleteWindowRegion {
+        WindowCall::DeleteWindowRegion(DeleteWindowRegion {
             wid: WindowId(3),
             name: "kPkgButtonRegion".into(),
         }),
@@ -255,19 +261,19 @@ fn the_routines_the_fixture_lacks_round_trip_too() {
         assert_eq!(call, second);
     }
     let connection = [
-        ConnectionCall::ShowHide(AppShowHideOp {
+        ConnectionCall::AppShowHideOp(AppShowHideOp {
             op: 7,
             psn: sugarplum_models::ProcessSerialNumber {
                 high: 0,
                 low: 0x33033,
             },
         }),
-        ConnectionCall::CompleteService(CompleteServiceReq {
+        ConnectionCall::CompleteServiceReq(CompleteServiceReq {
             id: ServiceRequestId(0xc),
             zero: 0,
         }),
-        ConnectionCall::Dequeue(DequeueHideOrShowServiceReq),
-        ConnectionCall::ColorSpace(CopyColorSpace {
+        ConnectionCall::DequeueHideOrShowServiceReq(DequeueHideOrShowServiceReq),
+        ConnectionCall::CopyColorSpace(CopyColorSpace {
             id: ColorSpaceId(0x7ba0_6ee3),
         }),
     ];
@@ -286,13 +292,13 @@ fn the_routines_the_fixture_lacks_round_trip_too() {
     let others = [
         (
             PortKind::Connection,
-            Call::Spaces(SpaceCall::Spaces(CopySpaces {
+            Call::Spaces(SpaceCall::CopySpaces(CopySpaces {
                 mask: SpaceMask::from_bits_retain(0x0008_0007),
             })),
         ),
         (
             PortKind::Connection,
-            Call::Spaces(SpaceCall::SpacesForWindows(CopySpacesForWindows {
+            Call::Spaces(SpaceCall::CopySpacesForWindows(CopySpacesForWindows {
                 mask: SpaceMask::from_bits_retain(0x0001_0007),
                 windows: vec![WindowId(0x41)],
             })),

@@ -32,11 +32,13 @@ fn the_recorded_questions_decode() {
     let id = SystemStatusBarGetWindowPreferredPosition::ID;
     assert_eq!(
         typed(id, &request(id, &[0, 1, wid.0])),
-        StatusBarCall::PreferredPosition(SystemStatusBarGetWindowPreferredPosition { wid })
+        StatusBarCall::SystemStatusBarGetWindowPreferredPosition(
+            SystemStatusBarGetWindowPreferredPosition { wid }
+        )
     );
     let id = CopySystemStatusBarMetrics::ID;
     assert_eq!(
         typed(id, &request(id, &[])),
-        StatusBarCall::Metrics(CopySystemStatusBarMetrics)
+        StatusBarCall::CopySystemStatusBarMetrics(CopySystemStatusBarMetrics)
     );
 }

@@ -3,8 +3,7 @@
 use derive_more::{Debug, Display};
 use serde::{Deserialize, Serialize};
 
-/// A `ProcessSerialNumber`: the pair of words Carbon and SkyLight use to name an application, which the client
-/// sends in `CreateApplication` before it uses the number in other calls.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/ProcessSerialNumber.txt"))]
 #[derive(
     Clone,
     Copy,

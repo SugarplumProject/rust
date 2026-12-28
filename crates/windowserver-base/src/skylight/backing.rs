@@ -30,10 +30,10 @@ pub(super) fn backing_call<B: Backings>(
     cx: &mut Cx<'_, B>,
 ) -> Result<BackingReply, Refusal> {
     dispatch!(call, cx, BackingCall => BackingReply {
-        Synchronize,
-        Info,
-        Port,
-        Flush,
+        SynchronizeWindowBackingStore,
+        GetWindowBackingInfo,
+        GetWindowBackingPort,
+        FlushRegion,
     })
 }
 

@@ -1,6 +1,8 @@
 //! The requests about hot keys.
 
-mod generated;
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/hot_keys/requests/generated.rs"));
+}
 mod helpers;
 mod impls;
 

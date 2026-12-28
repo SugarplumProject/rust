@@ -3,6 +3,7 @@ name = "sugarplum-models"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+build = "../skylight-protocol/build.rs"
 
 [lints]
 workspace = true

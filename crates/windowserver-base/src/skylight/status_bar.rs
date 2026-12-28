@@ -18,8 +18,8 @@ pub(super) fn status_bar_call<B: Backings>(
     cx: &mut Cx<'_, B>,
 ) -> Result<StatusBarReply, Refusal> {
     dispatch!(call, cx, StatusBarCall => StatusBarReply {
-        PreferredPosition,
-        Metrics,
+        SystemStatusBarGetWindowPreferredPosition,
+        CopySystemStatusBarMetrics,
     })
 }
 

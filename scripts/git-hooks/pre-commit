@@ -9,8 +9,17 @@ outer=$(git rev-parse --show-superproject-working-tree)/scripts/git-hooks/pre-co
 if [[ -f $outer ]]; then bash "$outer" lock-only || exit 1; fi
 
 docs=$root/scripts/check-mig-docs.py
-if ! git -C "$root" diff --cached --quiet -- ":(glob)crates/skylight-protocol/*/src/**" "$docs"; then
-    if ! out=$(python3 "$docs" --staged 2>&1); then
+if ! git -C "$root" diff --cached --quiet -- ":(glob)crates/skylight-protocol/*/src/**" "$root/crates/skylight-protocol/generate.toml" \
+    ":(glob)$root/scripts/*.py" "$root/flake.lock"; then
+    # The check reads what is staged, but the shell has the definitions that the lock on disk pins.
+    if ! git -C "$root" diff --quiet -- flake.lock; then
+        echo 'pre-commit: flake.lock has changes that are not staged, so the docs would be checked with other definitions than the commit has. Stage it, or put it back.' >&2
+        exit 1
+    fi
+    index=$(cd "$root" && realpath "$(git rev-parse --git-path index)")
+    # Git sets variables for a hook that would lead Nix to the wrong repository. The check only needs the index.
+    # shellcheck disable=SC2046 # a list of names
+    if ! out=$(unset $(git rev-parse --local-env-vars); nix develop "$root" -c env GIT_INDEX_FILE="$index" python3 "$docs" --staged 2>&1); then
         cat >&2 <<MESSAGE
 $out
 pre-commit: the docs above are not in the shape docs/RUST_STYLE.md sets ("Documentation of Requests and Replies"), so the

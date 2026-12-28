@@ -1,6 +1,8 @@
 //! The replies to the requests about the place of a window.
 
-mod generated;
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/placement/replies/generated.rs"));
+}
 mod helpers;
 mod impls;
 
@@ -12,9 +14,7 @@ use super::SnappingEdges;
 pub use generated::*;
 pub use helpers::*;
 
-/// The reply to [`GetWindowTransform`](super::GetWindowTransform): the transform the request asked for.
-///
-/// - **Layout:** 64 bytes: a status, the options and the transform as six `f32`s in the order of a `CGAffineTransform`.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/placement/generated/WindowTransformReply.txt"))]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum WindowTransformReply {
     /// The window's main transform, from desktop points to the window's; the options are 0. The one of a window at rest is
@@ -29,15 +29,7 @@ pub enum WindowTransformReply {
     },
 }
 
-/// The reply to [`GetWindowMovementGroup`](super::GetWindowMovementGroup): the windows attached to the one asked about.
-///
-/// - **Layout:** 56 bytes, complex: the window ids as an out-of-line array of `u32`s, then a word that is the array's
-///   length in bytes.
-/// - **Samples:** 218: an empty array in 206 and one window in 12. In the 6 of those 12 whose region the dump kept, the
-///   window is the one that [`AddWindowToWindowMovementGroup`](super::AddWindowToWindowMovementGroup) attached to the one
-///   asked about (0x49 gives 0x4b, 0x4a gives 0x4c).
-///
-/// The window itself is not in the reply, and neither are those attached to the ones that are.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/placement/generated/MovementGroupReply.txt"))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MovementGroupReply {
     /// The windows, in the order they were attached.
@@ -53,13 +45,7 @@ pub struct SnappingRect {
     pub edges: SnappingEdges,
 }
 
-/// The reply to [`GetWindowSnappingRects2`](super::GetWindowSnappingRects2): the rectangles and displays the window can
-/// snap to, and its frame.
-///
-/// - **Layout:** 96 bytes, 40 for each rectangle and 32 for each display: a status of 0, the rectangles, their edges,
-///   how many there are, the displays, how many there are, and the window's frame. Each list has its length in front,
-///   the edges have their own, and a rectangle is four `f64`s that are not aligned.
-/// - **Samples:** 4, each of 208 bytes for two rectangles and one display.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/placement/generated/GetWindowSnappingRects2Reply.txt"))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GetWindowSnappingRects2Reply {
     /// The rectangles.

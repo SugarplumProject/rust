@@ -1,15 +1,7 @@
-//! The requests about the menu bar's status items, and the enum that decodes them.
+//! The requests about the menu bar's status items.
 
-mod generated;
-
-use sugarplum_skylight_protocol_base::calls;
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/requests/generated.rs"));
+}
 
 pub use generated::*;
-
-calls! {
-    /// A decoded question about the menu bar's status items.
-    StatusBarCall -> StatusBarReply {
-        PreferredPosition(SystemStatusBarGetWindowPreferredPosition),
-        Metrics(CopySystemStatusBarMetrics),
-    }
-}

@@ -46,12 +46,11 @@ newtype! {
     EventNumber(u32)
 }
 newtype! {
-    /// A window number, global to a WindowServer session. Zero names no window.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/WindowId.txt"))]
     WindowId(u32)
 }
 newtype! {
-    /// Which of a window's transforms: a window keeps one for each number a client picks, and is drawn with all of them, in
-    /// ascending order.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/TransformPlacement.txt"))]
     TransformPlacement(i32)
 }
 impl TransformPlacement {
@@ -60,7 +59,7 @@ impl TransformPlacement {
     pub const MAIN: Self = Self(0x7fff_ff00);
 }
 newtype! {
-    /// The ID WindowServer gives each client socket.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/ConnectionId.txt"))]
     ConnectionId(u32)
 }
 newtype! {
@@ -77,12 +76,11 @@ newtype! {
     FrameNumber(u32)
 }
 newtype! {
-    /// A `CGDirectDisplayID`.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/DisplayId.txt"))]
     DisplayId(u32)
 }
 newtype! {
-    /// The seed of the display configuration (`CGSDisplayChangedSeed`): it changes when the displays do, and a request that
-    /// carries one is only good while it is current.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/DisplayChangedSeed.txt"))]
     DisplayChangedSeed(u32)
 }
 newtype! {
@@ -91,19 +89,19 @@ newtype! {
     UpdateSeed(u32)
 }
 newtype! {
-    /// A structural region's id, which a connection reserves a range of (`ReserveStructuralRegionIDRange`).
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/StructuralRegionId.txt"))]
     StructuralRegionId(u64)
 }
 newtype! {
-    /// A color space's identifier, as `CGColorSpaceGetIdentifier` gives it.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/ColorSpaceId.txt"))]
     ColorSpaceId(u32)
 }
 newtype! {
-    /// A system keyboard shortcut's id (`CGSSymbolicHotKey`).
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/SymbolicHotKey.txt"))]
     SymbolicHotKey(u32)
 }
 newtype! {
-    /// A Spaces ID (`CGSSpaceID`).
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/SpaceId.txt"))]
     SpaceId(u64)
 }
 newtype! {
@@ -111,7 +109,7 @@ newtype! {
     SessionId(u32)
 }
 newtype! {
-    /// A `CAContext`'s `contextId`. Zero names no context.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/ContextId.txt"))]
     ContextId(u32)
 }
 
@@ -187,8 +185,7 @@ impl Pid {
 }
 
 newtype! {
-    /// A window's surface (`CGSSurfaceID`). Its number is unique in the session, not only in the window. Zero names no
-    /// surface.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/SurfaceId.txt"))]
     SurfaceId(u32)
 }
 
@@ -351,7 +348,7 @@ macro_rules! uuid_newtype {
 }
 
 uuid_newtype! {
-    /// The identifier of a display, shared by display queries and the Spaces layout.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/DisplayUuid.txt"))]
     DisplayUuid
 }
 uuid_newtype! {

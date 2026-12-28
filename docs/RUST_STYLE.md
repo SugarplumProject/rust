@@ -40,20 +40,30 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 
      | One subject | Several subjects | Holds |
      | --- | --- | --- |
-     | `src/lib.rs` | `src/lib.rs` | The crate's documentation. With several subjects also the `calls!` enums, and only those types of fields that more than one of them uses |
+     | `src/lib.rs` | `src/lib.rs` | The crate's documentation. With several subjects also only those types of fields that more than one of them uses |
      | `src/lib.rs` | `src/<subject>.rs` | The types of fields, with their methods, codecs and constants |
-     | `src/requests.rs` | `src/<subject>/requests.rs` | The structs of requests decoded by hand. With one subject the `calls!` enums (`SpaceCall` and `SpaceReply`) come first |
-     | `src/requests/generated.rs`, `src/replies/generated.rs` | `src/<subject>/requests/generated.rs`, `src/<subject>/replies/generated.rs` | The `request!` and `reply!` blocks that [`generate-protocol.py`](../scripts/generate-protocol.py) writes. Never edit them. The parent re-exports them and holds only what is written by hand |
+     | `src/requests.rs` | `src/<subject>/requests.rs` | The structs of requests decoded by hand |
+     | `src/generated.rs` | `src/generated.rs` | The enums that decode the requests (`SpaceCall` and `SpaceReply`), which a build generates from `[subjects]` and `[calls]` in `generate.toml`. A variant has the name of its request |
+     | `src/requests/generated.rs`, `src/replies/generated.rs` | `src/<subject>/requests/generated.rs`, `src/<subject>/replies/generated.rs` | The `request!` and `reply!` blocks that a build generates. The generated files are in `OUT_DIR`, without the `src/`, and not in the repository. The parent includes and re-exports them, and holds only what is written by hand |
+     | `src/generated/NAME.txt` | `src/<subject>/generated/NAME.txt` | The generated documentation of a type that is written by hand, which includes it |
      | `src/requests/helpers.rs` | `src/<subject>/requests/helpers.rs` | The constants of the requests, such as the most items one may list |
      | `src/requests/impls.rs` | `src/<subject>/requests/impls.rs` | Hand-written `impl`s of the requests: `RequestMessage` and methods |
      | `src/replies.rs` | `src/<subject>/replies.rs` | The structs of replies encoded by hand, and the types that are part of one |
      | `src/replies/helpers.rs` | `src/<subject>/replies/helpers.rs` | The helpers of the replies: free functions, constants, macros, and the recorded data, whose files are in `src/recorded/` |
      | `src/replies/impls.rs` | `src/<subject>/replies/impls.rs` | Hand-written `impl`s of the replies, and of `ArrayRoutine` and `WordsRoutine` for the requests |
      | | `src/helpers.rs` | A helper that several subjects share, such as `window_ids_reply` in `window` |
-     | `src/display_state.rs` in `displays`, `src/operation_list.rs` in `transaction` | `src/event_stream.rs` in `connection` | A data format that only this group uses, as a public module, with a private `raw` or `helpers` submodule if it needs one |
+     | `src/display_state.rs` in `displays`, `src/operation_list.rs` in `transaction` | `src/event_stream.rs` in `connection` | A data format that only this group uses, as a public module, with a private `raw` or `helpers` submodule if it needs one. What a build generates of it is in a private `generated` submodule. `event_stream` also has the public submodule `shapes`, behind `test-support`: the fields of each event and the decoder for the tests |
      | `src/tests.rs` | `src/<subject>/tests.rs` | The unit tests. Those that span subjects are in `src/tests.rs` |
 
-     Don't write a `request!` or `reply!` in these crates: add the routine to its subject in [`generate.toml`](../crates/skylight-protocol/generate.toml) and run `just generate`. A fact about macOS that its comment should have goes in the definition, and only what is about Rust goes in `generate.toml`. A message that has to be written by hand is marked there with the reason: `by_hand` for a request and `reply_by_hand` for a reply.
+     Don't write a `request!` or `reply!` in these crates: add the routine to its subject in [`generate.toml`](../crates/skylight-protocol/generate.toml), and the next build [generates](../README.md#generated-code) it. Include a generated file by its place below `src/`:
+
+     ```rust
+     mod generated {
+         include!(concat!(env!("OUT_DIR"), "/ordering/requests/generated.rs"));
+     }
+     ```
+
+     A crate that includes its first one needs `build = "../build.rs"` in its manifest. A fact about macOS that its comment should have goes in the definition, and only what is about Rust goes in `generate.toml`. The one exception is `client`, the function of SkyLight that sends the message, for which the definitions have no key. A message that has to be written by hand is marked there with the reason: `by_hand` for a request and `reply_by_hand` for a reply.
 
      `request!` can also describe a request that carries ports: they are in its `ports` section and the other fields in its `body`. Decode one by hand only if the macro can't describe it, such as one with a port next to an out-of-line region, or one that is refused with an error of its own. `NewConnectionPort` stays decoded by hand although the macro could describe it, because the relay treats it specially and its id and decoder document that.
 
@@ -139,40 +149,81 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 
 ## Documentation of Requests and Replies
 
-Every request and reply of the `sugarplum-skylight-protocol` crates has a one-paragraph summary, a list with fixed labels, and then anything else in ordinary paragraphs. [`scripts/check-mig-docs.py`](../scripts/check-mig-docs.py) enforces this in `just check` and in the commit hook (`just install-git-hooks`), which also checks what is staged if the commit touches a `crates/skylight-protocol/*/src`.
+Every request and reply of the `sugarplum-skylight-protocol` crates has a one-paragraph summary, a list with fixed labels, and then sections with a heading, if there is something for them. [`scripts/check-mig-docs.py`](../scripts/check-mig-docs.py) enforces this in `just check` and in the commit hook (`just install-git-hooks`), which also checks what is staged if the commit touches a `crates/skylight-protocol/*/src`.
+
+**Most of it is generated.** [`scripts/generate-protocol.py`](../scripts/generate-protocol.py) writes it from the texts of the [definitions](https://github.com/SugarplumProject/skylight-protocol/blob/main/definitions/README.md), which the [book](https://github.com/SugarplumProject/macos-internals/blob/main/src/reference/overview.md) shows too. So correct a fact about Big Sur there. Look at the result with `just show-generated`.
 
 ```rust
-/// `OrderWindow` (29210): put a window above or below another, or take it off the screen.
+/// `DisplayIsThermallyLimited` (29719): by the name, asks whether a display is dimmed because it is too hot. *(inferred)*
 ///
-/// - **Client:** `SLSOrderWindow`.
-/// - **Reply:** a status: 1000 for a window that does not exist or that the sender may not order.
-/// - **Samples:** 5 in `goal27-mig-menu3`, all of a menu being taken off.
+/// - **Request:** 36 bytes, to the connection port.
+/// - **Reply:** a boolean (40 bytes), `limited`: 1 if it is. *(recorded)* At 36, a `u8`. Seen: `0` (once).
+/// - **Samples:** 1 in `status-items`.
+///
+/// # Not known
+///
+/// - What a display that does not exist gets.
+///
+/// In the book: [DisplayIsThermallyLimited](https://…).
 
-/// The reply to [`AddSurface`](super::AddSurface): the new surface.
+/// The reply to [`AddSurface`](crate::AddSurface): `surface`.
 ///
-/// - **Layout:** 40 bytes: a status of 0 and the surface.
+/// - **Layout:** 40 bytes: a status of 0, then the fields.
 ```
 
-The labels come in this order, each at most once, and each ends with a period:
+**For a type that is written by hand** a build writes the same text to a file of its own. Put it on the type, by its place below `src/`, and add only what is about our code:
+
+```rust
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/shape/generated/ShapeWindow.txt"))]
+/// The type leaves out the second shape.
+pub struct ShapeWindow {
+```
+
+The labels come in this order, each at most once. Each ends with a period, or with how we know it:
 
 | On | Label | Required | What it says |
 | --- | --- | --- | --- |
-| request | `Client` | no | The SkyLight function that sends it. |
-| request | `Request` | no | What the fields don't show: the size, a port other than the connection port, descriptors, padding. |
+| request | `Client` | no | The SkyLight function that sends it, where the definitions don't have it. It is in `generate.toml`. |
+| request | `Request` | yes | Starts with the size, as `40 bytes` or `48 to 4144 bytes`. Then the port. |
 | request | `Reply` | yes | Starts with `none` (no reply port), `a status`, `a boolean`, or a link to the reply's type. Then the statuses it can have. |
-| request | `Samples` | yes | Starts with how many were recorded, as in the [reference](https://github.com/SugarplumProject/macos-internals/blob/main/src/reference/overview.md), or `none`. Then the recorded values. |
+| request | `Samples` | yes | Starts with how many were recorded, or `none`. Then how many in each recording. |
 | reply | `Layout` | yes | Starts with the size, as `40 bytes`. |
 | reply | `Samples` | no | As for a request. |
 
-- **Samples** are the times the message was seen in the recordings of Apple's WindowServer on the Big Sur reference VM. A bare number counts the four `paired` recordings; an extra recording is named (``5 in `goal27-mig-menu3` ``). The number says how much evidence the documented values have.
+**How we know something** comes after each statement about Big Sur:
+
+| Mark | Meaning |
+| --- | --- |
+| *(recorded)* | Seen on the Big Sur reference VM |
+| *(binary)* | Read from Apple's binary |
+| *(run)* | Seen in one of our runs, on Darling |
+| *(inferred)* | Our conclusion, not checked |
+| *(public)* | Said by Apple's public headers |
+
+- **A field** says what it means, then where it is in the message and which values were seen. A field that is several ones in the definitions lists them all. The count and the size of a list are described with the list.
+- **An example** is a recorded message: its values by the names of the fields in Rust, then its bytes, in 4-byte words. Memory that the definitions don't read is shown as bytes, and what is cut says how long it is. If the bytes take more than 12 lines, the example says that they are in the book.
+- **Samples** are the times the message was seen in each of the [recordings](https://github.com/SugarplumProject/skylight-protocol/blob/main/definitions/recordings.toml) of Apple's WindowServer. The number says how much evidence the documented values have.
 - A request's summary starts with Apple's name for the routine and its id. A reply's starts with ``The reply to [`Request`]: ``, or with `The reply of the routines that` for a type that several share.
 - A request names its reply in code too, as `RequestMessage::Reply`: `request! { OrderWindow = 29210 -> () { … } }`, or with ports `request! { PlaceTap = 29828 -> PlaceTapReply ports { … } body { … } }`.
   - `()` is a status alone. Use it also for a routine whose clients send no reply port, if the server answers a request that has one.
-  - `bool` is a status and a boolean, `NoReply` is no reply at all, and `ArrayReply<Self>` and `WordsReply<Self, N>` are the shapes that many routines share.
+  - `bool` is a status and a boolean, `NoReply` is no reply at all, and `ArrayReply<Self>` and `WordsReply<Self, N>` are the shapes that many routines share. The `Reply` label describes what they hold, because their types can't.
   - Give any other new reply a type of its own, also for a single value that has a type, such as a `SpaceId`. Use `WordsReply` in a new request only for words that have no type.
 - The request links its reply's type. The checker compares the label with the type in the code, and names, ids and sizes too.
-- This also covers the messages written by hand. Fields are documented as usual.
-- In a `generated.rs` a request has only `Reply` and a reply only `Layout`, and a request links its entry in the book, which has the samples and the client. `Reply` also says what a reply holds that many routines share, and "(inferred)" marks a statement that the definition has only as inferred. The checker compares names, ids, sizes and reply types there too.
+
+## Documentation of Shared Types and Formats
+
+The types that several messages use, such as `WindowTags`, and the formats, such as the event stream, are described in the definitions too. Those that have a type of ours have their documentation at one place in Rust, also as a text to include:
+
+- **With a type of ours**, on that type: `[types]`, `[formats]` and `[use]` in `generate.toml` say which. The file is `/generated/NAME.txt` in the `OUT_DIR` of its crate, and `[shared]` has the fields with another name in Rust. After it comes what only our type does, such as keeping bits that it has no name for. The constants and variants keep a short comment of their own.
+- **Without one**, only in the book. The list `only_in_book` in `generate.toml` names them, and our documentation links there. Don't make an empty item just to document something.
+
+`just check-quick` fails if a type or a format is in neither, if no file that its crate builds includes a generated text or module, and if the export has a key that [`protocol_export.py`](../scripts/protocol_export.py) does not list. That list also says what the documentation has to show: each text, how we know it, the values seen and the examples. Every one of them is looked for by its place, so it does not help that another place says the same. If one should be left out, `[unsaid]` in `generate.toml` names it with the reason.
+
+## Fields of an Event
+
+`FieldId` and `EventType` have their constants in a generated file too. `generate.toml` has the names of the fields, and what only our code knows about one.
+
+A test that reads a stream decodes it with `event_stream::shapes::decode_stream`, which fails on a field that the definitions don't have or that has other values than there. It is behind the feature `test-support`, which another crate turns on through `sugarplum-skylight-protocol`.
 
 ## Logging
 
@@ -182,7 +233,7 @@ The labels come in this order, each at most once, and each ends with a period:
 
 ## Environment Variables
 
-Read every variable through [`sugarplum-env`](../crates/env/src/lib.rs). The naming rules are in [AGENTS.md](https://github.com/SugarplumProject/sugarplum/blob/main/AGENTS.md#tooling--repo-conventions).
+Read every variable through [`sugarplum-env`](../crates/env/src/lib.rs). A build script reads its own, so that the crates it builds depend on nothing more. The naming rules are in [AGENTS.md](https://github.com/SugarplumProject/sugarplum/blob/main/AGENTS.md#tooling--repo-conventions).
 
 ## Unsafe Attributes per Crate
 

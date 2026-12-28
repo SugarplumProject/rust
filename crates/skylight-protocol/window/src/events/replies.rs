@@ -18,9 +18,7 @@ pub struct FoundWindow {
     pub point: WindowPoint,
 }
 
-/// The reply to [`FindWindow`](super::FindWindow): the window under the point.
-///
-/// - **Layout:** 52 bytes: a status of 0, the point, the window and its owner.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/events/generated/FindWindowReply.txt"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FindWindowReply(
     /// The window, or `None` for none: window 0 of connection 0, with the least `i32` for both coordinates.

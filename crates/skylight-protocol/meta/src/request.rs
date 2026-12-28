@@ -1,97 +1,15 @@
 //! Validating a request the way the server's stubs do, and returning it typed.
 
-use sugarplum_models::{MessageId, PortKind};
-use sugarplum_skylight_protocol_base::calls;
-
-use crate::backing::{BackingCall, BackingReply};
-use crate::connection::{ConnectionCall, ConnectionReply};
-use crate::displays::{DisplayCall, DisplayReply};
-use crate::handshake::{
-    ConnectionGetPidAndVersion, GetCoreGraphicsServerVersion, GetSessionPort, NewConnectionPort,
-};
-use crate::menu_bar::{MenuBarCall, MenuBarReply};
-use crate::message::{Message, MessageError, MigError};
-use crate::routine::{Routine, routine_by_id, served_on};
-use crate::session::{
-    CopySessionClientDictionary, CreateApplication, EnableEventTap, EventAppUnresponsiveStatus,
-    EventTapIsEnabled, GetAppearanceTheme, GetDebugOptions, GetDevices, GetDockRectWithReason,
-    GetNextToFrontProcess, GetSystemUIHasRTLDirection, GetWindowServerTimebase,
-    InitialEnableOfDisplayUpdates, PackagesEnableConnectionOcclusionNotifications,
-    PackagesEnableConnectionWindowModificationNotifications, PlaceTap, PostBroadcastNotification,
-    ReleaseEventTap, ServerMightHaveAcceleration, SessionDeathWatchPort,
-    SetConnectionNotifyInterests, SetDockRectWithReason, SetFrontProcess, SetGestureEventSubmask,
-    SetNotifications, SetProcessNotifyInterests, SetUniversalOwner,
-};
-use crate::shmem::{
-    GetDisplayShmem, GetEventShmem, GetRealtimeDisplayDataShmemPort, GetRealtimeDisplayInfoShmem,
-};
-use crate::spaces::{SpaceCall, SpaceReply};
-use crate::status_bar::{StatusBarCall, StatusBarReply};
-use crate::surface::{SurfaceCall, SurfaceReply};
-use crate::window::{WindowCall, WindowReply};
-
-calls! {
-    /// A request that passed the generic checks.
-    Call -> CallReply {
-        GetSessionPort(GetSessionPort),
-        GetCoreGraphicsServerVersion(GetCoreGraphicsServerVersion),
-        NewConnectionPort(NewConnectionPort),
-        ConnectionGetPidAndVersion(ConnectionGetPidAndVersion),
-        GetEventShmem(GetEventShmem),
-        GetDisplayShmem(GetDisplayShmem),
-        GetRealtimeDisplayInfoShmem(GetRealtimeDisplayInfoShmem),
-        GetRealtimeDisplayDataShmemPort(GetRealtimeDisplayDataShmemPort),
-        SetProcessNotifyInterests(SetProcessNotifyInterests),
-        SetConnectionNotifyInterests(SetConnectionNotifyInterests),
-        SetNotifications(SetNotifications),
-        SetGestureEventSubmask(SetGestureEventSubmask),
-        EnableWindowModificationNotifications(PackagesEnableConnectionWindowModificationNotifications),
-        EnableOcclusionNotifications(PackagesEnableConnectionOcclusionNotifications),
-        CreateApplication(CreateApplication),
-        SetFrontProcess(SetFrontProcess),
-        GetNextToFrontProcess(GetNextToFrontProcess),
-        GetAppearanceTheme(GetAppearanceTheme),
-        GetSystemUIHasRTLDirection(GetSystemUIHasRTLDirection),
-        ServerMightHaveAcceleration(ServerMightHaveAcceleration),
-        GetDockRectWithReason(GetDockRectWithReason),
-        GetWindowServerTimebase(GetWindowServerTimebase),
-        GetDebugOptions(GetDebugOptions),
-        SessionDeathWatchPort(SessionDeathWatchPort),
-        GetDevices(GetDevices),
-        SetUniversalOwner(SetUniversalOwner),
-        SetDockRectWithReason(SetDockRectWithReason),
-        PostBroadcastNotification(PostBroadcastNotification),
-        EventAppUnresponsiveStatus(EventAppUnresponsiveStatus),
-        InitialEnableOfDisplayUpdates(InitialEnableOfDisplayUpdates),
-        CopySessionClientDictionary(CopySessionClientDictionary),
-        PlaceTap(PlaceTap),
-        ReleaseEventTap(ReleaseEventTap),
-        EnableEventTap(EnableEventTap),
-        EventTapIsEnabled(EventTapIsEnabled),
-    }
-    groups {
-        /// A window routine, see [`window`](crate::window).
-        Window(WindowCall -> WindowReply),
-        /// A connection-level routine, see [`connection`](crate::connection).
-        Connection(ConnectionCall -> ConnectionReply),
-        /// A routine about the displays, see [`displays`](crate::displays).
-        Displays(DisplayCall -> DisplayReply),
-        /// A routine about Spaces, see [`spaces`](crate::spaces).
-        Spaces(SpaceCall -> SpaceReply),
-        /// A routine of a window's backing, see [`backing`](crate::backing).
-        Backing(BackingCall -> BackingReply),
-        /// A routine of a window's surfaces, see [`surface`](crate::surface).
-        Surface(SurfaceCall -> SurfaceReply),
-        /// A routine about the menu bar, see [`menu_bar`](crate::menu_bar).
-        MenuBar(MenuBarCall -> MenuBarReply),
-        /// A routine about the menu bar's status items, see [`status_bar`](crate::status_bar).
-        StatusBar(StatusBarCall -> StatusBarReply),
-    }
-    otherwise {
-        /// A routine the server has, valid in size and shape, that is not decoded yet.
-        Unhandled(&'static Routine),
-    }
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/request/generated.rs"));
 }
+
+use sugarplum_models::{MessageId, PortKind};
+
+use crate::message::{Message, MessageError, MigError};
+use crate::routine::{routine_by_id, served_on};
+
+pub use generated::*;
 
 /// Why a request is refused, and with which error reply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -178,26 +96,29 @@ mod tests {
 
     use super::*;
     use crate::backing::{
-        FlushRegion, GetWindowBackingInfo, GetWindowBackingInfoReply, GetWindowBackingPort,
-        GetWindowBackingPortReply, SynchronizeWindowBackingStore,
+        BackingCall, FlushRegion, GetWindowBackingInfo, GetWindowBackingInfoReply,
+        GetWindowBackingPort, GetWindowBackingPortReply, SynchronizeWindowBackingStore,
     };
     use crate::connection::{
-        GetSymbolicHotKeyRepresentation, GetSymbolicHotKeyRepresentationReply,
+        ConnectionCall, GetSymbolicHotKeyRepresentation, GetSymbolicHotKeyRepresentationReply,
         HotKeyRepresentation, HotKeyTrigger, IsSymbolicHotKeyEnabled, KeyEquivalent,
         RegisterColorSpace, RegisterColorSpaceReply, SetSymbolicHotKeyEnabled,
         recorded_color_space,
     };
     use crate::fields::WideBool;
     use crate::handshake::{
-        ClientFlags, ConnectionGetPidAndVersionReply, GetCoreGraphicsServerVersionReply,
-        GetSessionPortReply, NewConnectionPortReply, UnknownWord,
+        ClientFlags, ConnectionGetPidAndVersion, ConnectionGetPidAndVersionReply,
+        GetCoreGraphicsServerVersion, GetCoreGraphicsServerVersionReply, GetSessionPort,
+        GetSessionPortReply, NewConnectionPort, NewConnectionPortReply, UnknownWord,
     };
     use crate::message::{Disposition, MessageBuilder, encode_request};
     use crate::replies::WordsReply;
     use crate::routine::{Reply, ReplyMessage, RequestMessage};
+    use crate::spaces::SpaceCall;
+    use crate::surface::SurfaceCall;
     use crate::window::{
         DoDeferredOrdering, GetOnScreenWindowCount, GetWindowListWithTags,
-        GetWindowListWithTagsReply,
+        GetWindowListWithTagsReply, WindowCall,
     };
 
     /// Requests as Big Sur's WindowServer received them (recording `goal27-mig-paired`, the hex of each
@@ -406,7 +327,7 @@ mod tests {
         );
         assert_eq!(
             call,
-            Call::Window(WindowCall::OnScreenCount(GetOnScreenWindowCount {
+            Call::Window(WindowCall::GetOnScreenWindowCount(GetOnScreenWindowCount {
                 cid: ConnectionId(0x1680b)
             }))
         );
@@ -424,9 +345,11 @@ mod tests {
         );
         assert_eq!(
             call,
-            Call::Connection(ConnectionCall::HotKeyEnabled(IsSymbolicHotKeyEnabled {
-                hot_key: SymbolicHotKey(0xa4)
-            }))
+            Call::Connection(ConnectionCall::IsSymbolicHotKeyEnabled(
+                IsSymbolicHotKeyEnabled {
+                    hot_key: SymbolicHotKey(0xa4)
+                }
+            ))
         );
         assert_eq!(
             as_recorded(
@@ -446,7 +369,7 @@ mod tests {
         let call = assert_round_trip(PortKind::Session, 29814, &payload);
         assert_eq!(
             call,
-            Call::Connection(ConnectionCall::SetHotKeyEnabled(request))
+            Call::Connection(ConnectionCall::SetSymbolicHotKeyEnabled(request))
         );
         let color_space = recorded_color_space(ColorSpaceId(0x7ba0_6ee3)).unwrap();
         let payload = forwarded_with(&recorded::REGISTER_COLOR_SPACE, color_space.as_ref());
@@ -477,7 +400,7 @@ mod tests {
         );
         assert_eq!(
             call,
-            Call::Window(WindowCall::WindowList(GetWindowListWithTags {
+            Call::Window(WindowCall::GetWindowListWithTags(GetWindowListWithTags {
                 cid: ConnectionId(0x3793),
                 max: 2,
                 on_screen: true,
@@ -503,7 +426,7 @@ mod tests {
         }
         assert_eq!(
             decode(PortKind::Connection, MessageId(29266), &masked).unwrap(),
-            Call::Window(WindowCall::WindowList(GetWindowListWithTags {
+            Call::Window(WindowCall::GetWindowListWithTags(GetWindowListWithTags {
                 cid: ConnectionId(0x3793),
                 max: 2,
                 on_screen: false,
@@ -522,7 +445,7 @@ mod tests {
         );
         assert_eq!(
             call,
-            Call::Connection(ConnectionCall::HotKeyRepresentation(
+            Call::Connection(ConnectionCall::GetSymbolicHotKeyRepresentation(
                 GetSymbolicHotKeyRepresentation {
                     hot_key: SymbolicHotKey(0xa4)
                 }
@@ -565,7 +488,7 @@ mod tests {
         );
         assert_eq!(
             call,
-            Call::Window(WindowCall::DeferredOrdering(DoDeferredOrdering {
+            Call::Window(WindowCall::DoDeferredOrdering(DoDeferredOrdering {
                 psn: ProcessSerialNumber {
                     high: 0,
                     low: 0x2_f02f
@@ -587,9 +510,9 @@ mod tests {
         let call = assert_round_trip(port, 29286, &forwarded(&recorded::SYNCHRONIZE_BACKING, 0));
         assert_eq!(
             call,
-            Call::Backing(BackingCall::Synchronize(SynchronizeWindowBackingStore {
-                wid
-            }))
+            Call::Backing(BackingCall::SynchronizeWindowBackingStore(
+                SynchronizeWindowBackingStore { wid }
+            ))
         );
         let status = Reply::<SynchronizeWindowBackingStore>::payload(&()).unwrap();
         assert_eq!(
@@ -601,7 +524,9 @@ mod tests {
         let call = assert_round_trip(port, 29283, &forwarded(&recorded::BACKING_INFO, 0));
         assert_eq!(
             call,
-            Call::Backing(BackingCall::Info(GetWindowBackingInfo { wid }))
+            Call::Backing(BackingCall::GetWindowBackingInfo(GetWindowBackingInfo {
+                wid
+            }))
         );
         let info = ReplyMessage::encode(&GetWindowBackingInfoReply {
             info: PortHandle(0x1_8213),
@@ -614,7 +539,9 @@ mod tests {
         let call = assert_round_trip(port, 29284, &forwarded(&recorded::BACKING_PORT, 0));
         assert_eq!(
             call,
-            Call::Backing(BackingCall::Port(GetWindowBackingPort { wid }))
+            Call::Backing(BackingCall::GetWindowBackingPort(GetWindowBackingPort {
+                wid
+            }))
         );
         let pixels = ReplyMessage::encode(&GetWindowBackingPortReply {
             pixels: PortHandle(0x1_ba23),
@@ -628,7 +555,8 @@ mod tests {
         assert_eq!(as_recorded(&pixels, &want), want);
 
         let payload = forwarded_with(&recorded::FLUSH_REGION, &recorded::FLUSH_REGION_BYTES);
-        let Call::Backing(BackingCall::Flush(flush)) = assert_round_trip(port, 29281, &payload)
+        let Call::Backing(BackingCall::FlushRegion(flush)) =
+            assert_round_trip(port, 29281, &payload)
         else {
             panic!("not a flush");
         };
@@ -650,7 +578,7 @@ mod tests {
         assert_eq!(payload.len(), 60);
         assert_eq!(
             decode(PortKind::Connection, FlushRegion::ID, &payload),
-            Ok(Call::Backing(BackingCall::Flush(all)))
+            Ok(Call::Backing(BackingCall::FlushRegion(all)))
         );
     }
 

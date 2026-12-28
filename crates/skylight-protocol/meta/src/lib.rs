@@ -40,9 +40,31 @@
 //!   - [`formats::region`]: the serialized region format and a typed [`Region`](formats::region::Region).
 //! - [`request`]: [`request::decode`], which validates a request and returns it typed.
 //!
-//! Sample counts in the documentation of a routine are requests in the four recordings together (`goal27-mig-paired`, `-2`,
-//! `-3` and `-nohost`) unless it names another one; `tests/recordings.rs` prints them per routine and
-//! `harness/macos-probe/mig-samples.py --list` lists them.
+//! # How to read the documentation
+//!
+//! What has no Rust type here is described only in the book, such as the
+//! [shared pages](https://sugarplumproject.github.io/macos-internals/reference/formats/shared-pages.html), the
+//! [order in which a client connects](https://sugarplumproject.github.io/macos-internals/reference/formats/sequences.html) and some of the
+//! [types](https://sugarplumproject.github.io/macos-internals/reference/types.html). The documentation links there.
+//!
+//! The documentation of the requests, the replies, their fields, the shared types and the formats is generated from the definitions of the
+//! [`skylight-protocol`](https://github.com/SugarplumProject/skylight-protocol) repository, and says what Apple's WindowServer
+//! does. The word after a statement is how we know it:
+//!
+//! - *(recorded)*: seen on the Big Sur reference VM.
+//! - *(binary)*: read from Apple's binary.
+//! - *(run)*: seen in one of our runs, on Darling.
+//! - *(inferred)*: our conclusion, not checked. A meaning taken only from a routine's name is inferred.
+//! - *(public)*: said by Apple's public headers.
+//!
+//! It covers the meaning before it. Offsets, types, the values seen and the sample counts come from the recordings.
+//!
+//! "At 36" is an offset in the message, which starts with its header. **Samples** counts the requests in each recording, which
+//! [`recordings.toml`](https://github.com/SugarplumProject/skylight-protocol/blob/main/definitions/recordings.toml) describes,
+//! and "Seen" the values that a field had in all of them. An example has the values of the fields by the names that they have
+//! here, and then the bytes: those of the message with its header, in which the port names and the addresses are 0, and those of
+//! its memory. "…" stands for what is left out or was not saved. What our server does with a routine is in the
+//! [book](https://sugarplumproject.github.io/macos-internals/reference/overview.html).
 //!
 //! How the messages reach the server (ports become handles, out-of-line memory a blob) is the relay's
 //! envelope, in `sugarplum-ipc`. The message layouts here are the envelope's payload.

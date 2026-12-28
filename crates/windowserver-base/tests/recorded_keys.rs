@@ -23,7 +23,7 @@ mod imp {
         PortHandle, PortKind, ProcessSerialNumber, Seq, WindowId,
     };
     use sugarplum_skylight_protocol::connection::event_stream::{
-        EventRecord, FieldId, StreamRecord,
+        EventRecord, FieldId, StreamRecord, shapes,
     };
     use sugarplum_skylight_protocol::connection::{GetPortStreamOutofline, SetKeyTranslationTable};
     use sugarplum_skylight_protocol::handshake::{ClientFlags, NewConnectionPort};
@@ -70,7 +70,7 @@ mod imp {
     }
 
     fn events(stream: &[u8]) -> Vec<EventRecord> {
-        let records = StreamRecord::decode_stream(stream).unwrap();
+        let records = shapes::decode_stream(stream);
         records
             .iter()
             .filter_map(StreamRecord::as_event)

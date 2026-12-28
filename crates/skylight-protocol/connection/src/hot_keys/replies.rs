@@ -1,6 +1,8 @@
 //! The replies to the requests about hot keys.
 
-mod generated;
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/hot_keys/replies/generated.rs"));
+}
 mod impls;
 
 use sugarplum_models::SymbolicHotKey;
@@ -9,10 +11,7 @@ use super::{HotKeyRepresentation, KeyEquivalent};
 
 pub use generated::*;
 
-/// The reply to [`GetSymbolicHotKeyRepresentation`](super::GetSymbolicHotKeyRepresentation): what the hot key is
-/// pressed with.
-///
-/// - **Layout:** 88 bytes: a status of 0 and a 52-byte structure.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/hot_keys/generated/GetSymbolicHotKeyRepresentationReply.txt"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GetSymbolicHotKeyRepresentationReply {
     /// The hot key asked about.
@@ -30,11 +29,7 @@ pub struct HotKeyState {
     pub enabled: bool,
 }
 
-/// The reply to [`GetSymbolicHotKeyValuesAndStates`](super::GetSymbolicHotKeyValuesAndStates): the key and state of
-/// each hot key.
-///
-/// - **Layout:** 52 bytes and 16 for each hot key: a status of 0 and four counted arrays, the characters, the key
-///   codes, the modifiers and the states.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/hot_keys/generated/GetSymbolicHotKeyValuesAndStatesReply.txt"))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GetSymbolicHotKeyValuesAndStatesReply {
     /// The hot keys asked about, in the order of the request.

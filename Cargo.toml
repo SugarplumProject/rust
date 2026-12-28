@@ -103,6 +103,8 @@ unsafe_op_in_unsafe_fn = "warn"
 
 [workspace.lints.rustdoc]
 broken_intra_doc_links = "warn"
+# scripts/generate-protocol.py names the path of every link, and can't know what is in scope where a text is included.
+redundant_explicit_links = "allow"
 
 [workspace.lints.clippy]
 allow_attributes_without_reason = "warn"

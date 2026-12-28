@@ -3,9 +3,14 @@ name = "sugarplum-skylight-protocol-connection"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+build = "../build.rs"
 
 [lints]
 workspace = true
+
+[features]
+# `event_stream::shapes`, for the tests of other crates.
+test-support = []
 
 [dependencies]
 sugarplum-models.workspace = true

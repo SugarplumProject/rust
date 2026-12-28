@@ -10,6 +10,9 @@
 
 mod appearance;
 mod events;
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/generated.rs"));
+}
 mod helpers;
 mod lifetime;
 mod lists;
@@ -19,11 +22,9 @@ mod placement;
 mod properties;
 mod shape;
 
-use sugarplum_skylight_protocol_base::calls;
-use sugarplum_skylight_protocol_transaction::TransactionCommitAsync;
-
 pub use appearance::*;
 pub use events::*;
+pub use generated::*;
 pub use lifetime::*;
 pub use lists::*;
 pub use ordering::*;
@@ -31,72 +32,6 @@ pub use ownership::*;
 pub use placement::*;
 pub use properties::*;
 pub use shape::*;
-
-calls! {
-    /// A decoded window routine.
-    WindowCall -> WindowReply {
-        DeferredOrdering(DoDeferredOrdering),
-        Create(CreateWindow),
-        Shape(ShapeWindow),
-        OpaqueShape(SetWindowOpaqueShape),
-        EventShape(SetWindowEventShape),
-        ShapeBounds(GetWindowShapeBounds),
-        GetTransform(GetWindowTransform),
-        SetTransform(SetWindowTransform),
-        SetAlpha(SetWindowListAlpha),
-        SnappingRects(GetWindowSnappingRects2),
-        Terminate(TerminateWindow),
-        Order(OrderWindow),
-        Commit(TransactionCommitAsync),
-        BlockOrdering(BlockWindowOrdering),
-        MouseFocus(SetMouseFocusWindow),
-        Find(FindWindow),
-        RoutingRecords(WindowRoutingRecordsForScreenLocation),
-        SetLevel(SetWindowLevel),
-        GetLevel(GetWindowLevel),
-        SetTags(SetWindowListTags),
-        GetTags(GetWindowTags),
-        SetEventMask(SetWindowEventMask),
-        SetResolution(SetWindowResolution),
-        GetResolution(GetWindowResolution),
-        SetHasAlpha(SetWindowHasAlpha),
-        GetHasAlpha(GetWindowHasAlpha),
-        GetDepth(GetWindowDepth),
-        IsOrderedIn(WindowIsOrderedIn),
-        SetOneShot(SetWindowIsOneShot),
-        SetColorProfile(SetWindowColorProfile),
-        GetColorProfile(GetWindowColorProfile),
-        EnableOcclusion(PackagesEnableWindowOcclusionNotifications),
-        MovementGroup(GetWindowMovementGroup),
-        AddToMovementGroup(AddWindowToWindowMovementGroup),
-        RemoveFromMovementGroup(RemoveWindowFromWindowMovementGroup),
-        ClearMovementGroup(ClearWindowMovementGroup),
-        OrderingGroup(GetWindowOrderingGroup),
-        AddToOrderingGroup(AddWindowToWindowOrderingGroup),
-        RemoveFromOrderingGroup(RemoveWindowFromWindowOrderingGroup),
-        SetProperty(SetWindowProperty),
-        DeleteProperty(DeleteWindowProperty),
-        Owner(GetWindowOwner),
-        RightHolder(GetWindowRightHolder),
-        ManagedDisplay(CopyManagedDisplayForWindow),
-        MoveOnSeed(MoveWindowOnMatchingDisplayChangedSeed),
-        MoveRelative(SetWindowOriginRelativeToWindow),
-        ShadowParameters(SetWindowShadowParametersWithStretch),
-        ActiveShadow(WindowSetActiveShadowLegacy),
-        KeyAppearance(SetWindowHasKeyAppearance),
-        MainAppearance(SetWindowHasMainAppearance),
-        ShadowProperties(WindowSetShadowProperties),
-        CornerMask(SetWindowCornerMask),
-        SetRegion(SetWindowRegionInline),
-        DeleteRegion(DeleteWindowRegion),
-        OrderFront(OrderFrontConditionally),
-        Reorder(ReorderWindows),
-        Constraints(PackagesSetWindowConstraints),
-        TrustedForObscuring(WindowSetTrustedForObscuring),
-        OnScreenCount(GetOnScreenWindowCount),
-        WindowList(GetWindowListWithTags),
-    }
-}
 
 #[cfg(test)]
 mod tests;

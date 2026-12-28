@@ -9,7 +9,7 @@ pub use replies::*;
 pub use requests::*;
 
 bitflags! {
-    /// The edges of a snapping rectangle that a dragged window can stop at.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/SnappingEdges.txt"))]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SnappingEdges: u64 {
         /// The left one.

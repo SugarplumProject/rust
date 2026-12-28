@@ -8,7 +8,7 @@ use sugarplum_skylight_protocol_base::wire;
 pub use replies::*;
 pub use requests::*;
 
-/// One of the rights to a window that [`GetWindowRightHolder`] asks about.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/WindowRight.txt"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowRight(pub u32);
 

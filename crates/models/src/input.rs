@@ -1,5 +1,9 @@
 //! Keyboard and pointer state shared by WindowServer and SkyLight.
 
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/input/generated.rs"));
+}
+
 use evdev::KeyCode;
 use num_enum::{IntoPrimitive, TryFromPrimitive};
 
@@ -22,7 +26,7 @@ newtype! {
 }
 
 newtype! {
-    /// A Mac virtual key code (`kVK_*`), which names a key by its place on the keyboard.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/VirtualKeycode.txt"))]
     VirtualKeycode(u16)
 }
 
@@ -32,14 +36,14 @@ newtype! {
 }
 
 newtype! {
-    /// One taking of the key focus: what `StealKeyFocusReturningID` answers and `ReleaseKeyFocusWithID` gives back.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/KeyFocusId.txt"))]
     KeyFocusId(u32)
 }
 
 bitflags::bitflags! {
-    /// How a client takes the key focus. The meanings are read from Big Sur's server, and the names are ours. The recorded values
-    /// (`0x80`, `0x880` and `0xc80`) have no other bits. Decode them with [`from_bits_retain`](Self::from_bits_retain) all the same,
-    /// which keeps any that a client sets.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/KeyFocusOptions.txt"))]
+    /// The names are ours. Decode the bits with [`from_bits_retain`](Self::from_bits_retain), which keeps any other that a
+    /// client sets.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct KeyFocusOptions: u32 {
         /// Get the keys back when a connection that takes them later releases them. Without it, that ends this taking.
@@ -141,9 +145,9 @@ bitflags::bitflags! {
 }
 
 bitflags::bitflags! {
-    /// A set of event types: bit n is [`EventType`] n ([`EventType::mask`]). Only the types this project acts on are
-    /// named. Apple's clients set others (`0xee5cffde` is recorded), so decode a mask with
-    /// [`from_bits_retain`](Self::from_bits_retain), which keeps them.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/EventMask.txt"))]
+    /// Only the types this project acts on are named here. [`EventType::mask`] makes the set of one type. Decode a mask
+    /// with [`from_bits_retain`](Self::from_bits_retain), which keeps the others.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct EventMask: u32 {
         /// The left button went down.
@@ -180,52 +184,12 @@ bitflags::bitflags! {
 }
 
 newtype! {
-    /// The type of an event (`CGEventType`). Only the types this project acts on are named. Apple's WindowServer sends
-    /// others, which are carried as sent.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/EventType.txt"))]
+    /// The constants come from the definitions. Any other type is carried as sent.
     EventType(u32)
 }
 
 impl EventType {
-    /// The left button went down.
-    pub const LEFT_MOUSE_DOWN: Self = Self(1);
-    /// The left button went up.
-    pub const LEFT_MOUSE_UP: Self = Self(2);
-    /// The right button went down.
-    pub const RIGHT_MOUSE_DOWN: Self = Self(3);
-    /// The right button went up.
-    pub const RIGHT_MOUSE_UP: Self = Self(4);
-    /// The pointer moved with no button held.
-    pub const MOUSE_MOVED: Self = Self(5);
-    /// The pointer moved with the left button held.
-    pub const LEFT_MOUSE_DRAGGED: Self = Self(6);
-    /// The pointer moved with the right button held.
-    pub const RIGHT_MOUSE_DRAGGED: Self = Self(7);
-    /// The pointer entered a region.
-    pub const MOUSE_ENTERED: Self = Self(8);
-    /// The pointer left a region.
-    pub const MOUSE_EXITED: Self = Self(9);
-    /// A key that is not a modifier went down.
-    pub const KEY_DOWN: Self = Self(10);
-    /// A key that is not a modifier went up.
-    pub const KEY_UP: Self = Self(11);
-    /// A modifier key changed.
-    pub const FLAGS_CHANGED: Self = Self(12);
-    /// An event AppKit defines (`NSEventTypeAppKitDefined`), whose subtype says which.
-    pub const KIT_DEFINED: Self = Self(13);
-    /// A process was deactivated: 12 samples, always at (0, 0), flags 64, with the
-    /// process fields 64 to 75.
-    pub const PROCESS_DEACTIVATED: Self = Self(19);
-    /// Something happened to a process or its key focus: which is in the process fields 64 to 75.
-    pub const PROCESS_NOTIFICATION: Self = Self(21);
-    /// Something scrolled: a mouse wheel, or fingers on a trackpad.
-    pub const SCROLL_WHEEL: Self = Self(22);
-    /// Another button went down.
-    pub const OTHER_MOUSE_DOWN: Self = Self(25);
-    /// Another button went up.
-    pub const OTHER_MOUSE_UP: Self = Self(26);
-    /// The pointer moved with another button held.
-    pub const OTHER_MOUSE_DRAGGED: Self = Self(27);
-
     /// The type of a press (`down`) or release of `button`.
     #[inline]
     #[must_use]
@@ -281,9 +245,9 @@ impl EventType {
 pub const KEYBOARD_TYPE: KeyboardType = KeyboardType(40);
 
 bitflags::bitflags! {
-    /// The device-independent bits of an event's flags word, from Quartz's `CGEventFlags`. The word also has bits that
-    /// say which side's modifier key is held ([`Modifiers::event_flags`]), so decode one with
-    /// [`from_bits_retain`](Self::from_bits_retain), which keeps them.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/EventFlags.txt"))]
+    /// Decode a word with [`from_bits_retain`](Self::from_bits_retain), which keeps the bits that name a side
+    /// ([`Modifiers::event_flags`]).
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct EventFlags: u32 {
         /// `kCGEventFlagMaskAlphaShift`: Caps Lock is on.

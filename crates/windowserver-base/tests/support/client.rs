@@ -3,7 +3,7 @@
 use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_models::{ConnectionId, Pid, PortHandle, PortKind, Seq};
 use sugarplum_skylight_protocol::connection::GetPortStreamOutofline;
-use sugarplum_skylight_protocol::connection::event_stream::StreamRecord;
+use sugarplum_skylight_protocol::connection::event_stream::{StreamRecord, shapes};
 use sugarplum_skylight_protocol::handshake::{ClientFlags, NewConnectionPort};
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
@@ -100,5 +100,5 @@ pub(crate) fn fetch<B: Backings>(
 ) -> Vec<StreamRecord> {
     let answer = ask(server, client, pid, 5, &GetPortStreamOutofline.encode());
     let message = Message::parse(&answer).unwrap();
-    StreamRecord::decode_stream(message.region(0).unwrap_or(&[])).unwrap()
+    shapes::decode_stream(message.region(0).unwrap_or(&[]))
 }
