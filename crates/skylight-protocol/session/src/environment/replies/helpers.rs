@@ -30,7 +30,7 @@ pub fn session_dictionary(request: &CopySessionClientDictionary, user: &SessionU
         ("kSCSecuritySessionID", Value::from(request.audit_session)),
         ("kCGSSessionAuditIDKey", Value::from(request.audit_session)),
         ("kCGSSessionUserIDKey", Value::from(request.uid)),
-        ("kCGSSessionGroupIDKey", Value::from(user.gid)),
+        ("kCGSSessionGroupIDKey", Value::from(user.gid.0)),
         (
             "kCGSSessionUserNameKey",
             Value::from(user.short_name.as_str()),

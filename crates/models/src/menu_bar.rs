@@ -14,18 +14,8 @@ pub enum MenuBarLocal {}
 /// Where a title is on the menu bar, in fractional points. `CGRectNull`, which has an infinite origin, for none.
 pub type MenuBarTitle = euclid::Rect<f64, MenuBarLocal>;
 
-/// A rectangle in menu bar points, from the bar's top left corner.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct MenuBarRect {
-    /// The left edge.
-    pub x: f32,
-    /// The top edge.
-    pub y: f32,
-    /// The extent to the right.
-    pub width: f32,
-    /// The extent down.
-    pub height: f32,
-}
+/// A rectangle in menu bar points, from the bar's top left corner: a [`MenuBarTitle`] in the precision the server keeps.
+pub type MenuBarRect = euclid::Rect<f32, MenuBarLocal>;
 
 /// One menu bar as its app described it. A key the app did not send is zero or `None`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -36,7 +26,7 @@ pub struct MenuBarRecord {
     pub inactive_image_window: WindowId,
     /// `menuBarStatusBarAvailableSpace`: the points of the bar's right end the app leaves free.
     pub available_space: Option<DesktopLength>,
-    /// `menuBarFlags`.
+    /// `menuBarFlags`, as sent: its bits are not understood.
     pub flags: u32,
     /// `kSLMenuBarIsRevealedKey`.
     pub revealed: bool,

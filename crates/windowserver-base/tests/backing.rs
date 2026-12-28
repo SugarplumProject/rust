@@ -1036,12 +1036,10 @@ fn shown_bar(server: &Server) -> (Option<WindowKey>, Option<MenuBarRect>) {
 }
 
 const fn title(x: f32) -> Option<MenuBarRect> {
-    Some(MenuBarRect {
-        x,
-        y: 0.0,
-        width: 52.0,
-        height: 24.0,
-    })
+    Some(MenuBarRect::new(
+        euclid::Point2D::new(x, 0.0),
+        euclid::Size2D::new(52.0, 24.0),
+    ))
 }
 
 #[test]

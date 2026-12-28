@@ -37,12 +37,21 @@ pub struct WindowAttributes {
     pub main_appearance: bool,
     /// `WindowSetTrustedForObscuring`: whether the window does not count as covering others. Nothing asks yet.
     pub trusted_for_obscuring: bool,
-    /// `SetWindowCornerMask`: the parameter bytes and the mask, as sent.
-    pub corner_mask: Option<(Vec<u8>, Vec<u8>)>,
+    /// `SetWindowCornerMask`; nothing rounds the window's corners with it yet.
+    pub corner_mask: Option<CornerMask>,
     /// `SetWindowRegionInline`: named regions in window coordinates (`kPkgDragRegion`, `kPkgButtonRegion`, ...).
     pub regions: BTreeMap<String, Region<WindowLocal>>,
     /// `PackagesSetWindowConstraints`.
     pub constraints: SizeConstraints,
+}
+
+/// The mask that rounds a window's corners, as sent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CornerMask {
+    /// What describes the mask: the request's body after the mask's byte count, not decoded.
+    pub parameters: Vec<u8>,
+    /// The mask's own bytes.
+    pub mask: Vec<u8>,
 }
 
 /// The sizes that a client gives a window, as sent. Nothing holds the window to them yet.

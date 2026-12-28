@@ -38,6 +38,14 @@ newtype! {
     Pid(u32)
 }
 newtype! {
+    /// A group ID, as the Linux host numbers it.
+    Gid(u32)
+}
+newtype! {
+    /// The number that a press of a mouse button gets, one more than the press before. Zero is no press.
+    EventNumber(u32)
+}
+newtype! {
     /// A window number, global to a WindowServer session. Zero names no window.
     WindowId(u32)
 }
@@ -119,6 +127,14 @@ impl SessionId {
 }
 
 impl BufferGeneration {
+    /// The one after this. Wraps around.
+    #[must_use]
+    pub const fn next(self) -> Self {
+        Self(self.0.wrapping_add(1))
+    }
+}
+
+impl EventNumber {
     /// The one after this. Wraps around.
     #[must_use]
     pub const fn next(self) -> Self {

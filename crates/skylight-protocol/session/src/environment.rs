@@ -3,6 +3,8 @@
 mod replies;
 mod requests;
 
+use sugarplum_models::Gid;
+
 pub use replies::*;
 pub use requests::*;
 
@@ -10,7 +12,7 @@ pub use requests::*;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SessionUser {
     /// The primary group id.
-    pub gid: u32,
+    pub gid: Gid,
     /// The login name.
     pub short_name: String,
     /// The full name, or empty.

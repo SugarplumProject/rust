@@ -1,6 +1,8 @@
 //! The session-level routines.
 
-use sugarplum_models::{ConnectionId, DesktopSize, Pid, PortKind, ProcessSerialNumber, WindowId};
+use sugarplum_models::{
+    ConnectionId, DesktopSize, Gid, Pid, PortKind, ProcessSerialNumber, WindowId,
+};
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::session::SessionUser;
@@ -21,7 +23,7 @@ fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() 
             hotkeys: false,
         };
         let user = SessionUser {
-            gid: 20,
+            gid: Gid(20),
             short_name: "tester".into(),
             long_name: long_name.into(),
         };

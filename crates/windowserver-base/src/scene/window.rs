@@ -16,7 +16,7 @@ use sugarplum_models::{
 use crate::scene::surfaces::{Surface, Surfaces};
 use crate::scene::transform::{Transforms, WindowTransform};
 
-pub use attributes::{DEFAULT_COLOR_SPACE, SizeConstraints, WindowAttributes};
+pub use attributes::{CornerMask, DEFAULT_COLOR_SPACE, SizeConstraints, WindowAttributes};
 pub(crate) use client_backing::{BackingGeneration, ClientBacking};
 
 /// The first window number handed out.
