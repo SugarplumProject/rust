@@ -38,6 +38,11 @@ pub(super) trait WindowHandler: RequestMessage {
         None
     }
 
+    /// The answer when no window has the number named, window 0 included, for a routine that is not refused then.
+    fn for_missing_window(&self) -> Option<Answer<Self>> {
+        None
+    }
+
     /// Carry the request out on the window with this key, which exists.
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self>;
 }
@@ -84,11 +89,15 @@ impl<R: WindowHandler> Handler for R {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let window = self.window();
-        // A window that does not exist, window 0 included, is answered with 1000 and nothing changes.
+        // A window that does not exist, window 0 included, is answered with 1000 and nothing changes, unless the routine
+        // has an answer of its own.
         let Some(existing) = cx.server.find_window(window).map(Window::key) else {
             if window == WindowId::MENU_BAR
                 && let Some(answer) = self.for_menu_bar(cx)
             {
+                return answer;
+            }
+            if let Some(answer) = self.for_missing_window() {
                 return answer;
             }
             return Err(Reason::NoWindow(window).with(ReturnCode::CG_FAILURE));

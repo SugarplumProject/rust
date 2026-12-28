@@ -675,6 +675,19 @@ fn window_zero_and_unknown_windows_are_answered_1000_and_change_nothing() {
 }
 
 #[test]
+fn the_alpha_of_a_window_that_does_not_exist_is_answered_no_with_status_0() {
+    use sugarplum_skylight_protocol::window::GetWindowHasAlpha;
+    let mut server = server();
+    let (client, wid) = client_with_window(&mut server, 815);
+    for (token, named) in [(10, WindowId::NONE), (11, WindowId(wid.0 + 50))] {
+        let request = GetWindowHasAlpha { wid: named }.encode();
+        let answer = ask(&mut server, client, 815, token, &request);
+        assert_eq!((answer.len(), retcode(&answer)), (40, 0), "{named:?}");
+        assert_eq!(answer[36], 0, "{named:?}");
+    }
+}
+
+#[test]
 fn a_list_of_tags_applies_to_each_owned_window_and_fails_if_it_owns_none() {
     use sugarplum_skylight_protocol::window::{GetWindowTags, SetWindowListTags};
     let mut server = server();
