@@ -38,8 +38,9 @@ impl Handler for GetPortStreamOutofline {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let (client, pid) = (cx.client, cx.pid);
         let app = cx.app()?;
-        let (stream, records) = app.events.take(MAX_STREAM_REPLY_BYTES);
+        let (stream, records) = app.events.take(MAX_STREAM_REPLY_BYTES, client, pid);
         let left = !app.events.is_empty();
         app.events.wake_pending = left;
         let port = app.event_port;
