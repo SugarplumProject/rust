@@ -1,11 +1,11 @@
 //! The replies to the requests about the look of a window.
 
+mod generated;
 mod impls;
 
-use sugarplum_models::{ColorSpaceId, PixelScale};
-use sugarplum_skylight_protocol_base::reply;
+use sugarplum_models::PixelScale;
 
-use super::GetWindowColorProfile;
+pub use generated::*;
 
 /// The reply to [`GetWindowResolution`](super::GetWindowResolution): the window's backing scale.
 ///
@@ -15,15 +15,4 @@ use super::GetWindowColorProfile;
 pub struct ResolutionReply {
     /// Backing pixels per point.
     pub resolution: PixelScale,
-}
-
-reply! {
-    /// The reply to [`GetWindowColorProfile`](super::GetWindowColorProfile): the window's color space.
-    ///
-    /// - **Layout:** 40 bytes: a status of 0 and the identifier.
-    GetWindowColorProfileReply for GetWindowColorProfile, 40 bytes
-    status body {
-        /// The color space's identifier.
-        color_space: ColorSpaceId,
-    }
 }

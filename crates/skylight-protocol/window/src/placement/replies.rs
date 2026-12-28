@@ -1,14 +1,15 @@
 //! The replies to the requests about the place of a window.
 
+mod generated;
 mod helpers;
 mod impls;
 
 use euclid::Transform2D;
-use sugarplum_models::{Desktop, DesktopRect, DisplayUuid, WindowId, WindowLocal};
-use sugarplum_skylight_protocol_base::reply;
+use sugarplum_models::{Desktop, DesktopRect, WindowId, WindowLocal};
 
-use super::{CopyManagedDisplayForWindow, SnappingEdges};
+use super::SnappingEdges;
 
+pub use generated::*;
 pub use helpers::*;
 
 /// The reply to [`GetWindowTransform`](super::GetWindowTransform): the transform the request asked for.
@@ -41,18 +42,6 @@ pub enum WindowTransformReply {
 pub struct MovementGroupReply {
     /// The windows, in the order they were attached.
     pub windows: Vec<WindowId>,
-}
-
-reply! {
-    /// The reply to [`CopyManagedDisplayForWindow`](super::CopyManagedDisplayForWindow): the window's display.
-    ///
-    /// - **Layout:** 52 bytes: a status of 0 and the display's UUID.
-    /// - **Samples:** 8. Every byte of the UUID is `0xff` in all, which means no managed display, as far as the samples go.
-    CopyManagedDisplayForWindowReply for CopyManagedDisplayForWindow, 52 bytes
-    status body {
-        /// The display.
-        display: DisplayUuid,
-    }
 }
 
 /// A rectangle a window can snap to, and at which edges.

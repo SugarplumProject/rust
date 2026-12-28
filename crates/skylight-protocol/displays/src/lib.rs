@@ -2,8 +2,8 @@
 //! a client's picture of them is current.
 //!
 //! Layouts are from the Big Sur recordings (`goal27-mig-paired`, `-2`, `-3` and `-nohost`, decoded with
-//! `harness/macos-probe/mig-samples.py`) and the disassembly of the server stubs in SkyLight 20G1443. Each type says what is
-//! understood and what is a recorded constant, with the number of samples.
+//! `harness/macos-probe/mig-samples.py`) and the disassembly of the server stubs in SkyLight 20G1443. Every type says which
+//! fields are understood. How that is known is in the book.
 //!
 //! [`display_state`] is the format of what `GetDisplaySystemState` returns.
 

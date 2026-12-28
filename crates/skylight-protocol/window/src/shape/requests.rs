@@ -1,63 +1,13 @@
 //! The requests about the shape of a window.
 
+mod generated;
 mod helpers;
 mod impls;
 
 use sugarplum_models::{WindowId, WindowLocal};
-use sugarplum_skylight_protocol_base::body::{InlineRegion, Name, OutOfLine};
 use sugarplum_skylight_protocol_base::formats::region::Region;
-use sugarplum_skylight_protocol_base::request;
 
-use super::ShapeBoundsReply;
-use helpers::MAX_INLINE_REGION;
-
-request! {
-    /// `GetWindowShapeBounds` (29259): the bounds of a window's frame on the desktop.
-    ///
-    /// - **Reply:** [`ShapeBoundsReply`](super::ShapeBoundsReply).
-    /// - **Samples:** 207: `0 0 0 0` before the first shape, and `840 60 232 321` after a move and a shape.
-    #[derive(Copy)]
-    GetWindowShapeBounds = 29259 -> ShapeBoundsReply {
-        /// The window.
-        wid: WindowId,
-    }
-}
-
-request! {
-    /// `SetWindowOpaqueShape` (29225): the part of a window that is opaque.
-    ///
-    /// - **Request:** complex, one out-of-line region: the window and the region's byte count.
-    /// - **Reply:** none.
-    /// - **Samples:** 172. The region is `80000000 2 7fffffff` (12 bytes, empty) in 124 and a 68-byte one (a rectangle
-    ///   with rounded corners) in 48.
-    ///
-    /// Stored on the window; what the renderer does with it is not decided.
-    #[derive(Eq)]
-    SetWindowOpaqueShape = 29225 -> () {
-        /// The window.
-        wid: WindowId,
-        /// The opaque part, in window coordinates.
-        shape: Region<WindowLocal> as OutOfLine,
-    }
-}
-
-request! {
-    /// `SetWindowEventShape` (29425): the part of a window that receives events.
-    ///
-    /// - **Request:** the same layout as [`SetWindowOpaqueShape`].
-    /// - **Reply:** none.
-    /// - **Samples:** 56. The regions extend four points beyond the window on every side (`-4 -4` to the window size
-    ///   plus 4), which is the resize margin AppKit asks for.
-    ///
-    /// Stored on the window.
-    #[derive(Eq)]
-    SetWindowEventShape = 29425 -> () {
-        /// The window.
-        wid: WindowId,
-        /// The event shape, in window coordinates.
-        shape: Region<WindowLocal> as OutOfLine,
-    }
-}
+pub use generated::*;
 
 /// `ShapeWindow` (29442): set a window's shape.
 ///
@@ -96,39 +46,4 @@ pub struct SetWindowCornerMask {
     pub parameters: Vec<u8>,
     /// The out-of-line mask.
     pub mask: Vec<u8>,
-}
-
-request! {
-    /// `SetWindowRegionInline` (29462): set a named region of a window, with the region inline.
-    ///
-    /// - **Request:** the window, the name as an inline string and the region as a byte count and the bytes of
-    ///   [`sugarplum_skylight_protocol_base::formats::region`].
-    /// - **Reply:** none.
-    /// - **Samples:** 221, of `kPkgDragRegion`, `kPkgButtonRegion` and `kPkgActivationRegion`.
-    ///
-    /// Stored on the window.
-    #[derive(Eq)]
-    SetWindowRegionInline = 29462 -> () {
-        /// The window.
-        wid: WindowId,
-        /// The region's name.
-        name: String as Name,
-        /// The region, in window coordinates (the `kPkg...` regions: the buttons at 7 6 to 61 22 in a title bar).
-        region: Region<WindowLocal> as InlineRegion<MAX_INLINE_REGION>,
-    }
-}
-
-request! {
-    /// `DeleteWindowRegion` (29355): remove a named region.
-    ///
-    /// - **Reply:** none.
-    /// - **Samples:** 447, of the names of [`SetWindowRegionInline`] and of `kCGSSpecialCommandRegion`, which no
-    ///   request sets.
-    #[derive(Eq)]
-    DeleteWindowRegion = 29355 -> () {
-        /// The window.
-        wid: WindowId,
-        /// The region's name.
-        name: String as Name,
-    }
 }

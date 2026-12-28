@@ -1,11 +1,13 @@
 //! The replies to the requests about hot keys.
 
+mod generated;
 mod impls;
 
 use sugarplum_models::SymbolicHotKey;
-use sugarplum_skylight_protocol_base::reply;
 
-use super::{GetSymbolicHotKeyValue, HotKeyRepresentation, KeyEquivalent};
+use super::{HotKeyRepresentation, KeyEquivalent};
+
+pub use generated::*;
 
 /// The reply to [`GetSymbolicHotKeyRepresentation`](super::GetSymbolicHotKeyRepresentation): what the hot key is
 /// pressed with.
@@ -17,17 +19,6 @@ pub struct GetSymbolicHotKeyRepresentationReply {
     pub hot_key: SymbolicHotKey,
     /// Its representation.
     pub representation: HotKeyRepresentation,
-}
-
-reply! {
-    /// The reply to [`GetSymbolicHotKeyValue`](super::GetSymbolicHotKeyValue): the key the hot key is pressed with.
-    ///
-    /// - **Layout:** 48 bytes: a status of 0 and the key.
-    GetSymbolicHotKeyValueReply for GetSymbolicHotKeyValue, 48 bytes
-    status body {
-        /// The key.
-        key: KeyEquivalent,
-    }
 }
 
 /// What [`GetSymbolicHotKeyValuesAndStates`](super::GetSymbolicHotKeyValuesAndStates) answers for one hot key.

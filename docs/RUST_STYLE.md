@@ -42,21 +42,24 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
      | --- | --- | --- |
      | `src/lib.rs` | `src/lib.rs` | The crate's documentation. With several subjects also the `calls!` enums, and only those types of fields that more than one of them uses |
      | `src/lib.rs` | `src/<subject>.rs` | The types of fields, with their methods, codecs and constants |
-     | `src/requests.rs` | `src/<subject>/requests.rs` | The `request!` blocks and the structs of requests decoded by hand. With one subject the `calls!` enums (`SpaceCall` and `SpaceReply`) come first |
+     | `src/requests.rs` | `src/<subject>/requests.rs` | The structs of requests decoded by hand. With one subject the `calls!` enums (`SpaceCall` and `SpaceReply`) come first |
+     | `src/requests/generated.rs`, `src/replies/generated.rs` | `src/<subject>/requests/generated.rs`, `src/<subject>/replies/generated.rs` | The `request!` and `reply!` blocks that [`generate-protocol.py`](../scripts/generate-protocol.py) writes. Never edit them. The parent re-exports them and holds only what is written by hand |
      | `src/requests/helpers.rs` | `src/<subject>/requests/helpers.rs` | The constants of the requests, such as the most items one may list |
      | `src/requests/impls.rs` | `src/<subject>/requests/impls.rs` | Hand-written `impl`s of the requests: `RequestMessage` and methods |
-     | `src/replies.rs` | `src/<subject>/replies.rs` | The `reply!` blocks, the structs of the other replies, and the types that are part of one |
+     | `src/replies.rs` | `src/<subject>/replies.rs` | The structs of replies encoded by hand, and the types that are part of one |
      | `src/replies/helpers.rs` | `src/<subject>/replies/helpers.rs` | The helpers of the replies: free functions, constants, macros, and the recorded data, whose files are in `src/recorded/` |
      | `src/replies/impls.rs` | `src/<subject>/replies/impls.rs` | Hand-written `impl`s of the replies, and of `ArrayRoutine` and `WordsRoutine` for the requests |
      | | `src/helpers.rs` | A helper that several subjects share, such as `window_ids_reply` in `window` |
      | `src/display_state.rs` in `displays`, `src/operation_list.rs` in `transaction` | `src/event_stream.rs` in `connection` | A data format that only this group uses, as a public module, with a private `raw` or `helpers` submodule if it needs one |
      | `src/tests.rs` | `src/<subject>/tests.rs` | The unit tests. Those that span subjects are in `src/tests.rs` |
 
-     Declare a request with `request!`, also one that carries ports: they are in its `ports` section and the other fields in its `body`. Decode one by hand only if the macro can't describe it, such as one with a port next to an out-of-line region, or one that is refused with an error of its own. `NewConnectionPort` stays decoded by hand although the macro could describe it, because the relay treats it specially and its id and decoder document that.
+     Don't write a `request!` or `reply!` in these crates: add the routine to its subject in [`generate.toml`](../crates/skylight-protocol/generate.toml) and run `just generate`. A fact about macOS that its comment should have goes in the definition, and only what is about Rust goes in `generate.toml`. A message that has to be written by hand is marked there with the reason: `by_hand` for a request and `reply_by_hand` for a reply.
+
+     `request!` can also describe a request that carries ports: they are in its `ports` section and the other fields in its `body`. Decode one by hand only if the macro can't describe it, such as one with a port next to an out-of-line region, or one that is refused with an error of its own. `NewConnectionPort` stays decoded by hand although the macro could describe it, because the relay treats it specially and its id and decoder document that.
 
      A field that is a yes or no is a `bool` if the stub reads its low byte, and a `WideBool` if it reads the whole word. If neither is known, keep the number and say so in its documentation.
 
-     Declare a reply of a fixed size with `reply!`. Build any other with `MessageBuilder`; a raw struct is for a layout that is not a sequence of `Words`. Both macros also give the message's layout, which `meta/tests/definitions/` compares with the definitions in `skylight-protocol` ([README](../README.md#changing-a-message)).
+     `reply!` describes a reply of a fixed size. Build any other with `MessageBuilder`; a raw struct is for a layout that is not a sequence of `Words`. Both macros also give the message's layout, which `meta/tests/definitions/` compares with the definitions in `skylight-protocol` ([README](../README.md#changing-a-message)).
    - **`sugarplum-skylight-protocol-base`** holds what more than one group uses, and knows no group: `formats/` the data formats (`plist` and `region`), `fields.rs` the types of fields, and `replies.rs` the replies, with the `ArrayRoutine` and `WordsRoutine` traits. What only one group uses is in the crate of that group, and moves here when a second one needs it.
    - **`skylight/` of `sugarplum-windowserver-base`** answers the messages and follows those groups: a request typed in `crates/skylight-protocol/window/src/ordering/requests.rs` is answered in `crates/windowserver-base/src/skylight/window/ordering.rs`, and one of a group with one subject in the group's own file (`spaces.rs`). The crate that types the routine decides, not the port it comes on or what the handler touches. `request.rs` decodes a request and hands it to its group, as `request.rs` in `sugarplum-skylight-protocol` lists them. A handler is an implementation of `Handler` (`skylight/handler.rs`) on the request's type: one function that reads the request, checks that the app may, calls an operation and returns the answer. So the groups have no `requests`, `replies` or `raw` level. The subjects have the same names on both sides. A group whose variants are flat in `Call`, such as `session`, has no dispatcher.
 
@@ -169,6 +172,7 @@ The labels come in this order, each at most once, and each ends with a period:
   - Give any other new reply a type of its own, also for a single value that has a type, such as a `SpaceId`. Use `WordsReply` in a new request only for words that have no type.
 - The request links its reply's type. The checker compares the label with the type in the code, and names, ids and sizes too.
 - This also covers the messages written by hand. Fields are documented as usual.
+- In a `generated.rs` a request has only `Reply` and a reply only `Layout`, and a request links its entry in the book, which has the samples and the client. `Reply` also says what a reply holds that many routines share, and "(inferred)" marks a statement that the definition has only as inferred. The checker compares names, ids, sizes and reply types there too.
 
 ## Logging
 

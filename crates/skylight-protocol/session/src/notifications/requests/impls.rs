@@ -4,7 +4,8 @@ use super::SetNotifications;
 use crate::ProcessNotificationMask;
 
 impl SetNotifications {
-    /// The word every connection starts with.
+    /// The word that our server starts every connection with. Big Sur takes it from
+    /// [`CreateApplication`](crate::CreateApplication), where the recordings have 0x10.
     pub const INITIAL: ProcessNotificationMask = ProcessNotificationMask::from_bits_retain(0x10);
 
     /// The connection's word after this request, as the stub computes it.

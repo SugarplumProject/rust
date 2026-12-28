@@ -1,0 +1,937 @@
+# What scripts/generate-protocol.py has to know about Rust to declare the messages of the groups below. What a message has on
+# the wire and what it means is in the definitions, and never here. A setting that nothing needs is an error.
+
+# The routines of each group and subject, in the order of the file: `spaces` is spaces/src/requests/generated.rs and
+# replies/generated.rs, and `window/shape` is window/src/shape/requests/generated.rs.
+[subjects]
+backing = [
+    "SynchronizeWindowBackingStore",
+    "GetWindowBackingInfo",
+    "GetWindowBackingPort",
+    "FlushRegion",
+]
+"connection/color_spaces" = [
+    "CopyColorSpace",
+    "RegisterColorSpace",
+]
+"connection/cursors" = [
+    "ForceWaitCursorActive",
+    "IsCursorRegistered",
+    "SetRegisteredCursor",
+    "RegisterCursorImages",
+    "ShowCursor",
+    "ObscureCursor",
+    "GetCursorScale",
+]
+"connection/events" = [
+    "CoalesceEventsInMask",
+    "ConnectionSetSpinning",
+    "SetPressureConfigurationOverride",
+    "GetPortStreamOutofline",
+    "SetKeyTranslationTable",
+    "SetBackgroundEventMaskAndShape",
+    "SetEventCapture",
+]
+"connection/hot_keys" = [
+    "SetSymbolicHotKeyWithOption",
+    "IsSymbolicHotKeyEnabled",
+    "SetSymbolicHotKeyEnabled",
+    "GetSymbolicHotKeyRepresentation",
+    "GetSymbolicHotKeyValue",
+    "GetSymbolicHotKeyValuesAndStates",
+    "SetHotKey",
+    "RemoveHotKey",
+    "RegisterForKey",
+    "SetGlobalHotKeyOperatingMode",
+    "ExitSpecialKeyMode",
+]
+"connection/key_focus" = [
+    "GetKeyFocusProcess",
+    "StealKeyFocusReturningID",
+    "ReleaseKeyFocusWithID",
+]
+"connection/properties" = [
+    "GetConnectionProperty",
+    "SetConnectionProperty",
+    "SetAuxConn",
+]
+"connection/show_hide" = [
+    "CompleteServiceReq",
+    "AppShowHideOp",
+    "DequeueHideOrShowServiceReq",
+]
+"connection/structural_regions" = [
+    "ReserveStructuralRegionIDRange",
+    "StructuralRegionSetEventMask",
+    "StructuralRegionSetClippedByWindow",
+    "RemoveStructuralRegion",
+    "TrackingRegionSetIsEnabled",
+    "TrackingRegionSetForceConfig",
+    "AddStructuralRegionOfType",
+    "StructuralRegionSetShape",
+]
+"connection/updates" = [
+    "DisableUpdateForConnection",
+    "ReenableUpdateForConnectionSync",
+]
+displays = [
+    "DisplayChangedSeedCheckValidity",
+    "DisplayGetRefreshTiming",
+    "DisplayGetPresetCount",
+    "DisplayIsThermallyLimited",
+    "CopyDisplayInfoDictionary",
+    "AcceleratorForDisplayNumber",
+    "ServiceForDisplayNumber",
+    "GetDisplaySystemState",
+]
+handshake = [
+    "GetSessionPort",
+    "GetCoreGraphicsServerVersion",
+    "NewConnectionPort",
+    "ConnectionGetPIDAndVersion",
+]
+menu-bar = [
+    "SetMenuBars",
+    "InterruptMenuBarReveal",
+    "GetMenuBarAutohideEnabled",
+    "GetRevealedMenuBarBounds",
+    "SetActiveMenuBarDisplayIdentifier",
+    "CopyActiveMenuBarDisplayIdentifier",
+    "MenuBarExists",
+    "GetMenuBarUsesRTLLayoutOnDisplayLegacy",
+]
+"session/applications" = [
+    "CreateApplication",
+    "SetFrontProcess",
+    "GetNextToFrontProcess",
+    "EventAppUnresponsiveStatus",
+    "SetUniversalOwner",
+]
+"session/dock" = [
+    "SetDockRectWithReason",
+    "GetDockRectWithReason",
+]
+"session/environment" = [
+    "InitialEnableOfDisplayUpdates",
+    "GetAppearanceTheme",
+    "GetSystemUIHasRTLDirection",
+    "ServerMightHaveAcceleration",
+    "GetWindowServerTimebase",
+    "GetDebugOptions",
+    "SessionDeathWatchPort",
+    "GetDevices",
+    "CopySessionClientDictionary",
+]
+"session/event_taps" = [
+    "PlaceTap",
+    "ReleaseEventTap",
+    "EnableEventTap",
+    "EventTapIsEnabled",
+]
+"session/notifications" = [
+    "SetProcessNotifyInterests",
+    "SetConnectionNotifyInterests",
+    "SetGestureEventSubmask",
+    "SetNotifications",
+    "PackagesEnableConnectionWindowModificationNotifications",
+    "PackagesEnableConnectionOcclusionNotifications",
+    "PostBroadcastNotification",
+]
+shmem = [
+    "GetEventShmem",
+    "GetDisplayShmem",
+    "GetRealtimeDisplayInfoShmem",
+    "GetRealtimeDisplayDataShmemPort",
+]
+spaces = [
+    "SpaceCopyName",
+    "SpaceGetType",
+    "ManagedDisplayGetCurrentSpace",
+    "ManagedDisplayCurrentSpaceAllowsWindow",
+    "SpaceCopyManagedShape",
+    "ManagedDisplaySetRoleWindow",
+    "CopyWindowsWithOptionsAndTags",
+    "SpaceCreate",
+    "SpaceDestroy",
+    "ShowSpaces",
+    "AddWindowsToSpaces",
+    "ReassociateWindowsSpacesByGeometry",
+    "CopyManagedDisplaySpaces",
+    "SetPreferencesForWorkspaces",
+    "SetNotificationConnectionForWorkspaces",
+    "EnsureSpaceSwitchToActiveProcess",
+    "CopySpaces",
+    "CopySpacesForWindows",
+    "GetSpaceManagementMode",
+]
+status-bar = [
+    "SystemStatusBarGetWindowPreferredPosition",
+    "CopySystemStatusBarMetrics",
+]
+surface = [
+    "AddSurface",
+    "RemoveSurface",
+    "RemoveAllSurfaces",
+    "BindSurface",
+    "OrderSurface",
+    "ShapeSurfaceInline",
+    "SetSurfaceOpacity",
+    "SetSurfaceResolution",
+]
+transaction = [
+    "TransactionCommitAsync",
+]
+"window/appearance" = [
+    "SetWindowResolution",
+    "GetWindowResolution",
+    "SetWindowHasAlpha",
+    "GetWindowHasAlpha",
+    "GetWindowDepth",
+    "SetWindowListAlpha",
+    "SetWindowColorProfile",
+    "GetWindowColorProfile",
+    "SetWindowShadowParametersWithStretch",
+    "WindowSetActiveShadowLegacy",
+    "SetWindowHasKeyAppearance",
+    "SetWindowHasMainAppearance",
+    "WindowSetShadowProperties",
+]
+"window/events" = [
+    "SetMouseFocusWindow",
+    "FindWindow",
+    "WindowRoutingRecordsForScreenLocation",
+    "SetWindowEventMask",
+    "PackagesEnableWindowOcclusionNotifications",
+    "WindowSetTrustedForObscuring",
+]
+"window/lifetime" = [
+    "TerminateWindow",
+    "SetWindowIsOneShot",
+    "CreateWindow",
+]
+"window/lists" = [
+    "GetOnScreenWindowCount",
+    "GetWindowListWithTags",
+]
+"window/ordering" = [
+    "DoDeferredOrdering",
+    "OrderWindow",
+    "BlockWindowOrdering",
+    "SetWindowLevel",
+    "GetWindowLevel",
+    "WindowIsOrderedIn",
+    "GetWindowOrderingGroup",
+    "AddWindowToWindowOrderingGroup",
+    "RemoveWindowFromWindowOrderingGroup",
+    "OrderFrontConditionally",
+    "ReorderWindows",
+]
+"window/ownership" = [
+    "GetWindowRightHolder",
+    "GetWindowOwner",
+]
+"window/placement" = [
+    "GetWindowTransform",
+    "SetWindowTransform",
+    "GetWindowSnappingRects2",
+    "GetWindowMovementGroup",
+    "AddWindowToWindowMovementGroup",
+    "RemoveWindowFromWindowMovementGroup",
+    "ClearWindowMovementGroup",
+    "CopyManagedDisplayForWindow",
+    "MoveWindowOnMatchingDisplayChangedSeed",
+    "SetWindowOriginRelativeToWindow",
+    "PackagesSetWindowConstraints",
+]
+"window/properties" = [
+    "SetWindowListTags",
+    "GetWindowTags",
+    "SetWindowProperty",
+    "DeleteWindowProperty",
+]
+"window/shape" = [
+    "GetWindowShapeBounds",
+    "SetWindowOpaqueShape",
+    "SetWindowEventShape",
+    "ShapeWindow",
+    "SetWindowCornerMask",
+    "SetWindowRegionInline",
+    "DeleteWindowRegion",
+]
+
+# The page of the book that has the entries of a subject, below reference/, and of the routines that are on another one.
+[book]
+backing = "windows/backing"
+"connection/color_spaces" = "displays-and-spaces/color"
+"connection/cursors" = "events/cursors"
+"connection/events" = "events/choosing"
+"connection/hot_keys" = "events/keyboard"
+"connection/key_focus" = "connections/processes"
+"connection/properties" = "connections/state"
+"connection/show_hide" = "connections/processes"
+"connection/structural_regions" = "events/regions"
+"connection/updates" = "connections/state"
+displays = "displays-and-spaces/displays"
+handshake = "connections/handshake"
+menu-bar = "displays-and-spaces/menu-bar"
+"session/applications" = "connections/processes"
+"session/dock" = "displays-and-spaces/appearance-and-dock"
+"session/environment" = "connections/handshake"
+"session/event_taps" = "events/taps"
+"session/notifications" = "connections/state"
+shmem = "displays-and-spaces/displays"
+spaces = "displays-and-spaces/spaces"
+status-bar = "displays-and-spaces/menu-bar"
+surface = "windows/surfaces"
+"window/appearance" = "windows/attributes"
+"window/events" = "events/hit-testing"
+"window/lifetime" = "windows/attributes"
+"window/lists" = "windows/ordering"
+"window/ordering" = "windows/ordering"
+"window/ownership" = "windows/attributes"
+"window/placement" = "windows/geometry"
+"window/properties" = "windows/attributes"
+"window/shape" = "windows/geometry"
+AddWindowToWindowMovementGroup = "windows/ordering"
+ClearWindowMovementGroup = "windows/ordering"
+ConnectionSetSpinning = "connections/state"
+CopyManagedDisplayForWindow = "displays-and-spaces/displays"
+CopyWindowsWithOptionsAndTags = "windows/ordering"
+GetAppearanceTheme = "displays-and-spaces/appearance-and-dock"
+GetDevices = "events/receiving"
+GetEventShmem = "events/receiving"
+GetPortStreamOutofline = "events/receiving"
+GetSystemUIHasRTLDirection = "displays-and-spaces/appearance-and-dock"
+GetWindowMovementGroup = "windows/ordering"
+InitialEnableOfDisplayUpdates = "displays-and-spaces/displays"
+PackagesEnableWindowOcclusionNotifications = "windows/attributes"
+PackagesSetWindowConstraints = "windows/attributes"
+PostBroadcastNotification = "events/choosing"
+RemoveWindowFromWindowMovementGroup = "windows/ordering"
+ServerMightHaveAcceleration = "displays-and-spaces/displays"
+SetGestureEventSubmask = "events/choosing"
+SetKeyTranslationTable = "events/keyboard"
+SetNotifications = "connections/processes"
+SetProcessNotifyInterests = "connections/processes"
+SetUniversalOwner = "connections/state"
+SetWindowEventMask = "events/choosing"
+SetWindowHasKeyAppearance = "windows/appearance"
+SetWindowHasMainAppearance = "windows/appearance"
+SetWindowShadowParametersWithStretch = "windows/appearance"
+WindowSetActiveShadowLegacy = "windows/appearance"
+WindowSetShadowProperties = "windows/appearance"
+WindowSetTrustedForObscuring = "windows/attributes"
+
+# --- Types ---
+
+# Where each type, codec and constant is that a declaration names. The path of the crate itself becomes `crate`.
+[use]
+euclid = ["Rect", "Size2D", "Transform2D", "Vector2D"]
+sugarplum_models = [
+    "AppearanceTheme",
+    "ColorSpaceId",
+    "ConnectionId",
+    "ContextId",
+    "Desktop",
+    "DesktopPoint",
+    "DisplayChangedSeed",
+    "DisplayId",
+    "DisplayUuid",
+    "DockOrientation",
+    "DockReason",
+    "EventMask",
+    "GroupOrdering",
+    "HostTime",
+    "KeyFocusId",
+    "KeyFocusOptions",
+    "OrderMode",
+    "Pid",
+    "PixelScale",
+    "ProcessSerialNumber",
+    "SpaceId",
+    "SpaceMask",
+    "SpaceType",
+    "Stride",
+    "StructuralRegionId",
+    "StructuralRegionType",
+    "SurfaceId",
+    "SymbolicHotKey",
+    "TransformPlacement",
+    "UpdateSeed",
+    "WindowId",
+    "WindowLevel",
+    "WindowLocal",
+    "WindowRole",
+    "WindowTags",
+]
+"sugarplum_skylight_protocol_base::body" = [
+    "InlineBytes",
+    "InlineRegion",
+    "List",
+    "LossyText",
+    "MAX_NAME",
+    "Name",
+    "OutOfLine",
+    "OutOfLineList",
+]
+"sugarplum_skylight_protocol_base::fields" = ["DisplayIdentifier", "WideBool"]
+"sugarplum_skylight_protocol_base::formats::plist" = ["Plist"]
+"sugarplum_skylight_protocol_base::formats::region" = ["Region", "Unestablished"]
+"sugarplum_skylight_protocol_base::replies" = ["ArrayReply", "WordsReply"]
+sugarplum_skylight_protocol_connection = [
+    "CursorSeed",
+    "EventCaptureOptions",
+    "HotKeyId",
+    "HotKeyMode",
+    "HotKeyOptions",
+    "KeyEquivalent",
+    "MAX_ASKED_HOT_KEYS",
+    "PressureConfiguration",
+    "SerializedColorSpace",
+    "ServiceRequestId",
+    "SpecialKey",
+]
+sugarplum_skylight_protocol_displays = ["AcceleratorId"]
+"sugarplum_skylight_protocol_displays::display_state" = ["DisplayStateSeed", "DisplayUnit"]
+sugarplum_skylight_protocol_handshake = ["ServerVersion", "UnknownByte", "UnknownWord"]
+sugarplum_skylight_protocol_session = [
+    "EventTapId",
+    "EventTapLocation",
+    "EventTapOptions",
+    "EventTapPlacement",
+    "EventTapPriority",
+    "GestureMask",
+    "NotifyKind",
+    "ProcessNotificationMask",
+    "Word",
+]
+"sugarplum_skylight_protocol_session::notifications::requests::helpers" = ["MAX_BROADCAST", "MAX_KINDS"]
+sugarplum_skylight_protocol_spaces = ["SpaceCreateOptions", "WindowListOptions"]
+sugarplum_skylight_protocol_window = ["FadeTime", "MAX_LIST_WINDOWS", "PropertyValue", "WindowRight"]
+"sugarplum_skylight_protocol_window::shape::requests::helpers" = ["MAX_INLINE_REGION"]
+
+# The usual Rust type for a type of the definitions, if it is not one of the same name in `use`.
+[types]
+AuditSessionId = "u32"
+HotKeyId = "SymbolicHotKey"
+HotKeyNumber = "HotKeyId"
+LayerContextId = "ContextId"
+NotificationKind = "NotifyKind"
+PropertyList = "Plist"
+Region = "Region<WindowLocal>"
+ShowHideOperation = "u32"
+Transform = "Transform2D<f32, WindowLocal, WindowLocal>"
+bytes = "Vec<u8>"
+u8 = "bool" # The stub reads its low byte. A yes or no of which it reads the whole word is a `WideBool`, below.
+
+# The usual codec for a field that has a count or a length.
+[codecs]
+memory = "OutOfLine"
+memory_list = "OutOfLineList"
+text = "Name"
+
+# The types that are not `Copy` or not `Eq`. A request derives what all of its fields have.
+[not]
+Copy = ["DisplayIdentifier", "Plist", "PressureConfiguration", "PropertyValue", "Region", "SerializedColorSpace", "String", "Vec"]
+Eq = ["FadeTime", "PixelScale", "PropertyValue", "f32", "f64"]
+
+# --- Names ---
+
+# The usual name in Rust for a field of the definitions, where they differ. The tests in meta/tests/definitions/ get these too,
+# also for the messages that are written by hand.
+[names]
+against = "relative"
+connection = "cid"
+events = "mask"
+number = "id"
+operation = "op"
+process = "psn"
+region = "id"
+tap = "id"
+time = "event_time"
+type = "kind"
+window = "wid"
+
+# Fields that are one in Rust, wherever they follow each other. `each` is their type in the definitions, and `doc` takes the
+# place of their texts, which it needs if those differ.
+[joined]
+point = { fields = ["x", "y"], each = "i32", type = "DesktopPoint", doc = "The point on the desktop." }
+
+# --- Routines ---
+
+# For one routine:
+# - `name`: what Rust calls it.
+# - `by_hand`: why its request is written by hand.
+# - `reply_by_hand`: why its reply is.
+# - `reply`: the type of its reply, if that is one that many routines share, or a hand-written one that is not called after the
+#   routine. `()`, `bool`, `ArrayReply<Self>` and a type of its own for a reply of a fixed size need no setting.
+# - `request` and `reply_fields`: for a field of its definition, another `name`, `type` or `codec` than the usual, or `names` for
+#   one that is several fields in Rust. `split = true` puts the fields of a structure in its place, as `dock.x`, if Rust has no
+#   type for it. `constant` is the `PortHandle` that our server always sends as a port.
+# - `joined`: as above, for this routine. `each` is a list if the types differ.
+# - `doc`, also for a field: a sentence about our code to add to the comment, such as a link. Facts about macOS go in the
+#   definitions. That of a join only sums up what the definition says.
+
+[routines.AcceleratorForDisplayNumber.reply_fields]
+accelerator = { constant = "NULL" }
+id = { type = "AcceleratorId" }
+
+[routines.AddStructuralRegionOfType.request]
+y_points_up = { name = "origin_at_bottom" }
+
+[routines.AddWindowToWindowMovementGroup.request]
+parent = { name = "wid" }
+window = { name = "member" }
+
+[routines.AddWindowToWindowOrderingGroup.request]
+place = { name = "ordering", type = "GroupOrdering" }
+
+[routines.BindSurface]
+by_hand = "`content` is made from the kind and the id, and the flags are between the two"
+
+[routines.BlockWindowOrdering]
+reply = "WordsReply<Self, 1>"
+
+[routines.BlockWindowOrdering.request]
+number = { name = "number" }
+
+[routines.CoalesceEventsInMask.request]
+mask = { type = "u32" }
+
+[routines.CompleteServiceReq.request]
+result = { name = "zero" }
+
+[routines.ConnectionGetPIDAndVersion]
+name = "ConnectionGetPidAndVersion"
+
+[routines.ConnectionGetPIDAndVersion.reply_fields]
+pid = { type = "Pid" }
+unknown_40 = { name = "version", type = "UnknownWord", doc = "Our server sends 0." }
+
+[routines.CopyActiveMenuBarDisplayIdentifier]
+doc = "[`display_identifier`](crate::display_identifier) makes the property list."
+
+[routines.CopyColorSpace]
+doc = "[`recorded_color_space`](crate::recorded_color_space) has the replies for both."
+
+[routines.CopyColorSpace.request]
+color_space = { name = "id" }
+
+[routines.CopyDisplayInfoDictionary]
+doc = "[`display_info_dictionary`](crate::display_info_dictionary) makes the property list."
+
+[routines.CopyManagedDisplaySpaces]
+doc = "[`managed_displays`](crate::managed_displays) makes the property list."
+
+[routines.CopySessionClientDictionary]
+doc = "[`session_dictionary`](crate::session_dictionary) makes the property list."
+
+[routines.CopySessionClientDictionary.request]
+session = { name = "audit_session" }
+unknown_40 = { name = "zero" }
+user = { name = "uid" }
+
+[routines.CopySystemStatusBarMetrics]
+doc = "[`status_bar_metrics`](crate::status_bar_metrics) makes the property list."
+
+[routines.CopyWindowsWithOptionsAndTags.request]
+all_clear = { name = "clear", doc = "See also [`WindowListOptions::ANY_CLEAR`]." }
+any_set = { name = "set", doc = "See also [`WindowListOptions::ALL_SET`]." }
+
+[routines.CreateApplication.joined]
+constants = { fields = ["session", "unknown_44", "unknown_48"], each = ["AuditSessionId", "u32", "u32"], type = "[Word; 3]", doc = "Probably the audit session, then two words that are not understood. The last has to be 2, 3 or 4." }
+trailer = { fields = ["for_other", "connection", "notifications"], each = ["u32", "ConnectionId", "u32"], type = "[Word; 3]", doc = "Whether to register the app for another connection of its process, that connection, and the first word of notification bits." }
+
+[routines.CreateApplication.request]
+name = { codec = "LossyText<MAX_NAME>" }
+pid = { type = "Pid" }
+
+[routines.CreateWindow]
+by_hand = "a `backing` other than 2, 3 or 5 and a `shape` that is no region each get a status that the codecs don't give"
+
+[routines.CreateWindow.reply_fields]
+owner = { name = "connection" }
+state = { doc = "The relay makes the memory entry, and this is the relay's handle." }
+unknown_56 = { name = "unknown" }
+unknown_60 = { name = "one" }
+
+[routines.DequeueHideOrShowServiceReq]
+doc = "Our server answers zeros when no request waits."
+
+[routines.DisableUpdateForConnection]
+doc = "Our server only counts these requests. It holds nothing back yet, and ignores `begin_transaction`."
+
+[routines.DisplayGetPresetCount]
+reply = "WordsReply<Self, 1>"
+
+[routines.DisplayGetRefreshTiming]
+reply = "WordsReply<Self, 4>"
+
+[routines.DoDeferredOrdering.request]
+activate = { type = "WideBool" }
+force = { type = "WideBool" }
+
+[routines.EnableEventTap.request]
+enable = { type = "WideBool" }
+tap = { type = "EventTapId", doc = "0 is [`EventTapId::ALL`]." }
+
+[routines.EventAppUnresponsiveStatus]
+reply_by_hand = "it has a `Duration`, which is an `f32` of seconds on the wire"
+
+[routines.EventTapIsEnabled.request]
+tap = { type = "EventTapId" }
+
+[routines.EventTapIsEnabled.reply_fields]
+enabled = { type = "WideBool" }
+
+[routines.ExitSpecialKeyMode.request]
+key = { doc = "It can be [`SpecialKey::ANY`]." }
+
+[routines.FindWindow]
+reply_by_hand = "no window is `None` in Rust, and zeros and the smallest `i32` on the wire"
+
+[routines.FindWindow.request]
+relation = { type = "OrderMode", doc = "-1 is [`OrderPlace::Below`](sugarplum_models::OrderPlace::Below)." }
+unknown_48 = { name = "flag_a" }
+unknown_52 = { name = "flag_b" }
+
+[routines.FlushRegion]
+by_hand = "a shape of no bytes is `None`, one that is no region gets another error than the codec has, and our server never sends a reply"
+
+[routines.GetAppearanceTheme.reply_fields]
+theme = { type = "AppearanceTheme" }
+
+[routines.GetConnectionProperty.request]
+key = { name = "name" }
+
+[routines.GetCoreGraphicsServerVersion.reply_fields]
+session = { constant = "SESSION" }
+unknown_52 = { name = "unknown", type = "UnknownWord" }
+unknown_56 = { name = "session_flag", type = "UnknownByte" }
+version = { type = "ServerVersion" }
+
+[routines.GetCursorScale]
+reply_by_hand = "its scale is an `f32`, which is not `Eq`, and `reply!` derives that"
+
+[routines.GetDebugOptions.reply_fields]
+options = { type = "Word" }
+
+[routines.GetDisplayShmem.reply_fields]
+state = { doc = "It is [`Page::DisplayState`](crate::Page::DisplayState)." }
+read_only_info = { doc = "It is [`Page::DisplayReadOnlyInfo`](crate::Page::DisplayReadOnlyInfo)." }
+callbacks = { doc = "It is [`Page::DisplayCallbacks`](crate::Page::DisplayCallbacks)." }
+
+[routines.GetDisplaySystemState]
+doc = "[`DisplaySystemState`](crate::display_state::DisplaySystemState) is the state."
+
+[routines.GetDisplaySystemState.request]
+seed = { type = "DisplayStateSeed" }
+
+[routines.GetDockRectWithReason]
+reply_by_hand = "its rectangle has `f32`s, which are not `Eq`, and `reply!` derives that"
+
+[routines.GetEventShmem.reply_fields]
+scoreboard = { doc = "It is [`Page::EventScoreboard`](crate::Page::EventScoreboard)." }
+event_source = { doc = "It is [`Page::EventSource`](crate::Page::EventSource)." }
+
+[routines.GetKeyFocusProcess.reply_fields]
+valid = { name = "has_focus" }
+
+[routines.GetMenuBarUsesRTLLayoutOnDisplayLegacy.request]
+display = { type = "DisplayIdentifier", codec = "LossyText<MAX_NAME>", doc = "That is [`DisplayUuid::MAIN`](sugarplum_models::DisplayUuid::MAIN)." }
+
+[routines.GetOnScreenWindowCount]
+reply = "WordsReply<Self, 1>"
+
+[routines.GetPortStreamOutofline]
+doc = "[`event_stream`](crate::event_stream) reads and writes the stream."
+
+[routines.GetRealtimeDisplayInfoShmem.reply_fields]
+info = { doc = "It is [`Page::RealtimeDisplayInfo`](crate::Page::RealtimeDisplayInfo)." }
+
+[routines.GetRevealedMenuBarBounds]
+reply_by_hand = "no bounds are `None` in Rust, and infinite and empty on the wire"
+
+[routines.GetSessionPort]
+reply_by_hand = "it is a unit struct, which `reply!` can't make"
+
+[routines.GetSymbolicHotKeyRepresentation]
+reply_by_hand = "what its words are depends on the kind, and Rust has an enum for that"
+doc = "0xbd is [`LAST_SYMBOLIC_HOT_KEY`](crate::LAST_SYMBOLIC_HOT_KEY)."
+
+[routines.GetSymbolicHotKeyValue]
+doc = "0xbd is [`LAST_SYMBOLIC_HOT_KEY`](crate::LAST_SYMBOLIC_HOT_KEY)."
+
+[routines.GetSymbolicHotKeyValue.joined]
+key = { fields = ["character", "key", "modifiers"], each = ["u32", "KeyCode", "EventFlags"], type = "KeyEquivalent", doc = "The character in UTF-16, or 0xffff for none, the key code and the modifiers." }
+
+[routines.GetSymbolicHotKeyValuesAndStates]
+reply_by_hand = "it has four lists, which `reply!` can't have, and Rust has one of `HotKeyState`"
+doc = "0xbd is [`LAST_SYMBOLIC_HOT_KEY`](crate::LAST_SYMBOLIC_HOT_KEY)."
+
+[routines.GetSymbolicHotKeyValuesAndStates.request]
+hot_keys = { codec = "List<MAX_ASKED_HOT_KEYS>" }
+
+[routines.GetWindowBackingInfo.reply_fields]
+page = { name = "info" }
+
+[routines.GetWindowBackingPort.reply_fields]
+row_bytes = { type = "Stride" }
+
+[routines.GetWindowDepth]
+reply = "WordsReply<Self, 1>"
+
+[routines.GetWindowListWithTags]
+reply_by_hand = "it has a list, which `reply!` can't have"
+
+[routines.GetWindowMovementGroup]
+reply = "MovementGroupReply"
+reply_by_hand = "it holds window ids, and an `ArrayReply` holds bytes"
+
+[routines.GetWindowOrderingGroup]
+reply = "OrderingGroupReply"
+reply_by_hand = "it holds window ids, and an `ArrayReply` holds bytes"
+
+[routines.GetWindowOwner.reply_fields]
+sharing = { type = "u32" }
+
+[routines.GetWindowResolution]
+reply = "ResolutionReply"
+reply_by_hand = "its scale is not `Eq`, which `reply!` derives"
+
+[routines.GetWindowShapeBounds]
+reply = "ShapeBoundsReply"
+reply_by_hand = "it is one `DesktopRect`, which `reply!` can't write because it has no `Words`"
+
+[routines.GetWindowSnappingRects2]
+doc = "[`MAX_SNAPPING_RECTS`](crate::MAX_SNAPPING_RECTS) is the server's limit for both."
+reply_by_hand = "it has lists, which `reply!` can't have, and the bounds of no window are `None` in Rust and all ones on the wire"
+
+[routines.GetWindowSnappingRects2.request]
+max_displays = { name = "max_screens" }
+max_rectangles = { name = "max_rects" }
+
+[routines.GetWindowTransform]
+reply = "WindowTransformReply"
+reply_by_hand = "it depends on the request whether it is the main transform or a stored one with its options"
+
+[routines.GetWindowTransform.request]
+placement = { doc = "The main one is [`TransformPlacement::MAIN`]." }
+
+[routines.IsSymbolicHotKeyEnabled]
+reply = "WordsReply<Self, 1>"
+doc = "0xbd is [`LAST_SYMBOLIC_HOT_KEY`](crate::LAST_SYMBOLIC_HOT_KEY)."
+
+[routines.ManagedDisplaySetRoleWindow.request]
+display = { type = "DisplayIdentifier", codec = "LossyText<MAX_NAME>" }
+role = { type = "WindowRole" }
+
+[routines.MenuBarExists.reply_fields]
+exists = { type = "WideBool" }
+
+[routines.NewConnectionPort]
+by_hand = "the relay treats it specially, which the comments of its id and its decoder explain"
+
+[routines.NewConnectionPort.reply_fields]
+connection = { constant = "CONNECTION" }
+id = { name = "cid", doc = "Our server chooses a number of its own, which is no port's name." }
+
+[routines.OrderSurface.request]
+place = { type = "OrderMode" }
+
+[routines.PackagesSetWindowConstraints.joined]
+max = { fields = ["max_width", "max_height"], each = "f64", type = "Size2D<f64, Desktop>", doc = "The largest width and height. Each is 100000 or the largest double for no limit." }
+min = { fields = ["min_width", "min_height"], each = "f64", type = "Size2D<f64, Desktop>", doc = "The smallest width and height." }
+size = { fields = ["width", "height"], each = "f64", type = "Size2D<f64, Desktop>", doc = "The width and height now." }
+
+[routines.PlaceTap.request]
+events = { type = "EventMask" }
+location = { type = "EventTapLocation" }
+options = { type = "EventTapOptions" }
+placement = { type = "EventTapPlacement" }
+priority = { type = "EventTapPriority" }
+tap = { name = "port", doc = "It is the relay's handle, which is only valid until the request is answered." }
+
+[routines.PlaceTap.reply_fields]
+events = { type = "EventMask" }
+id = { type = "EventTapId" }
+
+[routines.PostBroadcastNotification]
+doc = "[`NotifyKind::BROADCASTS`](crate::NotifyKind::BROADCASTS) has these kinds."
+
+[routines.PostBroadcastNotification.request]
+payload = { codec = "InlineBytes<MAX_BROADCAST>" }
+
+[routines.ReenableUpdateForConnectionSync.request]
+coalescing = { name = "coalescing_port" }
+seed = { type = "UpdateSeed" }
+
+[routines.RegisterColorSpace.request]
+plist = { name = "color_space", type = "SerializedColorSpace" }
+
+[routines.RegisterColorSpace.reply_fields]
+color_space = { name = "id" }
+
+[routines.RegisterCursorImages]
+by_hand = "its words are put together into images, and each has to be inside the pixels in its memory"
+
+[routines.RegisterCursorImages.reply_fields]
+seed = { type = "CursorSeed" }
+
+[routines.RegisterForKey.request]
+register = { type = "WideBool" }
+
+[routines.ReleaseEventTap.request]
+tap = { type = "EventTapId" }
+
+[routines.RemoveWindowFromWindowMovementGroup.request]
+parent = { name = "wid" }
+window = { name = "member" }
+
+[routines.ReserveStructuralRegionIDRange.request]
+unknown_36 = { name = "zero" }
+
+[routines.ServiceForDisplayNumber.reply_fields]
+service = { constant = "NULL" }
+
+[routines.SessionDeathWatchPort.reply_fields]
+watch = { name = "port", doc = "Our server sends the relay's session port, because it dies with the relay, which ends the session." }
+
+[routines.SetActiveMenuBarDisplayIdentifier.request]
+display = { type = "DisplayIdentifier", codec = "LossyText<MAX_NAME>", doc = "That is [`DisplayUuid::MAIN`](sugarplum_models::DisplayUuid::MAIN)." }
+time = { name = "time" }
+
+[routines.SetBackgroundEventMaskAndShape.request]
+shape = { type = "Region<Unestablished>" }
+
+[routines.SetConnectionNotifyInterests.request]
+kinds = { codec = "List<MAX_KINDS>" }
+
+[routines.SetConnectionProperty.request]
+value = { name = "plist" }
+
+[routines.SetDockRectWithReason.joined]
+rect = { fields = ["dock.x", "dock.y", "dock.width", "dock.height"], each = "f32", type = "Rect<f32, Desktop>", doc = "The Dock's bounds in points." }
+
+[routines.SetDockRectWithReason.request]
+"dock.orientation" = { name = "orientation", type = "DockOrientation" }
+"dock.reason" = { name = "reason", type = "DockReason" }
+dock = { split = true }
+
+[routines.SetEventCapture.request]
+options = { type = "EventCaptureOptions" }
+
+[routines.SetFrontProcess.request]
+unknown_40 = { name = "options", type = "Word" }
+window = { name = "window", type = "WindowId" }
+
+[routines.SetGestureEventSubmask.request]
+mask = { type = "GestureMask" }
+
+[routines.SetGlobalHotKeyOperatingMode.request]
+mode = { type = "HotKeyMode" }
+
+[routines.SetHotKey]
+doc = "[`Self::has_valid_modifiers`] checks the modifiers."
+
+[routines.SetHotKey.joined]
+key = { fields = ["character", "key", "modifiers"], each = ["u16", "KeyCode", "EventFlags"], type = "KeyEquivalent", doc = "The character in UTF-16, or 0xffff for any, the key code, and the modifiers, or 0xffffffff for any." }
+
+[routines.SetHotKey.request]
+options = { type = "HotKeyOptions" }
+
+[routines.SetKeyTranslationTable.request]
+layout = { name = "table" }
+
+[routines.SetMenuBars]
+by_hand = "its memory is an array of structures, which are no words and which Rust has as `MenuBar`"
+
+[routines.SetNotifications]
+reply_by_hand = "its status can be another than 0, and then it has no word"
+
+[routines.SetNotifications.request]
+clear = { type = "ProcessNotificationMask" }
+set = { type = "ProcessNotificationMask" }
+
+[routines.SetPreferencesForWorkspaces.request]
+preferences = { doc = "[`Self::switches_on_activation`] reads it." }
+
+[routines.SetPressureConfigurationOverride.request]
+configuration = { type = "PressureConfiguration" }
+
+[routines.SetProcessNotifyInterests.request]
+kinds = { codec = "List<MAX_KINDS>" }
+unknown_32 = { name = "option", type = "Word" }
+
+[routines.SetSurfaceResolution.request]
+resolution = { type = "PixelScale" }
+
+[routines.SetSymbolicHotKeyEnabled]
+doc = "0xbd is [`LAST_SYMBOLIC_HOT_KEY`](crate::LAST_SYMBOLIC_HOT_KEY)."
+
+[routines.SetSymbolicHotKeyEnabled.request]
+enabled = { type = "WideBool" }
+
+[routines.SetWindowCornerMask]
+by_hand = "the words and doubles after the mask's size are kept as the bytes they are"
+
+[routines.SetWindowListAlpha.request]
+duration = { type = "FadeTime" }
+opacity = { name = "alpha" }
+
+[routines.SetWindowListTags.request]
+windows = { codec = "List<MAX_LIST_WINDOWS>" }
+
+[routines.SetWindowOriginRelativeToWindow.joined]
+offset = { fields = ["x", "y"], each = "f32", type = "Vector2D<f32, Desktop>" }
+
+[routines.SetWindowOriginRelativeToWindow.request]
+attach = { type = "WideBool" }
+
+[routines.SetWindowProperty.request]
+value = { type = "PropertyValue" }
+
+[routines.SetWindowRegionInline.request]
+region = { name = "region", codec = "InlineRegion<MAX_INLINE_REGION>" }
+
+[routines.SetWindowResolution.request]
+resolution = { type = "PixelScale" }
+
+[routines.SetWindowShadowParametersWithStretch.request]
+unknown_36 = { names = ["w0", "w1", "w2", "w3", "w4", "w5"] }
+unknown_60 = { name = "w6" }
+
+[routines.ShapeSurfaceInline]
+by_hand = "a shape of no bytes is `None`, and one that is no region gets another error than the codec has"
+
+[routines.ShapeWindow]
+by_hand = "the server reads a second region, which the type leaves out"
+
+[routines.ShowCursor.request]
+reset = { name = "force" }
+
+[routines.SpaceCopyName]
+reply_by_hand = "it has a text, which `reply!` can't have, and one that is too long is cut where it is written"
+
+[routines.SpaceCreate.request]
+attributes = { doc = "[`Self::new_space`] reads it." }
+options = { type = "SpaceCreateOptions" }
+
+[routines.StructuralRegionSetClippedByWindow.request]
+unknown_40 = { name = "window", type = "WindowId" }
+
+[routines.SystemStatusBarGetWindowPreferredPosition]
+reply_by_hand = "no position is `None` in Rust, and the largest `f32` on the wire"
+reply = "PreferredPositionReply"
+
+[routines.TrackingRegionSetForceConfig.request]
+configuration = { type = "PressureConfiguration" }
+
+[routines.TransactionCommitAsync]
+by_hand = "the list of operations is in the message or in memory of its own, depending on its length"
+
+[routines.WindowRoutingRecordsForScreenLocation]
+doc = "[`routing_records`](crate::routing_records) makes the property list."
+
+[routines.WindowSetShadowProperties.request]
+properties = { name = "plist" }

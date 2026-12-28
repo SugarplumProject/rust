@@ -1,40 +1,12 @@
 //! The requests about making and releasing windows.
 
+mod generated;
 mod impls;
 
-use sugarplum_models::{BackingType, WindowId, WindowTags};
+use sugarplum_models::{BackingType, WindowTags};
 use sugarplum_skylight_protocol_base::formats::region::{Region, Unestablished};
-use sugarplum_skylight_protocol_base::request;
 
-request! {
-    /// `TerminateWindow` (29205): release a window.
-    ///
-    /// - **Client:** `SLSReleaseWindow`.
-    /// - **Reply:** none. The status is 0 for a window that does not exist or that the sender may not release, and
-    ///   nothing happens then.
-    /// - **Samples:** 24.
-    #[derive(Copy, Eq)]
-    TerminateWindow = 29205 -> () {
-        /// The window.
-        wid: WindowId,
-    }
-}
-
-request! {
-    /// `SetWindowIsOneShot` (29256): make a window a one-shot window, which is released after its first order out.
-    ///
-    /// - **Reply:** none.
-    /// - **Samples:** 8. The flag was 1 in the 2 that were decoded.
-    ///
-    /// The meaning is from the name; nothing records its effect.
-    #[derive(Copy)]
-    SetWindowIsOneShot = 29256 -> () {
-        /// The window.
-        wid: WindowId,
-        /// Whether it is a one-shot window.
-        one_shot: bool,
-    }
-}
+pub use generated::*;
 
 /// `CreateWindow` (29463): make a window.
 ///

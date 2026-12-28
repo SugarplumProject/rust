@@ -2,9 +2,10 @@
 //! connection properties, cursors, show/hide requests between processes and color spaces.
 //!
 //! Layouts are from the Big Sur recordings (`goal27-mig-paired-3` and `-nohost`, decoded with
-//! `harness/macos-probe/mig-samples.py`). Each type says what is understood and what is a recorded constant, with
-//! the number of samples. A request that the recordings show without a reply port (header bits `0x1100`) gets no
-//! reply from the server whatever this crate could build: the relay passes a zero token.
+//! `harness/macos-probe/mig-samples.py`). Every type says which fields are understood.
+//! How that is known is in the book, or here for a message that is written by hand. A request that the recordings show
+//! without a reply port (header bits `0x1100`) gets no reply from the server whatever this crate could build: the relay
+//! passes a zero token.
 //!
 //! [`event_stream`] is the format of what `GetPortStreamOutofline` returns.
 

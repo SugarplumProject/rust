@@ -4,8 +4,6 @@
 //! Layouts are from the disassembly of the server stubs in SkyLight 20G1443 and agree with the Big Sur recordings. A
 //! managed display is named by its UUID; all ones ([`DisplayUuid::MAIN`](sugarplum_models::DisplayUuid::MAIN)) is the main
 //! display.
-//!
-//! `ManagedDisplaySetRoleWindow` is in no recording.
 
 #![forbid(unsafe_code)]
 
