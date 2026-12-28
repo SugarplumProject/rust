@@ -54,6 +54,20 @@
         pkgs.runCommand "mig-definitions.json" { nativeBuildInputs = [ pkgs.python3 ]; } ''
           python3 -B ${skylight-protocol}/tools/protospec.py export ${skylight-protocol}/definitions > $out
         '';
+
+      # The files that scripts/protocol_inputs.py lists, and no others, so that another change does not change the shell.
+      generatorFor =
+        { lib, ... }:
+        lib.fileset.toSource {
+          root = ./.;
+          fileset = lib.fileset.unions [
+            ./scripts/generate-protocol.py
+            (lib.fileset.fileFilter (file: lib.hasPrefix "protocol_" file.name) ./scripts)
+            ./crates/skylight-protocol/generate.toml
+            ./crates/skylight-protocol/build.rs
+            (lib.fileset.fileFilter (file: file.name == "Cargo.toml") ./crates)
+          ];
+        };
     in
     {
       devShells = forAllSystems (
@@ -105,6 +119,8 @@
                 export SUGARPLUM_HARNESS_MIG_DEFINITIONS=${migDefinitionsFor pkgs}
                 ;;
             esac
+            # Has the build scripts run again if the generator changes without a newer mtime.
+            export SUGARPLUM_BUILD_GENERATOR_HASH=$(python3 -B ${generatorFor pkgs}/scripts/protocol_inputs.py)
           '';
 
           # Libraries that winit/smithay load at runtime.

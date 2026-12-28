@@ -4,6 +4,10 @@ set positional-arguments
 export AR := "/Library/Developer/CommandLineTools/usr/bin/ar"
 export RANLIB := "/Library/Developer/CommandLineTools/usr/bin/ranlib"
 
+# Cargo does not see that a file changed if its mtime is old (scripts/protocol_inputs.py). Without Python or the
+# definitions it is empty, for the recipes that need neither.
+export SUGARPLUM_BUILD_GENERATOR_HASH := `if command -v python3 >/dev/null; then python3 -B scripts/protocol_inputs.py || true; fi`
+
 mac := "--target x86_64-apple-darwin --workspace --exclude sugarplum-windowserver"
 
 # List available recipes
@@ -20,6 +24,7 @@ check-quick: check-links
     python3 scripts/check-cargo-manifests.py
     python3 scripts/check-mig-docs.py --self-test
     python3 scripts/check-mig-docs.py
+    python3 -B scripts/protocol_inputs.py --self-test
     python3 -B scripts/generate-protocol.py --self-test
     python3 -B scripts/generate-protocol.py --check
     python3 -B scripts/place-generated-sources.py --self-test
