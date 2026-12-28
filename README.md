@@ -1,6 +1,6 @@
 # Sugarplum's Rust code
 
-The WindowServer replacement of [Sugarplum](https://github.com/SugarplumProject/sugarplum), which runs macOS Big Sur's desktop and apps on Linux with [Darling](https://www.darlinghq.org/), and the programs that connect Apple's frameworks to it.
+The WindowServer replacement of [Sugarplum](https://github.com/SugarplumProject/sugarplum), which runs the macOS UI on Linux using [Darling](https://www.darlinghq.org/), and the programs that connect Apple's frameworks to it.
 
 | Part | What it is |
 | --- | --- |
