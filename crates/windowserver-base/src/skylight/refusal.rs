@@ -12,7 +12,9 @@ use sugarplum_skylight_protocol::connection::{HotKeyId, SpecialKey};
 use sugarplum_skylight_protocol::displays::display_state::DisplayUnit;
 use sugarplum_skylight_protocol::fields::DisplayIdentifier;
 use sugarplum_skylight_protocol::request::Rejection;
-use sugarplum_skylight_protocol::session::{EventTapId, EventTapLocation, NotifyKind};
+use sugarplum_skylight_protocol::session::{
+    EventTapId, EventTapLocation, InterestOperation, NotifyKind,
+};
 use sugarplum_skylight_protocol::spaces::{NewSpaceType, SpaceCreateOptions};
 use sugarplum_skylight_protocol::window::WindowRight;
 
@@ -67,6 +69,10 @@ pub(super) enum Reason {
     ReservedProcess(ProcessSerialNumber),
     #[error("an application {0}, which is registered already")]
     TakenProcess(ProcessSerialNumber),
+    #[error("{0:?} does not lead to these kinds from the ones kept for the process")]
+    ProcessInterests(InterestOperation),
+    #[error("the kinds are not the kept ones with one more or one less")]
+    ConnectionInterests,
     #[error("another connection is the universal owner")]
     UniversalOwnerTaken,
     #[error("a broadcast of kind {} from a connection that is not the universal owner", .0.0)]
@@ -286,6 +292,7 @@ impl Reason {
             Self::ApplicationOfOtherPid { .. }
             | Self::ReservedProcess(_)
             | Self::TakenProcess(_) => Some("CreateApplication refused"),
+            Self::ProcessInterests(_) | Self::ConnectionInterests => Some("interest list refused"),
             Self::UniversalOwnerTaken => Some("second universal owner"),
             Self::NotUniversalOwner(_) | Self::NotABroadcast(_) => Some("broadcast refused"),
             Self::WindowLimit { .. } => Some("window limit"),

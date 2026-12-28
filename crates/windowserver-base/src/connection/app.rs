@@ -11,7 +11,7 @@ use sugarplum_skylight_protocol::connection::{
 };
 use sugarplum_skylight_protocol::formats::plist::Plist;
 use sugarplum_skylight_protocol::session::{
-    GestureMask, NotifyKind, ProcessNotificationMask, SetNotifications, Word,
+    GestureMask, InterestOperation, NotifyKind, ProcessNotificationMask, SetNotifications,
 };
 
 /// An application a client registered with `CreateApplication`.
@@ -34,10 +34,12 @@ pub struct AppConnection {
     pub application: Option<Application>,
     /// `SetAuxConn`: the application of another connection of the process, which this one belongs to.
     pub auxiliary_of: Option<ProcessSerialNumber>,
-    /// The option word and the kinds of `SetProcessNotifyInterests`, from its latest call.
-    pub process_interests: (Word, Vec<NotifyKind>),
-    /// The kinds of `SetConnectionNotifyInterests`, from its latest call.
-    pub connection_interests: Vec<NotifyKind>,
+    /// The kinds that `SetProcessNotifyInterests` keeps here, sorted, or `None` if no list was taken. Changed only by
+    /// [`change_process_interests`](Self::change_process_interests).
+    process_interests: Option<Vec<NotifyKind>>,
+    /// The kinds that `SetConnectionNotifyInterests` keeps, sorted. Changed only by
+    /// [`change_connection_interests`](Self::change_connection_interests).
+    connection_interests: Vec<NotifyKind>,
     /// The word `SetNotifications` changes.
     pub notifications: ProcessNotificationMask,
     /// The mask of `SetGestureEventSubmask`.
@@ -96,6 +98,52 @@ impl AppConnection {
         own.or(self.auxiliary_of)
     }
 
+    /// The kinds of `SetConnectionNotifyInterests`, sorted.
+    #[must_use]
+    pub fn connection_interests(&self) -> &[NotifyKind] {
+        &self.connection_interests
+    }
+
+    /// The kinds of `SetProcessNotifyInterests`, sorted, or `None` if the connection has taken no list.
+    #[must_use]
+    pub fn process_interests(&self) -> Option<&[NotifyKind]> {
+        self.process_interests.as_deref()
+    }
+
+    /// Take the list of a `SetConnectionNotifyInterests`. As on Big Sur, it has to be the kept list with one kind more or one
+    /// kind less. `false`, which changes nothing, for any other.
+    pub fn change_connection_interests(&mut self, kinds: &[NotifyKind]) -> bool {
+        let new = sorted(kinds);
+        let kept = &self.connection_interests;
+        let taken = has_one_more(&new, kept) || has_one_more(kept, &new);
+        if taken {
+            self.connection_interests = new;
+        }
+        taken
+    }
+
+    /// Take the list of a `SetProcessNotifyInterests`, if it goes with the kept kinds as `operation` says. `false`, which
+    /// changes nothing, if not.
+    pub fn change_process_interests(
+        &mut self,
+        operation: InterestOperation,
+        kinds: &[NotifyKind],
+    ) -> bool {
+        let new = sorted(kinds);
+        let taken = match (operation, &self.process_interests) {
+            (InterestOperation::Replace, _) | (InterestOperation::Confirm, None) => true,
+            (InterestOperation::Confirm, Some(kept)) => *kept == new,
+            (InterestOperation::Add, Some(kept)) => has_one_more(&new, kept),
+            (InterestOperation::Remove, Some(kept)) => has_one_more(kept, &new),
+            (InterestOperation::Add | InterestOperation::Remove, None)
+            | (InterestOperation::Other(_), _) => false,
+        };
+        if taken {
+            self.process_interests = Some(new);
+        }
+        taken
+    }
+
     /// A connection that has said only what `NewConnectionPort` carries.
     #[must_use]
     pub const fn new(bundle: String, event_port: PortHandle) -> Self {
@@ -104,7 +152,7 @@ impl AppConnection {
             event_port,
             application: None,
             auxiliary_of: None,
-            process_interests: (Word(0), Vec::new()),
+            process_interests: None,
             connection_interests: Vec::new(),
             notifications: SetNotifications::INITIAL,
             gesture_mask: GestureMask(0),
@@ -124,4 +172,21 @@ impl AppConnection {
             events: crate::event_queue::EventQueue::new(),
         }
     }
+}
+
+/// The kinds of a list in order, each as often as it was sent.
+fn sorted(kinds: &[NotifyKind]) -> Vec<NotifyKind> {
+    let mut kinds = kinds.to_vec();
+    kinds.sort_unstable();
+    kinds
+}
+
+/// Whether the sorted list `longer` is the sorted list `shorter` with one kind more.
+fn has_one_more(longer: &[NotifyKind], shorter: &[NotifyKind]) -> bool {
+    let same = longer
+        .iter()
+        .zip(shorter)
+        .take_while(|(long, short)| long == short)
+        .count();
+    longer.len() == shorter.len() + 1 && longer[same + 1..] == shorter[same..]
 }

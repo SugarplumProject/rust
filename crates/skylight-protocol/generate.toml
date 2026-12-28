@@ -365,6 +365,7 @@ sugarplum_models = [
     "WindowTags",
 ]
 "sugarplum_skylight_protocol_base::body" = [
+    "ArgumentName",
     "InlineBytes",
     "InlineRegion",
     "List",
@@ -401,6 +402,7 @@ sugarplum_skylight_protocol_session = [
     "EventTapPlacement",
     "EventTapPriority",
     "GestureMask",
+    "InterestOperation",
     "NotifyKind",
     "ProcessNotificationMask",
     "Word",
@@ -808,6 +810,7 @@ shape = { type = "Region<Unestablished>" }
 kinds = { codec = "List<MAX_KINDS>" }
 
 [routines.SetConnectionProperty.request]
+key = { codec = "ArgumentName" }
 value = { name = "plist" }
 
 [routines.SetDockRectWithReason.joined]
@@ -861,7 +864,7 @@ configuration = { type = "PressureConfiguration" }
 
 [routines.SetProcessNotifyInterests.request]
 kinds = { codec = "List<MAX_KINDS>" }
-unknown_32 = { name = "option", type = "Word" }
+operation = { name = "operation" }
 
 [routines.SetSurfaceResolution.request]
 resolution = { type = "PixelScale" }

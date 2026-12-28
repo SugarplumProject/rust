@@ -21,6 +21,7 @@
 //! | --- | --- | --- |
 //! | [`Plain`] | [`Words`] | its words |
 //! | [`Text`], [`Name`] | [`String`] | an inline string, refused if it is not UTF-8 |
+//! | [`ArgumentName`] | [`String`] | the same, refused with `kCGErrorIllegalArgument` |
 //! | [`LossyText`] | [`String`] | an inline string, with U+FFFD for what is not UTF-8 |
 //! | [`List`] | [`Vec`] of [`Words`] | a count, then the values |
 //! | [`InlineBytes`] | [`Vec<u8>`] | counted bytes, padded to four |
@@ -41,6 +42,9 @@
 //! [`BodyReader::with_regions`] and [`BodyReader::with_ports`] check the descriptors of rules 1 and 2, and
 //! [`BodyReader::finish`] the message's size and rule 3. What a region holds is the routine's own business, so a decoder
 //! looks at that last.
+//!
+//! The stubs search a string for its NUL, and make text of it, only after those three rules. So `finish` also gives what was
+//! wrong with a string.
 //!
 //! A stub refuses a request that is not exactly as long as its fields say, so a decoder ends with
 //! [`BodyReader::finish`]. The rules are from the disassembly of the server stubs in SkyLight 20G1443;
@@ -415,6 +419,8 @@ pub struct BodyReader<'a> {
     regions: std::vec::IntoIter<Option<&'a [u8]>>,
     /// Whether a region's size was not its count.
     mismatched: bool,
+    /// The first error that a stub finds only after it has compared the sizes, for [`finish`](Self::finish).
+    refused: Option<MigError>,
 }
 
 impl<'a> BodyReader<'a> {
@@ -481,6 +487,7 @@ impl<'a> BodyReader<'a> {
             rest: message.body,
             regions: regions.into_iter(),
             mismatched: false,
+            refused: None,
         };
         body.fixed::<NdrRecord>()?;
         Ok(body)
@@ -535,19 +542,30 @@ impl<'a> BodyReader<'a> {
     /// The stubs look for the NUL up to the end of the message or of the longest string, so they also take one from the
     /// fields that follow. This is stricter on purpose: only a malformed message can tell.
     ///
+    /// The stubs look for it only after they have compared the sizes, so a string without one reads as empty here and is
+    /// refused by [`finish`](Self::finish). So call `finish` before using the string.
+    ///
     /// # Errors
     ///
-    /// Returns [`MigError::BadArguments`] if the count is larger than `max`, the body ends before the padding does, or the
-    /// padded bytes have no NUL.
+    /// Returns [`MigError::BadArguments`] if the count is larger than `max` or the body ends before the padding does.
     pub fn string(&mut self, max: usize) -> Result<InlineString<'a>, MigError> {
         let _offset: u32 = self.value()?;
         let count = self.count(max)?;
         let padded = self.padded(count)?;
-        let end = padded
-            .iter()
-            .position(|&byte| byte == 0)
-            .ok_or(MigError::BadArguments)?;
-        Ok(InlineString(&padded[..end]))
+        let end = padded.iter().position(|&byte| byte == 0);
+        if end.is_none() {
+            self.refused.get_or_insert(MigError::BadArguments);
+        }
+        Ok(InlineString(&padded[..end.unwrap_or_default()]))
+    }
+
+    /// A string as text. A stub makes text of one only after it has compared the sizes, so one that is not UTF-8 reads as
+    /// empty here, and [`finish`](Self::finish) returns `error`.
+    pub fn text(&mut self, string: InlineString<'_>, error: MigError) -> String {
+        string.to_utf8().unwrap_or_else(|_| {
+            self.refused.get_or_insert(error);
+            String::new()
+        })
     }
 
     /// The next out-of-line region, whose size the next field counts in units of `unit` bytes. A size that is not a multiple
@@ -571,19 +589,19 @@ impl<'a> BodyReader<'a> {
     }
 
     /// End the body: a stub refuses a request that is longer than its fields, and one with a region that is not as long as
-    /// its count.
+    /// its count, and only then looks at its strings.
     ///
     /// # Errors
     ///
-    /// Returns [`MigError::BadArguments`] if any bytes are left, and then [`MigError::TypeError`] if the size of a
-    /// [`region`](Self::region) was not its count.
+    /// Returns [`MigError::BadArguments`] if any bytes are left, then [`MigError::TypeError`] if the size of a
+    /// [`region`](Self::region) was not its count, and then what was wrong with a [`string`](Self::string).
     pub fn finish(self) -> Result<(), MigError> {
         if !self.rest.is_empty() {
             Err(MigError::BadArguments)
         } else if self.mismatched {
             Err(MigError::TypeError)
         } else {
-            Ok(())
+            self.refused.map_or(Ok(()), Err)
         }
     }
 
@@ -657,6 +675,7 @@ impl<'a> ReplyReader<'a> {
             rest: message.body,
             regions: regions.into_iter(),
             mismatched: false,
+            refused: None,
         };
         if !layout
             .iter()
@@ -795,7 +814,7 @@ impl<T: Words + Copy> Codec<T> for Plain {
     }
 }
 
-/// [`Codec`] of an inline string of at most `MAX` bytes with its NUL, which must be UTF-8 ([`InlineString::to_utf8`]).
+/// [`Codec`] of an inline string of at most `MAX` bytes with its NUL, which must be UTF-8 ([`BodyReader::text`]).
 pub enum Text<const MAX: usize> {}
 
 /// [`Codec`] of a name that the server looks things up by.
@@ -804,10 +823,26 @@ pub type Name = Text<MAX_NAME>;
 impl<const MAX: usize> Codec<String> for Text<MAX> {
     const SHAPE: Shape = Shape::Text { max: MAX };
     fn read(body: &mut BodyReader<'_>) -> Result<String, MigError> {
-        body.string(MAX)?.to_utf8()
+        let string = body.string(MAX)?;
+        Ok(body.text(string, MigError::BadArguments))
     }
     fn write(value: &String, message: MessageBuilder) -> MessageBuilder {
         message.string(value)
+    }
+}
+
+/// [`Codec`] of a name that is an argument of its own: one that is not UTF-8 is `kCGErrorIllegalArgument`. The stub of
+/// `SetConnectionProperty` answers that when `CFStringCreateWithCString` makes no string of its key.
+pub enum ArgumentName {}
+
+impl Codec<String> for ArgumentName {
+    const SHAPE: Shape = Name::SHAPE;
+    fn read(body: &mut BodyReader<'_>) -> Result<String, MigError> {
+        let string = body.string(MAX_NAME)?;
+        Ok(body.text(string, MigError::CgIllegalArgument))
+    }
+    fn write(value: &String, message: MessageBuilder) -> MessageBuilder {
+        Name::write(value, message)
     }
 }
 

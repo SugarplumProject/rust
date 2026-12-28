@@ -106,6 +106,7 @@ pub const IN_ROUTINE: &[(&str, &str, &str)] = &[
     ("SetKeyTranslationTable", "layout", "table"),
     ("SetNotifications", "process.high", "psn.0"),
     ("SetNotifications", "process.low", "psn.1"),
+    ("SetProcessNotifyInterests", "operation", "operation"),
     ("SetWindowListAlpha", "opacity", "alpha"),
     ("SetWindowOriginRelativeToWindow", "x", "offset.0"),
     ("SetWindowOriginRelativeToWindow", "y", "offset.1"),

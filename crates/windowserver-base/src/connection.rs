@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use rustc_hash::FxHashSet;
 use sugarplum_models::{ConnectionId, MessageId, Pid, ProcessSerialNumber};
 use sugarplum_skylight_protocol::connection::{EventCaptureOptions, ServiceRequestId};
-use sugarplum_skylight_protocol::session::NotifyKind;
+use sugarplum_skylight_protocol::session::{InterestOperation, NotifyKind};
 use sugarplum_skylight_protocol::transaction::Opcode;
 
 use crate::limits::MAX_SERVICE_REQUESTS_PER_TARGET;
@@ -130,6 +130,21 @@ impl Connections {
             .filter_map(|(&id, connection)| Some((id, connection.pid?, connection.app.as_ref()?)))
     }
 
+    /// Take the list of a `SetProcessNotifyInterests` on each connection of process `pid`, oldest first. `false` if one does
+    /// not take it, which leaves that one and those after it as they were.
+    pub fn change_process_interests(
+        &mut self,
+        pid: Pid,
+        operation: InterestOperation,
+        kinds: &[NotifyKind],
+    ) -> bool {
+        self.by_id
+            .values_mut()
+            .filter(|connection| connection.pid == Some(pid))
+            .filter_map(|connection| connection.app.as_mut())
+            .all(|app| app.change_process_interests(operation, kinds))
+    }
+
     /// The process serial number of the application a process registered.
     pub fn psn_of(&self, pid: Pid) -> Option<ProcessSerialNumber> {
         self.apps()
@@ -151,11 +166,11 @@ impl Connections {
     /// Whether a connection of process `pid` is to be woken for a notification of a kind: it named the kind itself, a
     /// connection of the process did so for all of them, or neither ever named any.
     pub fn wakes_for(&self, id: ConnectionId, pid: Pid, kind: NotifyKind) -> bool {
-        let own = self.app(id).map(|app| &app.connection_interests);
+        let own = self.app(id).map(AppConnection::connection_interests);
         let of_process = self
             .apps()
             .filter(|&(_, of, _)| of == pid)
-            .map(|(_, _, app)| &app.process_interests.1);
+            .filter_map(|(_, _, app)| app.process_interests());
         let mut named = false;
         for interests in own.into_iter().chain(of_process) {
             if interests.contains(&kind) {

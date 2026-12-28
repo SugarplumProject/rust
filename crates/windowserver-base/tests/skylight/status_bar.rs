@@ -300,7 +300,7 @@ fn an_app_hears_when_its_item_is_hidden_and_when_it_is_back() {
     assert!(woken(&bar(&mut server, front, 0, false)).is_empty());
     let wanted = NotifyKind::STATUS_ITEM_HIDDEN.0;
     assert_eq!(
-        status(&mut server, client, SYSTEM_UI, &interests(&[wanted])),
+        status(&mut server, client, SYSTEM_UI, &interests(&[904, wanted])),
         0
     );
     assert_eq!(told(&mut server, client, SYSTEM_UI), [Told::Hidden(loud)]);

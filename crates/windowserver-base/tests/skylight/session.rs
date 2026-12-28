@@ -7,7 +7,7 @@ use sugarplum_skylight_protocol::session::SessionUser;
 use sugarplum_windowserver_base::{Config, WindowServer};
 
 use crate::support::{
-    NoPixels, ask, client_with_window, connect, reply, retcode, send, server, word,
+    NoPixels, ask, client_with_window, connect, reply, retcode, send, server, status, word,
 };
 
 #[test]
@@ -330,5 +330,108 @@ fn the_displays_may_be_enabled_again_and_again() {
     for token in [5, 6] {
         let message = send(&mut server, client, 50, token, PortKind::Session, &request);
         assert_eq!(retcode(&reply(&message)), 0);
+    }
+}
+
+#[test]
+fn a_connections_interests_change_by_one_kind_at_a_time() {
+    use sugarplum_skylight_protocol::session::{NotifyKind, SetConnectionNotifyInterests};
+    let mut server = server();
+    let client = connect(&mut server, 50, "com.apple.dock");
+    // The list that is sent, the status, and what is kept then.
+    let steps: [(&[u32], i32, &[u32]); 9] = [
+        (&[], 1010, &[]),
+        (&[904, 1201], 1010, &[]),
+        (&[904], 0, &[904]),
+        (&[904], 1010, &[904]),
+        (&[1201], 1010, &[904]),
+        // The order does not count, and a kind may be there twice.
+        (&[1201, 904], 0, &[904, 1201]),
+        (&[904, 1201, 904], 0, &[904, 904, 1201]),
+        (&[904, 1201], 0, &[904, 1201]),
+        (&[1201], 0, &[1201]),
+    ];
+    for (sent, answered, kept) in steps {
+        let request = SetConnectionNotifyInterests {
+            kinds: sent.iter().copied().map(NotifyKind).collect(),
+        };
+        assert_eq!(
+            status(&mut server, client, 50, &request),
+            answered,
+            "{sent:?}"
+        );
+        let interests = server
+            .app_connection(client)
+            .unwrap()
+            .connection_interests();
+        let kept: Vec<_> = kept.iter().copied().map(NotifyKind).collect();
+        assert_eq!(interests, kept, "{sent:?}");
+    }
+}
+
+#[test]
+fn a_processs_interests_change_on_all_its_connections_as_the_operation_says() {
+    use sugarplum_skylight_protocol::session::InterestOperation::{
+        Add, Confirm, Other, Remove, Replace,
+    };
+    use sugarplum_skylight_protocol::session::{
+        InterestOperation, NotifyKind, SetProcessNotifyInterests,
+    };
+    let kinds = |list: &[u32]| list.iter().copied().map(NotifyKind).collect::<Vec<_>>();
+    let mut server = server();
+    let first = connect(&mut server, 50, "com.apple.dock");
+    let second = connect(&mut server, 50, "com.apple.dock");
+    let stranger = connect(&mut server, 51, "com.apple.finder");
+    let set = |server: &mut _, client, operation: InterestOperation, list: &[u32]| {
+        let request = SetProcessNotifyInterests {
+            operation,
+            kinds: kinds(list),
+        };
+        status(server, client, 50, &request)
+    };
+    let kept = |server: &WindowServer<NoPixels>, client| {
+        let app = server.app_connection(client).unwrap();
+        app.process_interests().map(<[_]>::to_vec)
+    };
+    // Before a list is taken there is nothing to add to or take from.
+    for operation in [Add, Remove, Other(4)] {
+        assert_eq!(set(&mut server, first, operation, &[1]), 1010);
+        assert_eq!(kept(&server, first), None);
+    }
+    // The operation, the list, the status, and what is kept then.
+    let steps: [(InterestOperation, &[u32], i32, &[u32]); 11] = [
+        (Confirm, &[1], 0, &[1]),
+        (Confirm, &[1], 0, &[1]),
+        (Confirm, &[2], 1010, &[1]),
+        (Add, &[2, 1], 0, &[1, 2]),
+        (Add, &[1, 2], 1010, &[1, 2]),
+        (Add, &[1, 2, 3, 4], 1010, &[1, 2]),
+        (Add, &[1, 3, 4], 1010, &[1, 2]),
+        (Remove, &[2], 0, &[2]),
+        (Remove, &[2], 1010, &[2]),
+        (Other(4), &[2], 1010, &[2]),
+        (Replace, &[7, 6, 5], 0, &[5, 6, 7]),
+    ];
+    for (operation, sent, answered, then) in steps {
+        let step = (operation, sent);
+        assert_eq!(
+            set(&mut server, second, operation, sent),
+            answered,
+            "{step:?}"
+        );
+        for client in [first, second] {
+            assert_eq!(kept(&server, client), Some(kinds(then)), "{step:?}");
+        }
+    }
+    assert_eq!(kept(&server, stranger), None);
+    // A new connection has no list, so the process can't add until one is set for all of it. The older connections have
+    // taken the list by then.
+    let third = connect(&mut server, 50, "com.apple.dock");
+    assert_eq!(set(&mut server, first, Add, &[5, 6, 7, 8]), 1010);
+    assert_eq!(kept(&server, first), Some(kinds(&[5, 6, 7, 8])));
+    assert_eq!(kept(&server, third), None);
+    assert_eq!(set(&mut server, third, Replace, &[9]), 0);
+    for client in [first, second, third] {
+        assert_eq!(kept(&server, client), Some(kinds(&[9])));
     }
 }
