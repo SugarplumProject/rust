@@ -5,8 +5,8 @@ mod generated {
 }
 mod impls;
 
-use sugarplum_models::{BackingType, WindowTags};
-use sugarplum_skylight_protocol_base::formats::region::{Region, Unestablished};
+use sugarplum_models::{BackingType, Desktop, WindowTags};
+use sugarplum_skylight_protocol_base::formats::region::Region;
 
 pub use generated::*;
 
@@ -16,8 +16,8 @@ pub use generated::*;
 pub struct CreateWindow {
     /// The backing type.
     pub backing: BackingType,
-    /// The initial shape. It is in points on the desktop, which the type does not say yet.
-    pub shape: Region<Unestablished>,
+    /// The initial shape, on the desktop.
+    pub shape: Region<Desktop>,
     /// Not understood.
     pub flags: u32,
     /// The initial tags. Only the low 64 are sent.

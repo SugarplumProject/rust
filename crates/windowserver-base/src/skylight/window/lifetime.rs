@@ -1,6 +1,6 @@
 //! Making and releasing windows.
 
-use sugarplum_models::{Desktop, DesktopRect, MemoryAccess, ReturnCode, WindowTags};
+use sugarplum_models::{DesktopRect, MemoryAccess, ReturnCode, WindowTags};
 use sugarplum_skylight_protocol::message::MigError;
 use sugarplum_skylight_protocol::window::{
     CreateWindow, CreateWindowReply, SetWindowIsOneShot, TerminateWindow, WINDOW_STATE_PAGE_SIZE,
@@ -38,10 +38,9 @@ impl Handler for CreateWindow {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        // The initial shape is in desktop points, although its type does not say so, and its bounds are the window's frame.
+        // The bounds of the initial shape are the window's frame.
         let rect = self
             .shape
-            .cast_unit::<Desktop>()
             .bounds()
             .map_or_else(DesktopRect::default, DesktopRect::from_box);
         if cx.server.connection_windows(cx.client) >= MAX_WINDOWS_PER_CONNECTION {

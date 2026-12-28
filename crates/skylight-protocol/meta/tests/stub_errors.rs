@@ -34,7 +34,8 @@
 
 use euclid::{point2, size2};
 use sugarplum_models::{
-    BackingType, MessageId, PortHandle, PortKind, SpaceId, WindowId, WindowLocal, WindowTags,
+    BackingType, Desktop, MessageId, PortHandle, PortKind, SpaceId, WindowId, WindowLocal,
+    WindowTags,
 };
 use sugarplum_skylight_protocol::backing::FlushRegion;
 use sugarplum_skylight_protocol::connection::{
@@ -44,7 +45,7 @@ use sugarplum_skylight_protocol::connection::{
     SetConnectionProperty, SetKeyTranslationTable, SetPressureConfigurationOverride,
     SetRegisteredCursor, StructuralRegionSetShape, TrackingRegionSetForceConfig,
 };
-use sugarplum_skylight_protocol::formats::region::{Region, Unestablished};
+use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::handshake::NewConnectionPort;
 use sugarplum_skylight_protocol::menu_bar::{
     GetMenuBarUsesRTLLayoutOnDisplayLegacy, MenuBarCall, SetActiveMenuBarDisplayIdentifier,
@@ -67,7 +68,7 @@ use sugarplum_skylight_protocol::window::{
     SetWindowRegionInline, ShapeWindow, WindowCall, WindowSetShadowProperties,
 };
 
-fn create(shape: Region<Unestablished>) -> Vec<u8> {
+fn create(shape: Region<Desktop>) -> Vec<u8> {
     CreateWindow {
         backing: BackingType::Other(5),
         shape,
@@ -90,7 +91,7 @@ fn refused_on(port: PortKind, payload: &[u8]) -> MigError {
     }
 }
 
-fn box_region() -> Region<Unestablished> {
+fn box_region() -> Region<Desktop> {
     Region::from_box(euclid::Box2D::from_origin_and_size(
         point2(0, 0),
         size2(1, 1),
@@ -104,7 +105,7 @@ fn body_at(payload: &[u8]) -> usize {
 
 #[test]
 fn a_create_window_that_the_stub_accepts_is_decoded() {
-    let empty = Region::from_box(euclid::Box2D::<i32, Unestablished>::zero());
+    let empty = Region::from_box(euclid::Box2D::<i32, Desktop>::zero());
     for shape in [box_region(), empty] {
         let payload = create(shape);
         let id = Message::parse(&payload).unwrap().header.id;

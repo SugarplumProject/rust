@@ -19,10 +19,9 @@ pub enum RegionError {
     Malformed(usize),
 }
 
-/// The unit of a region whose type does not say its frame: the shape of `SetBackgroundEventMaskAndShape`, which we only take
-/// to be on the desktop (absent in 54 of 88 samples; the others lie on the one 1280x800 display, whose origin is 0 0 in any
-/// unit), and `CreateWindow`'s initial shape, although the recordings show that it is on the desktop. Convert with
-/// [`Region::cast_unit`], which names the unit asserted.
+/// The unit of a region whose frame is not established: the shape of `SetBackgroundEventMaskAndShape`, which we only take to
+/// be on the desktop. It was absent in 54 of 88 samples, and the others lie on the one 1280x800 display, whose origin is 0 0
+/// in any unit. Convert with [`Region::cast_unit`], which names the unit asserted.
 #[derive(Clone, Copy, Debug)]
 pub enum Unestablished {}
 
