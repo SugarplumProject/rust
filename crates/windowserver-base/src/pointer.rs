@@ -83,7 +83,7 @@ impl Pointer {
         InputSnapshot {
             timestamp: self.timestamp,
             buttons: self.buttons,
-            event_number: event_number.0,
+            event_number,
             click_count,
         }
     }
@@ -145,14 +145,17 @@ mod tests {
             InputSnapshot {
                 timestamp: at(1050),
                 buttons: MouseButtons::empty(),
-                event_number: 1,
+                event_number: EventNumber(1),
                 click_count: 1,
             }
         );
         pointer.position.x = 13;
         pointer.button(LEFT, true, at(1400));
         let second = pointer.snapshot(Some(LEFT));
-        assert_eq!((second.event_number, second.click_count), (2, 2));
+        assert_eq!(
+            (second.event_number, second.click_count),
+            (EventNumber(2), 2)
+        );
         pointer.button(LEFT, false, at(1450));
         pointer.position.x = 17;
         pointer.button(LEFT, true, at(1500));

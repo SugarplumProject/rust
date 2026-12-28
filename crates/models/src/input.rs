@@ -3,7 +3,7 @@
 use evdev::KeyCode;
 use num_enum::{IntoPrimitive, TryFromPrimitive};
 
-use crate::id::newtype;
+use crate::id::{EventNumber, newtype};
 use crate::time::HostTime;
 
 /// XKB key codes are the evdev code plus this.
@@ -437,7 +437,7 @@ pub struct InputSnapshot {
     /// Pressed buttons after this event.
     pub buttons: MouseButtons,
     /// The number assigned to this button sequence on mouse-down.
-    pub event_number: u32,
+    pub event_number: EventNumber,
     /// How many clicks this sequence is part of.
     pub click_count: u32,
 }

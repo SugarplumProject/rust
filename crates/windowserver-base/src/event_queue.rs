@@ -24,7 +24,7 @@ use euclid::Length;
 use sugarplum_ipc::ServerMessage;
 use sugarplum_keyboard::{Key, KeyCharacters};
 use sugarplum_models::{
-    ConnectionId, Desktop, DesktopPoint, DesktopRect, EventFlags, EventType, HostTime,
+    ConnectionId, Desktop, DesktopPoint, DesktopRect, EventFlags, EventNumber, EventType, HostTime,
     InputSnapshot, KEYBOARD_TYPE, MouseButton, Pid, ProcessSerialNumber, VirtualKeycode, WindowId,
     WindowPoint,
 };
@@ -233,7 +233,7 @@ enum EventKind {
     Mouse {
         place: Place,
         action: MouseAction,
-        event_number: u32,
+        event_number: EventNumber,
     },
     /// The pointer entered or left the shape of the app's background events.
     Crossing { place: Place, entered: bool },
@@ -340,7 +340,7 @@ impl QueuedEvent {
         fn add_mouse(
             event: &mut EventRecord,
             action: MouseAction,
-            event_number: u32,
+            event_number: EventNumber,
             window: WindowId,
         ) {
             let (button, clicks, held) = match action {
@@ -354,7 +354,7 @@ impl QueuedEvent {
             };
             event
                 .int(FieldId::MOUSE_7, 0)
-                .int(FieldId::MOUSE_NUMBER, event_number)
+                .int(FieldId::MOUSE_NUMBER, event_number.0)
                 .int(FieldId::MOUSE_CLICK, clicks)
                 .int(
                     FieldId::MOUSE_PRESSURE,
@@ -1003,7 +1003,7 @@ mod tests {
         let kind = EventKind::Mouse {
             place,
             action,
-            event_number: 1,
+            event_number: EventNumber(1),
         };
         event(tag, kind)
     }
