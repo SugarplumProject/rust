@@ -17,10 +17,56 @@ concurrency:
   group: check-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# Together the first two jobs run what `just check` does.
 jobs:
+  # Says whether only Markdown files changed. Those need only the link check.
+  # If it can't tell what changed, and in a run started by hand, everything runs.
+  changes:
+    name: What changed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      docs-only: ${{ steps.diff.outputs.docs-only }}
+    steps:
+      # A pull request is checked out as its merge into the base, whose first parent is the base.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          base=
+          case $GITHUB_EVENT_NAME in
+            pull_request) base=HEAD^1 ;;
+            push) if git fetch -q --depth=1 origin "$BEFORE"; then base=$BEFORE; fi ;;
+          esac
+          docs_only=false
+          if [[ -n $base ]] && files=$(git diff --name-only --no-renames "$base" HEAD) && [[ -n $files ]]; then
+            echo "$files"
+            if ! grep -qvE '\.md$' <<< "$files"; then docs_only=true; fi
+          fi
+          echo "docs-only=$docs_only" | tee -a "$GITHUB_OUTPUT"
+
+  links:
+    name: Links (docs only)
+    needs: changes
+    if: needs.changes.outputs.docs-only == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      # Not the development shell, which has far more than this needs.
+      - run: nix shell --inputs-from . nixpkgs#just nixpkgs#lychee -c just check-links
+
+  # Together the next two jobs run what `just check` does.
   macos-lint:
     name: Lints and rustdoc (macOS crates)
+    needs: changes
+    if: needs.changes.outputs.docs-only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -35,6 +81,8 @@ jobs:
   # The relay's test is not tried again if it fails, because that would hide SugarplumProject/sugarplum#126.
   macos-test:
     name: Tests (macOS)
+    needs: changes
+    if: needs.changes.outputs.docs-only != 'true'
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -46,6 +94,8 @@ jobs:
 
   linux:
     name: Compositor (Linux)
+    needs: changes
+    if: needs.changes.outputs.docs-only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:

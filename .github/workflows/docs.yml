@@ -1,11 +1,14 @@
 # Publishes the API documentation at https://sugarplumproject.github.io/rust/ on every push to main. A pull request only
-# builds it. Nix gives the runners the toolchain that flake.lock pins, the one of the local checks.
+# builds it. Markdown files are not part of it, so changes to only those don't run it. Nix gives the runners the toolchain
+# that flake.lock pins, the one of the local checks.
 name: API documentation
 
 on:
   push:
     branches: [main]
+    paths-ignore: ['**.md']
   pull_request:
+    paths-ignore: ['**.md']
   workflow_dispatch:
 
 permissions:
