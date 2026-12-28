@@ -27,9 +27,9 @@ pub use geometry::{
 };
 pub use id::{
     BufferGeneration, ColorSpaceId, ConnectionId, ContextId, DisplayChangedSeed, DisplayId,
-    DisplayUuid, FrameNumber, MessageId, Pid, PortHandle, PortName, ReturnCode, Seq, SessionId,
-    SpaceId, SpaceUuid, StructuralRegionId, SurfaceId, SymbolicHotKey, TransformPlacement,
-    UpdateSeed, WindowId,
+    DisplayUuid, EventNumber, FrameNumber, Gid, MessageId, Pid, PortHandle, PortName, ReturnCode,
+    Seq, SessionId, SpaceId, SpaceUuid, StructuralRegionId, SurfaceId, SymbolicHotKey,
+    TransformPlacement, UpdateSeed, WindowId,
 };
 pub use input::{
     EvdevCode, EventFlags, EventMask, EventType, InputSnapshot, KEYBOARD_TYPE, KeyAction,

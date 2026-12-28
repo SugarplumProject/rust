@@ -1,7 +1,8 @@
 use std::time::Duration;
 
 use sugarplum_models::{
-    DesktopPoint, DesktopSize, DesktopVector, HostTime, InputSnapshot, MouseButton, MouseButtons,
+    DesktopPoint, DesktopSize, DesktopVector, EventNumber, HostTime, InputSnapshot, MouseButton,
+    MouseButtons,
 };
 
 /// Presses closer together than this, and near each other, count as one sequence.
@@ -25,8 +26,8 @@ pub(crate) struct Pointer {
     /// The position including movement smaller than a point.
     exact: (f64, f64),
     buttons: MouseButtons,
-    event_number: u32,
-    numbers: [u32; MouseButton::COUNT],
+    event_number: EventNumber,
+    numbers: [EventNumber; MouseButton::COUNT],
     counts: [u32; MouseButton::COUNT],
     last_click: Option<Click>,
     pub timestamp: HostTime,
@@ -82,7 +83,7 @@ impl Pointer {
         InputSnapshot {
             timestamp: self.timestamp,
             buttons: self.buttons,
-            event_number,
+            event_number: event_number.0,
             click_count,
         }
     }
@@ -100,7 +101,7 @@ impl Pointer {
                         && last.position.y.abs_diff(self.position.y) < CLICK_DISTANCE
                 })
                 .map_or(1, |last| last.count.saturating_add(1));
-            self.event_number = self.event_number.wrapping_add(1);
+            self.event_number = self.event_number.next();
             self.numbers[button.index()] = self.event_number;
             self.counts[button.index()] = count;
             self.last_click = Some(Click {
@@ -118,7 +119,7 @@ impl Pointer {
     pub fn reset(&mut self) {
         self.buttons = MouseButtons::empty();
         self.last_click = None;
-        self.numbers.fill(0);
+        self.numbers.fill(EventNumber::default());
         self.counts.fill(0);
     }
 }

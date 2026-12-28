@@ -27,7 +27,7 @@ pub struct MenuBar {
     pub image: MenuBarImage,
     /// `menuBarInactiveImageWindow` and its variants.
     pub inactive_image: MenuBarImage,
-    /// `menuBarFlags`: 2 in every sample.
+    /// `menuBarFlags`, as sent: its bits are not understood. 2 in every sample.
     pub flags: u32,
     /// `menuBarDisplayID`.
     pub display: DisplayId,
@@ -61,13 +61,13 @@ pub struct MenuBarAttributes {
     pub full_screen_fill_window: WindowId,
     /// `menuBarFullScreenAppleWindow`, [`WindowId::NONE`] if absent.
     pub full_screen_apple_window: WindowId,
-    /// `menuBarFilter`, 0 for none.
+    /// `menuBarFilter`, as sent; 0 for none. What the other numbers name is not understood.
     pub filter: u32,
-    /// `menuBarActiveMaterial`, -1 for none.
+    /// `menuBarActiveMaterial`, as sent; -1 for none. What the other numbers name is not understood.
     pub active_material: i32,
-    /// `menuBarInactiveMaterial`, -1 for none.
+    /// `menuBarInactiveMaterial`, as sent; -1 for none. What the other numbers name is not understood.
     pub inactive_material: i32,
-    /// `menuBarTitleMaterial`, -1 for none.
+    /// `menuBarTitleMaterial`, as sent; -1 for none. What the other numbers name is not understood.
     pub title_material: i32,
     /// `menuBarTitleMaterialTintColor`, all 0 if the app gave no color.
     pub title_tint: AlphaColor<Srgb>,

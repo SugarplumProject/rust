@@ -796,12 +796,8 @@ pub(crate) fn menu_bars(image: WindowKey, highlight: Option<f32>) -> MenuBarReco
     MenuBarRecord {
         image_window: image.1,
         available_space: Some(DesktopLength::new(758)),
-        highlight: highlight.map(|x| MenuBarRect {
-            x,
-            y: 0.0,
-            width: 50.0,
-            height: 24.0,
-        }),
+        highlight: highlight
+            .map(|x| MenuBarRect::new(euclid::point2(x, 0.0), euclid::size2(50.0, 24.0))),
         tint: Some(Rgba8::from_u8_array([0, 112, 245, 255])),
         ..MenuBarRecord::default()
     }
@@ -819,8 +815,8 @@ pub(crate) fn set_menu_bar(server: &mut Server, client: Client, record: MenuBarR
     );
     let title = record.highlight.map_or(null, |at| {
         MenuBarTitle::new(
-            euclid::point2(at.x.into(), at.y.into()),
-            euclid::size2(at.width.into(), at.height.into()),
+            euclid::point2(at.origin.x.into(), at.origin.y.into()),
+            euclid::size2(at.size.width.into(), at.size.height.into()),
         )
     });
     let request = SetMenuBars {
@@ -855,7 +851,7 @@ pub(crate) fn set_menu_bar(server: &mut Server, client: Client, record: MenuBarR
 }
 
 pub(crate) fn highlight_x(server: &Server) -> Option<f32> {
-    server.menu_bar().highlight.map(|rect| rect.x)
+    server.menu_bar().highlight.map(|rect| rect.origin.x)
 }
 
 /// Two apps with overlapping windows, B on top and active: A at (0, 100), B at (100, 100).

@@ -63,8 +63,8 @@ pub use menu_bar::MenuBarView;
 pub use operations::DockPlace;
 pub use outgoing::{Delivery, Outgoing};
 pub use scene::{
-    SizeConstraints, Surface, SurfaceContent, SurfaceState, Window, WindowAttributes, WindowKey,
-    WindowTransform,
+    CornerMask, SizeConstraints, Surface, SurfaceContent, SurfaceState, Window, WindowAttributes,
+    WindowKey, WindowTransform,
 };
 pub use scroll::{FixedLines, Line, Scroll, ScrollPhase, ScrollReport, Scroller, WheelStep};
 pub use server::{Config, FADE_STEP, WindowServer};

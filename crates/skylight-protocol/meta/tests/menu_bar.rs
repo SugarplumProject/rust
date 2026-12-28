@@ -105,12 +105,10 @@ fn the_recorded_bar_decodes_with_and_without_a_menu_open_and_encodes_back() {
         available_space: Some(DesktopLength::new(844)),
         flags: 2,
         revealed: true,
-        highlight: Some(MenuBarRect {
-            x: 158.0,
-            y: 0.0,
-            width: 52.0,
-            height: 24.0,
-        }),
+        highlight: Some(MenuBarRect::new(
+            euclid::point2(158.0, 0.0),
+            euclid::size2(52.0, 24.0),
+        )),
         tint: Some(Rgba8::from_u8_array([0, 112, 245, 255])),
         reduce_transparency: true,
         increased_contrast: false,
