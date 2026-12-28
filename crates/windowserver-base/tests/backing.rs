@@ -16,7 +16,7 @@ use sugarplum_models::{
 use sugarplum_skylight_protocol::backing::{
     FlushRegion, GetWindowBackingInfo, GetWindowBackingPort, SynchronizeWindowBackingStore,
 };
-use sugarplum_skylight_protocol::connection::event_stream::{FieldId, StreamRecord};
+use sugarplum_skylight_protocol::connection::event_stream::{FieldId, StreamRecord, shapes};
 use sugarplum_skylight_protocol::connection::{
     CopyColorSpace, GetPortStreamOutofline, GetSymbolicHotKeyRepresentation,
     IsSymbolicHotKeyEnabled, RegisterColorSpace, recorded_color_space,
@@ -1087,7 +1087,7 @@ fn a_press_on_the_menu_bar_is_an_event_of_its_owner_for_the_servers_bar_window()
     let fetch = |server: &mut Server, client| {
         let answered = reply(&call(server, client, &GetPortStreamOutofline));
         let message = Message::parse(&answered).unwrap();
-        StreamRecord::decode_stream(message.region(0).unwrap()).unwrap()
+        shapes::decode_stream(message.region(0).unwrap())
     };
     let _ = server.input(
         Input::Motion(DesktopPoint::new(170, 10)),

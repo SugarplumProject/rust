@@ -18,7 +18,13 @@
 //! `encode(decode(bytes)) == bytes` holds for every stream that decodes (the unit tests check it over the recorded
 //! streams and over arbitrary bytes).
 //!
-//! What the fields mean is in `skylight-protocol/definitions/formats/Event.toml`; [`FieldId`] names the ones the server fills.
+//! [`FieldId`] says what each field means.
+
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/event_stream/generated.rs"));
+}
+#[cfg(any(test, feature = "test-support"))]
+pub mod shapes;
 
 use sugarplum_models::{DesktopSize, EventType, WindowId};
 use sugarplum_skylight_protocol_session::{NotifyKind, ProcessNotificationMask};
@@ -38,197 +44,13 @@ pub const EVENT_FORMAT: u32 = 3;
 
 /// The id of an event's field.
 ///
-/// The named ones are the fields the server fills. Where a field comes from and what a sample holds is stated with each; the
-/// ones the samples show as constants are in the `event_queue` module of `sugarplum-windowserver-base`.
+/// The constants are all the fields of the definition ([`Event.toml`]) and come from it. What our server writes into them is in
+/// the `event_queue` module of `sugarplum-windowserver-base`.
+///
+/// [`Event.toml`]: https://github.com/SugarplumProject/skylight-protocol/blob/main/definitions/formats/Event.toml
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, derive_more::Display)]
 #[repr(transparent)]
 pub struct FieldId(pub u16);
-
-impl FieldId {
-    /// Mouse events: the event number (0 in every sample, because the probe posted the events).
-    pub const MOUSE_NUMBER: Self = Self(0);
-    /// Mouse events: the click state; 1 on press, release and drag, 0 on a move.
-    pub const MOUSE_CLICK: Self = Self(1);
-    /// Mouse events: the pressure, 255 on a press or drag and 0 on a release or move.
-    pub const MOUSE_PRESSURE: Self = Self(2);
-    /// Mouse events: the button number (Quartz's: left 0, right 1, middle 2, then `BTN_SIDE` and on) on button events and
-    /// drags, 0 on moves. Always 0 in the samples, which only have left-button events.
-    pub const MOUSE_BUTTON_NUMBER: Self = Self(3);
-    /// Mouse events: not understood; 0 in every sample, which is sent.
-    pub const MOUSE_4: Self = Self(4);
-    /// Mouse events: not understood; 0 in every sample, which is sent.
-    pub const MOUSE_5: Self = Self(5);
-    /// Mouse events: not understood; 0 in every sample, which is sent.
-    pub const MOUSE_6: Self = Self(6);
-    /// Mouse events: not understood; 0 in every sample, which is sent.
-    pub const MOUSE_7: Self = Self(7);
-    /// Key and flags-changed events: always 0 in the samples (the autorepeat flag).
-    pub const KEY_AUTOREPEAT: Self = Self(8);
-    /// Key and flags-changed events: the virtual keycode.
-    pub const KEY_CODE: Self = Self(9);
-    /// Key and flags-changed events: the keyboard type (46 in the samples).
-    pub const KEY_KEYBOARD_TYPE: Self = Self(10);
-    /// Scroll events: whole lines scrolled vertically (`kCGScrollWheelEventDeltaAxis1`), an `i32` stored as a `u32`, as are
-    /// 12, 13 and 93 to 98. It is positive towards the start of the document, after any inversion
-    /// ([`Self::SCROLL_INVERTED`]). A scroll of less than a line is still 1 or -1 in the samples, which are all of a wheel.
-    pub const SCROLL_LINES_VERTICAL: Self = Self(11);
-    /// Scroll events: whole lines scrolled horizontally (`kCGScrollWheelEventDeltaAxis2`).
-    pub const SCROLL_LINES_HORIZONTAL: Self = Self(12);
-    /// Scroll events: whole lines on a third axis (`kCGScrollWheelEventDeltaAxis3`), 0 in every sample.
-    pub const SCROLL_LINES_THIRD: Self = Self(13);
-    /// The receiving process's serial number, low word then high word.
-    pub const TARGET_PSN: Self = Self(39);
-    /// The receiving process's pid.
-    pub const TARGET_PID: Self = Self(40);
-    /// The posting process's pid, 0 for an event WindowServer made.
-    pub const SOURCE_PID: Self = Self(41);
-    /// Always 0 (an 8-byte field).
-    pub const ZERO_42: Self = Self(42);
-    /// The posting process's uid, 0 for an event WindowServer made.
-    pub const SOURCE_UID: Self = Self(43);
-    /// The posting process's gid, 0 for an event WindowServer made.
-    pub const SOURCE_GID: Self = Self(44);
-    /// 0, except in the `null` event and the scroll events of a mouse wheel (1). 0 is sent.
-    pub const FIELD_45: Self = Self(45);
-    /// The window the event is for, 0 for none.
-    pub const WINDOW: Self = Self(51);
-    /// The connection that owns that window, or the receiving connection on key events; 0 on events the server makes
-    /// for no window.
-    pub const OWNER_CONNECTION: Self = Self(52);
-    /// Always 3.
-    pub const CONSTANT_3: Self = Self(53);
-    /// Always 0.
-    pub const ZERO_54: Self = Self(54);
-    /// The event type.
-    pub const TYPE: Self = Self(55);
-    /// The pointer's global location in points from the top left (two floats).
-    pub const LOCATION: Self = Self(56);
-    /// The pointer's location relative to the window's top left (two floats), (0, 0) without a window.
-    pub const WINDOW_LOCATION: Self = Self(57);
-    /// The timestamp, host monotonic nanoseconds (an 8-byte field).
-    pub const TIMESTAMP: Self = Self(58);
-    /// The modifier flags; 64 on the activation shapes.
-    pub const FLAGS: Self = Self(59);
-    /// Entered and exited events: 0 in the samples; also in mouse events.
-    pub const TRACKING_60: Self = Self(60);
-    /// Entered and exited events: the tracking region's id (an 8-byte field).
-    pub const TRACKING_REGION: Self = Self(61);
-    /// Entered and exited events: 0 (an 8-byte field).
-    pub const TRACKING_62: Self = Self(62);
-    /// Entered and exited events: 5 in every sample; 0 on mouse events.
-    pub const TRACKING_63: Self = Self(63);
-    /// Process events of type 21: the [`ProcessNotification`]. 0 on types 19 and 20, which is sent.
-    pub const PROCESS_FLAGS: Self = Self(64);
-    /// Process events: not understood; 64 in all 18 samples of types 19 and 20 and 0 on key focus events, which is sent.
-    pub const PROCESS_65: Self = Self(65);
-    /// Process events: not understood; 0 is sent.
-    pub const PROCESS_66: Self = Self(66);
-    /// Process events: the subject's process serial number, low word.
-    pub const PROCESS_PSN_LOW: Self = Self(67);
-    /// Process events: the subject's process serial number, high word.
-    pub const PROCESS_PSN_HIGH: Self = Self(68);
-    /// Process events of types 19 and 20: the [`ActivationReason`]. Key focus events: whether the typing focus goes along.
-    pub const PROCESS_REASON: Self = Self(69);
-    /// Process events: not understood; 0 is sent.
-    pub const PROCESS_70: Self = Self(70);
-    /// Process events: not understood; 0 is sent.
-    pub const PROCESS_71: Self = Self(71);
-    /// Process events: not understood; 0 is sent.
-    pub const PROCESS_72: Self = Self(72);
-    /// Process events: the subject's pid on type 21. 0 on types 19 and 20, which is sent.
-    pub const PROCESS_PID: Self = Self(73);
-    /// Process events: not understood; 0 is sent.
-    pub const PROCESS_74: Self = Self(74);
-    /// Process events: not understood; 3 on key focus events and 0 on types 19 and 20, which is sent.
-    pub const PROCESS_75: Self = Self(75);
-    /// Key events: 252 when 77 and 78 come from a keyboard layout or are a special key's; 0 on flags-changed events, as
-    /// are all the fields up to 82.
-    pub const KEY_CHARACTER_SET: Self = Self(76);
-    /// Key events: the UTF-16 unit the key gives with every modifier (Control-A is 1).
-    pub const KEY_CHARACTER: Self = Self(77);
-    /// Key events: the UTF-16 unit the key gives with only Shift and Caps Lock, sign-extended to 32 bits.
-    pub const KEY_PLAIN_CHARACTER: Self = Self(78);
-    /// Key events: always 0.
-    pub const KEY_79: Self = Self(79);
-    /// Key events: which of the character fields are set (10 in the samples: 2, 77 and 78 are; 8, 82 is).
-    pub const KEY_CONTENTS: Self = Self(80);
-    /// Key events: `UCKeyTranslate`'s dead-key state after the key.
-    pub const KEY_DEAD_STATE: Self = Self(81);
-    /// Key events: what the key types, one UTF-16 unit in each value. The count is the length.
-    pub const KEY_TEXT: Self = Self(82);
-    /// AppKit-defined events: the subtype ([`KitEvent::subtype`]).
-    pub const SUBTYPE: Self = Self(83);
-    /// AppKit-defined events: 15 integers, `data1` and `data2` first ([`KitEvent::data`]).
-    pub const KIT_DATA: Self = Self(84);
-    /// The connection the stream belongs to: the receiver, in every one of 289 samples.
-    pub const RECEIVER_CONNECTION: Self = Self(85);
-    /// The id of the device that made the event (an 8-byte field), in the scroll events of a mouse wheel. 0 in every other
-    /// sample, which is sent.
-    pub const ZERO_87: Self = Self(87);
-    /// Scroll events: 1 if the device measures in points, as a trackpad does, and 0 if in lines, as a wheel does
-    /// (`kCGScrollWheelEventIsContinuous`). 0 in every sample.
-    pub const SCROLL_CONTINUOUS: Self = Self(88);
-    /// Mouse events: 0.
-    pub const MOUSE_89: Self = Self(89);
-    /// Mouse events: 0.
-    pub const MOUSE_90: Self = Self(90);
-    /// Mouse events: the window id, like 51.
-    pub const MOUSE_WINDOW: Self = Self(91);
-    /// Mouse events: the window id, like 51.
-    pub const MOUSE_WINDOW_2: Self = Self(92);
-    /// Scroll events: the lines scrolled vertically as signed 16.16 fixed point (`kCGScrollWheelEventFixedPtDeltaAxis1`): 6554,
-    /// a tenth of a line, for one slow notch.
-    pub const SCROLL_FIXED_LINES_VERTICAL: Self = Self(93);
-    /// Scroll events: the lines scrolled horizontally, in the same way.
-    pub const SCROLL_FIXED_LINES_HORIZONTAL: Self = Self(94);
-    /// Scroll events: the lines on a third axis, in the same way. 0 in every sample.
-    pub const SCROLL_FIXED_LINES_THIRD: Self = Self(95);
-    /// Scroll events: points scrolled vertically (`kCGScrollWheelEventPointDeltaAxis1`). In the samples ten times the lines of
-    /// 93, rounded away from 0.
-    pub const SCROLL_POINTS_VERTICAL: Self = Self(96);
-    /// Scroll events: points scrolled horizontally.
-    pub const SCROLL_POINTS_HORIZONTAL: Self = Self(97);
-    /// Scroll events: points on a third axis, 0 in every sample.
-    pub const SCROLL_POINTS_THIRD: Self = Self(98);
-    /// Scroll events: where the event is in a gesture on a trackpad (`kCGScrollWheelEventScrollPhase`). 0 in every sample, as
-    /// a wheel has no gestures.
-    pub const SCROLL_PHASE: Self = Self(99);
-    /// Scroll events: `kCGScrollWheelEventScrollCount`. 0 in every sample.
-    pub const SCROLL_COUNT: Self = Self(100);
-    /// Not understood: 60 on the events the probe posted and the scroll events of a mouse wheel, and 0 on those WindowServer
-    /// made, which is sent.
-    pub const FIELD_101: Self = Self(101);
-    /// Not understood: 63 on the input events the probe posted and 0 on those WindowServer made, which is sent.
-    pub const FIELD_102: Self = Self(102);
-    /// Always 0. Not understood.
-    pub const ZERO_103: Self = Self(103);
-    /// Always 0. Not understood.
-    pub const ZERO_104: Self = Self(104);
-    /// 1 when the receiver is not the connection that owns the window (it asked for background events).
-    pub const BACKGROUND: Self = Self(105);
-    /// The height of the window the event is for in points, 0 for none.
-    pub const WINDOW_HEIGHT: Self = Self(106);
-    /// The height of the display in points (800 on the reference VM).
-    pub const DISPLAY_HEIGHT: Self = Self(107);
-    /// Mouse events: 1 while a button is held, else 0.
-    pub const MOUSE_BUTTON_DOWN: Self = Self(108);
-    /// The event of the device as IOKit serializes it (an `IOHIDEvent`, 236 bytes), in the scroll events of a mouse wheel.
-    pub const HID_EVENT: Self = Self(109);
-    /// Scroll events: where the event is in the scrolling that goes on after a gesture
-    /// (`kCGScrollWheelEventMomentumPhase`). 0 in every sample.
-    pub const SCROLL_MOMENTUM_PHASE: Self = Self(123);
-    /// Key events: always 0.
-    pub const KEY_127: Self = Self(127);
-    /// Key events: always 0.
-    pub const KEY_128: Self = Self(128);
-    /// Scroll events: 1 if the amounts are the opposite of the device's, as with natural scrolling, Big Sur's default. 1 in
-    /// every sample. The meaning is inferred from that and from the directions in which the wheel was turned.
-    pub const SCROLL_INVERTED: Self = Self(137);
-    /// The timestamp again, on events WindowServer made itself (an 8-byte field).
-    pub const TIMESTAMP_COPY: Self = Self(169);
-    /// The posting process's audit token (eight integers), on posted events only.
-    pub const SOURCE_AUDIT_TOKEN: Self = Self(172);
-}
 
 /// Why an app became active or inactive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -236,12 +58,13 @@ impl FieldId {
 pub struct ActivationReason(pub u32);
 
 impl ActivationReason {
-    /// What a deactivation (type 19) has in the reason's place, when another app took over.
+    /// What a deactivation ([`EventType::PROCESS_DEACTIVATED`]) has in the reason's place, when another app took over.
     pub const NONE: Self = Self(0);
     /// The app activated itself: `data1` of one of the two samples of [`KitEvent::Activated`], TextEdit's first, and
-    /// the reason in the type 20 process event of an app's own `SetFrontProcess`.
+    /// the reason in the [`EventType::PROCESS_ACTIVATED`] event of an app's own `SetFrontProcess`.
     pub const SELF_ACTIVATED: Self = Self(8);
-    /// A click activated the app: the reason in the type 20 process event, and `data1` of the other of those samples.
+    /// A click activated the app: the reason in the [`EventType::PROCESS_ACTIVATED`] event, and `data1` of the other of those
+    /// samples.
     pub const CLICK: Self = Self(9);
 }
 
@@ -803,7 +626,7 @@ mod tests {
         let mut events = 0;
         let mut notifications = 0;
         for stream in &streams {
-            let records = StreamRecord::decode_stream(stream).unwrap();
+            let records = shapes::decode_stream(stream);
             let again: Vec<u8> = records
                 .iter()
                 .flat_map(|record| record.encode().unwrap())
@@ -844,7 +667,7 @@ mod tests {
         let streams = streams(RECORDED_SCROLLS);
         let mut scrolls = Vec::new();
         for stream in &streams {
-            let records = StreamRecord::decode_stream(stream).unwrap();
+            let records = shapes::decode_stream(stream);
             let again: Vec<u8> = records
                 .iter()
                 .flat_map(|record| record.encode().unwrap())

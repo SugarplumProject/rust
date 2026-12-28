@@ -18,7 +18,7 @@ use sugarplum_models::{
     ProcessSerialNumber, ReturnCode, Seq, WindowBox, WindowId, WindowLocal, WindowTags,
 };
 use sugarplum_skylight_protocol::connection::event_stream::{
-    EventRecord, FieldId, FieldValue, StreamRecord,
+    EventRecord, FieldId, FieldValue, StreamRecord, shapes,
 };
 use sugarplum_skylight_protocol::connection::{
     GetPortStreamOutofline, SetBackgroundEventMaskAndShape, SetKeyTranslationTable,
@@ -218,7 +218,7 @@ impl Rig {
         let answered = reply(&fx);
         let message = Message::parse(&answered).unwrap();
         let stream = message.region(0).unwrap_or(&[]).to_vec();
-        (StreamRecord::decode_stream(&stream).unwrap(), fx)
+        (shapes::decode_stream(&stream), fx)
     }
 
     /// The app registered under `psn` becomes the front app, and its records are fetched and dropped.
@@ -596,7 +596,7 @@ fn a_mouse_down_has_the_fields_and_layout_of_the_recorded_one() {
     let (records, _) = rig.fetch(&app);
     let ours = events(&records)[1];
     assert_eq!(ours.event_type(), Some(EventType::LEFT_MOUSE_DOWN));
-    let recorded = match &StreamRecord::decode_stream(&hex(RECORDED_MOUSE_DOWN)).unwrap()[..] {
+    let recorded = match &shapes::decode_stream(&hex(RECORDED_MOUSE_DOWN))[..] {
         [StreamRecord::Event(event)] => event.clone(),
         other => panic!("{other:?}"),
     };
@@ -677,8 +677,8 @@ fn a_scroll_has_the_fields_and_layout_of_the_recorded_ones() {
     /// not understood.
     const DEVICE_ONLY: [FieldId; 4] = [
         FieldId::HID_EVENT,
-        FieldId::ZERO_87,
-        FieldId::FIELD_45,
+        FieldId::DEVICE,
+        FieldId::SOURCE_STATE,
         FieldId::FIELD_101,
     ];
     let mut rig = Rig::new();
@@ -704,7 +704,7 @@ fn a_scroll_has_the_fields_and_layout_of_the_recorded_ones() {
     let recorded: Vec<StreamRecord> = RECORDED_SCROLLS
         .lines()
         .filter(|line| !line.starts_with('#'))
-        .flat_map(|line| StreamRecord::decode_stream(&hex(line)).unwrap())
+        .flat_map(|line| shapes::decode_stream(&hex(line)))
         .collect();
     let mut theirs = events(&recorded);
     theirs.retain(|event| event.event_type() == Some(EventType::SCROLL_WHEEL));
@@ -981,7 +981,7 @@ fn a_key_event_has_the_fields_and_layout_of_the_recorded_ones() {
     let recorded = RECORDED_STREAMS
         .lines()
         .filter(|line| !line.starts_with('#'))
-        .flat_map(|line| StreamRecord::decode_stream(&hex(line)).unwrap());
+        .flat_map(|line| shapes::decode_stream(&hex(line)));
     let recorded: Vec<StreamRecord> = recorded.collect();
     assert_eq!(ours.len(), 2);
     // The recording has Q (12) typed without modifiers, and the made-up layout has it in the same place.

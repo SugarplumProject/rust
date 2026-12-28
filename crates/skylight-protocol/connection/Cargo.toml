@@ -8,6 +8,10 @@ build = "../build.rs"
 [lints]
 workspace = true
 
+[features]
+# `event_stream::shapes`, for the tests of other crates.
+test-support = []
+
 [dependencies]
 sugarplum-models.workspace = true
 sugarplum-skylight-protocol-base.workspace = true

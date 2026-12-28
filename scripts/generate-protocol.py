@@ -10,7 +10,8 @@ Run in the development shell: python3 scripts/generate-protocol.py --crate CRATE
 The definitions are the JSON file that SUGARPLUM_HARNESS_MIG_DEFINITIONS names. What they don't say, because it is only
 about Rust, is in crates/skylight-protocol/generate.toml. It covers the groups that are listed there. This writes a
 `generated.rs` for the requests and one for the replies of each subject, one with the names that Rust gives to fields, for the
-tests in meta/tests/definitions/, and one with the table of all routines. A message, field or type that no setting covers is an
+tests in meta/tests/definitions/, one with the table of all routines, and those with the constants of `FieldId` and
+`EventType`. A message, field or type that no setting covers is an
 error, and so is a routine in the `calls!` of such a group that no subject has.
 """
 
@@ -19,12 +20,12 @@ import os
 import re
 import sys
 import tempfile
-import textwrap
 import tomllib
 from pathlib import Path
 
 import protocol_files
 import protocol_table
+from protocol_text import TOKEN, comment, condition, known, marked, sentence, uncapitalized
 
 VARIABLE = "SUGARPLUM_HARNESS_MIG_DEFINITIONS"
 FORMAT = 6  # The version of the export that this reads.
@@ -32,25 +33,22 @@ CRATES = "crates/skylight-protocol"
 SETTINGS = f"{CRATES}/generate.toml"
 NAMES = f"{CRATES}/meta/tests/definitions/names/generated.rs"
 TABLE = f"{CRATES}/base/src/table/generated.rs"
+EVENT_FIELDS = f"{CRATES}/connection/src/event_stream/generated.rs"
+EVENT_SHAPES = f"{CRATES}/connection/src/event_stream/shapes/generated.rs"
+EVENT_TYPES = "crates/models/src/input/generated.rs"
 BASE = "sugarplum_skylight_protocol_base"
 BOOK = "https://sugarplumproject.github.io/macos-internals/reference"
 HEADER = "// scripts/generate-protocol.py writes this from the definitions of the messages, when the crate is built."
-WIDTH = 124
+NUMBER_WORDS = {1: "one", 2: "two", 8: "eight"}
 NUMBERS = ("u8", "u16", "u32", "i32", "f32", "u64", "i64", "f64")
 BUILT_IN = {*NUMBERS, "bool", "Self", "String", "Vec"}
 HANDLE = "sugarplum_models::PortHandle"
 NAME_MAX = 128  # The most bytes of a text that the codec `Name` takes.
-# The words that lose their capital letter when they no longer start a sentence. Any other word can be a name, and keeps it.
-ORDINARY = set("""A An Another Bits By Comes Flags For Goes In It No None Not Null Number On One Options Our Perhaps Probably The There What
-Whether Which""".split())
-HEDGE = re.compile(r"\b(?:perhaps|probably|by (?:the|its|the routine's) name)\b", re.I)
-SETTING_KEYS = {"subjects", "book", "use", "types", "codecs", "names", "joined", "not", "routines"}
+SETTING_KEYS = {"subjects", "book", "use", "types", "codecs", "names", "joined", "not", "events", "routines"}
 ROUTINE_KEYS = {"name", "by_hand", "reply", "reply_by_hand", "doc", "request", "joined", "reply_fields"}
 FIELD_KEYS = {"name", "names", "type", "codec", "doc"}
 OTHER_FIELD_KEYS = {"split", "constant"}  # Of a structure, and of a port.
 JOIN_KEYS = {"fields", "each", "type"}  # And `doc`, which is not required.
-# A piece of a definition's text: code, a link with words of its own, or a link to a routine or a type.
-TOKEN = re.compile(r"`([^`]+)`|\[([^\]`]+)\]\([^)]*\)|\[([A-Z]\w*)\]")
 
 
 class Problem(Exception):
@@ -80,6 +78,7 @@ class Settings:
             if missing := [key for key in sorted(JOIN_KEYS) if not self.peek(*join, key)]:
                 raise Problem(f"{'.'.join(join)}: it needs `{missing[0]}`")
         self.known(SETTING_KEYS)
+        self.known({"names", "groups", "docs"}, "events")
 
     def known(self, keys, *path):
         if unknown := set(self.peek(*path)) - keys:
@@ -125,53 +124,13 @@ class Settings:
         return list(leaves(self.data, ()))
 
 
-def uncapitalized(text, is_summary=False):
-    """A sentence as it goes on after a colon. A summary starts with what the routine does, as `Gets`."""
-    word = re.match(r"[A-Z][a-z]*\b", text)
-    is_ordinary = word and (word[0] in ORDINARY or is_summary and word[0].endswith("s"))
-    return text[0].lower() + text[1:] if is_ordinary else text
-
-
-def condition(when):
-    """When a status is sent, as it goes on after its number."""
-    if when == "Not known.":
-        return "for a reason that is not known."
-    return uncapitalized(when) if when.startswith("For ") else f"if {uncapitalized(when)}"
-
-
-def marked(text, inferred):
-    """The text, which says that it is inferred if it is and does not sound like it."""
-    return f"{text.removesuffix('.')} (inferred)." if inferred and not HEDGE.search(text) else text
-
-
-def comment(text, indent, first="", rest=""):
-    """The lines of one paragraph or list item of a `///` comment."""
-    lines = textwrap.wrap(text, WIDTH - indent - 4, initial_indent=first, subsequent_indent=rest, break_long_words=False, break_on_hyphens=False)
-    return [f"{' ' * indent}/// {line}" for line in lines]
-
-
-def sentence(name, kind):
-    """What a field is, if its definition leaves it to the name and the type."""
-    words = re.findall(r"[A-Z][a-z]+", kind)
-    noun = [word.lower() for word in words if word not in ("Id", "Uuid")]
-    initials = "".join(word[0] for word in noun)
-    if words and words[0] == "Space":
-        noun[0] = "Space"
-    said, noun = name.replace("_", " ").replace(".", "'s "), " ".join(noun)
-    if name == initials or f" {said}" in f" {noun.lower()}":
-        return f"The {noun}."
-    if noun and f" {noun.lower()}s".endswith(f" {said}"):
-        return f"The {noun}s."
-    if noun and said == "id":
-        return f"The id of the {noun}."
-    return f"The {said}, a{'n' if noun[0] in 'aeiou' else ''} {noun}." if noun else f"The {said}."
-
-
 class Generator:
     def __init__(self, export, settings):
         if export.get("format") != FORMAT:
             raise Problem(f"{VARIABLE} names an export of format {export.get('format')}, and this reads format {FORMAT}")
-        self.routines, self.types, self.table, self.settings = export["routines"], export["types"], export["table"], settings
+        self.routines, self.types, self.formats = export["routines"], export["types"], export["formats"]
+        self.settings = settings
+        self.table = export["table"]
         self.modules, self.subjects = {}, {}
         for module, names in settings.peek("use").items():
             for name in names:
@@ -220,7 +179,7 @@ class Generator:
         if module is None:
             raise Problem(f"use: no module has {name}")
         self.settings.item(name, "use", module)
-        own = f"sugarplum_skylight_protocol_{crate.replace('-', '_')}"
+        own = "sugarplum_models" if crate == "models" else f"sugarplum_skylight_protocol_{crate.replace('-', '_')}"
         return re.sub(rf"^{own}\b", "crate", module) + f"::{name}"
 
     def usual(self, field):
@@ -262,11 +221,14 @@ class Generator:
 
         return TOKEN.sub(replace, text)
 
-    def field_text(self, field):
+    def field_text(self, field, is_marked=None):
+        """What is said about a field. `is_marked` puts the evidence behind it, and `None` only says what is inferred."""
         if "unknown" in field:
             said = f"Not understood: {uncapitalized(field['unknown'])}" if field["unknown"] else "Not understood."
         else:
             said = field.get("meaning") or sentence(field["name"], field["type"])
+        if is_marked is not None:
+            return known(said, field["evidence"]) if is_marked else said
         said = marked(said, field.get("evidence") == "inferred" and field.get("unknown") != "")
         return f"{said} {field['note']}" if "note" in field else said
 
@@ -537,6 +499,87 @@ class Generator:
             lines += ["    body {" if ports else "    status body {", *self.declared(body, crate, names, 8), "    }"]
         return ["reply! {", *lines, "}"], {f"crate::{rust}"} | self.paths(crate, *(kind for _, kind, _, _ in body))
 
+    # --- Events ---
+
+    def event_fields(self):
+        """The fields of an event in the order of their numbers, each with its name in Rust and the title of its group."""
+        fields = [(field, panel["title"]) for panel in self.formats["Event"]["panels"] for field in panel["fields"] if "key" in field]
+        for field, group in sorted(fields, key=lambda each: each[0]["key"]):
+            if not (name := self.settings.get("events", "names", str(field["key"]))):
+                raise Problem(f"events.names: field {field['key']} has no name")
+            yield field, name, group
+
+    def events_with(self, field, group):
+        """The events that have a field, as it goes on after `in`."""
+        events = field.get("events")
+        if events is None:
+            if not (events := self.settings.get("events", "groups", group)):
+                raise Problem(f"events.groups: field {field['key']} doesn't say which events have it, and neither does {group!r}")
+            return events
+        if events == "all":
+            return "every event"
+        if "events" in events:
+            return events
+        return f"events of {events}" if events.startswith("types ") else f"{' and '.join(events.split(', '))} events"
+
+    def event_field(self, field, group, crate):
+        """The paragraphs about a field of an event."""
+        values = field.get("values", [])
+        text = self.text(self.field_text(field, is_marked=not values), crate, {})
+        if doc := self.settings.get("events", "docs", str(field["key"])):
+            text += f" {doc}"
+        times, kind = field.get("times", 1), field["type"]
+        if kind == "bytes":
+            what = "bytes"
+        else:
+            kind = self.text(f"[{kind}]", crate, {}) if kind in self.types else f"`{kind}`"
+            what = f"a list of {kind}" if field.get("list") else f"{NUMBER_WORDS.get(times, times)} {kind}"
+            what += f" (`{field['wire']}`)" if field["type"] in self.types else ""
+        place = f"Field {field['key']}, {what}, in {self.events_with(field, group)}."
+        yield [f"{text}{f' {place}' if values else ''}"]
+        if values:
+            yield [f"- {value['value']}: {known(self.text(value['meaning'], crate, {}), value['evidence'])}" for value in values]
+        rest = [] if values else [place]
+        rest += [f"Seen: {self.text(field['seen'], crate, {})}."] if "seen" in field else []
+        rest += [self.text(field["note"], crate, {})] if "note" in field else []
+        if rest:
+            yield [" ".join(rest)]
+
+    def event_constants(self):
+        """The constants of `FieldId`."""
+        lines = ["impl FieldId {"]
+        for field, name, group in self.event_fields():
+            lines += [*paragraphs(self.event_field(field, group, "connection"), 4), f"    pub const {name}: Self = Self({field['key']});"]
+        # `pub`, because rustdoc shows the source of a file only if it has an item of its own, which an `impl` is not.
+        return "\n".join([HEADER, "", "pub use super::FieldId;", "", *lines, "}", ""])
+
+    def event_shapes(self):
+        """What each field is on the wire, for the tests."""
+        wires = {"u32": "Int", "i32": "Int", "u64": "Wide", "f32": "Float", "bytes": "Bytes"}
+        rows = []
+        for field, name, _ in self.event_fields():
+            is_open = field.get("list") or field["type"] == "bytes"
+            wire = wires.get(field.get("wire", field["type"]))
+            if wire is None or (wire == "Float") != field.get("big_endian", False):
+                raise Problem(f"field {field['key']} of an event is of a type that no recorded one has")
+            rows.append(f"    (FieldId::{name}, Wire::{wire}, {'None' if is_open else f'Some({field.get("times", 1)})'}),")
+        about = "/// Each field, the type of its values, and how many there are, unless that varies."
+        lines = [HEADER, "", "use super::{FieldId, Wire};", "", about, "pub(super) const SHAPES: &[(FieldId, Wire, Option<usize>)] = &["]
+        return "\n".join([*lines, *rows, "];", ""])
+
+    def event_types(self):
+        """The constants of `EventType`."""
+        lines = ["impl EventType {"]
+        for value in self.types["EventType"]["values"]:
+            if not value["name"]:
+                raise Problem(f"types.EventType: {value['value']} has no name")
+            text = self.text(value["meaning"], "models", {})
+            # After the first sentence, which says what the type is.
+            text = re.sub(r"\.(?= |$)", lambda _: f" (`{value['apple']}`).", text, count=1) if "apple" in value else text
+            lines += [*comment(known(text, value["evidence"]), 4), f"    pub const {value['name']}: Self = Self({value['value']});"]
+        # `pub` as in `event_constants`.
+        return "\n".join([HEADER, "", "pub use super::EventType;", "", *lines, "}", ""])
+
     # --- Files ---
 
     def files(self, is_complete=True):
@@ -564,6 +607,7 @@ class Generator:
                     result[file] = "\n\n".join([HEADER, grouped(imports), *blocks]) + "\n"
         result[NAMES] = self.names_for_the_tests()
         result[TABLE] = protocol_table.routine_table(self.table, HEADER, Problem)
+        result |= {EVENT_FIELDS: self.event_constants(), EVENT_SHAPES: self.event_shapes(), EVENT_TYPES: self.event_types()}
         if is_complete and (unused := self.settings.unused()):
             raise Problem("nothing needs these settings, so remove them: " + ", ".join(unused))
         return result
@@ -591,6 +635,16 @@ pub const EVERYWHERE: &[(&str, &str)] = &[
 pub const IN_ROUTINE: &[(&str, &str, &str)] = &[
 {rows((*key, name) for key, name in sorted(self.renamed.items()))}];
 """
+
+
+def paragraphs(items, indent):
+    """The lines of a comment of several paragraphs. A paragraph is a text, or the items of a list."""
+    lines = []
+    for item in items:
+        lines += [f"{' ' * indent}///"] if lines else []
+        for text in item:
+            lines += comment(text, indent, rest="  " if text.startswith("- ") else "")
+    return lines
 
 
 def grouped(paths):
@@ -630,7 +684,20 @@ def load():
 
 
 SAMPLE_EXPORT = """{"format": 6, "table": [],
-"types": {"ThingId": {}, "Mode": {}, "State": {"kind": "enum", "values": [{"value": 1, "name": "ON"}, {"value": 2, "name": "OFF"}, {"value": 3, "name": null}]},
+"formats": {"Event": {"panels": [
+ {"title": "Every event", "fields": [{"name": "format", "at": 0, "type": "u32", "evidence": "mac"}]},
+ {"title": "Mouse", "fields": [
+  {"name": "type", "key": 9, "type": "EventType", "wire": "u32", "meaning": "See [EventType] and [ThingId].", "evidence": "mac"},
+  {"name": "unknown_3", "key": 3, "type": "i32", "wire": "i32", "times": 15, "unknown": "", "evidence": "mac", "seen": "0 or 1", "note": "Apple calls it `it`."}]},
+ {"title": "Others", "fields": [
+  {"name": "text", "key": 5, "type": "u32", "wire": "u32", "list": true, "events": "key, scroll", "meaning": "Text.", "evidence": "inferred"},
+  {"name": "blob", "key": 6, "type": "bytes", "events": "posted events", "meaning": "Bytes.", "evidence": "binary"},
+  {"name": "place", "key": 7, "type": "f32", "wire": "f32", "times": 2, "big_endian": true, "events": "types 1 and 2", "meaning": "Where.", "evidence": "run"},
+  {"name": "phase", "key": 8, "type": "u64", "wire": "u64", "events": "all", "evidence": "public", "seen": "0",
+   "values": [{"value": 0, "meaning": "No phase.", "evidence": "mac"}, {"value": 1, "meaning": "Began.", "evidence": "public"}]}]}]}},
+"types": {"EventType": {"kind": "enum", "wire": "u32", "values": [{"value": 0, "name": "NULL", "apple": "kNull", "meaning": "None.", "evidence": "public"},
+  {"value": 20, "name": "GONE", "meaning": "Gone.", "evidence": "mac"}]},
+ "ThingId": {}, "Mode": {}, "State": {"kind": "enum", "values": [{"value": 1, "name": "ON"}, {"value": 2, "name": "OFF"}, {"value": 3, "name": null}]},
  "Frame": {"fields": [{"name": "left", "type": "i32"}, {"name": "mode", "type": "Mode"}, {"name": "size", "type": "u32"}]},
  "Pair": {"fields": [{"name": "high"}, {"name": "low"}]}},
 "routines": {
@@ -666,8 +733,12 @@ types = { Mode = "WireMode", Pair = "Two", State = "u32" }
 codecs = { memory_list = "Outside", text = "Name" }
 names = { thing = "id" }
 joined = { point = { fields = ["x", "y"], each = "i32", type = "Point", doc = "A place." } }
+[events]
+names = { 3 = "THREE", 5 = "TEXT", 6 = "BLOB", 7 = "PLACE", 8 = "PHASE", 9 = "TYPE" }
+groups = { Mouse = "mouse events" }
+docs = { 6 = "Ours." }
 [use]
-sugarplum_models = ["ArrayReply", "Outside", "Name", "Place", "Point", "ThingId", "Two", "WordsReply"]
+sugarplum_models = ["ArrayReply", "Outside", "Name", "EventType", "Place", "Point", "ThingId", "Two", "WordsReply"]
 sugarplum_skylight_protocol_group = ["WireMode"]
 [not]
 Copy = ["String", "Vec"]
@@ -823,6 +894,58 @@ reply! {
     }
 }
 """
+SAMPLE_EVENT_FIELDS = """
+pub use super::FieldId;
+
+impl FieldId {
+    /// Not understood. *(recorded)*
+    ///
+    /// Field 3, 15 `i32`, in mouse events. Seen: 0 or 1. Apple calls it `it`.
+    pub const THREE: Self = Self(3);
+    /// Text. *(inferred)*
+    ///
+    /// Field 5, a list of `u32`, in key and scroll events.
+    pub const TEXT: Self = Self(5);
+    /// Bytes. *(binary)* Ours.
+    ///
+    /// Field 6, bytes, in posted events.
+    pub const BLOB: Self = Self(6);
+    /// Where. *(run)*
+    ///
+    /// Field 7, two `f32`, in events of types 1 and 2.
+    pub const PLACE: Self = Self(7);
+    /// The phase. Field 8, one `u64`, in every event.
+    ///
+    /// - 0: No phase. *(recorded)*
+    /// - 1: Began. *(public)*
+    ///
+    /// Seen: 0.
+    pub const PHASE: Self = Self(8);
+    /// See [`EventType`](sugarplum_models::EventType) and [`ThingId`](sugarplum_models::ThingId). *(recorded)*
+    ///
+    /// Field 9, one [`EventType`](sugarplum_models::EventType) (`u32`), in mouse events.
+    pub const TYPE: Self = Self(9);
+}
+"""
+SAMPLE_EVENT_SHAPES = """
+    (FieldId::THREE, Wire::Int, Some(15)),
+    (FieldId::TEXT, Wire::Int, None),
+    (FieldId::BLOB, Wire::Bytes, None),
+    (FieldId::PLACE, Wire::Float, Some(2)),
+    (FieldId::PHASE, Wire::Wide, Some(1)),
+    (FieldId::TYPE, Wire::Int, Some(1)),
+];
+"""
+SAMPLE_EVENT_TYPES = """
+pub use super::EventType;
+
+impl EventType {
+    /// None (`kNull`). *(public)*
+    pub const NULL: Self = Self(0);
+    /// Gone. *(recorded)*
+    pub const GONE: Self = Self(20);
+}
+"""
 
 
 def self_test():
@@ -831,7 +954,9 @@ def self_test():
         return Generator(json.loads(export), Settings(tomllib.loads(SAMPLE_SETTINGS.replace(old, new, 1)))).files()
 
     files, folder = run(), f"{CRATES}/group/src/part"
-    assert set(files) == {f"{folder}/requests/generated.rs", f"{folder}/replies/generated.rs", NAMES, TABLE}, set(files)
+    assert set(files) == {f"{folder}/requests/generated.rs", f"{folder}/replies/generated.rs", NAMES, TABLE, EVENT_FIELDS, EVENT_SHAPES, EVENT_TYPES}, set(files)
+    for name, expected in ((EVENT_FIELDS, SAMPLE_EVENT_FIELDS), (EVENT_SHAPES, SAMPLE_EVENT_SHAPES), (EVENT_TYPES, SAMPLE_EVENT_TYPES)):
+        assert files[name].endswith(expected), files[name]
     for name, expected in (("requests", SAMPLE_REQUESTS), ("replies", SAMPLE_REPLIES)):
         assert files[f"{folder}/{name}/generated.rs"].endswith(expected), files[f"{folder}/{name}/generated.rs"]
     assert "use crate::{GetThing, PlaceThing, WireMode};\nuse sugarplum_models::{Point, ThingId};" in files[f"{folder}/replies/generated.rs"]
@@ -873,11 +998,17 @@ def self_test():
         ('type = "Point", ', "", "joined.point: it needs `type`"),
         ('type = "Point", ', 'type = "Point", codec = "Name", ', "joined.point.codec: there is no such setting"),
         ('each = "i32"', 'each = "f32"', "joined.point: x, y of GetThing are not of the types in `each`"),
+        ('3 = "THREE", ', "", "events.names: field 3 has no name"),
+        ('9 = "TYPE" }', '9 = "TYPE", 10 = "TEN" }', "nothing needs these settings, so remove them: events.names.10"),
+        ('Mouse = "mouse events"', "", "field 3 doesn't say which events have it, and neither does 'Mouse'"),
+        ("groups = {", "group = {", "events.group: there is no such setting"),
         (', doc = "A place."', "", "joined.point: the fields of GetThing have different texts"),
     ]
     counts = SAMPLE_EXPORT[SAMPLE_EXPORT.index('"count_of": "list"}') : SAMPLE_EXPORT.index('"count_of": "more"}') + 19]
     changed_exports = [
         ('"format": 6', '"format": 3', "an export of format 3"),
+        ('"big_endian": true, ', "", "field 7 of an event is of a type that no recorded one has"),
+        ('"name": "GONE"', '"name": null', "types.EventType: 20 has no name"),
         (', {"name": "frame", "type": "Frame"}, {"name": "state", "type": "State"},\n   {"name": "one", "type": "u32"}, {"name": "two", "type": "u32"}', "", "PlaceTHING: `request!` can't declare ports without a body"),
         ('"key_offset", "type": "u32"', '"spare", "type": "u32"', "SetThings.request.spare: there is no rule for a field that is ignored"),
         ('"name": "new"', '"name": "tap"', "routines.PlaceTHING: `tap` is both `port` and `tap` in Rust"),

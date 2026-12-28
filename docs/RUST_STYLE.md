@@ -182,6 +182,12 @@ The labels come in this order, each at most once, and each ends with a period:
 - This also covers the messages written by hand. Fields are documented as usual.
 - In a `generated.rs` a request has only `Reply` and a reply only `Layout`, and a request links its entry in the book, which has the samples and the client. `Reply` also says what a reply holds that many routines share, and "(inferred)" marks a statement that the definition has only as inferred. The checker compares names, ids, sizes and reply types there too.
 
+## Fields of an Event
+
+`FieldId` and `EventType` have their constants in a generated file too. `generate.toml` has the names of the fields, and what only our code knows about one.
+
+A test that reads a stream decodes it with `event_stream::shapes::decode_stream`, which fails on a field that the definitions don't have or that has other values than there. It is behind the feature `test-support`.
+
 ## Logging
 
 - Use `tracing` with structured fields for Rust runtime diagnostics. Initialize `tracing-subscriber` through [`sugarplum-logging`](../crates/logging/src/lib.rs) at executable entry points. Embedded libraries such as the layer readback use a scoped dispatch so they preserve the host application's subscriber.

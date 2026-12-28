@@ -250,7 +250,7 @@ enum EventKind {
     FlagsChanged { key: KeyPress, flags: EventFlags },
     /// The app became active: the AppKit-defined event of subtype 1 that the first activation of TextEdit received in
     /// `goal27-mig-paired-3` (flags 64, no window, the receiver's own connection as owner), which AppKit has as
-    /// `NSApplicationActivated`. Big Sur's other recorded shape for the same moment is the type 20
+    /// `NSApplicationActivated`. Big Sur's other recorded shape for the same moment is the [`EventType::PROCESS_ACTIVATED`]
     /// process event, laid out like that of [`Self::Deactivated`], which this server does not send.
     Activated,
     /// The app is not active any more: a process event (types 19 and 20, which share their layout) with flags 64, the
@@ -353,7 +353,7 @@ impl QueuedEvent {
                 MouseAction::Moved => (0, 0, false),
             };
             event
-                .int(FieldId::MOUSE_7, 0)
+                .int(FieldId::MOUSE_SUBTYPE, 0)
                 .int(FieldId::MOUSE_NUMBER, event_number.0)
                 .int(FieldId::MOUSE_CLICK, clicks)
                 .int(
@@ -361,9 +361,9 @@ impl QueuedEvent {
                     if held { PRESSURE_HELD } else { 0 },
                 )
                 .int(FieldId::MOUSE_BUTTON_NUMBER, button)
-                .int(FieldId::MOUSE_4, 0)
-                .int(FieldId::MOUSE_5, 0)
-                .int(FieldId::MOUSE_6, 0)
+                .int(FieldId::MOUSE_DELTA_X, 0)
+                .int(FieldId::MOUSE_DELTA_Y, 0)
+                .int(FieldId::MOUSE_INSTANT_MOUSER, 0)
                 .int(FieldId::MOUSE_89, 0)
                 .int(FieldId::MOUSE_90, 0)
                 .int(FieldId::MOUSE_WINDOW, window.0)
@@ -581,12 +581,12 @@ impl QueuedEvent {
             .int(FieldId::SOURCE_UID, 0)
             .int(FieldId::SOURCE_GID, 0)
             .int(FieldId::FIELD_101, 0)
-            .wide(FieldId::ZERO_42, 0)
-            .int(FieldId::FIELD_45, 0)
+            .wide(FieldId::SOURCE_USER_DATA, 0)
+            .int(FieldId::SOURCE_STATE, 0)
             .int(FieldId::FIELD_102, 0)
             .int(FieldId::ZERO_103, 0)
             .int(FieldId::ZERO_104, 0)
-            .wide(FieldId::ZERO_87, 0)
+            .wide(FieldId::DEVICE, 0)
             .int(FieldId::TARGET_PID, pid.0)
             .ints(FieldId::TARGET_PSN, &[psn.low, psn.high])
             .int(FieldId::RECEIVER_CONNECTION, to.0)
@@ -918,6 +918,7 @@ impl<B: Backings> WindowServer<B> {
 #[cfg(test)]
 mod tests {
     use sugarplum_models::{Modifiers, MouseButtons};
+    use sugarplum_skylight_protocol::connection::event_stream::shapes;
     use sugarplum_skylight_protocol::session::NotifyKind;
 
     use super::*;
@@ -943,7 +944,7 @@ mod tests {
         server.queue_input(to, pid, &input, &mut Vec::new());
         let queue = &mut server.connections.app_mut(to).unwrap().events;
         let (stream, _) = queue.take(usize::MAX, to, pid);
-        let records = StreamRecord::decode_stream(&stream).unwrap();
+        let records = shapes::decode_stream(&stream);
         let [StreamRecord::Event(event)] = &records[..] else {
             panic!("{records:?}")
         };
@@ -1099,8 +1100,7 @@ mod tests {
         };
         let mut queue = queue_of([endless(1), pressed(2), endless(3), pressed(4), endless(5)]);
         let (stream, taken) = queue.take(usize::MAX, TO, PID);
-        let times: Vec<_> = StreamRecord::decode_stream(&stream)
-            .unwrap()
+        let times: Vec<_> = shapes::decode_stream(&stream)
             .iter()
             .map(|record| record.as_event()?.get_wide(FieldId::TIMESTAMP))
             .collect();

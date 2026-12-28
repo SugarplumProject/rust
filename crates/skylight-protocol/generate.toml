@@ -339,7 +339,9 @@ sugarplum_models = [
     "DisplayUuid",
     "DockOrientation",
     "DockReason",
+    "EventFlags",
     "EventMask",
+    "EventType",
     "GroupOrdering",
     "HostTime",
     "KeyFocusId",
@@ -458,6 +460,113 @@ window = "wid"
 # place of their texts, which it needs if those differ.
 [joined]
 point = { fields = ["x", "y"], each = "i32", type = "DesktopPoint", doc = "The point on the desktop." }
+
+# --- Events ---
+
+# What the constants of `FieldId` are called, by the number of the field. Those of `EventType` have the names of the definition.
+[events.names]
+0 = "MOUSE_NUMBER"
+1 = "MOUSE_CLICK"
+2 = "MOUSE_PRESSURE"
+3 = "MOUSE_BUTTON_NUMBER"
+4 = "MOUSE_DELTA_X"
+5 = "MOUSE_DELTA_Y"
+6 = "MOUSE_INSTANT_MOUSER"
+7 = "MOUSE_SUBTYPE"
+8 = "KEY_AUTOREPEAT"
+9 = "KEY_CODE"
+10 = "KEY_KEYBOARD_TYPE"
+11 = "SCROLL_LINES_VERTICAL"
+12 = "SCROLL_LINES_HORIZONTAL"
+13 = "SCROLL_LINES_THIRD"
+39 = "TARGET_PSN"
+40 = "TARGET_PID"
+41 = "SOURCE_PID"
+42 = "SOURCE_USER_DATA"
+43 = "SOURCE_UID"
+44 = "SOURCE_GID"
+45 = "SOURCE_STATE"
+51 = "WINDOW"
+52 = "OWNER_CONNECTION"
+53 = "CONSTANT_3"
+54 = "ZERO_54"
+55 = "TYPE"
+56 = "LOCATION"
+57 = "WINDOW_LOCATION"
+58 = "TIMESTAMP"
+59 = "FLAGS"
+60 = "TRACKING_60"
+61 = "TRACKING_REGION"
+62 = "TRACKING_62"
+63 = "TRACKING_63"
+64 = "PROCESS_FLAGS"
+65 = "PROCESS_65"
+66 = "PROCESS_66"
+67 = "PROCESS_PSN_LOW"
+68 = "PROCESS_PSN_HIGH"
+69 = "PROCESS_REASON"
+70 = "PROCESS_70"
+71 = "PROCESS_71"
+72 = "PROCESS_72"
+73 = "PROCESS_PID"
+74 = "PROCESS_74"
+75 = "PROCESS_75"
+76 = "KEY_CHARACTER_SET"
+77 = "KEY_CHARACTER"
+78 = "KEY_PLAIN_CHARACTER"
+79 = "KEY_79"
+80 = "KEY_CONTENTS"
+81 = "KEY_DEAD_STATE"
+82 = "KEY_TEXT"
+83 = "SUBTYPE"
+84 = "KIT_DATA"
+85 = "RECEIVER_CONNECTION"
+87 = "DEVICE"
+88 = "SCROLL_CONTINUOUS"
+89 = "MOUSE_89"
+90 = "MOUSE_90"
+91 = "MOUSE_WINDOW"
+92 = "MOUSE_WINDOW_2"
+93 = "SCROLL_FIXED_LINES_VERTICAL"
+94 = "SCROLL_FIXED_LINES_HORIZONTAL"
+95 = "SCROLL_FIXED_LINES_THIRD"
+96 = "SCROLL_POINTS_VERTICAL"
+97 = "SCROLL_POINTS_HORIZONTAL"
+98 = "SCROLL_POINTS_THIRD"
+99 = "SCROLL_PHASE"
+100 = "SCROLL_COUNT"
+101 = "FIELD_101"
+102 = "FIELD_102"
+103 = "ZERO_103"
+104 = "ZERO_104"
+105 = "BACKGROUND"
+106 = "WINDOW_HEIGHT"
+107 = "DISPLAY_HEIGHT"
+108 = "MOUSE_BUTTON_DOWN"
+109 = "HID_EVENT"
+123 = "SCROLL_MOMENTUM_PHASE"
+127 = "KEY_127"
+128 = "KEY_128"
+137 = "SCROLL_INVERTED"
+169 = "TIMESTAMP_COPY"
+172 = "SOURCE_AUDIT_TOKEN"
+
+# Which events have the fields of a group of the definition that don't say it themselves, as it goes on after "in".
+[events.groups]
+"Every event" = "every event"
+Mouse = "mouse events"
+Scrolling = "scroll events"
+"Entered and exited" = "entered, exited and mouse events"
+"Types 19, 20 and 21" = "events of types 19, 20 and 21"
+"Type 13" = "events of type 13"
+
+# What only we know about a field, such as a type for its values.
+[events.docs]
+64 = "On type 21 it is a [`ProcessNotification`](crate::event_stream::ProcessNotification)."
+69 = "Our server writes an [`ActivationReason`](crate::event_stream::ActivationReason) on types 19 and 20 (SugarplumProject/sugarplum#211)."
+80 = "They are `KeyContents` of `sugarplum-keyboard`."
+83 = "[`KitEvent::subtype`](crate::event_stream::KitEvent::subtype) writes it."
+84 = "[`KitEvent::data`](crate::event_stream::KitEvent::data) writes them."
 
 # --- Routines ---
 

@@ -6,7 +6,7 @@ use sugarplum_models::{
     ProcessSerialNumber, ReturnCode, WindowId,
 };
 use sugarplum_skylight_protocol::connection::event_stream::{
-    EventRecord, FieldId, FieldValue, ProcessNotification, StreamRecord,
+    EventRecord, FieldId, FieldValue, ProcessNotification, shapes,
 };
 use sugarplum_skylight_protocol::connection::{
     GetKeyFocusProcess, ReleaseKeyFocusWithID, StealKeyFocusReturningID,
@@ -156,7 +156,7 @@ fn control_center_takes_the_keys_as_recorded() {
         .collect();
     let mut stream = [0, event.len() as u32].map(u32::to_le_bytes).concat();
     stream.extend(event);
-    let recorded = StreamRecord::decode_stream(&stream).unwrap();
+    let recorded = shapes::decode_stream(&stream);
     // The same fields in the same order, but for the time and the numbers of the connections.
     let fields = |event: &EventRecord| -> Vec<(FieldId, FieldValue)> {
         let of_the_run = [

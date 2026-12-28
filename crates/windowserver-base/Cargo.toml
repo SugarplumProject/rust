@@ -24,6 +24,8 @@ thiserror.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+sugarplum-skylight-protocol = { workspace = true, features = ["test-support"] }
+
 tracing-subscriber.workspace = true
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
