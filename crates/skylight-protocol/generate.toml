@@ -285,6 +285,18 @@ transaction = [
     "DeleteWindowRegion",
 ]
 
+# The enums that decode the requests, each with those of whole crates, the first of which has it. `request::Call` in `meta` has
+# each as the variant `group`, and the requests of every other crate itself. `about` is what one of the requests is.
+[calls]
+WindowCall = { crates = ["window", "transaction"], group = "Window", about = "window routine" }
+ConnectionCall = { crates = ["connection"], group = "Connection", about = "connection-level routine" }
+DisplayCall = { crates = ["displays"], group = "Displays", about = "routine about the displays" }
+SpaceCall = { crates = ["spaces"], group = "Spaces", about = "routine about Spaces" }
+BackingCall = { crates = ["backing"], group = "Backing", about = "routine of a window's backing" }
+SurfaceCall = { crates = ["surface"], group = "Surface", about = "routine of a window's surfaces" }
+MenuBarCall = { crates = ["menu-bar"], group = "MenuBar", about = "routine about the menu bar" }
+StatusBarCall = { crates = ["status-bar"], group = "StatusBar", about = "routine about the menu bar's status items" }
+
 # The page of the book that has the entries of a subject, below reference/, and of the routines that are on another one.
 [book]
 backing = "windows/backing"

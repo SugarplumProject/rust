@@ -303,19 +303,23 @@ impl Named {
     /// The string a request decodes to, or the routine's own error.
     fn decode(&self, payload: &[u8]) -> Result<String, MigError> {
         match decode(self.port, self.id, payload) {
-            Ok(Call::Window(WindowCall::SetProperty(request))) => Ok(request.key),
-            Ok(Call::Window(WindowCall::DeleteProperty(request))) => Ok(request.key),
-            Ok(Call::Window(WindowCall::SetRegion(request))) => Ok(request.name),
-            Ok(Call::Window(WindowCall::DeleteRegion(request))) => Ok(request.name),
-            Ok(Call::Connection(ConnectionCall::GetProperty(request))) => Ok(request.name),
-            Ok(Call::Connection(ConnectionCall::SetProperty(request))) => Ok(request.key),
-            Ok(Call::Connection(ConnectionCall::CursorRegistered(request))) => Ok(request.name),
-            Ok(Call::Connection(ConnectionCall::SetCursor(request))) => Ok(request.name),
-            Ok(Call::MenuBar(MenuBarCall::ActiveMenuBarDisplay(request))) => {
+            Ok(Call::Window(WindowCall::SetWindowProperty(request))) => Ok(request.key),
+            Ok(Call::Window(WindowCall::DeleteWindowProperty(request))) => Ok(request.key),
+            Ok(Call::Window(WindowCall::SetWindowRegionInline(request))) => Ok(request.name),
+            Ok(Call::Window(WindowCall::DeleteWindowRegion(request))) => Ok(request.name),
+            Ok(Call::Connection(ConnectionCall::GetConnectionProperty(request))) => {
+                Ok(request.name)
+            }
+            Ok(Call::Connection(ConnectionCall::SetConnectionProperty(request))) => Ok(request.key),
+            Ok(Call::Connection(ConnectionCall::IsCursorRegistered(request))) => Ok(request.name),
+            Ok(Call::Connection(ConnectionCall::SetRegisteredCursor(request))) => Ok(request.name),
+            Ok(Call::MenuBar(MenuBarCall::SetActiveMenuBarDisplayIdentifier(request))) => {
                 Ok(request.display.to_string())
             }
-            Ok(Call::Spaces(SpaceCall::RoleWindow(request))) => Ok(request.display.to_string()),
-            Ok(Call::MenuBar(MenuBarCall::UsesRtlLayout(request))) => {
+            Ok(Call::Spaces(SpaceCall::ManagedDisplaySetRoleWindow(request))) => {
+                Ok(request.display.to_string())
+            }
+            Ok(Call::MenuBar(MenuBarCall::GetMenuBarUsesRTLLayoutOnDisplayLegacy(request))) => {
                 Ok(request.display.to_string())
             }
             Ok(Call::CreateApplication(request)) => Ok(request.name),
@@ -594,7 +598,7 @@ fn a_list_may_be_empty_and_fills_its_message() {
     };
     assert_eq!(
         decode(PortKind::Connection, SetWindowListTags::ID, &empty.encode()),
-        Ok(Call::Window(WindowCall::SetTags(empty)))
+        Ok(Call::Window(WindowCall::SetWindowListTags(empty)))
     );
 }
 
@@ -1091,7 +1095,7 @@ fn copy_spaces_for_windows_ignores_what_is_left_of_an_odd_size() {
     let decoded = |bytes: &[u8]| {
         let payload = request.build(&[Sent::Region(bytes)], &[1]);
         match decode(request.port, request.id, &payload) {
-            Ok(Call::Spaces(SpaceCall::SpacesForWindows(request))) => Ok(request.windows),
+            Ok(Call::Spaces(SpaceCall::CopySpacesForWindows(request))) => Ok(request.windows),
             Err(rejection) => Err(rejection.error()),
             other => panic!("{other:?}"),
         }
@@ -1114,7 +1118,9 @@ fn copy_windows_ignores_what_is_left_of_an_odd_size() {
     let decoded = |bytes: &[u8], count: u32| {
         let payload = request.build(&[Sent::Region(bytes)], &[count]);
         match decode(request.port, request.id, &payload) {
-            Ok(Call::Spaces(SpaceCall::Windows(request))) => Ok(request.spaces),
+            Ok(Call::Spaces(SpaceCall::CopyWindowsWithOptionsAndTags(request))) => {
+                Ok(request.spaces)
+            }
             Err(rejection) => Err(rejection.error()),
             other => panic!("{other:?}"),
         }
@@ -1158,7 +1164,10 @@ fn a_transactions_list_is_in_the_message_or_out_of_line() {
         let want = TransactionCommitAsync {
             list: list.to_vec(),
         };
-        assert_eq!(decoded, Ok(Call::Window(WindowCall::Commit(want))));
+        assert_eq!(
+            decoded,
+            Ok(Call::Window(WindowCall::TransactionCommitAsync(want)))
+        );
     }
     // In both places, and in neither.
     assert_eq!(refused(&request(&list, &list)), MigError::CgIllegalArgument);

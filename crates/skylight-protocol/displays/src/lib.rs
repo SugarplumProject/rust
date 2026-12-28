@@ -10,11 +10,15 @@
 #![forbid(unsafe_code)]
 
 pub mod display_state;
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/generated.rs"));
+}
 mod replies;
 mod requests;
 
 use sugarplum_skylight_protocol_base::wire;
 
+pub use generated::*;
 pub use replies::*;
 pub use requests::*;
 

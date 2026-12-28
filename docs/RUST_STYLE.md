@@ -40,11 +40,12 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 
      | One subject | Several subjects | Holds |
      | --- | --- | --- |
-     | `src/lib.rs` | `src/lib.rs` | The crate's documentation. With several subjects also the `calls!` enums, and only those types of fields that more than one of them uses |
+     | `src/lib.rs` | `src/lib.rs` | The crate's documentation. With several subjects also only those types of fields that more than one of them uses |
      | `src/lib.rs` | `src/<subject>.rs` | The types of fields, with their methods, codecs and constants |
-     | `src/requests.rs` | `src/<subject>/requests.rs` | The structs of requests decoded by hand. With one subject the `calls!` enums (`SpaceCall` and `SpaceReply`) come first |
-     | `src/requests/generated.rs`, `src/replies/generated.rs` | `src/<subject>/requests/generated.rs`, `src/<subject>/replies/generated.rs` | The `request!` and `reply!` blocks that a build generates. These files are in `OUT_DIR` and not in the repository. The parent includes and re-exports them, and holds only what is written by hand |
-     | `src/generated/NAME.txt` | `src/<subject>/generated/NAME.txt` | The generated documentation of a type that is written by hand, which includes it. Also in `OUT_DIR` |
+     | `src/requests.rs` | `src/<subject>/requests.rs` | The structs of requests decoded by hand |
+     | `src/generated.rs` | `src/generated.rs` | The enums that decode the requests (`SpaceCall` and `SpaceReply`), which a build generates from `[subjects]` and `[calls]` in `generate.toml`. A variant has the name of its request |
+     | `src/requests/generated.rs`, `src/replies/generated.rs` | `src/<subject>/requests/generated.rs`, `src/<subject>/replies/generated.rs` | The `request!` and `reply!` blocks that a build generates. The generated files are in `OUT_DIR`, without the `src/`, and not in the repository. The parent includes and re-exports them, and holds only what is written by hand |
+     | `src/generated/NAME.txt` | `src/<subject>/generated/NAME.txt` | The generated documentation of a type that is written by hand, which includes it |
      | `src/requests/helpers.rs` | `src/<subject>/requests/helpers.rs` | The constants of the requests, such as the most items one may list |
      | `src/requests/impls.rs` | `src/<subject>/requests/impls.rs` | Hand-written `impl`s of the requests: `RequestMessage` and methods |
      | `src/replies.rs` | `src/<subject>/replies.rs` | The structs of replies encoded by hand, and the types that are part of one |

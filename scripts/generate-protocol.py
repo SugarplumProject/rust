@@ -11,17 +11,17 @@ Run in the development shell: python3 scripts/generate-protocol.py --crate CRATE
 The definitions are the JSON file that SUGARPLUM_HARNESS_MIG_DEFINITIONS names. What they don't say, because it is only
 about Rust, is in crates/skylight-protocol/generate.toml. It covers the groups that are listed there. This writes a
 `generated.rs` for the requests and one for the replies of each subject, one with the names that Rust gives to fields, for the
-tests in meta/tests/definitions/, one with the table of all routines, and those with the constants of `FieldId` and `EventType`.
+tests in meta/tests/definitions/, one with the table of all routines, those with the constants of `FieldId` and `EventType`,
+and those with the `calls!` of each crate, which decode the requests.
 For a message whose type is written by hand it writes the documentation alone, as `generated/NAME.txt`, and also for the types and
 the formats of the definitions. One that has no type in Rust is only in the book.
-A message, field, type or format that no setting covers is an error, and so is a routine in the `calls!` of such a group that no subject has.
+A message, field, type or format that no setting covers is an error.
 """
 
 import json
 import os
 import re
 import sys
-import tempfile
 import tomllib
 from pathlib import Path
 
@@ -37,6 +37,8 @@ VARIABLE = "SUGARPLUM_HARNESS_MIG_DEFINITIONS"
 FORMAT = 6  # The version of the export that this reads.
 CRATES = "crates/skylight-protocol"
 SETTINGS = f"{CRATES}/generate.toml"
+CALL = f"{CRATES}/meta/src/request/generated.rs"
+INDENT = "    "
 NAMES = f"{CRATES}/meta/tests/definitions/names/generated.rs"
 TABLE = f"{CRATES}/base/src/table/generated.rs"
 TEXTS = "generated"  # The folder of the texts for what is written by hand.
@@ -48,7 +50,7 @@ HEADER = "// scripts/generate-protocol.py writes this from the definitions of th
 BUILT_IN = {*NUMBERS, "bool", "Self", "String", "Vec"}
 HANDLE = "sugarplum_models::PortHandle"
 NAME_MAX = 128  # The most bytes of a text that the codec `Name` takes.
-SETTING_KEYS = {"subjects", "book", "use", "types", "codecs", "names", "joined", "not", "events", "routines", "topics", "formats", "only_in_book", "shared", "unsaid"}
+SETTING_KEYS = {"subjects", "calls", "book", "use", "types", "codecs", "names", "joined", "not", "events", "routines", "topics", "formats", "only_in_book", "shared", "unsaid"}
 ROUTINE_KEYS = {"client", "name", "by_hand", "reply", "reply_by_hand", "doc", "request", "joined", "reply_fields"}
 FIELD_KEYS = {"name", "names", "type", "codec", "doc"}
 OTHER_FIELD_KEYS = {"split", "constant"}  # Of a structure, and of a port.
@@ -610,6 +612,7 @@ class Generator(SharedDocs):
         for (crate, ours), parts in self.shared().items():
             folder = "crates/models" if crate == "models" else f"{CRATES}/{crate}"
             result[f"{folder}/src/{TEXTS}/{ours}.txt"] = in_file(self.shared_docs(parts, crate))
+        result |= self.calls()
         result[NAMES] = self.names_for_the_tests()
         result[TABLE] = protocol_table.routine_table(self.table, HEADER, Problem)
         result |= {EVENT_FIELDS: self.event_constants(), EVENT_SHAPES: self.event_shapes(), EVENT_TYPES: self.event_types()}
@@ -620,6 +623,38 @@ class Generator(SharedDocs):
         if is_complete and (unused := self.settings.unused()):
             raise Problem("nothing needs these settings, so remove them: " + ", ".join(unused))
         return {path: without_marks(text) for path, text in result.items()}
+
+    def calls(self):
+        """The enums that decode the requests: one for the crates of each setting, and `Call` for the others and for these."""
+        files, groups, of_crate = {}, [], {}
+        for subject, names in self.settings.peek("subjects").items():
+            of_crate.setdefault(subject.partition("/")[0], []).extend(self.rust_name(name) for name in names)
+        for name in self.settings.peek("calls"):
+            crates, group, about = (self.settings.get("calls", name, key) for key in ("crates", "group", "about"))
+            if not name.endswith("Call") or not (crates and group and about):
+                raise Problem(f"calls.{name}: it needs `crates`, `group` and `about`, and a name that ends in `Call`")
+            replies, module = f"{name.removesuffix('Call')}Reply", f"crate::{crates[0].replace('-', '_')}"
+            own, imports = [], {f"{BASE}::calls"}
+            for crate in crates:
+                if crate not in of_crate:
+                    raise Problem(f"calls.{name}: no subject is in {crate}, or another enum has it")
+                own += (requests := of_crate.pop(crate))
+                imports |= {f"{'crate' if crate == crates[0] else crate_name(crate)}::{request}" for request in requests}
+            files[f"{CRATES}/{crates[0]}/src/generated.rs"] = "\n\n".join([HEADER, grouped(imports), self.call_list(name, replies, f"A decoded {about}.", own)])
+            groups.append(((f"/// A {about}, see [`{module.removeprefix('crate::')}`]({module}).", f"{group}({name} -> {replies}),"), {f"{module}::{name}", f"{module}::{replies}"}))
+        imports = {f"{BASE}::calls", "crate::routine::Routine"}.union(*(needed for _, needed in groups))
+        imports |= {f"crate::{crate.replace('-', '_')}::{request}" for crate, requests in of_crate.items() for request in requests}
+        unhandled = ["/// A routine the server has, valid in size and shape, that is not decoded yet.", "Unhandled(&'static Routine),"]
+        blocks = ["groups {", *(f"{INDENT}{line}" for lines, _ in groups for line in lines), "}", "otherwise {", *(f"{INDENT}{line}" for line in unhandled), "}"]
+        own = [request for requests in of_crate.values() for request in requests]
+        files[CALL] = "\n\n".join([HEADER, grouped(imports), self.call_list("Call", "CallReply", "A request that passed the generic checks.", own, blocks)])
+        return files
+
+    @staticmethod
+    def call_list(name, replies, summary, requests, more=()):
+        """The `calls!` of one enum, indented here because rustfmt leaves it alone."""
+        lines = [f"/// {summary}", f"{name} -> {replies} {{", *(f"{INDENT}{request}," for request in requests), "}", *more]
+        return "\n".join(["calls! {", *(f"{INDENT}{line}" for line in lines), "}"]) + "\n"
 
     def excepted(self, path):
         """Whether a part of the definitions is meant to be in no documentation: of what only the book has, or with a reason."""
@@ -670,17 +705,6 @@ def grouped(paths):
     return "\n".join(f"use {module}::{{{', '.join(names)}}};" for module, names in modules.items())
 
 
-def unlisted(root, settings):
-    """The routines in the `calls!` of the crates with a subject that no subject has."""
-    subjects, missing = settings["subjects"], []
-    listed = {settings.get("routines", {}).get(name, {}).get("name", name) for names in subjects.values() for name in names}
-    for crate in sorted({subject.partition("/")[0] for subject in subjects}):
-        for path in sorted((root / CRATES / crate / "src").rglob("*.rs")):
-            for calls in re.findall(r"^calls! \{(.*?)^\}", path.read_text(), re.M | re.S):
-                missing += [name for name in re.findall(r"^\s*\w+\((\w+)\),", calls, re.M) if name not in listed]
-    return missing
-
-
 def dependencies(root):
     """The crates that each crate of the workspace depends on, as Rust names them."""
     found = {}
@@ -691,8 +715,6 @@ def dependencies(root):
 
 
 def generate(root, export, settings, is_complete=True):
-    if missing := unlisted(root, settings):
-        raise Problem(f"subjects: a `calls!` has {', '.join(missing)}, and no subject does")
     return Generator(export, Settings(settings), dependencies(root)).files(is_complete)
 
 
@@ -746,7 +768,7 @@ def self_test():
         return kind(filled(export), settings, {"sugarplum_skylight_protocol_group": {"sugarplum_models"}, "sugarplum_skylight_protocol_connection": {"sugarplum_models"}}).files()
 
     files, folder = run(), f"{CRATES}/group/src/part"
-    assert set(files) == {f"{folder}/requests/generated.rs", f"{folder}/replies/generated.rs", NAMES, TABLE, EVENT_FIELDS, EVENT_SHAPES, EVENT_TYPES, *samples.TEXTS}, set(files)
+    assert set(files) == {f"{folder}/requests/generated.rs", f"{folder}/replies/generated.rs", NAMES, TABLE, EVENT_FIELDS, EVENT_SHAPES, EVENT_TYPES, CALL, *samples.TEXTS}, set(files)
     for name, expected in samples.TEXTS.items():
         assert files[name] == expected, files[name]
     for name, expected in ((EVENT_FIELDS, samples.EVENT_FIELDS), (EVENT_SHAPES, samples.EVENT_SHAPES), (EVENT_TYPES, samples.EVENT_TYPES)):
@@ -802,6 +824,8 @@ def self_test():
         ('formats = { Mode = "WireMode", ', "formats = { ", "formats.Mode: no type of ours is that"),
         (', Mode = "formats/modes"', "", "book.Mode: the format has no page"),
         ("[events]", '[unsaid]\n"types.Mode.summary" = "It is short."\n[events]', "remove them: unsaid.types.Mode.summary"),
+        ("[events]", '[calls]\nGoneCall = { crates = ["gone"], group = "Gone", about = "routine" }\n[events]', "calls.GoneCall: no subject is in gone"),
+        ("[events]", '[calls]\nGroupCall = { crates = ["group"], about = "routine" }\n[events]', "calls.GroupCall: it needs `crates`, `group` and `about`"),
         ("groups = {", "group = {", "events.group: there is no such setting"),
         ("[events]", "[shared.Pair]\ngone = 'top'\n[events]", "nothing needs these settings, so remove them: shared.Pair.gone"),
         (', doc = "A place."', "", "joined.point: the fields of GetThing have different texts"),
@@ -880,6 +904,12 @@ def self_test():
             assert message is None, f"{kind.__name__} has no problem"
         except Problem as problem:
             assert message and message in str(problem), str(problem)
+    # The enums that decode the requests: those of the crates that a setting names are a group of `Call`, which has all others.
+    assert "    Call -> CallReply {\n        GetThing,\n        SetThings,\n        HasThing,\n" in files[CALL] and "groups {\n    }" in files[CALL], files[CALL]
+    calls = '[calls]\nGroupCall = { crates = ["group"], group = "Group", about = "routine" }\n[events]'
+    grouped_calls = run("[events]", calls)
+    assert "    /// A decoded routine.\n    GroupCall -> GroupReply {\n        GetThing,\n" in grouped_calls[f"{CRATES}/group/src/generated.rs"], grouped_calls[f"{CRATES}/group/src/generated.rs"]
+    assert "Call -> CallReply {\n    }" in grouped_calls[CALL] and "\n        Group(GroupCall -> GroupReply),\n" in grouped_calls[CALL], grouped_calls[CALL]
     # The example is in the documentation of the request, and has Rust's names for a reply that is written by hand too.
     vector = '"vectors": [{"title": "One list", "from": "recorded", "recording": "one-1", "request_values": {}, "reply_values": {"things": 5}}], "reply": {"size": [40, 80]'
     listed = run('reply_by_hand = "it has a list"', 'reply_by_hand = "it has a list"\nreply_fields = { things = { name = "items" } }', samples.EXPORT.replace('"reply": {"size": [40, 80]', vector, 1))
@@ -893,12 +923,6 @@ def self_test():
     apart = samples.EXPORT.replace('{"name": "one", "type": "u32"}, {"name": "two", "type": "u32"}', apart, 1)
     assert f"/// The one.\n        ///\n        /{alone}" in run('type = "[u32; 2]", doc = "Two."', 'type = "[u32; 2]"', apart)[f"{folder}/requests/generated.rs"]
 
-    with tempfile.TemporaryDirectory() as root:
-        source = Path(root, CRATES, "group/src/requests.rs")
-        source.parent.mkdir(parents=True)
-        source.write_text("calls! {\n    /// Ours.\n    Call -> Reply {\n        A(One),\n        B(Two),\n        C(Three),\n    }\n}\n")
-        found = unlisted(Path(root), {"subjects": {"group/part": ["ONE"], "other": ["Three"]}, "routines": {"ONE": {"name": "One"}}})
-        assert found == ["Two"], found
     protocol_files.self_test()
     protocol_table.self_test()
     print("self-test ok", file=sys.stderr)

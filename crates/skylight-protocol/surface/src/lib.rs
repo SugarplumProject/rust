@@ -7,11 +7,15 @@
 
 #![forbid(unsafe_code)]
 
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/generated.rs"));
+}
 mod replies;
 mod requests;
 
 use sugarplum_models::{ContextId, DisplayId, WindowId};
 
+pub use generated::*;
 pub use replies::*;
 pub use requests::*;
 

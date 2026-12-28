@@ -10,6 +10,9 @@
 
 #![forbid(unsafe_code)]
 
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/generated.rs"));
+}
 mod raw;
 mod replies;
 mod requests;
@@ -17,6 +20,7 @@ mod requests;
 use color::{AlphaColor, Srgb};
 use sugarplum_models::{DesktopLength, DisplayId, MenuBarTitle, SpaceId, WindowId};
 
+pub use generated::*;
 pub use replies::*;
 pub use requests::*;
 

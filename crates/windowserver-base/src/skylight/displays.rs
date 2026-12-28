@@ -27,15 +27,15 @@ pub(super) fn display_call<B: Backings>(
     dispatch!(call, cx, DisplayCall => DisplayReply {
         // These need no connection of the sender's, so their handlers do not ask for one with [`Cx::app`]. They are served on
         // the session port, which a process also uses on a socket that has no connection yet.
-        SystemState,
-        Accelerator,
-        DisplayService,
+        GetDisplaySystemState,
+        AcceleratorForDisplayNumber,
+        ServiceForDisplayNumber,
         // The handlers of all the others begin with [`Cx::app`].
-        SeedValid,
-        RefreshTiming,
-        PresetCount,
-        ThermallyLimited,
-        DisplayInfo,
+        DisplayChangedSeedCheckValidity,
+        DisplayGetRefreshTiming,
+        DisplayGetPresetCount,
+        DisplayIsThermallyLimited,
+        CopyDisplayInfoDictionary,
     })
 }
 

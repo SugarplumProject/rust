@@ -1,4 +1,4 @@
-//! The surface requests, and the enum that decodes them.
+//! The surface requests.
 
 mod generated {
     include!(concat!(env!("OUT_DIR"), "/requests/generated.rs"));
@@ -8,26 +8,11 @@ mod impls;
 
 use euclid::Rect;
 use sugarplum_models::{SurfaceId, WindowId, WindowLocal};
-use sugarplum_skylight_protocol_base::calls;
 use sugarplum_skylight_protocol_base::formats::region::Region;
 
 use super::SurfaceContent;
 
 pub use generated::*;
-
-calls! {
-    /// A decoded surface routine.
-    SurfaceCall -> SurfaceReply {
-        Add(AddSurface),
-        Remove(RemoveSurface),
-        RemoveAll(RemoveAllSurfaces),
-        Bind(BindSurface),
-        Order(OrderSurface),
-        Shape(ShapeSurfaceInline),
-        SetOpacity(SetSurfaceOpacity),
-        SetResolution(SetSurfaceResolution),
-    }
-}
 
 #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/BindSurface.txt"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

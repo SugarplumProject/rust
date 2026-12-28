@@ -21,15 +21,15 @@ pub(super) fn menu_bar_call<B: Backings>(
 ) -> Result<MenuBarReply, Refusal> {
     dispatch!(call, cx, MenuBarCall => MenuBarReply {
         // These need no connection of the sender's, so their handlers do not ask for one with [`Cx::app`].
-        MenuBars,
-        AutohideEnabled,
-        MenuBarBounds,
-        ActiveMenuBarDisplay,
-        MenuBarDisplay,
+        SetMenuBars,
+        GetMenuBarAutohideEnabled,
+        GetRevealedMenuBarBounds,
+        SetActiveMenuBarDisplayIdentifier,
+        CopyActiveMenuBarDisplayIdentifier,
         MenuBarExists,
-        UsesRtlLayout,
+        GetMenuBarUsesRTLLayoutOnDisplayLegacy,
         // This one's handler begins with [`Cx::app`].
-        InterruptMenuBar,
+        InterruptMenuBarReveal,
     })
 }
 

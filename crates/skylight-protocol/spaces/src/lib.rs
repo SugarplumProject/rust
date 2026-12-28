@@ -7,6 +7,9 @@
 
 #![forbid(unsafe_code)]
 
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/generated.rs"));
+}
 mod replies;
 mod requests;
 
@@ -14,6 +17,7 @@ use bitflags::bitflags;
 use sugarplum_models::{Pid, SpaceType};
 use sugarplum_skylight_protocol_base::wire;
 
+pub use generated::*;
 pub use replies::*;
 pub use requests::*;
 

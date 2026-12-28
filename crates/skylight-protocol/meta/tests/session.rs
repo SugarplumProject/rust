@@ -353,7 +353,7 @@ fn switch<R: RequestMessage<Reply = bool>>(value: bool) -> Vec<u8> {
 
 #[test]
 fn the_switches_answer_their_recorded_booleans() {
-    let Call::EnableWindowModificationNotifications(request) =
+    let Call::PackagesEnableConnectionWindowModificationNotifications(request) =
         call(PortKind::Connection, &recorded::ENABLE_WINDOW_MODIFICATION)
     else {
         panic!("wrong routine");
@@ -577,13 +577,13 @@ fn every_routine_is_in_the_table_under_its_name() {
 
 #[test]
 fn the_occlusion_switch_and_the_display_system_state_decode_from_the_recording() {
-    let Call::EnableOcclusionNotifications(switch) =
+    let Call::PackagesEnableConnectionOcclusionNotifications(switch) =
         call(PortKind::Connection, &recorded::ENABLE_OCCLUSION)
     else {
         panic!("wrong routine");
     };
     assert!(switch.enable);
-    let Call::Displays(DisplayCall::SystemState(state)) =
+    let Call::Displays(DisplayCall::GetDisplaySystemState(state)) =
         call(PortKind::Session, &recorded::DISPLAY_SYSTEM_STATE)
     else {
         panic!("wrong routine");

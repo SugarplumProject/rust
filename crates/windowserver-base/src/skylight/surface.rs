@@ -24,14 +24,14 @@ pub(super) fn surface_call<B: Backings>(
     cx: &mut Cx<'_, B>,
 ) -> Result<SurfaceReply, Refusal> {
     dispatch!(call, cx, SurfaceCall => SurfaceReply {
-        Add,
-        Remove,
-        RemoveAll,
-        Bind,
-        Order,
-        Shape,
-        SetOpacity,
-        SetResolution,
+        AddSurface,
+        RemoveSurface,
+        RemoveAllSurfaces,
+        BindSurface,
+        OrderSurface,
+        ShapeSurfaceInline,
+        SetSurfaceOpacity,
+        SetSurfaceResolution,
     })
 }
 

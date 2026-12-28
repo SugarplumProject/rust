@@ -49,7 +49,7 @@ const fn title(x: f64, y: f64, width: f64, height: f64) -> MenuBarTitle {
 
 fn typed(payload: &[u8]) -> SetMenuBars {
     match decode(PortKind::Connection, SetMenuBars::ID, payload) {
-        Ok(Call::MenuBar(MenuBarCall::MenuBars(request))) => request,
+        Ok(Call::MenuBar(MenuBarCall::SetMenuBars(request))) => request,
         other => panic!("{other:?}"),
     }
 }
@@ -336,7 +336,9 @@ fn the_recorded_questions_about_the_bar_decode() {
         (
             GetMenuBarUsesRTLLayoutOnDisplayLegacy::ID,
             rtl,
-            MenuBarCall::UsesRtlLayout(GetMenuBarUsesRTLLayoutOnDisplayLegacy { display }),
+            MenuBarCall::GetMenuBarUsesRTLLayoutOnDisplayLegacy(
+                GetMenuBarUsesRTLLayoutOnDisplayLegacy { display },
+            ),
         ),
     ] {
         assert_eq!(want.encode(), payload);

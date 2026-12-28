@@ -120,14 +120,15 @@
 //!
 //! # `calls!`
 //!
-//! An enum with a variant for each request, declared by `request!` or by hand, and one with the reply to each of them.
+//! An enum with a variant for each request, declared by `request!` or by hand, and one with the reply to each of them. A variant
+//! has the name of its request. `scripts/generate-protocol.py` writes the lists.
 //!
 //! ```text
 //! calls! {
 //!     /// A decoded request of a window's backing.
 //!     BackingCall -> BackingReply {
-//!         Info(GetWindowBackingInfo),
-//!         Flush(FlushRegion),
+//!         GetWindowBackingInfo,
+//!         FlushRegion,
 //!     }
 //! }
 //! ```
@@ -372,14 +373,14 @@ pub const fn number_in<T: Field, S>(_: fn(T) -> S) -> Number {
 #[macro_export]
 macro_rules! calls {
     ($(#[$meta:meta])* $name:ident -> $replies:ident {
-        $($variant:ident($request:ident)),+ $(,)?
+        $($request:ident),+ $(,)?
     }) => {
         $(#[$meta])*
         #[derive(Clone, Debug, PartialEq)]
         pub enum $name {
             $(
                 #[doc = concat!("[`", stringify!($request), "`].")]
-                $variant($request),
+                $request($request),
             )+
         }
 
@@ -403,7 +404,7 @@ macro_rules! calls {
             ) -> Option<Result<Self, $crate::message::MigError>> {
                 match id {
                     $(<$request as $crate::routine::RequestMessage>::ID => Some(
-                        <$request as $crate::routine::RequestMessage>::decode(message).map(Self::$variant),
+                        <$request as $crate::routine::RequestMessage>::decode(message).map(Self::$request),
                     ),)+
                     _ => None,
                 }
@@ -413,7 +414,7 @@ macro_rules! calls {
             #[must_use]
             pub fn encode(&self) -> Vec<u8> {
                 match self {
-                    $(Self::$variant(request) => $crate::routine::RequestMessage::encode(request),)+
+                    $(Self::$request(request) => $crate::routine::RequestMessage::encode(request),)+
                 }
             }
         }
@@ -423,7 +424,7 @@ macro_rules! calls {
         pub enum $replies {
             $(
                 #[doc = concat!("The reply to [`", stringify!($request), "`].")]
-                $variant(<$request as $crate::routine::RequestMessage>::Reply),
+                $request(<$request as $crate::routine::RequestMessage>::Reply),
             )+
         }
 
@@ -432,7 +433,7 @@ macro_rules! calls {
             #[must_use]
             pub fn payload(&self) -> Option<Vec<u8>> {
                 match self {
-                    $(Self::$variant(reply) => $crate::routine::Reply::<$request>::payload(reply),)+
+                    $(Self::$request(reply) => $crate::routine::Reply::<$request>::payload(reply),)+
                 }
             }
 
@@ -450,7 +451,7 @@ macro_rules! calls {
                     $(<$request as $crate::routine::RequestMessage>::ID => {
                         <<$request as $crate::routine::RequestMessage>::Reply
                             as $crate::routine::Reply<$request>>::read(message)
-                            .map(|reply| reply.map(Self::$variant))
+                            .map(|reply| reply.map(Self::$request))
                     })+
                     _ => None,
                 }
@@ -459,7 +460,7 @@ macro_rules! calls {
     };
 
     ($(#[$meta:meta])* $name:ident -> $replies:ident {
-        $($variant:ident($request:ident)),+ $(,)?
+        $($request:ident),+ $(,)?
     }
     groups {
         $($(#[$group_meta:meta])* $group:ident($calls:ident -> $group_replies:ident)),+ $(,)?
@@ -472,7 +473,7 @@ macro_rules! calls {
         pub enum $name {
             $(
                 #[doc = concat!("[`", stringify!($request), "`].")]
-                $variant($request),
+                $request($request),
             )+
             $($(#[$group_meta])* $group($calls),)+
             $(#[$other_meta])*
@@ -491,13 +492,13 @@ macro_rules! calls {
             ];
 
             /// Decode a request that passed the generic check, or `None` if neither this enum nor one of its groups has `id`.
-            fn decode(
+            pub(crate) fn decode(
                 id: $crate::MessageId,
                 message: &$crate::message::Message<'_>,
             ) -> Option<Result<Self, $crate::message::MigError>> {
                 match id {
                     $(<$request as $crate::routine::RequestMessage>::ID => Some(
-                        <$request as $crate::routine::RequestMessage>::decode(message).map(Self::$variant),
+                        <$request as $crate::routine::RequestMessage>::decode(message).map(Self::$request),
                     ),)+
                     _ => None$(.or_else(|| Some($calls::decode(id, message)?.map(Self::$group))))+,
                 }
@@ -507,7 +508,7 @@ macro_rules! calls {
             #[must_use]
             pub fn encode(&self) -> Option<Vec<u8>> {
                 match self {
-                    $(Self::$variant(request) => Some($crate::routine::RequestMessage::encode(request)),)+
+                    $(Self::$request(request) => Some($crate::routine::RequestMessage::encode(request)),)+
                     $(Self::$group(call) => Some(call.encode()),)+
                     Self::$other(_) => None,
                 }
@@ -519,7 +520,7 @@ macro_rules! calls {
         pub enum $replies {
             $(
                 #[doc = concat!("The reply to [`", stringify!($request), "`].")]
-                $variant(<$request as $crate::routine::RequestMessage>::Reply),
+                $request(<$request as $crate::routine::RequestMessage>::Reply),
             )+
             $(
                 #[doc = concat!("A reply of [`", stringify!($group_replies), "`].")]
@@ -532,7 +533,7 @@ macro_rules! calls {
             #[must_use]
             pub fn payload(&self) -> Option<Vec<u8>> {
                 match self {
-                    $(Self::$variant(reply) => $crate::routine::Reply::<$request>::payload(reply),)+
+                    $(Self::$request(reply) => $crate::routine::Reply::<$request>::payload(reply),)+
                     $(Self::$group(reply) => reply.payload(),)+
                 }
             }
@@ -551,7 +552,7 @@ macro_rules! calls {
                     $(<$request as $crate::routine::RequestMessage>::ID => {
                         <<$request as $crate::routine::RequestMessage>::Reply
                             as $crate::routine::Reply<$request>>::read(message)
-                            .map(|reply| reply.map(Self::$variant))
+                            .map(|reply| reply.map(Self::$request))
                     })+
                     _ => None$(.or_else(|| Some($group_replies::read(id, message)?.map(Self::$group))))+,
                 }
@@ -842,16 +843,16 @@ mod tests {
     calls! {
         /// Requests with each kind of reply.
         GroupCall -> GroupReply {
-            Question(Question),
-            Silent(Silent),
-            Port(Port),
+            Question,
+            Silent,
+            Port,
         }
     }
 
     calls! {
         /// A request, and the others in a group.
         AnyCall -> AnyReply {
-            Bare(Bare),
+            Bare,
         }
         groups {
             /// The others.
