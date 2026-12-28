@@ -26,6 +26,8 @@ just docs                          # the API documentation, into dist/docs, on m
 
 [CI](.github/workflows/check.yml) runs `just check` and the compositor's checks, for every pull request and push to `main`. Only the tests of the macOS crates run on macOS; their Clippy and rustdoc run on Linux for the same target. If only Markdown files changed, it checks just the links.
 
+[Renovate](.github/renovate.json5) opens pull requests for new versions of crates and GitHub Actions, on Mondays. Smithay, `flake.lock` and the Docker images are updated by hand.
+
 On Linux, `nix build` makes the compositor without Docker, and `scripts/check-linux.sh clippy` and `test` check it. To run it all with Apple's programs, use the [Sugarplum repository](https://github.com/SugarplumProject/sugarplum), which pins this one and has the test harness. Paths such as `harness/…`, `skylight-protocol/…`, `macos-internals/…` and `docs/ENVIRONMENT_VARIABLES.md` in the comments are in that repository.
 
 ## Changing a message
