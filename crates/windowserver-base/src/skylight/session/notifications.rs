@@ -14,14 +14,15 @@ use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
 use crate::skylight::refusal::Reason;
 use crate::skylight::session::helpers::PARAM_ERR;
 
-/// Kept on the connection. They count for every connection of the process.
+/// Kept on every connection of the process, and counted for each of them.
 impl Handler for SetProcessNotifyInterests {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        if let Some(app) = cx.server.connections.app_mut(cx.client) {
-            app.process_interests = (self.option, self.kinds);
-        }
+        let taken =
+            cx.server
+                .connections
+                .change_process_interests(cx.pid, self.operation, &self.kinds);
         let clients: Vec<_> = cx
             .server
             .connections
@@ -30,6 +31,10 @@ impl Handler for SetProcessNotifyInterests {
             .collect();
         for (sibling, _) in clients.into_iter().filter(|&(_, of)| of == cx.pid) {
             cx.server.wake_for_waiting(sibling, cx.pid, cx.fx);
+        }
+        if !taken {
+            let reason = Reason::ProcessInterests(self.operation);
+            return Err(reason.with(ReturnCode::CG_INVALID_OPERATION));
         }
         Ok(())
     }
@@ -40,8 +45,10 @@ impl Handler for SetConnectionNotifyInterests {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        if let Some(app) = cx.server.connections.app_mut(cx.client) {
-            app.connection_interests = self.kinds;
+        if let Some(app) = cx.server.connections.app_mut(cx.client)
+            && !app.change_connection_interests(&self.kinds)
+        {
+            return Err(Reason::ConnectionInterests.with(ReturnCode::CG_INVALID_OPERATION));
         }
         cx.server.wake_for_waiting(cx.client, cx.pid, cx.fx);
         Ok(())
@@ -139,7 +146,7 @@ mod tests {
     use sugarplum_models::{ConnectionId, PortKind, ProcessSerialNumber};
     use sugarplum_skylight_protocol::message::Message;
     use sugarplum_skylight_protocol::routine::RequestMessage;
-    use sugarplum_skylight_protocol::session::{ProcessNotificationMask, Word};
+    use sugarplum_skylight_protocol::session::{InterestOperation, ProcessNotificationMask};
 
     use super::*;
     use crate::WindowServer;
@@ -187,7 +194,7 @@ mod tests {
         let reply = ask(&mut server, client, sender(30, 6), &interests);
         assert_eq!(retcode(&reply), 0);
         let process = SetProcessNotifyInterests {
-            option: Word(2),
+            operation: InterestOperation::Replace,
             kinds: vec![sugarplum_skylight_protocol::session::NotifyKind(0xc8)],
         };
         let fx = send(&mut server, client, sender(30, 8), &process);
@@ -198,8 +205,8 @@ mod tests {
         let reply = reply_payload(reply);
         assert_eq!((reply.len(), retcode(reply)), (36, 0));
         let app = server.connections.app(client).unwrap();
-        assert_eq!(app.connection_interests, interests.kinds);
-        assert_eq!(app.process_interests, (Word(2), process.kinds));
+        assert_eq!(app.connection_interests(), interests.kinds);
+        assert_eq!(app.process_interests(), Some(&process.kinds[..]));
         let mask = SetGestureEventSubmask {
             mask: sugarplum_skylight_protocol::session::GestureMask(0x6000_0000_0000_0100),
         };
@@ -270,7 +277,7 @@ mod tests {
         let mut server = server();
         let client = new_client(&mut server, 30);
         let process = SetProcessNotifyInterests {
-            option: Word(0),
+            operation: InterestOperation::Replace,
             kinds: Vec::new(),
         };
         let fx = send(&mut server, client, sender(30, 9), &process);

@@ -24,6 +24,9 @@
 //!   `SetActiveMenuBarDisplayIdentifier`, `ManagedDisplaySetRoleWindow`, `GetMenuBarUsesRTLLayoutOnDisplayLegacy`, `CreateApplication` and `NewConnectionPort`: the message is exactly as long as its fields with the string padded to four,
 //!   the string has a NUL and is at most `0x80` bytes with it (`NewConnectionPort`: `0x400`), else `MIG_BAD_ARGUMENTS`. It
 //!   ends at the first NUL, and the offset word before its count is not read.
+//! - `SetWindowProperty`, `SetConnectionProperty` and `RegisterCursorImages`, which have a string and a region: the region's
+//!   size is compared before the string is searched for its NUL, so a request wrong in both is `MIG_TYPE_ERROR`.
+//!   `SetConnectionProperty` then makes a `CFString` of its key, and one that is not UTF-8 is status 1001.
 //! - `SetWindowRegionInline`: the inline region is at most `0x4000` bytes, else `MIG_BAD_ARGUMENTS`.
 //! - `SetWindowListTags`, `SetProcessNotifyInterests` and `SetConnectionNotifyInterests`: the count is at most `0x400` and
 //!   the message is exactly as long as it says, else `MIG_BAD_ARGUMENTS`. No windows, or no kinds, is a valid request.
@@ -497,6 +500,59 @@ fn setting_a_property_refuses_descriptors_with_the_stubs_errors() {
         payload[3] |= 0x80;
         payload
     });
+}
+
+#[test]
+fn a_region_of_the_wrong_size_is_refused_before_the_name_is_read() {
+    let with_both = [
+        "SetWindowProperty",
+        "SetConnectionProperty",
+        "RegisterCursorImages",
+    ];
+    let both: Vec<_> = DESCRIBED
+        .iter()
+        .filter(|described| with_both.contains(&described.routine))
+        .collect();
+    assert_eq!(both.len(), 3);
+    // The request with these eight bytes where the padded name is, and this much more than the region's count.
+    let refusal = |described: &Described, name: &[u8; 8], more: u32| {
+        let counts: Vec<_> = described.counts().iter().map(|&n| n + more).collect();
+        let mut payload = described.build(&described.sent(), &counts);
+        let at = payload.windows(4).position(|w| w == b"name").unwrap();
+        payload[at..at + name.len()].copy_from_slice(name);
+        refused(&payload)
+    };
+    let (unterminated, not_utf_8) = (b"nameXXXX", b"n\xffme\0\0\0\0");
+    for described in both {
+        let routine = described.routine;
+        for name in [unterminated, not_utf_8] {
+            assert_eq!(
+                refusal(described, name, 1),
+                MigError::TypeError,
+                "{routine}"
+            );
+        }
+        assert_eq!(
+            refusal(described, unterminated, 0),
+            MigError::BadArguments,
+            "{routine}"
+        );
+    }
+}
+
+#[test]
+fn a_connection_propertys_key_that_is_not_utf_8_is_an_illegal_argument() {
+    let property = NAMED[1];
+    assert_eq!(property.id, SetConnectionProperty::ID);
+    let refusal = |bytes: &[u8]| property.decode(&property.request([0, 5], bytes));
+    assert_eq!(
+        refusal(b"n\xffme\0\0\0\0"),
+        Err(MigError::CgIllegalArgument)
+    );
+    // The NUL is looked for first.
+    assert_eq!(refusal(b"n\xffmexxxx"), Err(MigError::BadArguments));
+    // What follows the NUL is not part of the key.
+    assert_eq!(refusal(b"name\0\xff\0\0"), Ok("name".to_owned()));
 }
 
 #[test]

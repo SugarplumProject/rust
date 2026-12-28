@@ -4,16 +4,47 @@ mod replies;
 mod requests;
 
 use bitflags::bitflags;
+use num_enum::{FromPrimitive, IntoPrimitive};
+use sugarplum_skylight_protocol_base::body::Field;
+use sugarplum_skylight_protocol_base::layout::Number;
 use sugarplum_skylight_protocol_base::wire;
 
 pub use replies::*;
 pub use requests::*;
 
 /// A notification or event kind number in an interest list: Big Sur's own numbering, not decoded.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NotifyKind(pub u32);
 
 wire!(newtype Field: NotifyKind);
+
+/// How the list of a [`SetProcessNotifyInterests`] has to go with the kinds that the server keeps. The numbers are Big Sur's,
+/// read from `__XSetProcessNotifyInterests`, and the names are ours.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, FromPrimitive, IntoPrimitive)]
+#[repr(u32)]
+pub enum InterestOperation {
+    /// The list takes the place of the kept kinds.
+    Replace = 0,
+    /// The list is kept if none was yet. Otherwise it has to be the kept kinds.
+    Confirm = 1,
+    /// The list is the kept kinds and one more.
+    Add = 2,
+    /// The list is the kept kinds without one of them.
+    Remove = 3,
+    /// Any other number, as sent. Apple's server refuses it.
+    #[num_enum(catch_all)]
+    Other(u32),
+}
+
+impl Field for InterestOperation {
+    const NUMBER: Number = Number::U32;
+    fn from_word(word: u32) -> Self {
+        Self::from(word)
+    }
+    fn word(self) -> u32 {
+        self.into()
+    }
+}
 
 impl NotifyKind {
     /// Dock's `newo`, once at each launch, by the four bytes it carries. What it says is not understood.

@@ -13,3 +13,4 @@ sugarplum-skylight-protocol-base.workspace = true
 
 bitflags.workspace = true
 euclid.workspace = true
+num_enum.workspace = true

@@ -13,8 +13,8 @@ use sugarplum_skylight_protocol::formats::plist::{Dictionary, Plist, Value};
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::session::{
-    CreateApplication, GetDockRectWithReason, GetDockRectWithReasonReply, NotifyKind,
-    PostBroadcastNotification, SetConnectionNotifyInterests, SetDockRectWithReason,
+    CreateApplication, GetDockRectWithReason, GetDockRectWithReasonReply, InterestOperation,
+    NotifyKind, PostBroadcastNotification, SetConnectionNotifyInterests, SetDockRectWithReason,
     SetProcessNotifyInterests, SetUniversalOwner, Word,
 };
 use sugarplum_skylight_protocol::spaces::{SpaceCreate, SpaceCreateOptions, SpaceDestroy};
@@ -255,7 +255,7 @@ fn a_broadcast_reaches_every_connection_and_wakes_those_that_want_it() {
     assert_eq!(status(&mut server, other, 61, &interests(&[904])), 0);
     assert_eq!(status(&mut server, second, 62, &interests(&[904])), 0);
     let of_process = SetProcessNotifyInterests {
-        option: Word(2),
+        operation: InterestOperation::Replace,
         kinds: vec![NotifyKind::DOCK_RECT],
     };
     assert_eq!(status(&mut server, first, 62, &of_process), 0);

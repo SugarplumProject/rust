@@ -19,7 +19,8 @@ impl RequestMessage for RegisterCursorImages {
     /// The stub ignores the words after the last whole image.
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
         let mut body = BodyReader::with_regions(message, 1)?;
-        let name = body.string(MAX_NAME)?.to_utf8()?;
+        let name = body.string(MAX_NAME)?;
+        let name = body.text(name, MigError::BadArguments);
         let for_session = body.value()?;
         let make_current = body.value()?;
         let size: [f32; 2] = body.value()?;
