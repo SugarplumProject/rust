@@ -2,20 +2,23 @@
 """Check that the requests and replies of the sugarplum-skylight-protocol crates are documented in the shape
 docs/RUST_STYLE.md sets ("Documentation of Requests and Replies").
 
-Run from anywhere in the repository: python3 scripts/check-mig-docs.py [--staged | --self-test]
+Run in the development shell: python3 scripts/check-mig-docs.py [--staged | --self-test]
 Covers `request!`, `reply!` and the types that implement RequestMessage or ReplyMessage by hand. The **Reply:** of a
 request must agree with the reply type it declares. The ones in a `generated.rs` have fewer labels, because the book has the
-rest (scripts/generate-protocol.py writes them), and are otherwise checked like the others.
-With --staged it reads the files as they are in Git's index, which is what a commit would have. Prints each violation as
-FILE:LINE and exits nonzero if there is one. It only reports; it does not rewrite the docs.
+rest, and are otherwise checked like the others. No such file is in the repository: this runs scripts/generate-protocol.py,
+as a build does, and `just show-generated` writes the files for a reader.
+With --staged it reads the files as they are in Git's index, which is what a commit would have, and runs the generator from
+there. Prints each violation as FILE:LINE and exits nonzero if there is one. It only reports; it does not rewrite the docs.
 """
 
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
-SOURCE = "crates/skylight-protocol/*/src"
+SOURCE = "crates/skylight-protocol/*/src/**/*.rs"
+GENERATOR = "scripts/generate-protocol.py"
 SKIPPED = ("macros.rs", "tests.rs")  # The macros' own examples and patterns, and the tests.
 # The labels in their order, and whether each is required.
 REQUEST_LABELS = {"Client": False, "Request": False, "Reply": True, "Samples": True}
@@ -191,16 +194,20 @@ def check(files):
     return [f"{path}:{line}: {message}" for path, line, message in sorted(violations)], len(found)
 
 
-def git(*arguments):
-    return subprocess.run(["git", *arguments], check=True, capture_output=True, text=True).stdout
+def read(root):
+    """The files (path -> text) of the repository in `root`, and those that its generator writes."""
+    with tempfile.TemporaryDirectory() as folder:
+        done = subprocess.run([sys.executable, "-B", root / GENERATOR, "--all", folder], stderr=subprocess.PIPE, text=True)
+        if done.returncode:
+            sys.exit(done.stderr.strip())
+        return {str(path.relative_to(base)): path.read_text() for base in (root, Path(folder)) for path in sorted(base.glob(SOURCE))}
 
 
-def read(root, staged):
-    if staged:
-        listed = git("-C", root, "ls-files", "--", f":(glob){SOURCE}/**").splitlines()
-        paths = [path for path in listed if path.endswith(".rs")]
-        return {path: git("-C", root, "show", f":{path}") for path in paths}
-    return {str(path.relative_to(root)): path.read_text() for path in sorted(root.glob(f"{SOURCE}/**/*.rs"))}
+def read_staged(root):
+    """The same for what is in Git's index."""
+    with tempfile.TemporaryDirectory() as folder:
+        subprocess.run(["git", "-C", root, "checkout-index", "--all", f"--prefix={folder}/"], check=True)
+        return read(Path(folder))
 
 
 SAMPLE_TABLE = 'Routine { id: MessageId(1), name: "GetPIDOf" }, Routine { id: MessageId(2), name: "Flush" },'
@@ -331,7 +338,8 @@ def main():
         return self_test()
     if sys.argv[1:] not in ([], ["--staged"]):
         sys.exit(__doc__)
-    violations, count = check(read(Path(__file__).resolve().parent.parent, sys.argv[1:] == ["--staged"]))
+    root = Path(__file__).resolve().parent.parent
+    violations, count = check(read_staged(root) if sys.argv[1:] else read(root))
     for violation in violations:
         print(violation)
     print(f"{count} requests and replies, {len(violations)} violations", file=sys.stderr)

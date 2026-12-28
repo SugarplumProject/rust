@@ -1,6 +1,8 @@
 //! The replies to the requests about Spaces and managed displays.
 
-mod generated;
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/replies/generated.rs"));
+}
 mod helpers;
 mod impls;
 

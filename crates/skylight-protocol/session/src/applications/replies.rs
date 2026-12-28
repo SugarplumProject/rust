@@ -1,6 +1,11 @@
 //! The replies to the requests about applications.
 
-mod generated;
+mod generated {
+    include!(concat!(
+        env!("OUT_DIR"),
+        "/applications/replies/generated.rs"
+    ));
+}
 mod impls;
 
 use std::time::Duration;

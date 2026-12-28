@@ -43,7 +43,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
      | `src/lib.rs` | `src/lib.rs` | The crate's documentation. With several subjects also the `calls!` enums, and only those types of fields that more than one of them uses |
      | `src/lib.rs` | `src/<subject>.rs` | The types of fields, with their methods, codecs and constants |
      | `src/requests.rs` | `src/<subject>/requests.rs` | The structs of requests decoded by hand. With one subject the `calls!` enums (`SpaceCall` and `SpaceReply`) come first |
-     | `src/requests/generated.rs`, `src/replies/generated.rs` | `src/<subject>/requests/generated.rs`, `src/<subject>/replies/generated.rs` | The `request!` and `reply!` blocks that [`generate-protocol.py`](../scripts/generate-protocol.py) writes. Never edit them. The parent re-exports them and holds only what is written by hand |
+     | `src/requests/generated.rs`, `src/replies/generated.rs` | `src/<subject>/requests/generated.rs`, `src/<subject>/replies/generated.rs` | The `request!` and `reply!` blocks that a build generates. These files are in `OUT_DIR` and not in the repository. The parent includes and re-exports them, and holds only what is written by hand |
      | `src/requests/helpers.rs` | `src/<subject>/requests/helpers.rs` | The constants of the requests, such as the most items one may list |
      | `src/requests/impls.rs` | `src/<subject>/requests/impls.rs` | Hand-written `impl`s of the requests: `RequestMessage` and methods |
      | `src/replies.rs` | `src/<subject>/replies.rs` | The structs of replies encoded by hand, and the types that are part of one |
@@ -53,7 +53,15 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
      | `src/display_state.rs` in `displays`, `src/operation_list.rs` in `transaction` | `src/event_stream.rs` in `connection` | A data format that only this group uses, as a public module, with a private `raw` or `helpers` submodule if it needs one |
      | `src/tests.rs` | `src/<subject>/tests.rs` | The unit tests. Those that span subjects are in `src/tests.rs` |
 
-     Don't write a `request!` or `reply!` in these crates: add the routine to its subject in [`generate.toml`](../crates/skylight-protocol/generate.toml) and run `just generate`. A fact about macOS that its comment should have goes in the definition, and only what is about Rust goes in `generate.toml`. A message that has to be written by hand is marked there with the reason: `by_hand` for a request and `reply_by_hand` for a reply.
+     Don't write a `request!` or `reply!` in these crates: add the routine to its subject in [`generate.toml`](../crates/skylight-protocol/generate.toml), and the next build [generates](../README.md#generated-code) it. Include a generated file by its place below `src/`:
+
+     ```rust
+     mod generated {
+         include!(concat!(env!("OUT_DIR"), "/ordering/requests/generated.rs"));
+     }
+     ```
+
+     A crate that includes its first one needs `build = "../build.rs"` in its manifest. A fact about macOS that its comment should have goes in the definition, and only what is about Rust goes in `generate.toml`. A message that has to be written by hand is marked there with the reason: `by_hand` for a request and `reply_by_hand` for a reply.
 
      `request!` can also describe a request that carries ports: they are in its `ports` section and the other fields in its `body`. Decode one by hand only if the macro can't describe it, such as one with a port next to an out-of-line region, or one that is refused with an error of its own. `NewConnectionPort` stays decoded by hand although the macro could describe it, because the relay treats it specially and its id and decoder document that.
 
@@ -182,7 +190,7 @@ The labels come in this order, each at most once, and each ends with a period:
 
 ## Environment Variables
 
-Read every variable through [`sugarplum-env`](../crates/env/src/lib.rs). The naming rules are in [AGENTS.md](https://github.com/SugarplumProject/sugarplum/blob/main/AGENTS.md#tooling--repo-conventions).
+Read every variable through [`sugarplum-env`](../crates/env/src/lib.rs). A build script reads its own, so that the crates it builds depend on nothing more. The naming rules are in [AGENTS.md](https://github.com/SugarplumProject/sugarplum/blob/main/AGENTS.md#tooling--repo-conventions).
 
 ## Unsafe Attributes per Crate
 

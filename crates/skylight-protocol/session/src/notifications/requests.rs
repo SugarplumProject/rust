@@ -1,6 +1,11 @@
 //! The requests about notifications.
 
-mod generated;
+mod generated {
+    include!(concat!(
+        env!("OUT_DIR"),
+        "/notifications/requests/generated.rs"
+    ));
+}
 mod helpers;
 mod impls;
 

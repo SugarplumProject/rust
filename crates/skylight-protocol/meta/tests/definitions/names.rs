@@ -6,7 +6,12 @@
 //! name to compare, and neither have the Rust fields of a reply that several routines share. One of several numbers in a
 //! field has a name of its own, as `pieces` says, so that two of them can't change places.
 
-mod generated;
+mod generated {
+    include!(concat!(
+        env!("OUT_DIR"),
+        "/tests/definitions/names/generated.rs"
+    ));
+}
 
 /// Whether `ours` is what the types call the routine `theirs` of the definitions.
 pub fn is_routine(ours: &str, theirs: &str) -> bool {

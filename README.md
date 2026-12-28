@@ -32,19 +32,28 @@ On Linux, `nix build` makes the compositor without Docker, and `scripts/check-li
 
 ## Changing a message
 
-The tests in [`meta/tests/definitions/`](crates/skylight-protocol/meta/tests/definitions/main.rs) compare the types in `crates/skylight-protocol` with the definitions in [`skylight-protocol`](https://github.com/SugarplumProject/skylight-protocol): where each field is, what it takes, and the bytes of every recorded message. The declarations are generated from the definitions, into the files called `generated.rs`, except for those that [`generate.toml`](crates/skylight-protocol/generate.toml) says are written by hand, and `just check-quick` fails if one is not up to date. `nix develop` exports the definitions of the commit in `flake.lock` and names the file in `SUGARPLUM_HARNESS_MIG_DEFINITIONS`. To change a definition and its type together:
+The tests in [`meta/tests/definitions/`](crates/skylight-protocol/meta/tests/definitions/main.rs) compare the types in `crates/skylight-protocol` with the definitions in [`skylight-protocol`](https://github.com/SugarplumProject/skylight-protocol): where each field is, what it takes, and the bytes of every recorded message. `nix develop` exports the definitions of the commit in `flake.lock` and names the file in `SUGARPLUM_HARNESS_MIG_DEFINITIONS`. To change a definition and its type together:
 
 1. Export the changed definitions, in `skylight-protocol`: `just export > /tmp/definitions.json`.
-2. Change the type, and test it with that file, which wins over the pinned one. `just generate` changes it, unless it is written by hand. What it can't know, such as the Rust type of a new field, it asks for, and that goes in `generate.toml`:
+2. Build and test with that file, which wins over the pinned one. The build [generates](#generated-code) the type from it, unless it is written by hand. What the generator can't know, such as the Rust type of a new field, it asks for, and that goes in `generate.toml`:
    ```sh
-   SUGARPLUM_HARNESS_MIG_DEFINITIONS=/tmp/definitions.json nix develop -c just generate
-   SUGARPLUM_HARNESS_MIG_DEFINITIONS=/tmp/definitions.json nix develop -c cargo test -p sugarplum-skylight-protocol --test definitions
+   export SUGARPLUM_HARNESS_MIG_DEFINITIONS=/tmp/definitions.json
+   nix develop -c cargo test -p sugarplum-skylight-protocol --test definitions
+   nix develop -c just check-quick
    ```
    What can't agree yet goes in `exceptions.rs` there, with the reason, and a new name of a field in `generate.toml`.
-3. Push the definitions, lock their commit here, and commit `flake.lock` with the type and the generated files:
+3. Push the definitions, lock their commit here, check again without the file, and commit `flake.lock` with the change:
    ```sh
+   unset SUGARPLUM_HARNESS_MIG_DEFINITIONS
    nix flake lock --override-input skylight-protocol github:SugarplumProject/skylight-protocol/COMMIT
+   nix develop -c just check-quick
    ```
+
+## Generated code
+
+A build generates the declarations of the messages from the definitions, except for those that [`generate.toml`](crates/skylight-protocol/generate.toml) says are written by hand, and the table of the server's routines. The [build script](crates/skylight-protocol/build.rs) of a crate runs [`generate-protocol.py`](scripts/generate-protocol.py), and the source files include what it wrote to `OUT_DIR`. So a build needs Python and the definitions, which the development shell has.
+
+The files are never committed. To read them, open the "Source" link of an item in the [API documentation](https://sugarplumproject.github.io/rust/), or run `nix develop -c just show-generated`, which writes them to `dist/generated`. `just check-quick` fails if a setting in `generate.toml` is not needed, if no source file includes a generated file, or if one is committed.
 
 ## Issues
 

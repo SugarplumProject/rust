@@ -1,6 +1,8 @@
 //! The replies to the requests about the look of a window.
 
-mod generated;
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/appearance/replies/generated.rs"));
+}
 mod impls;
 
 use sugarplum_models::PixelScale;

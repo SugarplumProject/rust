@@ -1,6 +1,8 @@
 //! The requests about cursors.
 
-mod generated;
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/cursors/requests/generated.rs"));
+}
 mod helpers;
 mod impls;
 

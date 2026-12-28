@@ -1,6 +1,8 @@
 //! The requests of a window's backing, and the enum that decodes them.
 
-mod generated;
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/requests/generated.rs"));
+}
 mod impls;
 
 use sugarplum_models::{WindowId, WindowLocal};

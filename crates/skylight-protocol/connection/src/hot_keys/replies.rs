@@ -1,6 +1,8 @@
 //! The replies to the requests about hot keys.
 
-mod generated;
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/hot_keys/replies/generated.rs"));
+}
 mod impls;
 
 use sugarplum_models::SymbolicHotKey;

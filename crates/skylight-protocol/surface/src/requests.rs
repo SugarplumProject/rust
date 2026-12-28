@@ -1,6 +1,8 @@
 //! The surface requests, and the enum that decodes them.
 
-mod generated;
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/requests/generated.rs"));
+}
 mod helpers;
 mod impls;
 

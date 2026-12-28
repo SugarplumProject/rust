@@ -1,8 +1,8 @@
 # What scripts/generate-protocol.py has to know about Rust to declare the messages of the groups below. What a message has on
 # the wire and what it means is in the definitions, and never here. A setting that nothing needs is an error.
 
-# The routines of each group and subject, in the order of the file: `spaces` is spaces/src/requests/generated.rs and
-# replies/generated.rs, and `window/shape` is window/src/shape/requests/generated.rs.
+# The routines of each group and subject, in the order of the generated file: `spaces` is spaces/src/requests/generated.rs and
+# replies/generated.rs, and `window/shape` is window/src/shape/requests/generated.rs. A build has them in `OUT_DIR`.
 [subjects]
 backing = [
     "SynchronizeWindowBackingStore",

@@ -4,9 +4,10 @@
 # `just check` and `just build-mach-o` use Apple's Command Line Tools (clang, ar,
 # otool, MacOSX.sdk) as they hard-code.
 #
-# The tests compare the types of crates/skylight-protocol with the definitions of
-# the messages, which are in a repository of their own, at the commit that
-# flake.lock pins. README.md says how to change both together.
+# A build generates code and documentation of crates/skylight-protocol from the
+# definitions of the messages, and the tests compare the types with them. They are
+# in a repository of their own, at the commit that flake.lock pins. README.md says
+# how to change both together.
 {
   description = "Sugarplum's WindowServer, Mach relay and layer readback library";
 
@@ -46,6 +47,13 @@
             }
           )
         );
+
+      # The definitions of the messages, as the JSON file that the build scripts and the tests read.
+      migDefinitionsFor =
+        pkgs:
+        pkgs.runCommand "mig-definitions.json" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+          python3 -B ${skylight-protocol}/tools/protospec.py export ${skylight-protocol}/definitions > $out
+        '';
     in
     {
       devShells = forAllSystems (
@@ -89,17 +97,12 @@
             python3
           ]);
 
-          # The definitions of the messages, as the JSON file that the tests read.
-          migDefinitions = pkgs.runCommand "mig-definitions.json" { nativeBuildInputs = [ pkgs.python3 ]; } ''
-            python3 -B ${skylight-protocol}/tools/protospec.py export ${skylight-protocol}/definitions > $out
-          '';
-
           # A file that the caller names wins, for definitions that are not pushed yet. A file of another such shell does
           # not: it can be of an older flake.lock.
           shellHook = ''
             case "''${SUGARPLUM_HARNESS_MIG_DEFINITIONS:-}" in
               "" | ${builtins.storeDir}/*-mig-definitions.json)
-                export SUGARPLUM_HARNESS_MIG_DEFINITIONS=${migDefinitions}
+                export SUGARPLUM_HARNESS_MIG_DEFINITIONS=${migDefinitionsFor pkgs}
                 ;;
             esac
           '';
@@ -146,8 +149,12 @@
                   ./Cargo.toml
                   ./Cargo.lock
                   ./crates
+                  ./scripts
                 ];
               };
+
+              # The build scripts generate code from it, with Python.
+              env.SUGARPLUM_HARNESS_MIG_DEFINITIONS = migDefinitionsFor pkgs;
 
               # Builtin git fetching covers the pinned smithay rev.
               cargoLock = {
@@ -163,6 +170,7 @@
 
               nativeBuildInputs = with pkgs; [
                 pkg-config
+                python3
                 makeWrapper
               ];
               buildInputs = with pkgs; [
