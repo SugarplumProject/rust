@@ -55,10 +55,12 @@ pub const MAX_OWN_HOT_KEYS_PER_CONNECTION: usize = 256;
 pub const MAX_SERVICE_REQUESTS_PER_TARGET: usize = 256;
 /// Operations of one transaction that are carried out (`TransactionCommitAsync`); the later ones are dropped.
 pub const MAX_OPERATIONS: usize = 4096;
-/// Records queued for one client's event stream before the oldest are dropped. The recordings never hold more than
-/// 12 in one reply.
+/// Records queued for one client's event stream before moves and scrolls are merged and the oldest records dropped. The
+/// recordings never hold more than 12 in one reply.
 pub const MAX_QUEUED_EVENTS: usize = 256;
-/// The encoded bytes queued for one client's event stream (a record is 300 to 400 bytes). Observed: 1720 in one reply.
+/// The bytes of the notifications' payloads queued for one client's event stream before the oldest are dropped. The newest is
+/// kept whatever its size, which only the size of a request bounds. Events don't count: [`MAX_QUEUED_EVENTS`] bounds them.
+/// Observed: 88 in one reply.
 pub const MAX_QUEUED_EVENT_BYTES: usize = 64 * 1024;
 /// The bytes of one window's pixel object (`GetWindowBackingPort`), and so the most one read of it returns: the protocol's
 /// payload limit. Observed: 122880.

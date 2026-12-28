@@ -12,7 +12,7 @@ use crate::skylight::handler::{Answer, Cx};
 use crate::skylight::refusal::Reason;
 use crate::skylight::window::handler::{WindowHandler, on_window, stored};
 use crate::skylight::window::helpers::over_shape_limit;
-use crate::{Backings, Window, WindowKey};
+use crate::{Backings, CornerMask, Window, WindowKey};
 
 /// The region is in window coordinates (every recorded Calculator region starts at 0 0): a shape sets the size and keeps the
 /// origin, which `MoveWindowOnMatchingDisplayChangedSeed` sets.
@@ -89,7 +89,10 @@ impl WindowHandler for DeleteWindowRegion {
 stored! {
     SetWindowOpaqueShape => |held, sent| held.opaque_shape = sent.shape, limit over_shape_limit(&sent.shape);
     SetWindowEventShape => |held, sent| held.event_shape = sent.shape, limit over_shape_limit(&sent.shape);
-    SetWindowCornerMask => |held, sent| held.corner_mask = Some((sent.parameters, sent.mask)), limit {
+    SetWindowCornerMask => |held, sent| held.corner_mask = Some(CornerMask {
+        parameters: sent.parameters,
+        mask: sent.mask,
+    }), limit {
         let bytes = sent.parameters.len().saturating_add(sent.mask.len());
         (bytes > MAX_BLOB_BYTES).then_some("corner mask bytes")
     };

@@ -7,7 +7,7 @@ use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTarget, GlesTexture};
 use smithay::backend::renderer::{Bind, ExportMem, Frame, Offscreen, Renderer, TextureFilter};
 use smithay::utils::{Buffer, Physical, Rectangle, Size, Transform};
-use sugarplum_models::{DesktopPoint, ScreenshotError};
+use sugarplum_models::{DesktopPoint, PixelSize, ScreenshotError};
 use sugarplum_windowserver_base::{ScreenshotRequest, WindowServer};
 
 use crate::compositor::{Compositor, Mappings};
@@ -21,7 +21,7 @@ const READBACK_ORDER: RowOrder = RowOrder::TopFirst;
 /// An opaque RGBA image, top row first.
 pub struct Shot {
     pub rgba: Vec<u8>,
-    pub size: (u32, u32),
+    pub size: PixelSize,
 }
 
 pub struct Failure {
@@ -48,8 +48,8 @@ pub enum RowOrder {
 }
 
 /// Turn readback bytes (RGBA, 4 bytes per pixel) into an opaque top-first image.
-pub fn normalize_readback(bytes: &[u8], size: (u32, u32), order: RowOrder) -> Vec<u8> {
-    let row = size.0 as usize * 4;
+pub fn normalize_readback(bytes: &[u8], size: PixelSize, order: RowOrder) -> Vec<u8> {
+    let row = size.width as usize * 4;
     let mut out = Vec::with_capacity(bytes.len());
     if order == RowOrder::BottomFirst {
         for line in bytes.chunks_exact(row).rev() {
@@ -64,10 +64,10 @@ pub fn normalize_readback(bytes: &[u8], size: (u32, u32), order: RowOrder) -> Ve
     out
 }
 
-pub fn encode_png(rgba: &[u8], size: (u32, u32)) -> Result<Vec<u8>, png::EncodingError> {
+pub fn encode_png(rgba: &[u8], size: PixelSize) -> Result<Vec<u8>, png::EncodingError> {
     let mut out = Vec::new();
     {
-        let mut encoder = png::Encoder::new(&mut out, size.0, size.1);
+        let mut encoder = png::Encoder::new(&mut out, size.width, size.height);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
         encoder.write_header()?.write_image_data(rgba)?;
@@ -107,10 +107,10 @@ pub fn complete(
             tracing::info!(
                 "screenshot saved path={} size={}x{} mode={mode}",
                 path.display(),
-                size.0,
-                size.1
+                size.width,
+                size.height
             );
-            compositor.complete_screenshot(request, Ok(size.into()));
+            compositor.complete_screenshot(request, Ok(size));
         }
         Err(failure) => {
             tracing::warn!(
@@ -136,7 +136,7 @@ pub fn read_framebuffer(
         .copy_framebuffer(target, buffer, Fourcc::Abgr8888)
         .map_err(|e| render(&e))?;
     let bytes = renderer.map_texture(&mapping).map_err(|e| render(&e))?;
-    let size = (size.w as u32, size.h as u32);
+    let size = PixelSize::new(size.w as u32, size.h as u32);
     Ok(Shot {
         rgba: normalize_readback(bytes, size, READBACK_ORDER),
         size,
@@ -185,12 +185,12 @@ mod tests {
     #[test]
     fn readback_forces_alpha_and_optionally_flips_rows() {
         let bytes = [1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0, 10, 11, 12, 0];
-        let upright = normalize_readback(&bytes, (2, 2), RowOrder::TopFirst);
+        let upright = normalize_readback(&bytes, PixelSize::new(2, 2), RowOrder::TopFirst);
         assert_eq!(
             upright,
             [1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255, 10, 11, 12, 255]
         );
-        let flipped = normalize_readback(&bytes, (2, 2), RowOrder::BottomFirst);
+        let flipped = normalize_readback(&bytes, PixelSize::new(2, 2), RowOrder::BottomFirst);
         assert_eq!(
             flipped,
             [7, 8, 9, 255, 10, 11, 12, 255, 1, 2, 3, 255, 4, 5, 6, 255]
@@ -200,7 +200,7 @@ mod tests {
     #[test]
     fn png_of_a_tiny_buffer_round_trips() {
         let rgba = [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 9, 9, 9, 255];
-        let bytes = encode_png(&rgba, (2, 2)).unwrap();
+        let bytes = encode_png(&rgba, PixelSize::new(2, 2)).unwrap();
         assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
         let mut reader = png::Decoder::new(std::io::Cursor::new(&bytes))
             .read_info()
@@ -216,7 +216,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sugarplum-shot-test-{}", std::process::id()));
         let shot = Shot {
             rgba: vec![0, 0, 0, 255],
-            size: (1, 1),
+            size: PixelSize::new(1, 1),
         };
         let path = write_png(&dir, "one.png", &shot).ok().unwrap();
         assert!(path.is_file());

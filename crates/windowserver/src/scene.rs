@@ -333,7 +333,7 @@ fn pill_spans(
     let left_edge = i64::from(bar.origin.x);
     let right_edge = left_edge + i64::from(bar.size.width);
     let clamp = |x: f32| (x.round() as i64).clamp(left_edge, right_edge) as i32;
-    let (left, right) = (clamp(highlight.x), clamp(highlight.x + highlight.width));
+    let (left, right) = (clamp(highlight.min_x()), clamp(highlight.max_x()));
     PILL_ROWS
         .iter()
         .filter_map(|&(first, end, inset)| {
@@ -524,12 +524,7 @@ mod tests {
     const BAR: DesktopRect = DesktopRect::new(0, 0, 1280, 24);
 
     fn title(x: f32, width: f32) -> MenuBarRect {
-        MenuBarRect {
-            x,
-            y: 0.0,
-            width,
-            height: 24.0,
-        }
+        MenuBarRect::new(euclid::point2(x, 0.0), euclid::size2(width, 24.0))
     }
 
     #[test]

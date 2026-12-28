@@ -22,7 +22,7 @@ use crate::scene::window::Windows;
 
 pub use surfaces::{Surface, SurfaceContent, SurfaceState};
 pub use transform::WindowTransform;
-pub use window::{SizeConstraints, Window, WindowAttributes, WindowKey};
+pub use window::{CornerMask, SizeConstraints, Window, WindowAttributes, WindowKey};
 
 pub(crate) use window::{BackingGeneration, DEFAULT_COLOR_SPACE};
 

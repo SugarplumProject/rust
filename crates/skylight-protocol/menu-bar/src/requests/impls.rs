@@ -1,5 +1,6 @@
 //! The menu bar that a [`SetMenuBars`] describes, as the server keeps it.
 
+use euclid::{point2, size2};
 use sugarplum_models::{MenuBarRecord, MenuBarRect, MenuBarTitle};
 
 use super::SetMenuBars;
@@ -31,12 +32,7 @@ impl SetMenuBars {
         let highlight = [x, y, width, height]
             .iter()
             .all(|value| value.is_finite())
-            .then_some(MenuBarRect {
-                x,
-                y,
-                width,
-                height,
-            });
+            .then_some(MenuBarRect::new(point2(x, y), size2(width, height)));
         MenuBarRecord {
             image_window: bar.image.window,
             inactive_image_window: bar.inactive_image.window,

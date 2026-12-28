@@ -12,7 +12,7 @@ use sugarplum_skylight_protocol::session::{
 use crate::Backings;
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
 use crate::skylight::refusal::Reason;
-use crate::skylight::session::helpers::{PARAM_ERR, PROC_NOT_FOUND};
+use crate::skylight::session::helpers::PARAM_ERR;
 
 /// Kept on every connection of the process, and counted for each of them.
 impl Handler for SetProcessNotifyInterests {
@@ -95,7 +95,8 @@ impl Handler for SetNotifications {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let Some((owner, _)) = cx.server.connections.application(self.psn) else {
-            return Err(Reason::NoProcess(self.psn).with(PROC_NOT_FOUND));
+            // Not `procNotFound`: to Big Sur a psn nobody registered is one that is not the sender's.
+            return Err(Reason::NoProcess(self.psn).with(PARAM_ERR));
         };
         if owner != cx.client {
             return Err(Reason::OtherProcess(self.psn).with(PARAM_ERR));
@@ -177,14 +178,7 @@ mod tests {
             server.connections.app(client).unwrap().notifications,
             ProcessNotificationMask::from_bits_retain(0x20d010)
         );
-        // An unknown process, and a process of another connection.
-        let unknown = SetNotifications {
-            psn: ProcessSerialNumber { high: 0, low: 9 },
-            set: ProcessNotificationMask::from_bits_retain(1),
-            clear: ProcessNotificationMask::empty(),
-        };
-        let reply = ask(&mut server, client, sender(30, 4), &unknown);
-        assert_eq!(retcode(&reply), -600);
+        // A process of another connection.
         let other = new_client(&mut server, 31);
         let foreign = SetNotifications {
             psn: app.psn,
@@ -220,6 +214,28 @@ mod tests {
         assert_eq!(
             server.connections.app(client).unwrap().gesture_mask,
             mask.mask
+        );
+    }
+
+    #[test]
+    fn the_notification_word_of_a_process_nobody_registered_is_refused_with_param_err() {
+        let mut server = server();
+        let client = new_client(&mut server, 30);
+        let app = create_application(30, 0x34034);
+        let unknown = SetNotifications {
+            psn: ProcessSerialNumber { high: 0, low: 9 },
+            set: ProcessNotificationMask::from_bits_retain(1),
+            clear: ProcessNotificationMask::empty(),
+        };
+        // Before and after the sender has registered its own application.
+        let reply = ask(&mut server, client, sender(30, 2), &unknown);
+        assert_eq!(retcode(&reply), -50);
+        let _ = ask(&mut server, client, sender(30, 3), &app);
+        let reply = ask(&mut server, client, sender(30, 4), &unknown);
+        assert_eq!(retcode(&reply), -50);
+        assert_eq!(
+            server.connections.app(client).unwrap().notifications,
+            SetNotifications::INITIAL
         );
     }
 
