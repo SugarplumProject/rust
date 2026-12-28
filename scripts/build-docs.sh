@@ -3,7 +3,8 @@
 # Usage: build-docs.sh linux|macos [OUT] | join LINUX MACOS OUT
 #   linux  every crate except those for macOS alone, for Linux x86_64. Needs the compositor's libraries: this repository's
 #          development shell on Linux, or on a Mac `build-windowserver.sh --docs`.
-#   macos  the crates for macOS alone and what they use, so that the links between them work. On macOS.
+#   macos  the crates for macOS alone and what they use, so that the links between them work. On macOS or
+#          Linux.
 #   join   the site in OUT, from the two sections and the start page in docs/site.
 # A warning is an error. Without OUT a section is only checked, once and in parallel. OUT is emptied first, if this script
 # made it.
