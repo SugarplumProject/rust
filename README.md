@@ -61,6 +61,8 @@ A build generates these from the definitions:
 
 The [build script](crates/skylight-protocol/build.rs) of a crate runs [`generate-protocol.py`](scripts/generate-protocol.py), and the source files include what it wrote to `OUT_DIR`. So a build needs Python and the definitions, which the development shell has.
 
+Cargo notices a changed file only by a newer mtime, which one that was copied or put back may not have. So the shell, `just` and `build-windowserver.sh` set `SUGARPLUM_BUILD_GENERATOR_HASH` to a hash of everything that the generated code depends on, and a build generates it again if that changes. [`protocol_inputs.py`](scripts/protocol_inputs.py) has the list of the files. The shell has the hash of when it was started, and Nix sees a new file only after `git add`. So start the shell again after you change one of these files, or plain `cargo` and `just` each build again what the other built.
+
 The files are never committed. To read them, open the "Source" link of an item in the [API documentation](https://sugarplumproject.github.io/rust/), or run `nix develop -c just show-generated`, which writes them to `dist/generated`. `just check-quick` fails if a text of the definitions, how we know it or a value seen is in no Rust documentation, unless only the book describes it, because it has no type in Rust. It also fails if a setting in `generate.toml` is not needed, if no source file includes a generated file, or if one is committed.
 
 ## Issues

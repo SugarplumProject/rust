@@ -46,10 +46,9 @@ definitions=${SUGARPLUM_HARNESS_MIG_DEFINITIONS:-}
 [[ -f $definitions && -r $definitions ]] ||
     die "SUGARPLUM_HARNESS_MIG_DEFINITIONS: there is no readable file $definitions"
 definitions=$(realpath "$definitions")
-# Its name in the container has a hash of what is in it: Cargo sees another name as a change, but not another file that is as
-# old as every file of the Nix store.
-mounted=/mig-definitions/$(git hash-object --no-filters "$definitions").json
-definitions_mount=(-v "$definitions:$mounted:ro" -e "SUGARPLUM_HARNESS_MIG_DEFINITIONS=$mounted")
+definitions_mount=(-v "$definitions:/mig-definitions.json:ro" -e SUGARPLUM_HARNESS_MIG_DEFINITIONS=/mig-definitions.json)
+# Not the one of the environment, which can be of other files.
+generator_hash=$(SUGARPLUM_HARNESS_MIG_DEFINITIONS=$definitions python3 -B "$ROOT/scripts/protocol_inputs.py")
 mkdir -p "$OUT_DIR"
 OUT_DIR=$(cd "$OUT_DIR" && pwd)
 
@@ -80,6 +79,7 @@ docker run --rm --network=host \
     -v aqua4darling-ws-cargo:/usr/local/cargo/registry \
     -v aqua4darling-ws-cargo-git:/usr/local/cargo/git \
     "${definitions_mount[@]}" \
+    -e "SUGARPLUM_BUILD_GENERATOR_HASH=$generator_hash" \
     -w /src \
     "$IMAGE" \
     bash -c '
