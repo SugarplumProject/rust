@@ -21,6 +21,8 @@
       url = "github:SugarplumProject/skylight-protocol";
       flake = false;
     };
+    # Reads the definitions. Its nixpkgs is its own, so that it is built as it was tested.
+    skylight-idl.url = "github:SugarplumProject/skylight-idl";
   };
 
   outputs =
@@ -28,6 +30,7 @@
       nixpkgs,
       rust-overlay,
       skylight-protocol,
+      skylight-idl,
       ...
     }:
     let
@@ -51,9 +54,11 @@
       # The definitions of the messages, as the JSON file that the build scripts and the tests read.
       migDefinitionsFor =
         pkgs:
-        pkgs.runCommand "mig-definitions.json" { nativeBuildInputs = [ pkgs.python3 ]; } ''
-          python3 -B ${skylight-protocol}/tools/protospec.py export ${skylight-protocol}/definitions > $out
-        '';
+        pkgs.runCommand "mig-definitions.json"
+          { nativeBuildInputs = [ skylight-idl.packages.${pkgs.stdenv.hostPlatform.system}.default ]; }
+          ''
+            skylight-idl export ${skylight-protocol}/definitions > $out
+          '';
 
       # The files that scripts/protocol_inputs.py lists, and no others, so that another change does not change the shell.
       generatorFor =

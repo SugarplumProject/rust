@@ -1,4 +1,4 @@
-//! The definitions, as `tools/protospec.py export` of the `skylight-protocol` repository writes them, and the bytes of the
+//! The definitions, as `skylight-idl export` writes them from the `skylight-protocol` repository, and the bytes of the
 //! recorded messages in them.
 
 use std::collections::BTreeMap;
