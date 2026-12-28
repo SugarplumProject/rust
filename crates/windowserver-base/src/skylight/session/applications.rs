@@ -58,8 +58,7 @@ impl Handler for SetFrontProcess {
             cx.pid
         } else {
             let Some((_, target)) = cx.server.connections.application(self.psn) else {
-                // `procNotFound` is the Carbon status for a psn nobody registered (as `SetNotifications` answers it), not a
-                // MIG error.
+                // `procNotFound` is the Carbon status for a psn nobody registered, not a MIG error.
                 return Err(Reason::NoFrontProcess(self.psn).with(PROC_NOT_FOUND));
             };
             target

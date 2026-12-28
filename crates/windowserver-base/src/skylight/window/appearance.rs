@@ -71,6 +71,11 @@ impl WindowHandler for SetWindowHasAlpha {
 impl WindowHandler for GetWindowHasAlpha {
     on_window!(Read, Answered);
 
+    /// Big Sur's stub answers status 0 and does not write the flag.
+    fn for_missing_window(&self) -> Option<Answer<Self>> {
+        Some(Ok(false))
+    }
+
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         Ok(cx.server.window(key).is_some_and(Window::has_alpha))
     }
