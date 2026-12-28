@@ -21,17 +21,11 @@ calls! {
     }
 }
 
-/// `FlushRegion` (29281): the client drew into a window's backing.
-///
-/// - **Request:** 60 bytes, complex: one out-of-line region, the NDR record, the window and the region's byte count,
-///   which must be the descriptor's size.
-/// - **Reply:** none.
-/// - **Samples:** 58, all of 36-byte regions.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/FlushRegion.txt"))]
 #[derive(Clone, Debug, PartialEq)]
 pub struct FlushRegion {
     /// The window.
     pub wid: WindowId,
-    /// What was drawn, in the window's coordinates; `None` (no bytes) is the whole window. Whether the client has already
-    /// scaled it by the window's resolution is not known.
+    /// What was drawn, or `None` (no bytes) for the whole window.
     pub shape: Option<Region<WindowLocal>>,
 }

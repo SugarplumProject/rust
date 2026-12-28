@@ -283,6 +283,7 @@ shmem = "displays-and-spaces/displays"
 spaces = "displays-and-spaces/spaces"
 status-bar = "displays-and-spaces/menu-bar"
 surface = "windows/surfaces"
+transaction = "windows/ordering"
 "window/appearance" = "windows/attributes"
 "window/events" = "events/hit-testing"
 "window/lifetime" = "windows/attributes"
@@ -321,6 +322,23 @@ SetWindowShadowParametersWithStretch = "windows/appearance"
 WindowSetActiveShadowLegacy = "windows/appearance"
 WindowSetShadowProperties = "windows/appearance"
 WindowSetTrustedForObscuring = "windows/attributes"
+
+# Where the book has what a link with words of its own is about.
+[topics]
+"flow:drawing" = "reference/formats/sequences.html#window-backing"
+"format:display-state" = "reference/displays-and-spaces/displays.html#display-state"
+"format:event-stream" = "reference/formats/events.html#event-stream"
+"format:key-focus-events" = "reference/formats/events.html#key-focus-events"
+"format:operations" = "reference/windows/ordering.html#the-list-of-operations"
+"format:shared-pages" = "reference/formats/shared-pages.html#shared-pages"
+"format:status-item-events" = "reference/formats/events.html#status-item-events"
+"format:wakeup" = "reference/formats/events.html#wakeup"
+"note:background-events" = "desktop/background-events.html"
+"note:key-characters" = "appendix/evidence.html#key-characters"
+"note:levels" = "desktop/ordering.html#transactions"
+"note:menu-bar" = "desktop/menu-bar.html#the-apps-side"
+"note:ordering" = "desktop/ordering.html#how-the-order-works"
+"note:status-items" = "desktop/status-items.html"
 
 # --- Types ---
 
@@ -572,6 +590,7 @@ Scrolling = "scroll events"
 
 # For one routine:
 # - `name`: what Rust calls it.
+# - `client`: the function of SkyLight that sends it, as it goes on after "Client:".
 # - `by_hand`: why its request is written by hand.
 # - `reply_by_hand`: why its reply is.
 # - `reply`: the type of its reply, if that is one that many routines share, or a hand-written one that is not called after the
@@ -599,6 +618,9 @@ place = { name = "ordering", type = "GroupOrdering" }
 
 [routines.BindSurface]
 by_hand = "`content` is made from the kind and the id, and the flags are between the two"
+
+[routines.BindSurface.request]
+unknown_44 = { name = "flags" }
 
 [routines.BlockWindowOrdering]
 reply = "WordsReply<Self, 1>"
@@ -660,6 +682,9 @@ pid = { type = "Pid" }
 [routines.CreateWindow]
 by_hand = "a `backing` other than 2, 3 or 5 and a `shape` that is no region each get a status that the codecs don't give"
 
+[routines.CreateWindow.request]
+unknown_72 = { name = "extra" }
+
 [routines.CreateWindow.reply_fields]
 owner = { name = "connection" }
 state = { doc = "The relay makes the memory entry, and this is the relay's handle." }
@@ -708,6 +733,9 @@ unknown_52 = { name = "flag_b" }
 
 [routines.FlushRegion]
 by_hand = "a shape of no bytes is `None`, one that is no region gets another error than the codec has, and our server never sends a reply"
+
+[routines.FlushRegion.request]
+region = { name = "shape" }
 
 [routines.GetAppearanceTheme.reply_fields]
 theme = { type = "AppearanceTheme" }
@@ -961,6 +989,9 @@ by_hand = "its memory is an array of structures, which are no words and which Ru
 [routines.SetNotifications]
 reply_by_hand = "its status can be another than 0, and then it has no word"
 
+[routines.SetNotifications.reply_fields]
+bits = { name = "word" }
+
 [routines.SetNotifications.request]
 clear = { type = "ProcessNotificationMask" }
 set = { type = "ProcessNotificationMask" }
@@ -1019,6 +1050,10 @@ by_hand = "a shape of no bytes is `None`, and one that is no region gets another
 [routines.ShapeWindow]
 by_hand = "the server reads a second region, which the type leaves out"
 
+[routines.ShapeWindow.request]
+unknown_72 = { name = "mode" }
+unknown_76 = { name = "flag" }
+
 [routines.ShowCursor.request]
 reset = { name = "force" }
 
@@ -1040,6 +1075,7 @@ reply = "PreferredPositionReply"
 configuration = { type = "PressureConfiguration" }
 
 [routines.TransactionCommitAsync]
+client = "`SLSTransactionCommit`"
 by_hand = "the list of operations is in the message or in memory of its own, depending on its length"
 
 [routines.WindowRoutingRecordsForScreenLocation]

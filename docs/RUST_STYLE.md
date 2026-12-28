@@ -44,6 +44,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
      | `src/lib.rs` | `src/<subject>.rs` | The types of fields, with their methods, codecs and constants |
      | `src/requests.rs` | `src/<subject>/requests.rs` | The structs of requests decoded by hand. With one subject the `calls!` enums (`SpaceCall` and `SpaceReply`) come first |
      | `src/requests/generated.rs`, `src/replies/generated.rs` | `src/<subject>/requests/generated.rs`, `src/<subject>/replies/generated.rs` | The `request!` and `reply!` blocks that a build generates. These files are in `OUT_DIR` and not in the repository. The parent includes and re-exports them, and holds only what is written by hand |
+     | `src/generated/NAME.txt` | `src/<subject>/generated/NAME.txt` | The generated documentation of a type that is written by hand, which includes it. Also in `OUT_DIR` |
      | `src/requests/helpers.rs` | `src/<subject>/requests/helpers.rs` | The constants of the requests, such as the most items one may list |
      | `src/requests/impls.rs` | `src/<subject>/requests/impls.rs` | Hand-written `impl`s of the requests: `RequestMessage` and methods |
      | `src/replies.rs` | `src/<subject>/replies.rs` | The structs of replies encoded by hand, and the types that are part of one |
@@ -147,40 +148,65 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 
 ## Documentation of Requests and Replies
 
-Every request and reply of the `sugarplum-skylight-protocol` crates has a one-paragraph summary, a list with fixed labels, and then anything else in ordinary paragraphs. [`scripts/check-mig-docs.py`](../scripts/check-mig-docs.py) enforces this in `just check` and in the commit hook (`just install-git-hooks`), which also checks what is staged if the commit touches a `crates/skylight-protocol/*/src`.
+Every request and reply of the `sugarplum-skylight-protocol` crates has a one-paragraph summary, a list with fixed labels, and then sections with a heading, if there is something for them. [`scripts/check-mig-docs.py`](../scripts/check-mig-docs.py) enforces this in `just check` and in the commit hook (`just install-git-hooks`), which also checks what is staged if the commit touches a `crates/skylight-protocol/*/src`.
+
+**Most of it is generated.** [`scripts/generate-protocol.py`](../scripts/generate-protocol.py) writes it from the texts of the [definitions](https://github.com/SugarplumProject/skylight-protocol/blob/main/definitions/README.md), which the [book](https://github.com/SugarplumProject/macos-internals/blob/main/src/reference/overview.md) shows too. So correct a fact about Big Sur there. Look at the result with `just show-generated`.
 
 ```rust
-/// `OrderWindow` (29210): put a window above or below another, or take it off the screen.
+/// `DisplayIsThermallyLimited` (29719): by the name, asks whether a display is dimmed because it is too hot. *(inferred)*
 ///
-/// - **Client:** `SLSOrderWindow`.
-/// - **Reply:** a status: 1000 for a window that does not exist or that the sender may not order.
-/// - **Samples:** 5 in `goal27-mig-menu3`, all of a menu being taken off.
+/// - **Request:** 36 bytes, to the connection port.
+/// - **Reply:** a boolean (40 bytes), `limited`: 1 if it is. *(recorded)* At 36, a `u8`. Seen: `0` (once).
+/// - **Samples:** 1 in `status-items`.
+///
+/// # Not known
+///
+/// - What a display that does not exist gets.
+///
+/// In the book: [DisplayIsThermallyLimited](https://…).
 
-/// The reply to [`AddSurface`](super::AddSurface): the new surface.
+/// The reply to [`AddSurface`](crate::AddSurface): `surface`.
 ///
-/// - **Layout:** 40 bytes: a status of 0 and the surface.
+/// - **Layout:** 40 bytes: a status of 0, then the fields.
 ```
 
-The labels come in this order, each at most once, and each ends with a period:
+**For a type that is written by hand** a build writes the same text to a file of its own. Put it on the type, by its place below `src/`, and add only what is about our code:
+
+```rust
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/shape/generated/ShapeWindow.txt"))]
+/// The type leaves out the second shape.
+pub struct ShapeWindow {
+```
+
+The labels come in this order, each at most once. Each ends with a period, or with how we know it:
 
 | On | Label | Required | What it says |
 | --- | --- | --- | --- |
-| request | `Client` | no | The SkyLight function that sends it. |
-| request | `Request` | no | What the fields don't show: the size, a port other than the connection port, descriptors, padding. |
+| request | `Client` | no | The SkyLight function that sends it, where the definitions don't have it. It is in `generate.toml`. |
+| request | `Request` | yes | Starts with the size, as `40 bytes` or `48 to 4144 bytes`. Then the port. |
 | request | `Reply` | yes | Starts with `none` (no reply port), `a status`, `a boolean`, or a link to the reply's type. Then the statuses it can have. |
-| request | `Samples` | yes | Starts with how many were recorded, as in the [reference](https://github.com/SugarplumProject/macos-internals/blob/main/src/reference/overview.md), or `none`. Then the recorded values. |
+| request | `Samples` | yes | Starts with how many were recorded, or `none`. Then how many in each recording. |
 | reply | `Layout` | yes | Starts with the size, as `40 bytes`. |
 | reply | `Samples` | no | As for a request. |
 
-- **Samples** are the times the message was seen in the recordings of Apple's WindowServer on the Big Sur reference VM. A bare number counts the four `paired` recordings; an extra recording is named (``5 in `goal27-mig-menu3` ``). The number says how much evidence the documented values have.
+**How we know something** comes after each statement about Big Sur:
+
+| Mark | Meaning |
+| --- | --- |
+| *(recorded)* | Seen on the Big Sur reference VM |
+| *(binary)* | Read from Apple's binary |
+| *(run)* | Seen in one of our runs, on Darling |
+| *(inferred)* | Our conclusion, not checked |
+| *(public)* | Said by Apple's public headers |
+
+- **A field** says what it means, then where it is in the message and which values were seen. A field that is several ones in the definitions lists them all. The count and the size of a list are described with the list.
+- **Samples** are the times the message was seen in each of the [recordings](https://github.com/SugarplumProject/skylight-protocol/blob/main/definitions/recordings.toml) of Apple's WindowServer. The number says how much evidence the documented values have.
 - A request's summary starts with Apple's name for the routine and its id. A reply's starts with ``The reply to [`Request`]: ``, or with `The reply of the routines that` for a type that several share.
 - A request names its reply in code too, as `RequestMessage::Reply`: `request! { OrderWindow = 29210 -> () { … } }`, or with ports `request! { PlaceTap = 29828 -> PlaceTapReply ports { … } body { … } }`.
   - `()` is a status alone. Use it also for a routine whose clients send no reply port, if the server answers a request that has one.
-  - `bool` is a status and a boolean, `NoReply` is no reply at all, and `ArrayReply<Self>` and `WordsReply<Self, N>` are the shapes that many routines share.
+  - `bool` is a status and a boolean, `NoReply` is no reply at all, and `ArrayReply<Self>` and `WordsReply<Self, N>` are the shapes that many routines share. The `Reply` label describes what they hold, because their types can't.
   - Give any other new reply a type of its own, also for a single value that has a type, such as a `SpaceId`. Use `WordsReply` in a new request only for words that have no type.
 - The request links its reply's type. The checker compares the label with the type in the code, and names, ids and sizes too.
-- This also covers the messages written by hand. Fields are documented as usual.
-- In a `generated.rs` a request has only `Reply` and a reply only `Layout`, and a request links its entry in the book, which has the samples and the client. `Reply` also says what a reply holds that many routines share, and "(inferred)" marks a statement that the definition has only as inferred. The checker compares names, ids, sizes and reply types there too.
 
 ## Fields of an Event
 

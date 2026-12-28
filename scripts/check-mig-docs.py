@@ -4,9 +4,10 @@ docs/RUST_STYLE.md sets ("Documentation of Requests and Replies").
 
 Run in the development shell: python3 scripts/check-mig-docs.py [--staged | --self-test]
 Covers `request!`, `reply!` and the types that implement RequestMessage or ReplyMessage by hand. The **Reply:** of a
-request must agree with the reply type it declares. The ones in a `generated.rs` have fewer labels, because the book has the
-rest, and are otherwise checked like the others. No such file is in the repository: this runs scripts/generate-protocol.py,
-as a build does, and `just show-generated` writes the files for a reader.
+request must agree with the reply type it declares. scripts/generate-protocol.py writes most of these docs: those of the
+declarations in a `generated.rs`, and texts that an `include_str!` of a `generated/NAME.txt` puts on the types that are written by
+hand. They are checked in the same way. No such file is in the repository: this runs the generator, as a build does, and
+`just show-generated` writes the files for a reader.
 With --staged it reads the files as they are in Git's index, which is what a commit would have, and runs the generator from
 there. Prints each violation as FILE:LINE and exits nonzero if there is one. It only reports; it does not rewrite the docs.
 """
@@ -17,23 +18,23 @@ import sys
 import tempfile
 from pathlib import Path
 
-SOURCE = "crates/skylight-protocol/*/src/**/*.rs"
+SOURCE = "crates/skylight-protocol/*/src/**/*"
 GENERATOR = "scripts/generate-protocol.py"
 SKIPPED = ("macros.rs", "tests.rs")  # The macros' own examples and patterns, and the tests.
 # The labels in their order, and whether each is required.
-REQUEST_LABELS = {"Client": False, "Request": False, "Reply": True, "Samples": True}
+REQUEST_LABELS = {"Client": False, "Request": True, "Reply": True, "Samples": True}
 REPLY_LABELS = {"Layout": True, "Samples": False}
-GENERATED = "generated.rs"
-GENERATED_REQUEST_LABELS = {"Reply": True}
-GENERATED_REPLY_LABELS = {"Layout": True}
 STARTS = {
     "Reply": (re.compile(r"none\b|a status\b|a boolean\b|\[`"), "`none`, `a status`, `a boolean` or a link to the reply"),
     "Samples": (re.compile(r"none\b|\d+\b"), "a number or `none`"),
-    "Layout": (re.compile(r"\d+ bytes\b"), "the size, as `40 bytes`"),
+    "Request": (re.compile(r"\d+ (?:to \d+ )?bytes\b"), "the size, as `40 bytes`"),
+    "Layout": (re.compile(r"\d+ (?:to \d+ )?bytes\b"), "the size, as `40 bytes`"),
 }
 # The reply types a request may declare for each start of its **Reply:**; a link names the type itself. `none` is what
 # the client waits for, and the server may send a status all the same.
 DECLARED = {"none": ("()", "NoReply"), "a status": ("()",), "a boolean": ("bool",)}
+INCLUDED = re.compile(r'\s*#\[doc = include_str!\(concat!\(env!\("OUT_DIR"\), "/([^"]+)"\)\)\]$')
+END = re.compile(r"(?:\.|\*\(\w+\)\*)$")  # A period, or how we know it.
 LABEL = re.compile(r"- \*\*(\w+):\*\*(?: (.*))?$")
 REQUEST_SUMMARY = re.compile(r"`(\w+)` \((\d+)\): \S")
 REPLY_SUMMARY = re.compile(r"The reply to \[`(\w+)`\](?:\([^)]*\))?: \S")
@@ -48,30 +49,46 @@ ID = re.compile(r"const ID: \w+ = MessageId\((\d+)\)")
 REPLY_TYPE = re.compile(r"^    type Reply = ([^;]+);", re.MULTILINE)
 
 
-def doc_above(lines, index):
-    """(the line number the doc of the item at `index` starts at, its lines), past the item's attributes."""
+def doc_above(files, path, index):
+    """(the line number of each line of the doc of the item at `index`, those lines), past the item's attributes. The lines of a
+    text that the doc includes have the number of the attribute."""
+    lines = files[path].splitlines()
+
+    def is_doc(line):
+        return line.lstrip().startswith("///") or INCLUDED.match(line)
+
     end = index
-    while end and lines[end - 1].strip() and not lines[end - 1].lstrip().startswith("///"):
+    while end and lines[end - 1].strip() and not is_doc(lines[end - 1]):
         if lines[end - 1].rstrip().endswith(("{", "}", ";")):
-            return index + 1, []
+            return [index + 1], []
         end -= 1
     start = end
-    while start and lines[start - 1].lstrip().startswith("///"):
+    while start and is_doc(lines[start - 1]):
         start -= 1
-    return (start if start < end else index) + 1, [line.strip()[3:].removeprefix(" ") for line in lines[start:end]]
+    numbers, doc = [], []
+    for at in range(start, end):
+        if included := INCLUDED.match(lines[at]):
+            text = files.get(f"{path.partition('/src/')[0]}/src/{included[1]}", "")
+            # The next line of the doc is a paragraph of its own, because the text ends with a line break.
+            more = [*text.splitlines(), ""] if at + 1 < end else text.splitlines()
+        else:
+            more = [lines[at].strip()[3:].removeprefix(" ")]
+        numbers += [at + 1] * len(more)
+        doc += more
+    return numbers or [index + 1], doc
 
 
 def items(files):
     """Every request and reply, as dicts, and the violation of each one whose declaration can't be found."""
     found, missing, types, by_hand = [], [], {}, []
     for path, text in files.items():
-        if Path(path).name in SKIPPED:
+        if Path(path).name in SKIPPED or not path.endswith(".rs"):
             continue
         lines = text.splitlines()
 
         def item(kind, name, index, **rest):
-            line, doc = doc_above(lines, index)
-            return {"kind": kind, "name": name, "path": path, "line": line, "doc": doc, **rest}
+            numbers, doc = doc_above(files, path, index)
+            return {"kind": kind, "name": name, "path": path, "lines": numbers, "doc": doc, **rest}
 
         for index, line in enumerate(lines):
             if line.strip() in ("request! {", "reply! {"):
@@ -143,32 +160,30 @@ def agrees(text, declared):
 
 def check_item(item, routines, requests):
     """(line, message) for each violation of one item."""
-    line, doc = item["line"], item["doc"]
+    lines, doc = item["lines"], item["doc"]
+    line = lines[0]
     if not doc:
         yield line, "it has no documentation"
         return
     summary, bullets, rest = split(doc)
     for message in check_summary(item, summary, routines, requests):
         yield line, message
-    if Path(item["path"]).name == GENERATED:
-        labels = GENERATED_REQUEST_LABELS if item["kind"] == "request" else GENERATED_REPLY_LABELS
-    else:
-        labels = REQUEST_LABELS if item["kind"] == "request" else REPLY_LABELS
+    labels = REQUEST_LABELS if item["kind"] == "request" else REPLY_LABELS
     order = " ".join(f"**{label}:**" for label in labels)
     seen = []
     for offset, label, text in bullets:
         if label not in labels:
-            yield line + offset, f"after the summary comes a list of only {order}, with other text in paragraphs after it"
+            yield lines[offset], f"after the summary comes a list of only {order}, with other text in paragraphs after it"
             continue
         seen.append(label)
         if label in STARTS and not STARTS[label][0].match(text):
-            yield line + offset, f"**{label}:** must start with {STARTS[label][1]}"
+            yield lines[offset], f"**{label}:** must start with {STARTS[label][1]}"
         elif label == "Reply" and not agrees(text, item["reply"]):
-            yield line + offset, f"**Reply:** does not agree with the declared reply, `{item['reply']}`"
+            yield lines[offset], f"**Reply:** does not agree with the declared reply, `{item['reply']}`"
         elif label == "Layout" and "size" in item and int(text.split()[0]) != item["size"]:
-            yield line + offset, f"**Layout:** says {text.split()[0]} bytes, and `reply!` {item['size']}"
-        if not text.endswith("."):
-            yield line + offset, f"end **{label}:** with a period"
+            yield lines[offset], f"**Layout:** says {text.split()[0]} bytes, and `reply!` {item['size']}"
+        if not END.search(text):
+            yield lines[offset], f"end **{label}:** with a period, or with how we know it"
     if seen != [label for label in labels if label in seen]:
         yield line, f"put each label once, in the order {order}"
     for label, required in labels.items():
@@ -176,7 +191,7 @@ def check_item(item, routines, requests):
             yield line, f"**{label}:** is missing"
     for offset in range(rest, len(doc)):
         if LABEL.match(doc[offset]):
-            yield line + offset, "keep the labels in one list, right after the summary"
+            yield lines[offset], "keep the labels in one list, right after the summary"
 
 
 def check(files):
@@ -200,7 +215,7 @@ def read(root):
         done = subprocess.run([sys.executable, "-B", root / GENERATOR, "--all", folder], stderr=subprocess.PIPE, text=True)
         if done.returncode:
             sys.exit(done.stderr.strip())
-        return {str(path.relative_to(base)): path.read_text() for base in (root, Path(folder)) for path in sorted(base.glob(SOURCE))}
+        return {str(path.relative_to(base)): path.read_text() for base in (root, Path(folder)) for path in sorted(base.glob(SOURCE)) if path.suffix in (".rs", ".txt")}
 
 
 def read_staged(root):
@@ -215,6 +230,7 @@ SAMPLE = """request! {
     /// `GetPIDOf` (1): a process.
     ///
     /// - **Client:** `SLSGetPIDOf`.
+    /// - **Request:** 40 to 80 bytes.
     /// - **Reply:** [`GetPidOfReply`](super::GetPidOfReply), or status 1000
     ///   for none.
     /// - **Samples:** 3.
@@ -229,6 +245,7 @@ SAMPLE = """request! {
 
 /// `Flush` (2): draw.
 ///
+/// - **Request:** 40 bytes.
 /// - **Reply:** none.
 /// - **Samples:** none; the layout is from the stub.
 #[derive(Clone)]
@@ -271,65 +288,73 @@ def self_test():
     cases = [
         ("`GetPIDOf` (1)", "`GetPidOf` (1)", 2, "start with `` `GetPIDOf` (1): ``"),
         ("`GetPIDOf` (1)", "`GetPIDOf` (1, 3 samples)", 2, "start with"),
-        ("`Flush` (2)", "`Flush` (3)", 17, "start with"),
+        ("`Flush` (2)", "`Flush` (3)", 18, "start with"),
         ("    /// - **Samples:** 3.\n", "", 2, "**Samples:** is missing"),
-        ("/// - **Reply:** none.\n", "", 17, "**Reply:** is missing"),
-        ("**Reply:** none.", "**Reply:** never answered.", 19, "must start with `none`"),
-        ("**Samples:** 3", "**Samples:** some", 7, "must start with a number"),
-        ("Samples:** 3.", "Samples:** 3", 7, "with a period"),
+        ("/// - **Reply:** none.\n", "", 18, "**Reply:** is missing"),
+        ("**Reply:** none.", "**Reply:** never answered.", 21, "must start with `none`"),
+        ("    /// - **Request:** 40 to 80 bytes.\n", "", 2, "**Request:** is missing"),
+        ("**Request:** 40 bytes", "**Request:** a word", 20, "must start with the size"),
+        ("**Samples:** 3", "**Samples:** some", 8, "must start with a number"),
+        ("Samples:** 3.", "Samples:** 3", 8, "with a period"),
         ("**Client:**", "**Overlay:**", 4, "a list of only"),
         ("- **Client:** `SLSGetPIDOf`.", "Client: `SLSGetPIDOf`.", 4, "a list of only"),
-        ("    /// More about it.", "    /// - **Client:** x.", 9, "in one list"),
-        ("/// - **Reply:** none.\n", "/// - **Samples:** 1.\n/// - **Reply:** none.\n", 17, "in the order"),
-        ("or status 1000\n", "or\n    ///\n    /// status 1000\n", 5, "with a period"),
-        ("The reply to [`GetPidOf`]", "The reply to [`Flush`]", 26, "not the reply to `Flush`"),
-        ("The reply to [`GetPidOf`](super::GetPidOf)", "The reply", 26, "start with ``The reply to [`GetPidOf`]"),
-        ("[`GetPidOfReply`](super::GetPidOfReply)", "a status", 26, "link `GetPidOfReply`"),
-        ("40 bytes: a status and the process", "44 bytes: a status and the process", 28, "says 44 bytes, and `reply!` 40"),
-        ("The reply of the routines", "A reply of the routines", 33, "or with `The reply of"),
-        ("pub struct Flush {", "struct Flush {", 39, "can't find `pub struct Flush`"),
-        ("40 bytes: a status and the flag", "a status and the flag", 35, "must start with the size"),
-        ("GetPidOf = 1 -> GetPidOfReply {", "GetPidOf = 1 {", 11, "can't read this declaration"),
-        ("-> GetPidOfReply {", "-> bool {", 5, "the declared reply, `bool`"),
-        ("-> GetPidOfReply {", "-> bool\n    ports { port: MoveSend }\n    body {", 5, "the declared reply, `bool`"),
-        ("**Reply:** none.", "**Reply:** a boolean.", 19, "the declared reply, `()`"),
-        ("    type Reply = ();\n", "", 39, "or its id or reply type"),
-        ("///\n/// - **Reply:** none.\n/// - **Samples:** none; the layout is from the stub.\n", "", 17, "is missing"),
+        ("    /// More about it.", "    /// - **Client:** x.", 10, "in one list"),
+        ("/// - **Reply:** none.\n", "/// - **Samples:** 1.\n/// - **Reply:** none.\n", 18, "in the order"),
+        ("or status 1000\n", "or\n    ///\n    /// status 1000\n", 6, "with a period"),
+        ("The reply to [`GetPidOf`]", "The reply to [`Flush`]", 28, "not the reply to `Flush`"),
+        ("The reply to [`GetPidOf`](super::GetPidOf)", "The reply", 28, "start with ``The reply to [`GetPidOf`]"),
+        ("[`GetPidOfReply`](super::GetPidOfReply)", "a status", 28, "link `GetPidOfReply`"),
+        ("40 bytes: a status and the process", "44 bytes: a status and the process", 30, "says 44 bytes, and `reply!` 40"),
+        ("The reply of the routines", "A reply of the routines", 35, "or with `The reply of"),
+        ("pub struct Flush {", "struct Flush {", 41, "can't find `pub struct Flush`"),
+        ("40 bytes: a status and the flag", "a status and the flag", 37, "must start with the size"),
+        ("GetPidOf = 1 -> GetPidOfReply {", "GetPidOf = 1 {", 12, "can't read this declaration"),
+        ("-> GetPidOfReply {", "-> bool {", 6, "the declared reply, `bool`"),
+        ("-> GetPidOfReply {", "-> bool\n    ports { port: MoveSend }\n    body {", 6, "the declared reply, `bool`"),
+        ("**Reply:** none.", "**Reply:** a boolean.", 21, "the declared reply, `()`"),
+        ("    type Reply = ();\n", "", 41, "or its id or reply type"),
+        ("///\n/// - **Request:** 40 bytes.\n/// - **Reply:** none.\n/// - **Samples:** none; the layout is from the stub.\n", "", 18, "is missing"),
     ]
     for old, new, line, message in cases:
         found, _ = run(old, new)
         assert any(f.startswith(f"a/replies.rs:{line}: ") and message in f for f in found), (new, found)
 
-    generated = """request! {
-    /// `GetPIDOf` (1): gets a process.
-    ///
-    /// - **Reply:** [`GetPidOfReply`](crate::GetPidOfReply), or a status:
-    ///   - 1000: there is none.
-    ///   - 1001: another reason.
-    GetPidOf = 1 -> GetPidOfReply
+    # A text that is included is part of the doc, and a statement can end with how we know it.
+    source = """#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/Flush.txt"))]
+/// Ours.
+#[derive(Clone)]
+pub struct Flush {
 }
 
-reply! {
-    /// The reply to [`GetPidOf`](crate::GetPidOf): `pid`.
-    ///
-    /// - **Layout:** 40 bytes: a status of 0, then the fields.
-    GetPidOfReply for GetPidOf, 40 bytes
-    status body {
-        /// The process.
-        pid: Pid,
-    }
+impl RequestMessage for Flush {
+    const ID: MessageId = MessageId(2);
+    type Reply = ();
 }
 """
-    files = {"table.rs": SAMPLE_TABLE, "a/generated.rs": generated}
-    assert check(files) == ([], 2), check(files)
+    text = """`Flush` (2): draws.
+
+- **Request:** 40 bytes.
+- **Reply:** a status:
+  - 1000 if there is none. *(binary)*
+  - 1001 if there is another. *(recorded)*
+- **Samples:** none.
+
+# On the wire
+
+- `window`: the window.
+"""
+    files = {"table.rs": SAMPLE_TABLE, "a/src/part/requests.rs": source, "a/src/generated/Flush.txt": text}
+    assert check(files) == ([], 1), check(files)
     for old, new, message in [
-        ("`GetPIDOf` (1)", "`GetPIDOf` (2)", "start with"),
-        ("GetPidOf = 1 -> GetPidOfReply", "GetPidOf = 1 -> bool", "the declared reply, `bool`"),
-        ("40 bytes: a status", "44 bytes: a status", "says 44 bytes"),
-        ("    ///   - 1001: another reason.\n", "    /// - **Samples:** 3.\n", "a list of only **Reply:**,"),
+        ("`Flush` (2)", "`Flush` (3)", "a/src/part/requests.rs:1: `Flush`: start with"),
+        ("- **Samples:** none.\n", "", "**Samples:** is missing"),
+        ("*(recorded)*", "(recorded)", "with how we know it"),
+        ("- `window`: the window.", "- **Reply:** none.", "in one list"),
     ]:
-        found, _ = check(files | {"a/generated.rs": generated.replace(old, new, 1)})
+        found, _ = check(files | {"a/src/generated/Flush.txt": text.replace(old, new, 1)})
         assert any(message in line for line in found), (new, found)
+    found, _ = check({path: text for path, text in files.items() if not path.endswith(".txt")})
+    assert found, "a text that is not there"
     print("self-test ok", file=sys.stderr)
 
 

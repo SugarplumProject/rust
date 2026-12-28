@@ -6,9 +6,8 @@ use sugarplum_models::ReturnCode;
 
 use super::ProcessNotificationMask;
 
-/// The reply to [`SetNotifications`](super::SetNotifications): the connection's new word.
-///
-/// - **Layout:** 40 bytes: the status and the word.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/notifications/generated/SetNotificationsReply.txt"))]
+/// With another status than 0 the reply has no word.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SetNotificationsReply {
     /// The status, 0 or an `OSStatus`.

@@ -24,7 +24,8 @@ fn main() -> ExitCode {
 }
 
 fn generate() -> Result<(), String> {
-    /// What the output depends on, besides the definitions: the generator and its settings.
+    /// What the output depends on, besides the definitions: the generator, its settings, and the manifests, because the
+    /// documentation of a crate can only link to the crates that it depends on.
     fn inputs(root: &Path) -> std::io::Result<Vec<PathBuf>> {
         let mut inputs = vec![
             root.join(GENERATOR),
@@ -34,6 +35,14 @@ fn generate() -> Result<(), String> {
             let entry = entry?;
             if entry.file_name().to_string_lossy().starts_with("protocol_") {
                 inputs.push(entry.path());
+            }
+        }
+        for folder in ["crates", "crates/skylight-protocol"] {
+            for entry in fs::read_dir(root.join(folder))? {
+                let manifest = entry?.path().join("Cargo.toml");
+                if manifest.is_file() {
+                    inputs.push(manifest);
+                }
             }
         }
         Ok(inputs)

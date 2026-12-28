@@ -10,9 +10,9 @@ Run in the development shell: python3 scripts/generate-protocol.py --crate CRATE
 The definitions are the JSON file that SUGARPLUM_HARNESS_MIG_DEFINITIONS names. What they don't say, because it is only
 about Rust, is in crates/skylight-protocol/generate.toml. It covers the groups that are listed there. This writes a
 `generated.rs` for the requests and one for the replies of each subject, one with the names that Rust gives to fields, for the
-tests in meta/tests/definitions/, one with the table of all routines, and those with the constants of `FieldId` and
-`EventType`. A message, field or type that no setting covers is an
-error, and so is a routine in the `calls!` of such a group that no subject has.
+tests in meta/tests/definitions/, one with the table of all routines, and those with the constants of `FieldId` and `EventType`.
+For a message whose type is written by hand it writes the documentation alone, as `generated/NAME.txt`.
+A message, field or type that no setting covers is an error, and so is a routine in the `calls!` of such a group that no subject has.
 """
 
 import json
@@ -24,8 +24,10 @@ import tomllib
 from pathlib import Path
 
 import protocol_files
+import protocol_samples as samples
 import protocol_table
-from protocol_text import TOKEN, comment, condition, known, marked, sentence, uncapitalized
+from protocol_docs import NUMBER_WORDS, NUMBERS, Docs, capitalized, crate_name
+from protocol_text import WIDTH, flowed, known, paragraphs, sentence, uncapitalized
 
 VARIABLE = "SUGARPLUM_HARNESS_MIG_DEFINITIONS"
 FORMAT = 6  # The version of the export that this reads.
@@ -33,19 +35,17 @@ CRATES = "crates/skylight-protocol"
 SETTINGS = f"{CRATES}/generate.toml"
 NAMES = f"{CRATES}/meta/tests/definitions/names/generated.rs"
 TABLE = f"{CRATES}/base/src/table/generated.rs"
+TEXTS = "generated"  # The folder of the texts for what is written by hand.
 EVENT_FIELDS = f"{CRATES}/connection/src/event_stream/generated.rs"
 EVENT_SHAPES = f"{CRATES}/connection/src/event_stream/shapes/generated.rs"
 EVENT_TYPES = "crates/models/src/input/generated.rs"
 BASE = "sugarplum_skylight_protocol_base"
-BOOK = "https://sugarplumproject.github.io/macos-internals/reference"
 HEADER = "// scripts/generate-protocol.py writes this from the definitions of the messages, when the crate is built."
-NUMBER_WORDS = {1: "one", 2: "two", 8: "eight"}
-NUMBERS = ("u8", "u16", "u32", "i32", "f32", "u64", "i64", "f64")
 BUILT_IN = {*NUMBERS, "bool", "Self", "String", "Vec"}
 HANDLE = "sugarplum_models::PortHandle"
 NAME_MAX = 128  # The most bytes of a text that the codec `Name` takes.
-SETTING_KEYS = {"subjects", "book", "use", "types", "codecs", "names", "joined", "not", "events", "routines"}
-ROUTINE_KEYS = {"name", "by_hand", "reply", "reply_by_hand", "doc", "request", "joined", "reply_fields"}
+SETTING_KEYS = {"subjects", "book", "use", "types", "codecs", "names", "joined", "not", "events", "routines", "topics"}
+ROUTINE_KEYS = {"client", "name", "by_hand", "reply", "reply_by_hand", "doc", "request", "joined", "reply_fields"}
 FIELD_KEYS = {"name", "names", "type", "codec", "doc"}
 OTHER_FIELD_KEYS = {"split", "constant"}  # Of a structure, and of a port.
 JOIN_KEYS = {"fields", "each", "type"}  # And `doc`, which is not required.
@@ -124,12 +124,15 @@ class Settings:
         return list(leaves(self.data, ()))
 
 
-class Generator:
-    def __init__(self, export, settings):
+class Generator(Docs):
+    problem = Problem
+
+    def __init__(self, export, settings, reach):
+        """`reach` has the crates that each crate depends on, so the items that its documentation can link to."""
         if export.get("format") != FORMAT:
             raise Problem(f"{VARIABLE} names an export of format {export.get('format')}, and this reads format {FORMAT}")
         self.routines, self.types, self.formats = export["routines"], export["types"], export["formats"]
-        self.settings = settings
+        self.settings, self.reach = settings, reach
         self.table = export["table"]
         self.modules, self.subjects = {}, {}
         for module, names in settings.peek("use").items():
@@ -179,8 +182,7 @@ class Generator:
         if module is None:
             raise Problem(f"use: no module has {name}")
         self.settings.item(name, "use", module)
-        own = "sugarplum_models" if crate == "models" else f"sugarplum_skylight_protocol_{crate.replace('-', '_')}"
-        return re.sub(rf"^{own}\b", "crate", module) + f"::{name}"
+        return re.sub(rf"^{crate_name(crate)}\b", "crate", module) + f"::{name}"
 
     def usual(self, field):
         """The usual type and codec of a field, each with the setting that says so, or `None` for one that has no rule. The
@@ -200,43 +202,12 @@ class Generator:
     def can(self, trait, kinds):
         return not [name for name in sorted(self.names_in(*kinds)) if self.settings.item(name, "not", trait)]
 
-    # --- Texts ---
-
-    def text(self, text, crate, fields):
-        """A text of the definitions for rustdoc: links to our types where we have them, and Rust's names of the fields."""
-
-        def replace(match):
-            code, words, name = match.groups()
-            if code:
-                return f"`{fields.get(code, code)}`"
-            if words:
-                return words
-            if self.subjects.get(name, "").partition("/")[0] == crate:
-                return f"[`{self.rust_name(name)}`](crate::{self.rust_name(name)})"
-            if name in self.types:
-                kind = self.settings.peek("types").get(name, name).partition("<")[0]
-                if kind in self.modules:
-                    return f"[`{kind}`]({self.path(kind, crate)})"
-            return f"`{name}`"
-
-        return TOKEN.sub(replace, text)
-
-    def field_text(self, field, is_marked=None):
-        """What is said about a field. `is_marked` puts the evidence behind it, and `None` only says what is inferred."""
-        if "unknown" in field:
-            said = f"Not understood: {uncapitalized(field['unknown'])}" if field["unknown"] else "Not understood."
-        else:
-            said = field.get("meaning") or sentence(field["name"], field["type"])
-        if is_marked is not None:
-            return known(said, field["evidence"]) if is_marked else said
-        said = marked(said, field.get("evidence") == "inferred" and field.get("unknown") != "")
-        return f"{said} {field['note']}" if "note" in field else said
-
     # --- Fields ---
 
     def fields(self, routine, way):
-        """The ports of a message: name, right, constant and text. And the fields of its body in the order of the wire: name,
-        type, codec and text. A list, a text or memory is where its count is."""
+        """The ports of a message: name, right, constant and documentation. And the fields of its body in the order of the wire:
+        name, type, codec and documentation. A list, a text or memory is where its count is. The documentation is a function,
+        because it needs the names of all fields: it takes the crate and the names, and returns paragraphs."""
         where = ("routines", routine, "request" if way == "request" else "reply_fields")
         message = self.routines[routine][way]["fields"]
         by_name = {field["name"]: field for field in message}
@@ -245,7 +216,7 @@ class Generator:
         for field in message:
             held = next((field[key] for key in ("size_of", "length_of", "count_of") if key in field), None)
             if field.get("in") == "port":
-                ports.append(self.port(routine, (*where, field["name"]), field))
+                ports.append(self.port(routine, (*where, field["name"]), field, message))
             elif held:
                 counted.append(held)
                 body.append(by_name[held])
@@ -260,9 +231,9 @@ class Generator:
             raise Problem(f"{routine}.{way}.{missing[0]}: no field has its count")
         if memory != [name for name in counted if name in memory]:
             raise Problem(f"{routine}.{way}: the descriptors are in another order than their counts, and Rust would read them in that")
-        return ports, self.in_rust(routine, where, body)
+        return ports, self.in_rust(routine, where, body, message)
 
-    def in_rust(self, routine, where, body):
+    def in_rust(self, routine, where, body, message):
         """The fields as Rust has them, those that are one in Rust put together."""
         result = []
         joins = [("routines", routine, "joined", name) for name in self.settings.peek("routines", routine, "joined")]
@@ -277,11 +248,9 @@ class Generator:
                     types = rule["each"] if isinstance(rule["each"], list) else [rule["each"]] * len(parts)
                     if types != [field["type"] for field in joined] or any("times" in field for field in joined):
                         raise Problem(f"{setting}: {', '.join(parts)} of {routine} are not of the types in `each`")
-                    texts = {self.field_text(field) for field in joined}
-                    if len(texts) > 1 and "doc" not in rule:
+                    if len({field.get("meaning", field.get("unknown", sentence(field["name"], field["type"]))) for field in joined}) > 1 and "doc" not in rule:
                         raise Problem(f"{setting}: the fields of {routine} have different texts, so it needs a `doc`")
-                    text = marked(rule["doc"], any(field.get("evidence") == "inferred" for field in joined)) if "doc" in rule else texts.pop()
-                    result.append((name, rule["type"], "", text))
+                    result.append((name, rule["type"], "", self.docs_of_join(rule.get("doc"), joined, message)))
                     if path[0] == "joined":
                         self.joined_anywhere.add(name)
                     for at, part in enumerate(parts):
@@ -292,7 +261,7 @@ class Generator:
                     body = body[len(parts) :]
                     break
             else:
-                result += self.one(routine, (*where, body[0]["name"]), body[0])
+                result += self.one(routine, (*where, body[0]["name"]), body[0], message)
                 body = body[1:]
         return result
 
@@ -304,23 +273,23 @@ class Generator:
         self.settings.get(*path)
         if not (members := self.types.get(field["type"], {}).get("fields")):
             raise Problem(f"{'.'.join(path)}: `{field['type']}` is no structure")
-        return [{**member, "name": f"{field['name']}.{member['name']}"} for member in members]
+        at, wires = field["at"], self.types
+        return [{**member, "name": f"{field['name']}.{member['name']}", "at": at + member["at"], "wire": wires.get(member["type"], {}).get("wire", member["type"])} for member in members]
 
-    def port(self, routine, where, field):
-        """The name, right, constant and text of a port. Only one in a reply can be a constant."""
-        theirs, text = field["name"], self.field_text(field)
+    def port(self, routine, where, field, message):
+        """The name, right, constant and documentation of a port. Only one in a reply can be a constant."""
+        theirs = field["name"]
         name = self.settings.get(*where, "name")
         self.call(routine, theirs, name or theirs, is_own=name is not None)
-        if doc := self.settings.get(*where, "doc"):
-            text = f"{text} {doc}"
+        doc = self.settings.get(*where, "doc")
         right = "".join(word.capitalize() for word in field["right"].split("_"))
         constant = self.settings.get(*where, "constant") if where[2] == "reply_fields" else None
-        return name or theirs, right, constant, text
+        return name or theirs, right, constant, self.docs_of_field(field, message, doc=doc)
 
-    def one(self, routine, where, field):
+    def one(self, routine, where, field, message):
         """One field of a definition, which is several in Rust if it has `names`."""
         own = {key: self.settings.get(*where, key) for key in self.settings.peek(*where) if key in FIELD_KEYS}
-        theirs, text, setting = field["name"], self.field_text(field), ".".join(where)
+        theirs, setting = field["name"], ".".join(where)
         kind, kind_rule, codec, codec_rule = self.usual(field)
         name = self.settings.peek("names").get(theirs, None if theirs.startswith("unknown_") else theirs)
         values = []
@@ -340,10 +309,30 @@ class Generator:
             self.call(routine, theirs, name, is_own="name" in own)
             for at, member in enumerate(self.types.get(field["type"], {}).get("fields", [])):
                 self.call(routine, f"{theirs}.{member['name']}", f"{name}.{at}")
-        if kind in NUMBERS:
-            text += self.values(field["type"], text)
-        text = f"{text} {own['doc']}" if "doc" in own else text
-        return [(each, kind, codec, text) for each in names]
+        docs = self.docs_of_field(field, message, kind, own.get("doc"))
+        return [(each, kind, codec, docs) for each in names]
+
+    def docs_of_field(self, field, message, kind=None, doc=None):
+        """The documentation of a field of the type `kind` in Rust: what it means, and where it is."""
+
+        def write(crate, names):
+            text = self.meaning(field, crate, names)
+            text += self.values(field["type"], text) if kind in NUMBERS else ""
+            place = self.layout_of(field, message, crate, names, kind)
+            return [[f"{text} {doc}" if doc else text], [capitalized(place)]]
+
+        return write
+
+    def docs_of_join(self, doc, parts, message):
+        """The same for a field that is several ones in the definitions. `doc` sums them up, or they have the same text."""
+
+        def write(crate, names):
+            if doc is None:
+                each = [f"- `{part['name']}` {self.layout_of(part, message, crate, names)}" for part in parts]
+                return [[self.meaning(parts[0], crate, names)], each]
+            return [[doc], [self.item(part["name"], part, message, crate, names) for part in parts]]
+
+        return write
 
     def values(self, kind, text):
         """What the values of an enum are, for a field that is a number in Rust: those that the text names, or all."""
@@ -393,43 +382,24 @@ class Generator:
                     found[theirs] = f"{whole}[{at}]"
         return found
 
-    def held(self, name, reply, crate, names):
-        """What a reply holds whose type does not say it, because many routines share it."""
-        fields = self.routines[name]["reply"]["fields"]
-        said = [(names[field["name"]], self.text(self.field_text(field), crate, names)) for field in fields]
-        if reply != "ArrayReply<Self>":
-            return ", " + " ".join(f"`{field}`: {uncapitalized(text)}" for field, text in said)
-        memory, count = fields
-        unit = "items" if "count_of" in count else "bytes"
-        told = f", `{said[0][0]}`: {uncapitalized(said[0][1])}"
-        if memory["type"] == "bytes":
-            return f"{told} The count is of {unit}."
-        kind = (self.settings.get("types", memory["type"]) or memory["type"]).partition("<")[0]
-        kind = f"{'an array of' if memory.get('list') else 'a'} [`{kind}`]({self.path(kind, crate)})"
-        return f"{told} It is {kind}, and the count is of {unit}."
-
-    def book(self, name):
-        """The link to a routine's entry: its page is that of its subject, unless it has one of its own."""
-        subject = self.subjects[name]
-        usual, own = self.settings.peek("book").get(subject), self.settings.get("book", name)
-        if usual is None or usual == own:
-            raise Problem(f"book.{name}: {subject} has {'no page' if usual is None else 'that page'}")
-        page = own or self.settings.get("book", subject)
-        return f"In the book: [{name}]({BOOK}/{page}.html#{name.lower()})."
-
     def declared(self, fields, crate, names, indent):
         """The lines of the fields between two braces."""
         lines = []
         for name, kind, codec, text in fields:
-            lines += comment(self.text(text, crate, names), indent)
+            lines += paragraphs(text(crate, names), indent)
             lines.append(f"{' ' * indent}{name}: {kind}{f' as {codec}' if codec else ''},")
         return lines
 
     def declared_ports(self, ports, crate, names):
         lines = ["    ports {"]
         for name, right, _, text in ports:
-            lines += [*comment(self.text(text, crate, names), 8), f"        {name}: {right},"]
+            lines += [*paragraphs(text(crate, names), 8), f"        {name}: {right},"]
         return [*lines, "    }"]
+
+    def path_of_reply(self, reply, crate):
+        """The path of the type of a reply, which `use` has if many routines share it."""
+        reply = reply.partition("<")[0]
+        return self.path(reply, crate) if reply in self.modules else f"crate::{reply}"
 
     def request(self, name, crate):
         """The declaration of a request, and the paths that it needs."""
@@ -438,26 +408,11 @@ class Generator:
         if ports and not body:
             raise Problem(f"{name}: `request!` can't declare ports without a body")
         reply, _ = self.reply_type(name)
-        said, imports = {"()": "a status" if routine["reply"] else "none", "bool": "a boolean"}.get(reply), set()
-        if said is None:
-            reply_name = reply.partition("<")[0]
-            path = self.path(reply_name, crate) if reply_name in self.modules else f"crate::{reply_name}"
-            said, imports = f"[`{reply_name}`]({path})", {path}
-        names = self.rust_names(name)
-        is_shared = reply == "bool" or "<Self" in reply
-        said += self.held(name, reply, crate, names) if is_shared else ""
-        summary = marked(self.text(routine["summary"], crate, names), routine.get("summary_evidence") == "inferred")
-        lines = [*comment(f"`{name}` ({routine['id']}): {uncapitalized(summary, is_summary=True)}", 4), "    ///"]
-        if errors := [f"{error['code']} {condition(self.text(error['when'], crate, names))}" for error in routine["errors"]]:
-            said += {"none": ". A client that asks for one gets a status", "a status": ""}.get(said, " Or a status" if is_shared else ", or a status")
-            said += f": {errors[0]}" if len(errors) == 1 else ":"
-        lines += comment(f"- **Reply:** {said}{'' if errors or is_shared else '.'}", 4, rest="  ")
-        for error in errors if len(errors) > 1 else []:
-            lines += comment(f"- {error}", 4, first="  ", rest="    ")
-        lines.append("    ///")
-        lines += comment(self.book(name), 4)
-        if doc := self.settings.get("routines", name, "doc"):
-            lines += ["    ///", *comment(doc, 4)]
+        names, imports, path = self.rust_names(name), set(), None
+        if reply not in ("()", "bool"):
+            path = self.path_of_reply(reply, crate)
+            imports.add(path)
+        lines = paragraphs([*self.request_docs(name, crate, (reply, path)), *self.request_ending(name, crate)], 4)
         kinds = [kind for _, kind, _, _ in body]
         if body:
             traits = [trait for trait in ("Copy", "Eq") if self.can(trait, kinds)]
@@ -480,16 +435,11 @@ class Generator:
         fixed = [port for port in ports if port[2]]
         if ports[: len(fixed)] != fixed:
             raise Problem(f"{name}.reply: the ports with a `constant` have to be the first")
-        held = [f"`{field[0]}`" for field in [*ports, *body]]
-        held = " and ".join(filter(None, [", ".join(held[:-1]), held[-1]]))
-        size = f"{message['size']} bytes: a status of 0, then the fields."
-        if ports:
-            size = f"{message['size']} bytes, complex: the port{'s' if len(ports) > 1 else ''}{', then the other fields without a status' if body else ''}."
-        lines = comment(f"The reply to [`{rust}`](crate::{rust}): {held}.", 4)
-        lines += ["    ///", *comment(f"- **Layout:** {size}", 4, rest="  ")]
+        lines = paragraphs(self.reply_docs(name, crate, [field[0] for field in [*ports, *body]]), 4)
         for port, _, constant, text in fixed:
             always = f"Our server always sends [`PortHandle::{constant}`]({HANDLE}::{constant})."
-            lines += ["    ///", *comment(f"`{port}`: {uncapitalized(self.text(text, crate, names))} {always}", 4)]
+            meaning, where = text(crate, names)
+            lines += ["    ///", *paragraphs([[f"- `{port}`: {uncapitalized(meaning[0])} {where[0]} {always}"]], 4)]
         lines.append(f"    {rust}Reply for {rust}, {message['size']} bytes")
         if fixed:
             lines.append(f"    fixed ports {{ {', '.join(f'{constant}: {right}' for _, right, constant, _ in fixed)} }}")
@@ -525,7 +475,7 @@ class Generator:
     def event_field(self, field, group, crate):
         """The paragraphs about a field of an event."""
         values = field.get("values", [])
-        text = self.text(self.field_text(field, is_marked=not values), crate, {})
+        text = self.meaning({key: value for key, value in field.items() if key != "note"}, crate, {}) if not values else sentence(field["name"], field["type"])
         if doc := self.settings.get("events", "docs", str(field["key"])):
             text += f" {doc}"
         times, kind = field.get("times", 1), field["type"]
@@ -576,7 +526,7 @@ class Generator:
             text = self.text(value["meaning"], "models", {})
             # After the first sentence, which says what the type is.
             text = re.sub(r"\.(?= |$)", lambda _: f" (`{value['apple']}`).", text, count=1) if "apple" in value else text
-            lines += [*comment(known(text, value["evidence"]), 4), f"    pub const {value['name']}: Self = Self({value['value']});"]
+            lines += [*paragraphs([[known(text, value["evidence"])]], 4), f"    pub const {value['name']}: Self = Self({value['value']});"]
         # `pub` as in `event_constants`.
         return "\n".join([HEADER, "", "pub use super::EventType;", "", *lines, "}", ""])
 
@@ -605,6 +555,16 @@ class Generator:
                 if blocks:
                     file = f"{folder}{'requests' if way == 'request' else 'replies'}/generated.rs"
                     result[file] = "\n\n".join([HEADER, grouped(imports), *blocks]) + "\n"
+            texts = {}
+            for name in names:
+                if self.settings.get("routines", name, "by_hand"):
+                    reply, _ = self.reply_type(name)
+                    path = None if reply in ("()", "bool") else self.path_of_reply(reply, crate)
+                    texts[self.rust_name(name)] = self.by_hand(name, crate, "request", (reply, path))
+                if self.settings.get("routines", name, "reply_by_hand"):
+                    texts[self.reply_type(name)[0]] = self.by_hand(name, crate, "reply")
+            for item, docs in texts.items():
+                result[f"{folder}{TEXTS}/{item}.txt"] = "\n".join(flowed(docs, WIDTH)) + "\n"
         result[NAMES] = self.names_for_the_tests()
         result[TABLE] = protocol_table.routine_table(self.table, HEADER, Problem)
         result |= {EVENT_FIELDS: self.event_constants(), EVENT_SHAPES: self.event_shapes(), EVENT_TYPES: self.event_types()}
@@ -637,16 +597,6 @@ pub const IN_ROUTINE: &[(&str, &str, &str)] = &[
 """
 
 
-def paragraphs(items, indent):
-    """The lines of a comment of several paragraphs. A paragraph is a text, or the items of a list."""
-    lines = []
-    for item in items:
-        lines += [f"{' ' * indent}///"] if lines else []
-        for text in item:
-            lines += comment(text, indent, rest="  " if text.startswith("- ") else "")
-    return lines
-
-
 def grouped(paths):
     """The `use` lines for these paths, one for each module."""
     modules = {}
@@ -667,10 +617,19 @@ def unlisted(root, settings):
     return missing
 
 
+def dependencies(root):
+    """The crates that each crate of the workspace depends on, as Rust names them."""
+    found = {}
+    for path in [*root.glob("crates/*/Cargo.toml"), *root.glob(f"{CRATES}/*/Cargo.toml")]:
+        manifest = tomllib.loads(path.read_text())
+        found[manifest["package"]["name"].replace("-", "_")] = {name.replace("-", "_") for name in manifest.get("dependencies", {})}
+    return found
+
+
 def generate(root, export, settings, is_complete=True):
     if missing := unlisted(root, settings):
         raise Problem(f"subjects: a `calls!` has {', '.join(missing)}, and no subject does")
-    return Generator(export, Settings(settings)).files(is_complete)
+    return Generator(export, Settings(settings), dependencies(root)).files(is_complete)
 
 
 def load():
@@ -683,281 +642,37 @@ def load():
         raise Problem(f"{VARIABLE}: can't read {name}: {error}") from error
 
 
-SAMPLE_EXPORT = """{"format": 6, "table": [],
-"formats": {"Event": {"panels": [
- {"title": "Every event", "fields": [{"name": "format", "at": 0, "type": "u32", "evidence": "mac"}]},
- {"title": "Mouse", "fields": [
-  {"name": "type", "key": 9, "type": "EventType", "wire": "u32", "meaning": "See [EventType] and [ThingId].", "evidence": "mac"},
-  {"name": "unknown_3", "key": 3, "type": "i32", "wire": "i32", "times": 15, "unknown": "", "evidence": "mac", "seen": "0 or 1", "note": "Apple calls it `it`."}]},
- {"title": "Others", "fields": [
-  {"name": "text", "key": 5, "type": "u32", "wire": "u32", "list": true, "events": "key, scroll", "meaning": "Text.", "evidence": "inferred"},
-  {"name": "blob", "key": 6, "type": "bytes", "events": "posted events", "meaning": "Bytes.", "evidence": "binary"},
-  {"name": "place", "key": 7, "type": "f32", "wire": "f32", "times": 2, "big_endian": true, "events": "types 1 and 2", "meaning": "Where.", "evidence": "run"},
-  {"name": "phase", "key": 8, "type": "u64", "wire": "u64", "events": "all", "evidence": "public", "seen": "0",
-   "values": [{"value": 0, "meaning": "No phase.", "evidence": "mac"}, {"value": 1, "meaning": "Began.", "evidence": "public"}]}]}]}},
-"types": {"EventType": {"kind": "enum", "wire": "u32", "values": [{"value": 0, "name": "NULL", "apple": "kNull", "meaning": "None.", "evidence": "public"},
-  {"value": 20, "name": "GONE", "meaning": "Gone.", "evidence": "mac"}]},
- "ThingId": {}, "Mode": {}, "State": {"kind": "enum", "values": [{"value": 1, "name": "ON"}, {"value": 2, "name": "OFF"}, {"value": 3, "name": null}]},
- "Frame": {"fields": [{"name": "left", "type": "i32"}, {"name": "mode", "type": "Mode"}, {"name": "size", "type": "u32"}]},
- "Pair": {"fields": [{"name": "high"}, {"name": "low"}]}},
-"routines": {
- "GetThing": {"id": 1, "summary": "Gets a thing and its `color`, as [SetThings] and [CopyOther] do.", "summary_evidence": "inferred",
-  "errors": [{"code": 1000, "when": "`thing` is no [ThingId]."}, {"code": 1001, "when": "Dock has it."}],
-  "request": {"fields": [{"name": "thing", "type": "ThingId", "wire": "u32"}]},
-  "reply": {"size": 48, "fields": [{"name": "x", "type": "i32", "meaning": "Across."}, {"name": "y", "type": "i32", "meaning": "Down.", "evidence": "inferred"},
-   {"name": "color", "type": "Mode", "meaning": "Probably its color.", "evidence": "inferred"},
-   {"name": "unknown_44", "type": "Mode", "unknown": "A [mode](note:mode)."}]}},
- "SetThings": {"id": 2, "summary": "Sets things.", "errors": [{"code": 1002, "when": "There are none."}], "reply": null,
-  "request": {"fields": [{"name": "list", "type": "ThingId", "in": "memory", "list": true}, {"name": "pair", "type": "Pair"},
-   {"name": "key_offset", "type": "u32", "ignored": "Not read."}, {"name": "key_length", "type": "u32", "length_of": "key"},
-   {"name": "key", "type": "str", "wire": "text", "max": 128, "meaning": "Which."}, {"name": "count", "type": "u32", "count_of": "list"},
-   {"name": "more", "type": "ThingId", "in": "memory", "list": true}, {"name": "more_count", "type": "u32", "count_of": "more"},
-   {"name": "unknown_80", "type": "u32", "times": 2, "unknown": ""}]}},
- "HasThing": {"id": 3, "summary": "Asks for a thing.", "errors": [{"code": 1000, "when": "There is none."}], "request": {"fields": []},
-  "reply": {"size": 40, "fields": [{"name": "there", "type": "u8", "wire": "u8", "meaning": "1 if it is.", "evidence": "inferred"}]}},
- "CopyThings": {"id": 4, "summary": "Lists things.", "errors": [], "request": {"fields": []}, "reply": {"size": 60, "fields": [
-  {"name": "all", "type": "ThingId", "in": "memory", "list": true, "meaning": "The things."}, {"name": "count", "type": "u32", "count_of": "all"}]}},
- "CountThings": {"id": 5, "summary": "Counts things.", "errors": [], "request": {"fields": []},
-  "reply": {"size": 40, "fields": [{"name": "count", "type": "u32", "wire": "u32", "meaning": "Finder has 0."}]}},
- "PlaceTHING": {"id": 6, "summary": "Places a thing.", "errors": [{"code": 1000, "when": "Not known."}, {"code": 1001, "when": "For `two` 3: it is taken."}],
-  "request": {"fields": [{"name": "tap", "type": "port", "in": "port", "right": "MOVE_SEND", "meaning": "Where to."}, {"name": "frame", "type": "Frame"}, {"name": "state", "type": "State"},
-   {"name": "one", "type": "u32"}, {"name": "two", "type": "u32"}]},
-  "reply": {"size": 64, "fields": [{"name": "old", "type": "port", "in": "port", "right": "COPY_SEND", "meaning": "The old one."},
-   {"name": "new", "type": "port", "in": "port", "right": "MOVE_SEND", "meaning": "The new one."}, {"name": "thing", "type": "ThingId"}]}},
- "ListThings": {"id": 7, "summary": "Lists [PlaceTHING]'s things.", "errors": [], "request": {"fields": []}, "reply": {"size": [40, 80], "fields": [{"name": "things", "type": "ThingId"}]}},
- "CopyOther": {}
-}}"""
-SAMPLE_SETTINGS = """subjects = { "group/part" = ["GetThing", "SetThings", "HasThing", "CopyThings", "CountThings", "PlaceTHING", "ListThings"] }
-book = { "group/part" = "page", SetThings = "other" }
-types = { Mode = "WireMode", Pair = "Two", State = "u32" }
-codecs = { memory_list = "Outside", text = "Name" }
-names = { thing = "id" }
-joined = { point = { fields = ["x", "y"], each = "i32", type = "Point", doc = "A place." } }
-[events]
-names = { 3 = "THREE", 5 = "TEXT", 6 = "BLOB", 7 = "PLACE", 8 = "PHASE", 9 = "TYPE" }
-groups = { Mouse = "mouse events" }
-docs = { 6 = "Ours." }
-[use]
-sugarplum_models = ["ArrayReply", "Outside", "Name", "EventType", "Place", "Point", "ThingId", "Two", "WordsReply"]
-sugarplum_skylight_protocol_group = ["WireMode"]
-[not]
-Copy = ["String", "Vec"]
-Eq = ["Two"]
-[routines.CountThings]
-reply = "WordsReply<Self, 1>"
-[routines.ListThings]
-reply_by_hand = "it has a list"
-[routines.PlaceTHING]
-name = "PlaceThing"
-joined = { place = { fields = ["frame.left", "frame.mode"], each = ["i32", "Mode"], type = "Place", doc = "Where it is." }, both = { fields = ["one", "two"], each = "u32", type = "[u32; 2]", doc = "Two." } }
-request = { tap = { name = "port" }, frame = { split = true }, "frame.size" = { name = "size" } }
-reply_fields = { old = { constant = "NULL" } }
-[routines.GetThing.reply_fields]
-color = { name = "hue" }
-unknown_44 = { name = "mode", doc = "Ours." }
-[routines.SetThings.request]
-list = { name = "things" }
-unknown_80 = { names = ["a", "b"] }
-"""
-SAMPLE_REQUESTS = """
-request! {
-    /// `GetThing` (1): gets a thing and its `hue`, as [`SetThings`](crate::SetThings) and `CopyOther` do (inferred).
-    ///
-    /// - **Reply:** [`GetThingReply`](crate::GetThingReply), or a status:
-    ///   - 1000 if `id` is no [`ThingId`](sugarplum_models::ThingId).
-    ///   - 1001 if Dock has it.
-    ///
-    /// In the book: [GetThing](https://sugarplumproject.github.io/macos-internals/reference/page.html#getthing).
-    #[derive(Copy, Eq)]
-    GetThing = 1 -> GetThingReply {
-        /// The thing.
-        id: ThingId,
-    }
-}
-
-request! {
-    /// `SetThings` (2): sets things.
-    ///
-    /// - **Reply:** none. A client that asks for one gets a status: 1002 if there are none.
-    ///
-    /// In the book: [SetThings](https://sugarplumproject.github.io/macos-internals/reference/other.html#setthings).
-    SetThings = 2 -> () {
-        /// The pair.
-        pair: Two,
-        /// Which.
-        key: String as Name,
-        /// The list, a thing.
-        things: Vec<ThingId> as Outside,
-        /// The more, a thing.
-        more: Vec<ThingId> as Outside,
-        /// Not understood.
-        a: u32,
-        /// Not understood.
-        b: u32,
-    }
-}
-
-request! {
-    /// `HasThing` (3): asks for a thing.
-    ///
-    /// - **Reply:** a boolean, `there`: 1 if it is (inferred). Or a status: 1000 if there is none.
-    ///
-    /// In the book: [HasThing](https://sugarplumproject.github.io/macos-internals/reference/page.html#hasthing).
-    HasThing = 3 -> bool
-}
-
-request! {
-    /// `CopyThings` (4): lists things.
-    ///
-    /// - **Reply:** [`ArrayReply`](sugarplum_models::ArrayReply), `all`: the things. It is an array of
-    ///   [`ThingId`](sugarplum_models::ThingId), and the count is of items.
-    ///
-    /// In the book: [CopyThings](https://sugarplumproject.github.io/macos-internals/reference/page.html#copythings).
-    CopyThings = 4 -> ArrayReply<Self>
-}
-
-request! {
-    /// `CountThings` (5): counts things.
-    ///
-    /// - **Reply:** [`WordsReply`](sugarplum_models::WordsReply), `count`: Finder has 0.
-    ///
-    /// In the book: [CountThings](https://sugarplumproject.github.io/macos-internals/reference/page.html#countthings).
-    CountThings = 5 -> WordsReply<Self, 1>
-}
-
-request! {
-    /// `PlaceTHING` (6): places a thing.
-    ///
-    /// - **Reply:** [`PlaceThingReply`](crate::PlaceThingReply), or a status:
-    ///   - 1000 for a reason that is not known.
-    ///   - 1001 for `both[1]` 3: it is taken.
-    ///
-    /// In the book: [PlaceTHING](https://sugarplumproject.github.io/macos-internals/reference/page.html#placething).
-    #[derive(Copy, Eq)]
-    PlaceThing = 6 -> PlaceThingReply
-    ports {
-        /// Where to.
-        port: MoveSend,
-    }
-    body {
-        /// Where it is.
-        place: Place,
-        /// The frame's size.
-        size: u32,
-        /// The state. 1 is `ON`, 2 is `OFF`. Others have no name.
-        state: u32,
-        /// Two.
-        both: [u32; 2],
-    }
-}
-
-request! {
-    /// `ListThings` (7): lists [`PlaceThing`](crate::PlaceThing)'s things.
-    ///
-    /// - **Reply:** [`ListThingsReply`](crate::ListThingsReply).
-    ///
-    /// In the book: [ListThings](https://sugarplumproject.github.io/macos-internals/reference/page.html#listthings).
-    ListThings = 7 -> ListThingsReply
-}
-"""
-SAMPLE_REPLIES = """
-reply! {
-    /// The reply to [`GetThing`](crate::GetThing): `point`, `hue` and `mode`.
-    ///
-    /// - **Layout:** 48 bytes: a status of 0, then the fields.
-    GetThingReply for GetThing, 48 bytes
-    status body {
-        /// A place (inferred).
-        point: Point,
-        /// Probably its color.
-        hue: WireMode,
-        /// Not understood: a mode. Ours.
-        mode: WireMode,
-    }
-}
-
-reply! {
-    /// The reply to [`PlaceThing`](crate::PlaceThing): `old`, `new` and `id`.
-    ///
-    /// - **Layout:** 64 bytes, complex: the ports, then the other fields without a status.
-    ///
-    /// `old`: the old one. Our server always sends [`PortHandle::NULL`](sugarplum_models::PortHandle::NULL).
-    PlaceThingReply for PlaceThing, 64 bytes
-    fixed ports { NULL: CopySend }
-    ports {
-        /// The new one.
-        new: MoveSend,
-    }
-    body {
-        /// The thing.
-        id: ThingId,
-    }
-}
-"""
-SAMPLE_EVENT_FIELDS = """
-pub use super::FieldId;
-
-impl FieldId {
-    /// Not understood. *(recorded)*
-    ///
-    /// Field 3, 15 `i32`, in mouse events. Seen: 0 or 1. Apple calls it `it`.
-    pub const THREE: Self = Self(3);
-    /// Text. *(inferred)*
-    ///
-    /// Field 5, a list of `u32`, in key and scroll events.
-    pub const TEXT: Self = Self(5);
-    /// Bytes. *(binary)* Ours.
-    ///
-    /// Field 6, bytes, in posted events.
-    pub const BLOB: Self = Self(6);
-    /// Where. *(run)*
-    ///
-    /// Field 7, two `f32`, in events of types 1 and 2.
-    pub const PLACE: Self = Self(7);
-    /// The phase. Field 8, one `u64`, in every event.
-    ///
-    /// - 0: No phase. *(recorded)*
-    /// - 1: Began. *(public)*
-    ///
-    /// Seen: 0.
-    pub const PHASE: Self = Self(8);
-    /// See [`EventType`](sugarplum_models::EventType) and [`ThingId`](sugarplum_models::ThingId). *(recorded)*
-    ///
-    /// Field 9, one [`EventType`](sugarplum_models::EventType) (`u32`), in mouse events.
-    pub const TYPE: Self = Self(9);
-}
-"""
-SAMPLE_EVENT_SHAPES = """
-    (FieldId::THREE, Wire::Int, Some(15)),
-    (FieldId::TEXT, Wire::Int, None),
-    (FieldId::BLOB, Wire::Bytes, None),
-    (FieldId::PLACE, Wire::Float, Some(2)),
-    (FieldId::PHASE, Wire::Wide, Some(1)),
-    (FieldId::TYPE, Wire::Int, Some(1)),
-];
-"""
-SAMPLE_EVENT_TYPES = """
-pub use super::EventType;
-
-impl EventType {
-    /// None (`kNull`). *(public)*
-    pub const NULL: Self = Self(0);
-    /// Gone. *(recorded)*
-    pub const GONE: Self = Self(20);
-}
-"""
-
-
 def self_test():
-    def run(old="", new="", export=SAMPLE_EXPORT):
-        assert old in SAMPLE_SETTINGS, old
-        return Generator(json.loads(export), Settings(tomllib.loads(SAMPLE_SETTINGS.replace(old, new, 1)))).files()
+    def filled(text):
+        """The sample with what every export has."""
+        export = json.loads(text)
+        for routine in export["routines"].values():
+            for key, usual in {"ports": ["connection"], "samples": {}, "facts": [], "rules": [], "unknowns": [], "vectors": []}.items():
+                routine.setdefault(key, usual)
+            for error in routine.get("errors", []):
+                error.setdefault("evidence", "mac")
+            for message in filter(None, (routine.get("request"), routine.get("reply"))):
+                message.setdefault("size", 40)
+                for number, field in enumerate(message["fields"]):
+                    of_type = field["type"] if field["type"] in NUMBERS else "u32"
+                    message["fields"][number] = {"at": 32 + 4 * number, "evidence": "mac", "wire": of_type} | field
+        for definition in export["types"].values():
+            for number, field in enumerate(definition.get("fields", [])):
+                definition["fields"][number] = {"at": 4 * number, "evidence": "mac"} | field
+        return export
+
+    def run(old="", new="", export=samples.EXPORT):
+        assert old in samples.SETTINGS, old
+        settings = Settings(tomllib.loads(samples.SETTINGS.replace(old, new, 1)))
+        return Generator(filled(export), settings, {"sugarplum_skylight_protocol_group": {"sugarplum_models"}, "sugarplum_skylight_protocol_connection": {"sugarplum_models"}}).files()
 
     files, folder = run(), f"{CRATES}/group/src/part"
-    assert set(files) == {f"{folder}/requests/generated.rs", f"{folder}/replies/generated.rs", NAMES, TABLE, EVENT_FIELDS, EVENT_SHAPES, EVENT_TYPES}, set(files)
-    for name, expected in ((EVENT_FIELDS, SAMPLE_EVENT_FIELDS), (EVENT_SHAPES, SAMPLE_EVENT_SHAPES), (EVENT_TYPES, SAMPLE_EVENT_TYPES)):
+    assert set(files) == {f"{folder}/requests/generated.rs", f"{folder}/replies/generated.rs", NAMES, TABLE, EVENT_FIELDS, EVENT_SHAPES, EVENT_TYPES, *samples.TEXTS}, set(files)
+    for name, expected in samples.TEXTS.items():
+        assert files[name] == expected, files[name]
+    for name, expected in ((EVENT_FIELDS, samples.EVENT_FIELDS), (EVENT_SHAPES, samples.EVENT_SHAPES), (EVENT_TYPES, samples.EVENT_TYPES)):
         assert files[name].endswith(expected), files[name]
-    for name, expected in (("requests", SAMPLE_REQUESTS), ("replies", SAMPLE_REPLIES)):
+    for name, expected in (("requests", samples.REQUESTS), ("replies", samples.REPLIES)):
         assert files[f"{folder}/{name}/generated.rs"].endswith(expected), files[f"{folder}/{name}/generated.rs"]
     assert "use crate::{GetThing, PlaceThing, WireMode};\nuse sugarplum_models::{Point, ThingId};" in files[f"{folder}/replies/generated.rs"]
     rows = ['("PlaceTHING", "PlaceThing")', '("thing", "id")', '("x", "point.0")', '("SetThings", "list", "things")', '("SetThings", "pair.low", "pair.1")']
@@ -1001,10 +716,11 @@ def self_test():
         ('3 = "THREE", ', "", "events.names: field 3 has no name"),
         ('9 = "TYPE" }', '9 = "TYPE", 10 = "TEN" }', "nothing needs these settings, so remove them: events.names.10"),
         ('Mouse = "mouse events"', "", "field 3 doesn't say which events have it, and neither does 'Mouse'"),
+        ('"note:mode" = "modes.html"', '"note:mood" = "modes.html"', "topics: no page of the book is about note:mode"),
         ("groups = {", "group = {", "events.group: there is no such setting"),
         (', doc = "A place."', "", "joined.point: the fields of GetThing have different texts"),
     ]
-    counts = SAMPLE_EXPORT[SAMPLE_EXPORT.index('"count_of": "list"}') : SAMPLE_EXPORT.index('"count_of": "more"}') + 19]
+    counts = samples.EXPORT[samples.EXPORT.index('"count_of": "list"') : samples.EXPORT.index('"count_of": "more"}') + 19]
     changed_exports = [
         ('"format": 6', '"format": 3', "an export of format 3"),
         ('"big_endian": true, ', "", "field 7 of an event is of a type that no recorded one has"),
@@ -1016,15 +732,15 @@ def self_test():
         ('"count_of": "list"', '"max": 3', "SetThings.request.list: no field has its count"),
         ('"count_of": "more"', '"count_of": "list"', "SetThings.request.more: no field has its count"),
         ('"max": 128', '"max": 1024', "SetThings.request.key: it needs a `codec`"),
-        (counts, counts.replace('"list"}', '"-"}').replace('"more"}', '"list"}').replace('"-"}', '"more"}'), "SetThings.request: the descriptors are in another order"),
+        (counts, counts.replace('"count_of": "list"', "-").replace('"count_of": "more"', '"count_of": "list"').replace("-", '"count_of": "more"'), "SetThings.request: the descriptors are in another order"),
     ]
     for old, new, message in cases + changed_exports:
         try:
             if (old, new, message) in cases:
                 run(old, new)
             else:
-                assert old in SAMPLE_EXPORT, old
-                run(export=SAMPLE_EXPORT.replace(old, new, 1))
+                assert old in samples.EXPORT, old
+                run(export=samples.EXPORT.replace(old, new, 1))
         except Problem as problem:
             assert message in str(problem), (message, str(problem))
         else:
@@ -1032,16 +748,14 @@ def self_test():
 
     # Another type than `u8`, or one that is not understood, is no yes or no.
     for old, new in [('"there", "type": "u8"', '"there", "type": "Mode"'), ('"meaning": "1 if it is."', '"unknown": "1 or 0."')]:
-        assert "HasThing = 3 -> HasThingReply" in run(export=SAMPLE_EXPORT.replace(old, new, 1))[f"{folder}/requests/generated.rs"], new
+        assert "HasThing = 3 -> HasThingReply" in run(export=samples.EXPORT.replace(old, new, 1))[f"{folder}/requests/generated.rs"], new
     # Bytes have no type to name, and a message that is written by hand is not generated.
-    of_bytes = run(export=SAMPLE_EXPORT.replace('"all", "type": "ThingId", "in": "memory", "list": true', '"all", "type": "bytes", "in": "memory"', 1))
-    assert "`all`: the things. The count is of items.\n" in of_bytes[f"{folder}/requests/generated.rs"]
-    assert "ListThings" not in "".join(run("reply_by_hand", 'by_hand = "so"\nreply_by_hand').values())
+    of_bytes = run(export=samples.EXPORT.replace('"all", "type": "ThingId", "in": "memory", "list": true', '"all", "type": "bytes", "in": "memory"', 1))
+    assert "`all`: the things. *(recorded)* At 32, the\n    ///   descriptor of memory. `count` at" in of_bytes[f"{folder}/requests/generated.rs"]
     # Of an enum, only the values that the text names.
-    named = run(export=SAMPLE_EXPORT.replace('"type": "State"', '"type": "State", "meaning": "`ON` now."', 1))
-    assert "/// `ON` now. 1 is `ON`.\n" in named[f"{folder}/requests/generated.rs"]
+    named = run(export=samples.EXPORT.replace('"type": "State"', '"type": "State", "meaning": "`ON` now."', 1))
+    assert "/// `ON` now. *(recorded)* 1 is `ON`.\n" in named[f"{folder}/requests/generated.rs"]
     assert "for `both.1` 3" in run('type = "[u32; 2]"', 'type = "Place"')[f"{folder}/requests/generated.rs"]
-    assert marked("A version, by the routine's name.", True) == "A version, by the routine's name."
     assert uncapitalized("Mission Control has it.") == "Mission Control has it."
 
     with tempfile.TemporaryDirectory() as root:

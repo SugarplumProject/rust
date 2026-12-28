@@ -8,12 +8,9 @@ use sugarplum_models::Desktop;
 
 pub use helpers::*;
 
-/// The reply to [`SystemStatusBarGetWindowPreferredPosition`](super::SystemStatusBarGetWindowPreferredPosition): where
-/// the item wants to be.
-///
-/// - **Layout:** 40 bytes: a status of 0 and the position as an `f32`.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/PreferredPositionReply.txt"))]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PreferredPositionReply {
-    /// How far from the right end of the bar the item wants to be, or `None` if it did not say: `f32::MAX`, in 8 of 13.
+    /// How far from the right end of the bar the item wants to be, or `None` (`f32::MAX`) if it did not say.
     pub position: Option<Length<f32, Desktop>>,
 }
