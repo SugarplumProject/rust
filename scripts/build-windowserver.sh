@@ -10,6 +10,10 @@
 #            each binary's result line and exits nonzero if any binary fails. The recordings test runs too when
 #            SUGARPLUM_HARNESS_MIG_RECORDINGS names the directory of recorded scenarios. `just test-linux` runs it.
 #   --docs   writes the Linux section of the API documentation to OUT (build-docs.sh). `just docs` runs it.
+# Each checkout has a Docker volume of its own for what Cargo builds, sugarplum-ws-target-HASH. Cargo compares only mtimes, so
+# in a shared one it would take what another checkout built for its own. A run removes the volumes of checkouts that are gone.
+# A second build of the same checkout waits for the first. Only the tests of --test run without that lock, so don't start
+# another --check or --test with the same OUT until they are done: it replaces OUT/tests.
 # In every mode SUGARPLUM_HARNESS_MIG_DEFINITIONS must name the exported message definitions, as it does in the development
 # shell, because the build generates code from them.
 set -Eeuo pipefail
@@ -17,9 +21,10 @@ set -Eeuo pipefail
 usage() { sed -n '3s/^# //p' "$0" >&2; exit 2; }
 die() { echo "build-windowserver: $*" >&2; exit 1; }
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 IMAGE="sugarplum/windowserver-build:debian13"
 CRATE_DIR="$ROOT/crates/windowserver"
+LABEL=org.sugarplum.checkout  # Of a volume: the checkout that it belongs to.
 
 mode=
 case "${1:-}" in
@@ -48,6 +53,19 @@ definitions_mount=(-v "$definitions:$mounted:ro" -e "SUGARPLUM_HARNESS_MIG_DEFIN
 mkdir -p "$OUT_DIR"
 OUT_DIR=$(cd "$OUT_DIR" && pwd)
 
+docker volume ls --filter "label=$LABEL" --format "{{.Name}} {{.Label \"$LABEL\"}}" |
+    while IFS= read -r volume; do
+        checkout=${volume#* }
+        volume=${volume%% *}
+        if [[ -e $checkout/Cargo.toml ]]; then continue; fi
+        # Another run can be using it, or have removed it.
+        if docker volume rm "$volume" >/dev/null 2>&1; then
+            echo "build-windowserver: removed the volume $volume, because $checkout no longer exists" >&2
+        fi
+    done || true
+target_volume=sugarplum-ws-target-$(printf %s "$ROOT" | git hash-object --stdin | cut -c1-12)
+docker volume create --label "$LABEL=$ROOT" "$target_volume" >/dev/null
+
 # Always build: the layer cache makes an unchanged Dockerfile cheap, and Dockerfile changes are picked up.
 if [[ $mode == --rebuild-image ]]; then
     docker build --no-cache --network=host -t "$IMAGE" -f "$CRATE_DIR/Dockerfile.build" "$CRATE_DIR"
@@ -58,7 +76,7 @@ fi
 docker run --rm --network=host \
     -v "$ROOT:/src:ro" \
     -v "$OUT_DIR:/out" \
-    -v aqua4darling-ws-target:/target \
+    -v "$target_volume:/target" \
     -v aqua4darling-ws-cargo:/usr/local/cargo/registry \
     -v aqua4darling-ws-cargo-git:/usr/local/cargo/git \
     "${definitions_mount[@]}" \
@@ -66,6 +84,14 @@ docker run --rm --network=host \
     "$IMAGE" \
     bash -c '
         set -Eeuo pipefail
+        # Until the container ends. Cargo has a lock too, but not between its commands, and not while a binary is copied.
+        exec 9>/target/.build-windowserver.lock
+        if ! flock --nonblock 9; then
+            echo "build-windowserver: waiting for another build of this checkout" >&2
+            flock 9
+        fi
+        # All checkouts share the downloads, but not the lock that Cargo has for them, which is outside these volumes.
+        flock /usr/local/cargo/registry/.build-windowserver.lock cargo fetch --locked
         export CARGO_TARGET_DIR=/target
         export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=x86_64-linux-gnu-gcc
         export CC_x86_64_unknown_linux_gnu=x86_64-linux-gnu-gcc
