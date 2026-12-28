@@ -17,11 +17,13 @@
 
 use std::collections::VecDeque;
 
+use euclid::Length;
 use sugarplum_ipc::ServerMessage;
 use sugarplum_keyboard::{Key, KeyCharacters};
 use sugarplum_models::{
-    ConnectionId, DesktopPoint, DesktopRect, EventFlags, EventType, HostTime, KEYBOARD_TYPE, Pid,
-    ProcessSerialNumber, VirtualKeycode, WindowId, WindowPoint,
+    ConnectionId, Desktop, DesktopPoint, DesktopRect, EventFlags, EventType, HostTime,
+    InputSnapshot, KEYBOARD_TYPE, MouseButton, Pid, ProcessSerialNumber, VirtualKeycode, WindowId,
+    WindowPoint,
 };
 use sugarplum_skylight_protocol::connection::event_stream::{
     ActivationReason, EventRecord, FieldId, FieldValue, KitEvent, NotificationRecord,
@@ -65,10 +67,11 @@ pub(crate) struct Motion {
 /// All that the record of a scroll is made of.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct QueuedScroll {
-    recipient: Recipient,
-    input: InputEvent,
+    to: ConnectionId,
+    pid: Pid,
+    at: Snapshot,
+    place: Place,
     scroll: Scroll,
-    window_height: u32,
 }
 
 impl QueuedScroll {
@@ -76,27 +79,31 @@ impl QueuedScroll {
     /// the same modifiers, or cannot be [one scroll](Scroll::merged).
     fn merged(&self, later: &Self) -> Option<Self> {
         let whose = |queued: &Self| {
-            let InputEvent {
-                wid,
+            let Place {
+                window,
                 owner,
-                modifiers,
+                flags,
                 ..
-            } = queued.input;
-            (queued.recipient.connection, wid, owner, modifiers)
+            } = queued.place;
+            (queued.to, window, owner, flags)
         };
         if whose(self) != whose(later) {
             return None;
         }
         let scroll = self.scroll.merged(later.scroll)?;
-        Some(Self {
-            scroll,
-            ..later.clone()
-        })
+        Some(Self { scroll, ..*later })
     }
 
     fn record(&self) -> EventRecord {
-        self.recipient
-            .scroll(&self.input, &self.scroll, self.window_height)
+        let Self {
+            to,
+            pid,
+            at,
+            place,
+            scroll,
+        } = *self;
+        let kind = EventKind::Scroll { place, scroll };
+        QueuedEvent { at, kind }.to_record(to, pid)
     }
 }
 
@@ -233,48 +240,341 @@ impl EventQueue {
     }
 }
 
-/// Who gets a record and what is known about it: everything that is not in the event itself.
+/// An event for a connection as it was when it was queued, so that a client that fetches late is told of nothing newer.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Recipient {
-    connection: ConnectionId,
-    pid: Pid,
-    psn: ProcessSerialNumber,
-    display_height: u32,
-    timestamp: HostTime,
+struct QueuedEvent {
+    at: Snapshot,
+    kind: EventKind,
 }
 
-impl Recipient {
+/// What every event says of the server's state, which can change before the client fetches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Snapshot {
+    timestamp: HostTime,
+    /// The receiver's.
+    psn: ProcessSerialNumber,
+    display_height: Length<u32, Desktop>,
+}
+
+/// What happened, with the data that only such an event has.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum EventKind {
+    /// A button went down or up, or the pointer moved.
+    Mouse {
+        place: Place,
+        action: MouseAction,
+        event_number: u32,
+    },
+    /// The pointer entered or left the shape of the app's background events.
+    Crossing { place: Place, entered: bool },
+    /// Something scrolled.
+    Scroll { place: Place, scroll: Scroll },
+    /// A key that is no modifier went down or up. What it types was worked out when it was queued: that changes the dead-key
+    /// state, and the layout can be another one by the time of the fetch.
+    Key {
+        key: KeyPress,
+        down: bool,
+        characters: KeyCharacters,
+    },
+    /// A modifier key went down or up.
+    FlagsChanged { key: KeyPress, flags: EventFlags },
+    /// The app became active: the AppKit-defined event of subtype 1 that the first activation of TextEdit received in
+    /// `goal27-mig-paired-3` (flags 64, no window, the receiver's own connection as owner), which AppKit has as
+    /// `NSApplicationActivated`. Big Sur's other recorded shape for the same moment is the type 20
+    /// process event, laid out like that of [`Self::Deactivated`], which this server does not send.
+    Activated,
+    /// The app is not active any more: a process event (types 19 and 20, which share their layout) with flags 64, the
+    /// receiver's own connection as owner, and fields 64 to 75 of which only the process serial number (67) and the reason
+    /// (69) are not constant.
+    Deactivated,
+    /// The server put a status item in another place: the AppKit-defined event of subtype 4, with the window's new origin as
+    /// location and its size as data. The layout is that of the samples of windows 66 and 69 in
+    /// `goal27-mig-status-items`.
+    WindowMoved { window: WindowId, rect: DesktopRect },
+    /// A key focus event of type 21, about the process `subject` that has now what the event is about. The shape is that of
+    /// the recorded ones of `goal27-mig-status-items`, which have no flags. [`ProcessNotification::KEY_FOCUS_DISPLACED`] is in
+    /// no recording: that it has the same shape is inferred, as they are all made in one place.
+    KeyFocus {
+        change: ProcessNotification,
+        value: bool,
+        subject: (ProcessSerialNumber, Pid),
+    },
+}
+
+/// Where an event is and the window it is for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Place {
+    position: DesktopPoint,
+    /// `position` in the window, zero without one.
+    in_window: WindowPoint,
+    window: WindowId,
+    /// The connection that has the window (field 52). An event that is for no window can name one too.
+    owner: ConnectionId,
+    /// Field 106.
+    window_height: Length<u32, Desktop>,
+    /// Field 59.
+    flags: EventFlags,
+}
+
+/// What the pointer did, from which the event's type, pressure and whether a button is held follow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MouseAction {
+    Button {
+        button: MouseButton,
+        down: bool,
+        clicks: u32,
+    },
+    /// A move with `button` held, the lowest if there are several.
+    Dragged {
+        button: MouseButton,
+        clicks: u32,
+    },
+    Moved,
+}
+
+impl MouseAction {
+    const fn event_type(self) -> EventType {
+        match self {
+            Self::Button { button, down, .. } => EventType::button(button, down),
+            Self::Dragged { button, .. } => EventType::motion(Some(button)),
+            Self::Moved => EventType::motion(None),
+        }
+    }
+}
+
+/// A key that went down or up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct KeyPress {
+    code: VirtualKeycode,
+    /// Where the pointer is.
+    position: DesktopPoint,
+    /// The connection that gets the key.
+    owner: ConnectionId,
+}
+
+impl KeyPress {
+    fn place(self, flags: EventFlags) -> Place {
+        Place {
+            position: self.position,
+            owner: self.owner,
+            flags,
+            ..Place::default()
+        }
+    }
+}
+
+impl QueuedEvent {
+    /// The record of this event for the connection `to` of process `pid`, in whose queue it is.
+    fn to_record(&self, to: ConnectionId, pid: Pid) -> EventRecord {
+        /// The fields of a press, a release or a move.
+        fn add_mouse(
+            event: &mut EventRecord,
+            action: MouseAction,
+            event_number: u32,
+            window: WindowId,
+        ) {
+            let (button, clicks, held) = match action {
+                MouseAction::Button {
+                    button,
+                    down,
+                    clicks,
+                } => (button.into(), clicks, down),
+                MouseAction::Dragged { button, clicks } => (button.into(), clicks, true),
+                MouseAction::Moved => (0, 0, false),
+            };
+            event
+                .int(FieldId::MOUSE_7, 0)
+                .int(FieldId::MOUSE_NUMBER, event_number)
+                .int(FieldId::MOUSE_CLICK, clicks)
+                .int(
+                    FieldId::MOUSE_PRESSURE,
+                    if held { PRESSURE_HELD } else { 0 },
+                )
+                .int(FieldId::MOUSE_BUTTON_NUMBER, button)
+                .int(FieldId::MOUSE_4, 0)
+                .int(FieldId::MOUSE_5, 0)
+                .int(FieldId::MOUSE_6, 0)
+                .int(FieldId::MOUSE_89, 0)
+                .int(FieldId::MOUSE_90, 0)
+                .int(FieldId::MOUSE_WINDOW, window.0)
+                .int(FieldId::MOUSE_WINDOW_2, window.0)
+                .int(FieldId::MOUSE_BUTTON_DOWN, u32::from(held))
+                .int(FieldId::TRACKING_60, 0)
+                .wide(FieldId::TRACKING_REGION, 0)
+                .wide(FieldId::TRACKING_62, 0)
+                .int(FieldId::TRACKING_63, 0);
+        }
+
+        /// The fields of a scroll, in the layout of the recorded ones of a mouse wheel (`scroll-wheel-1`).
+        ///
+        /// Those also have field 109 before the others here ([`FieldId::HID_EVENT`]), the device's event as IOKit serializes it.
+        /// It is left out: there is no such event here, and nothing is known to read it.
+        fn add_scroll(event: &mut EventRecord, scroll: Scroll) {
+            let Scroll {
+                lines,
+                fixed_lines: fixed,
+                points,
+                continuous,
+                inverted,
+                phase,
+            } = scroll;
+            for (id, value) in [
+                (FieldId::SCROLL_LINES_VERTICAL, lines.y.cast_unsigned()),
+                (FieldId::SCROLL_LINES_HORIZONTAL, lines.x.cast_unsigned()),
+                (FieldId::SCROLL_LINES_THIRD, 0),
+                (FieldId::SCROLL_CONTINUOUS, continuous.into()),
+                (FieldId::SCROLL_INVERTED, inverted.into()),
+                (
+                    FieldId::SCROLL_FIXED_LINES_VERTICAL,
+                    fixed.y.0.cast_unsigned(),
+                ),
+                (
+                    FieldId::SCROLL_FIXED_LINES_HORIZONTAL,
+                    fixed.x.0.cast_unsigned(),
+                ),
+                (FieldId::SCROLL_FIXED_LINES_THIRD, 0),
+                (FieldId::SCROLL_POINTS_VERTICAL, points.y.cast_unsigned()),
+                (FieldId::SCROLL_POINTS_HORIZONTAL, points.x.cast_unsigned()),
+                (FieldId::SCROLL_POINTS_THIRD, 0),
+                // Nothing makes scrolling go on after a gesture.
+                (FieldId::SCROLL_MOMENTUM_PHASE, 0),
+                (FieldId::SCROLL_PHASE, phase as u32),
+                (FieldId::SCROLL_COUNT, 0),
+            ] {
+                event.int(id, value);
+            }
+        }
+
+        let mut event = self.start(to, pid);
+        match self.kind {
+            EventKind::Mouse {
+                place,
+                action,
+                event_number,
+            } => add_mouse(&mut event, action, event_number, place.window),
+            EventKind::Crossing { .. } => {
+                event
+                    .int(FieldId::TRACKING_60, 0)
+                    .wide(FieldId::TRACKING_REGION, 0)
+                    .wide(FieldId::TRACKING_62, 0)
+                    .int(FieldId::TRACKING_63, TRACKING_63);
+            }
+            EventKind::Scroll { scroll, .. } => add_scroll(&mut event, scroll),
+            EventKind::Key {
+                key,
+                ref characters,
+                ..
+            } => add_key(&mut event, key.code, characters),
+            EventKind::FlagsChanged { key, flags } => {
+                add_key(&mut event, key.code, &KeyCharacters::none(flags));
+            }
+            EventKind::Activated => {
+                let reason = ActivationReason::SELF_ACTIVATED;
+                add_kit(&mut event, KitEvent::Activated { reason });
+            }
+            EventKind::Deactivated => ProcessFields {
+                kind: 0,
+                unknown_65: PROCESS_65,
+                psn: self.at.psn,
+                value: ActivationReason::NONE.0,
+                pid: Pid::default(),
+                unknown_75: 0,
+            }
+            .add_to(&mut event),
+            EventKind::WindowMoved { rect, .. } => {
+                add_kit(&mut event, KitEvent::WindowMoved { size: rect.size });
+            }
+            EventKind::KeyFocus {
+                change,
+                value,
+                subject: (psn, pid),
+            } => ProcessFields {
+                kind: change.0,
+                unknown_65: 0,
+                psn,
+                value: value.into(),
+                pid,
+                unknown_75: KEY_FOCUS_75,
+            }
+            .add_to(&mut event),
+        }
+        event
+    }
+
+    /// Field 55.
+    const fn event_type(&self) -> EventType {
+        match self.kind {
+            EventKind::Mouse { action, .. } => action.event_type(),
+            EventKind::Crossing { entered: true, .. } => EventType::MOUSE_ENTERED,
+            EventKind::Crossing { entered: false, .. } => EventType::MOUSE_EXITED,
+            EventKind::Scroll { .. } => EventType::SCROLL_WHEEL,
+            EventKind::Key { down: true, .. } => EventType::KEY_DOWN,
+            EventKind::Key { down: false, .. } => EventType::KEY_UP,
+            EventKind::FlagsChanged { .. } => EventType::FLAGS_CHANGED,
+            EventKind::Activated | EventKind::WindowMoved { .. } => EventType::KIT_DEFINED,
+            EventKind::Deactivated => EventType::PROCESS_DEACTIVATED,
+            EventKind::KeyFocus { .. } => EventType::PROCESS_NOTIFICATION,
+        }
+    }
+
+    /// Where the event is. One that has no place of its own names the connection `to` that gets it as owner.
+    fn place(&self, to: ConnectionId) -> Place {
+        let own = Place {
+            owner: to,
+            ..Place::default()
+        };
+        match self.kind {
+            EventKind::Mouse { place, .. }
+            | EventKind::Crossing { place, .. }
+            | EventKind::Scroll { place, .. } => place,
+            EventKind::Key {
+                key,
+                ref characters,
+                ..
+            } => key.place(characters.flags),
+            EventKind::FlagsChanged { key, flags } => key.place(flags),
+            EventKind::Activated | EventKind::Deactivated => Place {
+                flags: ACTIVATION_FLAGS,
+                ..own
+            },
+            EventKind::WindowMoved { window, rect } => Place {
+                position: rect.origin,
+                window,
+                window_height: Length::new(rect.size.height),
+                ..own
+            },
+            EventKind::KeyFocus { .. } => own,
+        }
+    }
+
     /// The fields every event starts with, in the order Big Sur sends them (the layout of its entered and exited events,
-    /// which WindowServer makes itself). `owner` is field 52, `flags` field 59 and `window_height` field 106.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "each argument is a field of the event that the callers set differently"
-    )]
-    fn base(
-        &self,
-        kind: EventType,
-        location: DesktopPoint,
-        window_location: WindowPoint,
-        flags: EventFlags,
-        window: WindowId,
-        owner: ConnectionId,
-        window_height: u32,
-    ) -> EventRecord {
+    /// which WindowServer makes itself).
+    fn start(&self, to: ConnectionId, pid: Pid) -> EventRecord {
+        let Snapshot {
+            timestamp,
+            psn,
+            display_height,
+        } = self.at;
+        let Place {
+            position,
+            in_window,
+            window,
+            owner,
+            window_height,
+            flags,
+        } = self.place(to);
         let mut event = EventRecord::new();
         event
             .int(FieldId::CONSTANT_3, CONSTANT_3)
             .int(FieldId::ZERO_54, 0)
-            .int(FieldId::TYPE, kind.0)
-            .floats(FieldId::LOCATION, &location.to_f32().to_array())
-            .floats(
-                FieldId::WINDOW_LOCATION,
-                &window_location.to_f32().to_array(),
-            )
-            .wide(FieldId::TIMESTAMP, self.timestamp.as_nanos())
+            .int(FieldId::TYPE, self.event_type().0)
+            .floats(FieldId::LOCATION, &position.to_f32().to_array())
+            .floats(FieldId::WINDOW_LOCATION, &in_window.to_f32().to_array())
+            .wide(FieldId::TIMESTAMP, timestamp.as_nanos())
             .int(FieldId::FLAGS, flags.bits())
             .int(FieldId::WINDOW, window.0)
             .int(FieldId::OWNER_CONNECTION, owner.0)
-            .wide(FieldId::TIMESTAMP_COPY, self.timestamp.as_nanos())
+            .wide(FieldId::TIMESTAMP_COPY, timestamp.as_nanos())
             // The poster's pid, uid and gid, which an event WindowServer makes itself leaves 0.
             .int(FieldId::SOURCE_PID, 0)
             .int(FieldId::SOURCE_UID, 0)
@@ -286,274 +586,45 @@ impl Recipient {
             .int(FieldId::ZERO_103, 0)
             .int(FieldId::ZERO_104, 0)
             .wide(FieldId::ZERO_87, 0)
-            .int(FieldId::TARGET_PID, self.pid.0)
-            .ints(FieldId::TARGET_PSN, &[self.psn.low, self.psn.high])
-            .int(FieldId::RECEIVER_CONNECTION, self.connection.0)
-            .int(
-                FieldId::BACKGROUND,
-                u32::from(owner != self.connection && owner.0 != 0),
-            )
-            .int(FieldId::WINDOW_HEIGHT, window_height)
-            .int(FieldId::DISPLAY_HEIGHT, self.display_height);
+            .int(FieldId::TARGET_PID, pid.0)
+            .ints(FieldId::TARGET_PSN, &[psn.low, psn.high])
+            .int(FieldId::RECEIVER_CONNECTION, to.0)
+            .int(FieldId::BACKGROUND, u32::from(owner != to && owner.0 != 0))
+            .int(FieldId::WINDOW_HEIGHT, window_height.get())
+            .int(FieldId::DISPLAY_HEIGHT, display_height.get());
         event
     }
+}
 
-    /// The start of an event of the pointer, for the window it names.
-    fn pointer(&self, kind: EventType, input: &InputEvent, window_height: u32) -> EventRecord {
-        let window_location = if input.wid == WindowId::NONE {
-            WindowPoint::zero()
-        } else {
-            input.window_position
-        };
-        self.base(
-            kind,
-            input.position,
-            window_location,
-            input.modifiers.event_flags(),
-            input.wid,
-            input.owner,
-            window_height,
+/// The fields of a key-down, key-up or flags-changed event, which share their layout.
+fn add_key(event: &mut EventRecord, code: VirtualKeycode, characters: &KeyCharacters) {
+    event
+        .int(FieldId::KEY_CODE, code.0.into())
+        // Nothing makes repeats yet.
+        .int(FieldId::KEY_AUTOREPEAT, 0)
+        .int(FieldId::KEY_KEYBOARD_TYPE, KEYBOARD_TYPE.0)
+        .int(FieldId::KEY_CHARACTER_SET, characters.character_set.into())
+        .int(FieldId::KEY_CHARACTER, characters.character.into())
+        .int(
+            FieldId::KEY_PLAIN_CHARACTER,
+            i32::from(characters.plain_character.cast_signed()).cast_unsigned(),
         )
-    }
-
-    /// A scroll event, in the layout of the recorded ones of a mouse wheel (`scroll-wheel-1`).
-    ///
-    /// Those also have field 109 before the others here ([`FieldId::HID_EVENT`]), the device's event as IOKit serializes it.
-    /// It is left out: there is no such event here, and nothing is known to read it.
-    fn scroll(&self, input: &InputEvent, scroll: &Scroll, window_height: u32) -> EventRecord {
-        let mut event = self.pointer(EventType::SCROLL_WHEEL, input, window_height);
-        let Scroll {
-            lines,
-            fixed_lines: fixed,
-            points,
-            continuous,
-            inverted,
-            phase,
-        } = *scroll;
-        for (id, value) in [
-            (FieldId::SCROLL_LINES_VERTICAL, lines.y.cast_unsigned()),
-            (FieldId::SCROLL_LINES_HORIZONTAL, lines.x.cast_unsigned()),
-            (FieldId::SCROLL_LINES_THIRD, 0),
-            (FieldId::SCROLL_CONTINUOUS, continuous.into()),
-            (FieldId::SCROLL_INVERTED, inverted.into()),
-            (
-                FieldId::SCROLL_FIXED_LINES_VERTICAL,
-                fixed.y.0.cast_unsigned(),
-            ),
-            (
-                FieldId::SCROLL_FIXED_LINES_HORIZONTAL,
-                fixed.x.0.cast_unsigned(),
-            ),
-            (FieldId::SCROLL_FIXED_LINES_THIRD, 0),
-            (FieldId::SCROLL_POINTS_VERTICAL, points.y.cast_unsigned()),
-            (FieldId::SCROLL_POINTS_HORIZONTAL, points.x.cast_unsigned()),
-            (FieldId::SCROLL_POINTS_THIRD, 0),
-            // Nothing makes scrolling go on after a gesture.
-            (FieldId::SCROLL_MOMENTUM_PHASE, 0),
-            (FieldId::SCROLL_PHASE, phase as u32),
-            (FieldId::SCROLL_COUNT, 0),
-        ] {
-            event.int(id, value);
-        }
-        event
-    }
-
-    /// The event for a move, a button or a crossing, and what lets a newer move replace it.
-    fn mouse(&self, input: &InputEvent, window_height: u32) -> (EventRecord, Option<Mergeable>) {
-        let snapshot = input.snapshot;
-        // A move with a button held is a drag of the lowest held button.
-        let (kind, down, click, button_number) = match input.action {
-            InputAction::Button { button, down } => (
-                EventType::button(button, down),
-                down,
-                snapshot.click_count,
-                u32::from(button),
-            ),
-            InputAction::Entered => (EventType::MOUSE_ENTERED, false, 0, 0),
-            InputAction::Exited => (EventType::MOUSE_EXITED, false, 0, 0),
-            InputAction::Motion | InputAction::Scroll(_) | InputAction::Key { .. } => {
-                let held = snapshot.first_pressed();
-                let (down, click, button_number) = held.map_or((false, 0, 0), |button| {
-                    (true, snapshot.click_count, u32::from(button))
-                });
-                (EventType::motion(held), down, click, button_number)
-            }
-        };
-        let mut event = self.pointer(kind, input, window_height);
-        let tracking = matches!(input.action, InputAction::Entered | InputAction::Exited);
-        if tracking {
-            event
-                .int(FieldId::TRACKING_60, 0)
-                .wide(FieldId::TRACKING_REGION, 0)
-                .wide(FieldId::TRACKING_62, 0)
-                .int(FieldId::TRACKING_63, TRACKING_63);
-            return (event, None);
-        }
-        event
-            .int(FieldId::MOUSE_7, 0)
-            .int(FieldId::MOUSE_NUMBER, snapshot.event_number)
-            .int(FieldId::MOUSE_CLICK, click)
-            .int(
-                FieldId::MOUSE_PRESSURE,
-                if down { PRESSURE_HELD } else { 0 },
-            )
-            .int(FieldId::MOUSE_BUTTON_NUMBER, button_number)
-            .int(FieldId::MOUSE_4, 0)
-            .int(FieldId::MOUSE_5, 0)
-            .int(FieldId::MOUSE_6, 0)
-            .int(FieldId::MOUSE_89, 0)
-            .int(FieldId::MOUSE_90, 0)
-            .int(FieldId::MOUSE_WINDOW, input.wid.0)
-            .int(FieldId::MOUSE_WINDOW_2, input.wid.0)
-            .int(FieldId::MOUSE_BUTTON_DOWN, u32::from(down))
-            .int(FieldId::TRACKING_60, 0)
-            .wide(FieldId::TRACKING_REGION, 0)
-            .wide(FieldId::TRACKING_62, 0)
-            .int(FieldId::TRACKING_63, 0);
-        let motion = kind.is_pointer_motion().then_some(Motion {
-            kind,
-            window: input.wid,
-        });
-        (event, motion.map(Mergeable::Motion))
-    }
-
-    /// A key-down, key-up or flags-changed event, which share their layout.
-    fn key(
-        &self,
-        kind: EventType,
-        code: VirtualKeycode,
-        characters: &KeyCharacters,
-        input: &InputEvent,
-    ) -> EventRecord {
-        let mut event = self.base(
-            kind,
-            input.position,
-            WindowPoint::zero(),
-            characters.flags,
-            WindowId::NONE,
-            input.owner,
-            0,
+        .int(FieldId::KEY_79, 0)
+        .int(FieldId::KEY_CONTENTS, characters.contents.bits())
+        .int(FieldId::KEY_DEAD_STATE, characters.dead_state.0)
+        .int(FieldId::KEY_127, 0)
+        .int(FieldId::KEY_128, 0)
+        .push(
+            FieldId::KEY_TEXT,
+            FieldValue::Int(characters.text.iter().copied().map(u32::from).collect()),
         );
-        event
-            .int(FieldId::KEY_CODE, code.0.into())
-            // Nothing makes repeats yet.
-            .int(FieldId::KEY_AUTOREPEAT, 0)
-            .int(FieldId::KEY_KEYBOARD_TYPE, KEYBOARD_TYPE.0)
-            .int(FieldId::KEY_CHARACTER_SET, characters.character_set.into())
-            .int(FieldId::KEY_CHARACTER, characters.character.into())
-            .int(
-                FieldId::KEY_PLAIN_CHARACTER,
-                i32::from(characters.plain_character.cast_signed()).cast_unsigned(),
-            )
-            .int(FieldId::KEY_79, 0)
-            .int(FieldId::KEY_CONTENTS, characters.contents.bits())
-            .int(FieldId::KEY_DEAD_STATE, characters.dead_state.0)
-            .int(FieldId::KEY_127, 0)
-            .int(FieldId::KEY_128, 0)
-            .push(
-                FieldId::KEY_TEXT,
-                FieldValue::Int(characters.text.iter().copied().map(u32::from).collect()),
-            );
-        event
-    }
+}
 
-    /// The app became active: the AppKit-defined event of subtype 1 that the first activation of TextEdit received in
-    /// `goal27-mig-paired-3` (flags 64, no window, the receiver's own connection as owner), which AppKit has as
-    /// `NSApplicationActivated`. Big Sur's other recorded shape for the same moment is the type 20
-    /// process event, which is [`Self::process_event`] with type 20 and the same reason.
-    fn activated(&self) -> EventRecord {
-        let mut event = self.base(
-            EventType::KIT_DEFINED,
-            DesktopPoint::zero(),
-            WindowPoint::zero(),
-            ACTIVATION_FLAGS,
-            WindowId::NONE,
-            self.connection,
-            0,
-        );
-        let kit = KitEvent::Activated {
-            reason: ActivationReason::SELF_ACTIVATED,
-        };
-        event
-            .int(FieldId::SUBTYPE, kit.subtype())
-            .ints(FieldId::KIT_DATA, &kit.data());
-        event
-    }
-
-    /// The server put a status item in another place: the AppKit-defined event of subtype 4, with the window's new origin as
-    /// location and its size as data. The layout is that of the samples of windows 66 and 69 in
-    /// `goal27-mig-status-items`.
-    fn window_moved(&self, wid: WindowId, rect: DesktopRect) -> EventRecord {
-        let size = rect.size;
-        let mut event = self.base(
-            EventType::KIT_DEFINED,
-            rect.origin,
-            WindowPoint::zero(),
-            EventFlags::empty(),
-            wid,
-            self.connection,
-            size.height,
-        );
-        let kit = KitEvent::WindowMoved { size };
-        event
-            .int(FieldId::SUBTYPE, kit.subtype())
-            .ints(FieldId::KIT_DATA, &kit.data());
-        event
-    }
-
-    /// A process event (types 19 and 20, which share their layout): flags 64, the receiver's own connection as owner,
-    /// and fields 64 to 75 of which only the process serial number (67) and the reason (69) are not constant.
-    fn process_event(&self, kind: EventType, reason: ActivationReason) -> EventRecord {
-        let mut event = self.base(
-            kind,
-            DesktopPoint::zero(),
-            WindowPoint::zero(),
-            ACTIVATION_FLAGS,
-            WindowId::NONE,
-            self.connection,
-            0,
-        );
-        ProcessFields {
-            kind: 0,
-            unknown_65: PROCESS_65,
-            psn: self.psn,
-            value: reason.0,
-            pid: Pid::default(),
-            unknown_75: 0,
-        }
-        .add_to(&mut event);
-        event
-    }
-
-    /// A key focus event of type 21, about the process `psn`, `pid` that has now what the event is about. The shape is that of
-    /// the recorded ones of `goal27-mig-status-items`, which have no flags. [`ProcessNotification::KEY_FOCUS_DISPLACED`] is in
-    /// no recording: that it has the same shape is inferred, as they are all made in one place.
-    fn key_focus(
-        &self,
-        kind: ProcessNotification,
-        value: bool,
-        (psn, pid): (ProcessSerialNumber, Pid),
-    ) -> EventRecord {
-        let mut event = self.base(
-            EventType::PROCESS_NOTIFICATION,
-            DesktopPoint::zero(),
-            WindowPoint::zero(),
-            EventFlags::empty(),
-            WindowId::NONE,
-            self.connection,
-            0,
-        );
-        ProcessFields {
-            kind: kind.0,
-            unknown_65: 0,
-            psn,
-            value: value.into(),
-            pid,
-            unknown_75: KEY_FOCUS_75,
-        }
-        .add_to(&mut event);
-        event
-    }
+/// The fields of an event that AppKit defines.
+fn add_kit(event: &mut EventRecord, kit: KitEvent) {
+    event
+        .int(FieldId::SUBTYPE, kit.subtype())
+        .ints(FieldId::KIT_DATA, &kit.data());
 }
 
 /// The fields 64 to 75 of a process event that are not always 0.
@@ -597,24 +668,28 @@ pub(crate) fn warn_dropped(to: ConnectionId, pid: Pid) {
 }
 
 impl<B: Backings> WindowServer<B> {
-    fn recipient(&self, connection: ConnectionId, pid: Pid) -> Recipient {
-        Recipient {
-            connection,
-            pid,
-            psn: self.connections.psn_of(pid).unwrap_or_default(),
-            display_height: self.desktop().height,
-            timestamp: self.clock,
+    /// Where an input event is, with the window's height as it is now.
+    fn place_of(&self, event: &InputEvent) -> Place {
+        // The window belongs to the connection `event.owner`, or is the bar.
+        let window_height = if event.wid == WindowId::MENU_BAR {
+            self.menu_bar().rect.size.height
+        } else {
+            self.pid_of(event.owner)
+                .and_then(|pid| self.window((pid, event.wid)))
+                .map_or(0, |win| win.rect().size.height)
+        };
+        Place {
+            position: event.position,
+            in_window: if event.wid == WindowId::NONE {
+                WindowPoint::zero()
+            } else {
+                event.window_position
+            },
+            window: event.wid,
+            owner: event.owner,
+            window_height: Length::new(window_height),
+            flags: event.modifiers.event_flags(),
         }
-    }
-
-    /// The height of the window an event names, which belongs to the connection `event.owner`, or the bar's.
-    fn event_window_height(&self, event: &InputEvent) -> u32 {
-        if event.wid == WindowId::MENU_BAR {
-            return self.menu_bar().rect.size.height;
-        }
-        self.pid_of(event.owner)
-            .and_then(|pid| self.window((pid, event.wid)))
-            .map_or(0, |win| win.rect().size.height)
     }
 
     /// Queue keyboard or pointer input for a connection.
@@ -625,9 +700,13 @@ impl<B: Backings> WindowServer<B> {
         event: &InputEvent,
         out: &mut Vec<Delivery>,
     ) {
-        let mut recipient = self.recipient(to, pid);
-        recipient.timestamp = event.snapshot.timestamp;
-        let (record, merge) = match event.action {
+        let InputSnapshot {
+            timestamp,
+            event_number,
+            click_count: clicks,
+            ..
+        } = event.snapshot;
+        let kind = match event.action {
             InputAction::Key { code, down } => {
                 let Some(key) = code.evdev().and_then(Key::from_evdev) else {
                     tracing::debug!(
@@ -638,40 +717,48 @@ impl<B: Backings> WindowServer<B> {
                     return;
                 };
                 let flags = event.modifiers.event_flags();
-                let (kind, characters) = if key.modifier.is_some() {
-                    (EventType::FLAGS_CHANGED, KeyCharacters::none(flags))
+                let press = KeyPress {
+                    code: key.code,
+                    position: event.position,
+                    owner: event.owner,
+                };
+                if key.modifier.is_some() {
+                    EventKind::FlagsChanged { key: press, flags }
                 } else {
-                    let kind = if down {
-                        EventType::KEY_DOWN
-                    } else {
-                        EventType::KEY_UP
-                    };
-                    (
-                        kind,
-                        self.keyboard.translation().translate(&key, down, flags),
-                    )
-                };
-                (recipient.key(kind, key.code, &characters, event), None)
+                    EventKind::Key {
+                        key: press,
+                        down,
+                        characters: self.keyboard.translation().translate(&key, down, flags),
+                    }
+                }
             }
-            InputAction::Scroll(scroll) => {
-                let queued = QueuedScroll {
-                    recipient,
-                    input: *event,
-                    scroll,
-                    window_height: self.event_window_height(event),
-                };
-                let record = queued.record();
-                let merge = scroll
-                    .is_only_an_amount()
-                    .then(|| Mergeable::Scroll(Box::new(queued)));
-                (record, merge)
-            }
-            InputAction::Button { .. }
-            | InputAction::Motion
-            | InputAction::Entered
-            | InputAction::Exited => recipient.mouse(event, self.event_window_height(event)),
+            InputAction::Scroll(scroll) => EventKind::Scroll {
+                place: self.place_of(event),
+                scroll,
+            },
+            InputAction::Entered | InputAction::Exited => EventKind::Crossing {
+                place: self.place_of(event),
+                entered: event.action == InputAction::Entered,
+            },
+            InputAction::Button { button, down } => EventKind::Mouse {
+                place: self.place_of(event),
+                action: MouseAction::Button {
+                    button,
+                    down,
+                    clicks,
+                },
+                event_number,
+            },
+            InputAction::Motion => EventKind::Mouse {
+                place: self.place_of(event),
+                action: match event.snapshot.first_pressed() {
+                    Some(button) => MouseAction::Dragged { button, clicks },
+                    None => MouseAction::Moved,
+                },
+                event_number,
+            },
         };
-        self.queue_record(to, pid, &StreamRecord::Event(record), merge, out);
+        self.queue_event((to, pid), timestamp, kind, out);
     }
 
     /// Queue for the connection `to` that its app is in front now, or is not any more.
@@ -687,32 +774,31 @@ impl<B: Backings> WindowServer<B> {
         if active {
             self.report_front_app(to, pid, out);
         }
-        let recipient = self.recipient(to, pid);
-        let record = if active {
-            recipient.activated()
+        let kind = if active {
+            EventKind::Activated
         } else {
-            recipient.process_event(EventType::PROCESS_DEACTIVATED, ActivationReason::NONE)
+            EventKind::Deactivated
         };
-        self.queue_record(to, pid, &StreamRecord::Event(record), None, out);
+        self.queue_event((to, pid), self.clock, kind, out);
     }
 
     /// Queue for a status item's connection where the server put it.
     pub(crate) fn queue_window_moved(
         &mut self,
-        (pid, wid): WindowKey,
+        (pid, window): WindowKey,
         owner: ConnectionId,
         rect: DesktopRect,
         out: &mut Vec<Delivery>,
     ) {
-        let record = self.recipient(owner, pid).window_moved(wid, rect);
-        self.queue_record(owner, pid, &StreamRecord::Event(record), None, out);
+        let kind = EventKind::WindowMoved { window, rect };
+        self.queue_event((owner, pid), self.clock, kind, out);
     }
 
     /// Queue a key focus event for the connection `to` of process `pid`, about the process `subject`.
     pub(crate) fn queue_process_notification(
         &mut self,
         (to, pid): (ConnectionId, Pid),
-        kind: ProcessNotification,
+        change: ProcessNotification,
         value: bool,
         subject: (ProcessSerialNumber, Pid),
         out: &mut Vec<Delivery>,
@@ -720,25 +806,52 @@ impl<B: Backings> WindowServer<B> {
         tracing::debug!(
             cid = to.0,
             pid = pid.0,
-            kind = format_args!("{:#x}", kind.0),
+            kind = format_args!("{:#x}", change.0),
             value,
             subject = subject.1.0,
             "key focus event"
         );
-        let record = self.recipient(to, pid).key_focus(kind, value, subject);
-        self.queue_record(to, pid, &StreamRecord::Event(record), None, out);
+        let kind = EventKind::KeyFocus {
+            change,
+            value,
+            subject,
+        };
+        self.queue_event((to, pid), self.clock, kind, out);
     }
 
-    /// Queue one record for a connection and push the wakeup if it needs one.
-    fn queue_record(
+    /// Queue an event of `timestamp` for a connection, with the state as it is now, and push the wakeup if it needs one.
+    fn queue_event(
         &mut self,
-        to: ConnectionId,
-        pid: Pid,
-        record: &StreamRecord,
-        merge: Option<Mergeable>,
+        (to, pid): (ConnectionId, Pid),
+        timestamp: HostTime,
+        kind: EventKind,
         out: &mut Vec<Delivery>,
     ) {
-        if self.hold_record(to, pid, record, merge) {
+        let at = Snapshot {
+            timestamp,
+            psn: self.connections.psn_of(pid).unwrap_or_default(),
+            display_height: Length::new(self.desktop().height),
+        };
+        let merge = match kind {
+            EventKind::Mouse { place, action, .. } if action.event_type().is_pointer_motion() => {
+                Some(Mergeable::Motion(Motion {
+                    kind: action.event_type(),
+                    window: place.window,
+                }))
+            }
+            EventKind::Scroll { place, scroll } if scroll.is_only_an_amount() => {
+                Some(Mergeable::Scroll(Box::new(QueuedScroll {
+                    to,
+                    pid,
+                    at,
+                    place,
+                    scroll,
+                })))
+            }
+            _ => None,
+        };
+        let record = QueuedEvent { at, kind }.to_record(to, pid);
+        if self.hold_record(to, pid, &StreamRecord::Event(record), merge) {
             self.wake_for_events(to, pid, out);
         }
     }
@@ -834,34 +947,35 @@ impl<B: Backings> WindowServer<B> {
 
 #[cfg(test)]
 mod tests {
-    use sugarplum_models::{MouseButton, MouseButtons};
+    use sugarplum_models::{Modifiers, MouseButtons};
 
     use super::*;
+    use crate::skylight::request::tests::{new_client, server};
 
     fn button_field(action: InputAction, buttons: MouseButtons) -> u32 {
-        let recipient = Recipient {
-            connection: ConnectionId(0x10001),
-            pid: Pid(7),
-            psn: ProcessSerialNumber::default(),
-            display_height: 800,
-            timestamp: HostTime::from_nanos(1),
-        };
+        let mut server = server();
+        let (to, pid) = (new_client(&mut server, 7), Pid(7));
         let input = InputEvent {
             wid: WindowId(100),
-            owner: ConnectionId(0x10001),
+            owner: to,
             position: DesktopPoint::new(5, 6),
             window_position: WindowPoint::new(5, 6),
-            modifiers: sugarplum_models::Modifiers::empty(),
+            modifiers: Modifiers::empty(),
             action,
-            snapshot: sugarplum_models::InputSnapshot {
+            snapshot: InputSnapshot {
                 buttons,
                 click_count: 1,
                 ..Default::default()
             },
         };
-        recipient
-            .mouse(&input, 50)
-            .0
+        server.queue_input(to, pid, &input, &mut Vec::new());
+        let queue = &mut server.connections.app_mut(to).unwrap().events;
+        let (stream, _) = queue.take(usize::MAX);
+        let records = StreamRecord::decode_stream(&stream).unwrap();
+        let [StreamRecord::Event(event)] = &records[..] else {
+            panic!("{records:?}")
+        };
+        event
             .get_int(FieldId::MOUSE_BUTTON_NUMBER)
             // The entered and exited layout has no such field.
             .unwrap_or(0)
