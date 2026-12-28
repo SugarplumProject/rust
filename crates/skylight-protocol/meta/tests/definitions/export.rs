@@ -8,7 +8,7 @@ use sugarplum_models::{MessageId, PortHandle, PortKind, ReturnCode};
 use sugarplum_skylight_protocol::message::{Bits, encode_request};
 
 /// The version of the export that these types read.
-const FORMAT: u32 = 6;
+const FORMAT: u32 = 7;
 
 /// All definitions.
 #[derive(Deserialize)]

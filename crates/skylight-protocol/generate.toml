@@ -7,7 +7,6 @@
 only_in_book = [
     "AuditSessionId",
     "Callbacks",
-    "Connecting",
     "DisplayInfo",
     "DisplayState",
     "DockFrame",
@@ -24,7 +23,6 @@ only_in_book = [
     "SurfaceContentKind",
     "Transform",
     "Wakeup",
-    "WindowBacking",
 ]
 
 # The routines of each group and subject, in the order of the generated file: `spaces` is spaces/src/requests/generated.rs and

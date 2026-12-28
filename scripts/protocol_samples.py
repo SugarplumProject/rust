@@ -1,11 +1,8 @@
 """What the self-test of generate-protocol.py reads, and what it has to write for that."""
 
-EXPORT = """{"format": 6, "table": [],
+EXPORT = """{"format": 7, "table": [],
 "formats": {
 "Page": {"kind": "memory", "sent_by": "server", "from": "GetThing.page", "size": 64, "size_chosen": true, "mapped": 32, "evidence": "binary"},
-"Drawing": {"kind": "sequence", "sent_by": "client", "summary": "How to draw.", "summary_evidence": "mac", "parts": [
- {"title": "Start", "steps": [{"routine": "GetThing", "only": "Finder", "text": "Gives a [Mode].", "evidence": "mac"}]},
- {"title": "Go on", "repeats": true, "steps": [{"title": "Draw", "text": "If it can.", "evidence": "run"}]}]},
 "Mode": {"kind": "data", "sent_by": "both", "summary": "A mode is two words.", "panels": [
  {"title": "A mode", "summary": "Two words.", "fields": [
   {"name": "word", "at": 0, "type": "u32", "wire": "u32", "big_endian": true, "seen": "3", "meaning": "A word.", "evidence": "mac"},
@@ -73,7 +70,7 @@ EXPORT = """{"format": 6, "table": [],
  "ListThings": {"id": 7, "summary": "Lists [PlaceTHING]'s things.", "errors": [], "request": {"fields": []}, "reply": {"size": [40, 80], "fields": [{"name": "things", "type": "ThingId"}]}},
  "CopyOther": {}
 }}"""
-SETTINGS = """only_in_book = ["Page", "Drawing", "State", "Frame"]
+SETTINGS = """only_in_book = ["Page", "State", "Frame"]
 subjects = { "group/part" = ["GetThing", "SetThings", "HasThing", "CopyThings", "CountThings", "PlaceTHING", "ListThings"] }
 book = { "group/part" = "page", SetThings = "other", Mode = "formats/modes", Event = "formats/events" }
 formats = { Mode = "WireMode", Event = "EventRecord" }

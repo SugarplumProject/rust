@@ -50,12 +50,10 @@ PANEL_FIELD = WIRE | SAID | {
     "key": PLAIN, "bits": PLAIN, "repeats": SHOWN, "big_endian": PLAIN, "events": SHOWN, "seen": SHOWN,
     "values": [{"value": PLAIN, "meaning": SHOWN, "evidence": SHOWN}],
 }
-STEP = {"routine": PLAIN, "title": SHOWN, "only": SHOWN, "text": SHOWN, "evidence": SHOWN}
 FORMAT = NOTES | {
     "kind": PLAIN, "sent_by": PLAIN, "summary": SHOWN, "summary_evidence": SHOWN, "evidence": SHOWN,
     "from": PLAIN, "size": PLAIN, "size_chosen": PLAIN, "mapped": SHOWN, "access": SHOWN,
     "panels": [{"title": SHOWN, "summary": SHOWN, "fields": [PANEL_FIELD]}],
-    "parts": [{"title": SHOWN, "repeats": SHOWN, "steps": [STEP]}],
     "examples": [ORIGIN | {"bytes": SHOWN, "values": PLAIN}],
 }
 EXPORT = {"format": PLAIN, "build": PLAIN, "table": PLAIN, "routines": Table(ROUTINE), "types": Table(TYPE), "formats": Table(FORMAT)}
