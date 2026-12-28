@@ -1,24 +1,12 @@
 //! The event stream `GetPortStreamOutofline` returns: what WindowServer queues for a client between two wakeups.
 //!
-//! Decoded from the 238 stream replies of `goal27-mig-paired-3` (467 records, all of which parse exactly;
-//! `harness/macos-probe/event-stream.py` prints the same decoding). A stream is a sequence of records, all
-//! little-endian except where noted:
+//! [`StreamRecord`] describes the stream, [`EventRecord`] and [`NotificationRecord`] its two kinds of records, and [`FieldId`]
+//! what each field of an event means. `harness/macos-probe/event-stream.py` prints the same decoding.
 //!
-//! ```text
-//! record = u32 kind, u32 len, then `len` bytes
-//! kind 0 = an event:        a u32 format word (3 in every sample, stored big-endian), then fields to the end
-//! kind 1 = a notification:  a u32 notification type, a u32 sequence number, a u32 0, then its payload
-//! field  = u32 key (id = key & 0xfff, type = key >> 12 & 0xf, count = key >> 16), then `count` values
-//!          type 0: 8-byte integers   type 1: bytes   type 4: 4-byte integers   type 0xc: 4-byte big-endian IEEE floats
-//! ```
-//!
-//! Type 1 is only in the scroll events of `scroll-wheel-1`, which a mouse wheel made; every event of the other recording was
-//! posted by a program or made by the server. The other types never occur, so a record that has one cannot be decoded (its
-//! width is unknown) and the stream is refused. A record's fields keep their order: [`EventRecord`] is an ordered list, and
-//! `encode(decode(bytes)) == bytes` holds for every stream that decodes (the unit tests check it over the recorded
-//! streams and over arbitrary bytes).
-//!
-//! [`FieldId`] says what each field means.
+//! A field has values of one of four types. The other types never occur, so a record that has one cannot be decoded (its width is
+//! unknown) and the stream is refused. A record's fields keep their order: [`EventRecord`] is an ordered list, and
+//! `encode(decode(bytes)) == bytes` holds for every stream that decodes (the unit tests check it over the recorded streams and over
+//! arbitrary bytes).
 
 mod generated {
     include!(concat!(env!("OUT_DIR"), "/event_stream/generated.rs"));
@@ -191,7 +179,8 @@ pub struct Field {
     pub value: FieldValue,
 }
 
-/// An event record: the format word and the fields in the order they have on the wire.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/EventRecord.txt"))]
+/// The fields keep the order that they have on the wire.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EventRecord {
     /// The format word, [`EVENT_FORMAT`] in every sample.
@@ -276,7 +265,7 @@ impl EventRecord {
     }
 }
 
-/// A notification record.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/NotificationRecord.txt"))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NotificationRecord {
     /// Its type.
@@ -327,7 +316,7 @@ impl NotificationRecord {
     }
 }
 
-/// One record of a stream.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/StreamRecord.txt"))]
 #[derive(Clone, Debug, PartialEq)]
 pub enum StreamRecord {
     /// An input or system event.

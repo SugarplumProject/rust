@@ -6,13 +6,15 @@ Run in the development shell: python3 scripts/generate-protocol.py --crate CRATE
   --crate  is what the build script of a crate runs, with its folder, such as `crates/skylight-protocol/window`. The crate
            includes what this writes to OUT.
   --all    writes the files of every crate to OUT, each where it would be in the repository; --format formats them for a reader.
-  --check  writes nothing. It fails if nothing needs a setting, if no source file includes a generated file, or if Git has one.
+  --check  writes nothing. It fails if nothing needs a setting, if a text of the definitions is in no documentation, if no source
+           file includes a generated file, or if Git has one.
 The definitions are the JSON file that SUGARPLUM_HARNESS_MIG_DEFINITIONS names. What they don't say, because it is only
 about Rust, is in crates/skylight-protocol/generate.toml. It covers the groups that are listed there. This writes a
 `generated.rs` for the requests and one for the replies of each subject, one with the names that Rust gives to fields, for the
 tests in meta/tests/definitions/, one with the table of all routines, and those with the constants of `FieldId` and `EventType`.
-For a message whose type is written by hand it writes the documentation alone, as `generated/NAME.txt`.
-A message, field or type that no setting covers is an error, and so is a routine in the `calls!` of such a group that no subject has.
+For a message whose type is written by hand it writes the documentation alone, as `generated/NAME.txt`, and also for the types and
+the formats of the definitions. One that has no type in Rust is only in the book.
+A message, field, type or format that no setting covers is an error, and so is a routine in the `calls!` of such a group that no subject has.
 """
 
 import json
@@ -26,7 +28,9 @@ from pathlib import Path
 import protocol_files
 import protocol_samples as samples
 import protocol_table
-from protocol_docs import NUMBER_WORDS, NUMBERS, Docs, capitalized, crate_name
+from protocol_docs import NUMBER_WORDS, NUMBERS, capitalized, crate_name
+from protocol_export import Export, mark, marks_in, without_marks
+from protocol_shared import ONLY_IN_BOOK, SharedDocs
 from protocol_text import WIDTH, flowed, known, paragraphs, sentence, uncapitalized
 
 VARIABLE = "SUGARPLUM_HARNESS_MIG_DEFINITIONS"
@@ -44,7 +48,7 @@ HEADER = "// scripts/generate-protocol.py writes this from the definitions of th
 BUILT_IN = {*NUMBERS, "bool", "Self", "String", "Vec"}
 HANDLE = "sugarplum_models::PortHandle"
 NAME_MAX = 128  # The most bytes of a text that the codec `Name` takes.
-SETTING_KEYS = {"subjects", "book", "use", "types", "codecs", "names", "joined", "not", "events", "routines", "topics"}
+SETTING_KEYS = {"subjects", "book", "use", "types", "codecs", "names", "joined", "not", "events", "routines", "topics", "formats", "only_in_book", "shared", "unsaid"}
 ROUTINE_KEYS = {"client", "name", "by_hand", "reply", "reply_by_hand", "doc", "request", "joined", "reply_fields"}
 FIELD_KEYS = {"name", "names", "type", "codec", "doc"}
 OTHER_FIELD_KEYS = {"split", "constant"}  # Of a structure, and of a port.
@@ -124,14 +128,16 @@ class Settings:
         return list(leaves(self.data, ()))
 
 
-class Generator(Docs):
+class Generator(SharedDocs):
     problem = Problem
 
     def __init__(self, export, settings, reach):
         """`reach` has the crates that each crate depends on, so the items that its documentation can link to."""
         if export.get("format") != FORMAT:
             raise Problem(f"{VARIABLE} names an export of format {export.get('format')}, and this reads format {FORMAT}")
-        self.routines, self.types, self.formats = export["routines"], export["types"], export["formats"]
+        marked = Export(export, Problem)
+        self.places = marked.places  # The mark of each part that the documentation has to show -> its path.
+        self.routines, self.types, self.formats = (marked.data[kind] for kind in ("routines", "types", "formats"))
         self.settings, self.reach = settings, reach
         self.table = export["table"]
         self.modules, self.subjects = {}, {}
@@ -145,6 +151,8 @@ class Generator(Docs):
                     raise Problem(f"subjects.{subject}: the definitions have no routine {name}")
         self.called = {}  # (routine, the definition's name of a field) -> Rust's.
         self.renamed = {}  # The same, for those that have a name of their own in the routine.
+        self.nameless = {}  # The same, for those that have no name in the definitions: only the documentation needs it. One that
+        # is several in Rust has a list.
         self.arrays = set()  # (routine, Rust's name) of the fields that are arrays.
         self.joined_anywhere = set()
         self.messages = {}  # (routine, "request" or "reply") -> what `fields` returns, for those to write.
@@ -254,7 +262,9 @@ class Generator(Docs):
                     if path[0] == "joined":
                         self.joined_anywhere.add(name)
                     for at, part in enumerate(parts):
-                        if not part.startswith("unknown_"):
+                        if part.startswith("unknown_"):
+                            self.nameless[routine, part] = f"{name}.{at}"
+                        else:
                             self.call(routine, part, f"{name}.{at}", is_own=path[0] == "routines")
                     if rule["type"].startswith("["):
                         self.arrays.add((routine, name))
@@ -271,10 +281,21 @@ class Generator(Docs):
         if self.settings.peek(*path) is not True:
             return [field]
         self.settings.get(*path)
-        if not (members := self.types.get(field["type"], {}).get("fields")):
+        if not self.types.get(field["type"], {}).get("fields"):
             raise Problem(f"{'.'.join(path)}: `{field['type']}` is no structure")
-        at, wires = field["at"], self.types
-        return [{**member, "name": f"{field['name']}.{member['name']}", "at": at + member["at"], "wire": wires.get(member["type"], {}).get("wire", member["type"])} for member in members]
+        members = self.members(where[1], where[2], field)
+        return [members[0] | {"part_of": field}, *members[1:]]
+
+    def members(self, routine, way, field):
+        """The fields of a structure that Rust has no type for, each as a field of the message, or nothing."""
+        where = ("routines", routine, "reply_fields" if way == "reply" else way, field["name"], "split")
+        if self.settings.peek(*where) is not True:
+            return []
+        types = self.types
+        return [
+            {**member, "name": f"{field['name']}.{member['name']}", "at": field["at"] + member["at"], "wire": types.get(member["type"], {}).get("wire", member["type"])}
+            for member in types[field["type"]]["fields"]
+        ]
 
     def port(self, routine, where, field, message):
         """The name, right, constant and documentation of a port. Only one in a reply can be a constant."""
@@ -305,7 +326,9 @@ class Generator(Docs):
         names = own.get("names", [name])
         if len(names) != field.get("times", 1):
             raise Problem(f"{setting}: it is {field.get('times', 1)} numbers, and needs as many `names`")
-        if not theirs.startswith("unknown_"):
+        if theirs.startswith("unknown_"):
+            self.nameless[routine, theirs] = names[0] if len(names) == 1 else names
+        else:
             self.call(routine, theirs, name, is_own="name" in own)
             for at, member in enumerate(self.types.get(field["type"], {}).get("fields", [])):
                 self.call(routine, f"{theirs}.{member['name']}", f"{name}.{at}")
@@ -327,10 +350,17 @@ class Generator(Docs):
         """The same for a field that is several ones in the definitions. `doc` sums them up, or they have the same text."""
 
         def write(crate, names):
-            if doc is None:
-                each = [f"- `{part['name']}` {self.layout_of(part, message, crate, names)}" for part in parts]
-                return [[self.meaning(parts[0], crate, names)], each]
-            return [[doc], [self.item(part["name"], part, message, crate, names) for part in parts]]
+            first, *others = parts
+            if doc is None and not any("note" in part for part in parts):
+                text = self.meaning_alone(first, crate, names)
+                # The others have the same text, or the same name without a text.
+                text += "".join(mark(part, key) for part in others for key in ("meaning", "unknown", "ignored"))
+                if len({part["evidence"] for part in parts}) > 1:
+                    return [[text], [self.item(part["name"], part, message, crate, names) for part in parts]]
+                text = known(text, first["evidence"]) + "".join(mark(part, "evidence") for part in others)
+                return [[text], [f"- `{part['name']}` {self.layout_of(part, message, crate, names)}" for part in parts]]
+            head = doc or self.meaning_alone(first, crate, names)
+            return [[head], [self.item(part["name"], part, message, crate, names) for part in parts]]
 
         return write
 
@@ -373,11 +403,12 @@ class Generator(Docs):
         """What Rust calls the fields that a text about a routine can name."""
         found = {}
         for way in ("request", "reply"):
-            for field in (self.routines[name][way] or {"fields": []})["fields"]:
+            fields = (self.routines[name][way] or {"fields": []})["fields"]
+            for field in [part for field in fields for part in (field, *self.members(name, way, field))]:
                 theirs = field["name"]
                 found[theirs] = self.settings.peek("names").get(theirs) or theirs
-                found[theirs] = self.renamed.get((name, theirs), found[theirs])
-                whole, _, at = found[theirs].rpartition(".")
+                found[theirs] = self.renamed.get((name, theirs)) or self.nameless.get((name, theirs), found[theirs])
+                whole, _, at = found[theirs].rpartition(".") if isinstance(found[theirs], str) else ("", "", "")
                 if (name, whole) in self.arrays:
                     found[theirs] = f"{whole}[{at}]"
         return found
@@ -461,6 +492,9 @@ class Generator(Docs):
 
     def events_with(self, field, group):
         """The events that have a field, as it goes on after `in`."""
+        return self.events_in_words(field, group) + mark(field, "events")
+
+    def events_in_words(self, field, group):
         events = field.get("events")
         if events is None:
             if not (events := self.settings.get("events", "groups", group)):
@@ -475,7 +509,7 @@ class Generator(Docs):
     def event_field(self, field, group, crate):
         """The paragraphs about a field of an event."""
         values = field.get("values", [])
-        text = self.meaning({key: value for key, value in field.items() if key != "note"}, crate, {}) if not values else sentence(field["name"], field["type"])
+        text = known(self.meaning_alone(field, crate, {}), field["evidence"])
         if doc := self.settings.get("events", "docs", str(field["key"])):
             text += f" {doc}"
         times, kind = field.get("times", 1), field["type"]
@@ -524,8 +558,12 @@ class Generator(Docs):
             if not value["name"]:
                 raise Problem(f"types.EventType: {value['value']} has no name")
             text = self.text(value["meaning"], "models", {})
-            # After the first sentence, which says what the type is.
-            text = re.sub(r"\.(?= |$)", lambda _: f" (`{value['apple']}`).", text, count=1) if "apple" in value else text
+            if "apple" in value:
+                # After the first sentence, which says what the type is.
+                text, found = re.subn(r"\.(?=\W|$)", lambda _: f" (`{value['apple']}`).", text, count=1)
+                if not found:
+                    raise Problem(f"types.EventType: the meaning of {value['value']} is no sentence")
+                text += mark(value, "apple")
             lines += [*paragraphs([[known(text, value["evidence"])]], 4), f"    pub const {value['name']}: Self = Self({value['value']});"]
         # `pub` as in `event_constants`.
         return "\n".join([HEADER, "", "pub use super::EventType;", "", *lines, "}", ""])
@@ -533,13 +571,17 @@ class Generator(Docs):
     # --- Files ---
 
     def files(self, is_complete=True):
-        """The generated files: path -> text. Without `is_complete` a setting may be left over."""
+        """The generated files: path -> text. Without `is_complete` a setting may be left over, and a part of the definitions unsaid."""
         for subject, names in self.settings.peek("subjects").items():
             for name in names:
                 self.settings.item(name, "subjects", subject)
-                if not self.settings.get("routines", name, "by_hand"):
+                if self.settings.get("routines", name, "by_hand"):
+                    self.call_by_hand(name, "request")
+                else:
                     self.messages[name, "request"] = self.fields(name, "request")
-                if self.reply_type(name)[1]:
+                if self.settings.get("routines", name, "reply_by_hand"):
+                    self.call_by_hand(name, "reply")
+                elif self.reply_type(name)[1]:
                     self.messages[name, "reply"] = self.fields(name, "reply")
         result = {}
         for subject, names in self.settings.peek("subjects").items():
@@ -560,17 +602,34 @@ class Generator(Docs):
                 if self.settings.get("routines", name, "by_hand"):
                     reply, _ = self.reply_type(name)
                     path = None if reply in ("()", "bool") else self.path_of_reply(reply, crate)
-                    texts[self.rust_name(name)] = self.by_hand(name, crate, "request", (reply, path))
+                    texts[self.rust_name(name)] = list(self.by_hand(name, crate, "request", (reply, path)))
                 if self.settings.get("routines", name, "reply_by_hand"):
-                    texts[self.reply_type(name)[0]] = self.by_hand(name, crate, "reply")
+                    texts[self.reply_type(name)[0]] = list(self.by_hand(name, crate, "reply"))
             for item, docs in texts.items():
-                result[f"{folder}{TEXTS}/{item}.txt"] = "\n".join(flowed(docs, WIDTH)) + "\n"
+                result[f"{folder}{TEXTS}/{item}.txt"] = in_file(docs)
+        for (crate, ours), parts in self.shared().items():
+            folder = "crates/models" if crate == "models" else f"{CRATES}/{crate}"
+            result[f"{folder}/src/{TEXTS}/{ours}.txt"] = in_file(self.shared_docs(parts, crate))
         result[NAMES] = self.names_for_the_tests()
         result[TABLE] = protocol_table.routine_table(self.table, HEADER, Problem)
         result |= {EVENT_FIELDS: self.event_constants(), EVENT_SHAPES: self.event_shapes(), EVENT_TYPES: self.event_types()}
+        shown = marks_in("".join(result.values()))
+        unsaid = [path for its_mark, path in self.places.items() if its_mark not in shown and not self.excepted(path)]
+        if is_complete and unsaid:
+            raise Problem(f"no documentation shows these parts of the definitions: {', '.join(unsaid)}")
         if is_complete and (unused := self.settings.unused()):
             raise Problem("nothing needs these settings, so remove them: " + ", ".join(unused))
-        return result
+        return {path: without_marks(text) for path, text in result.items()}
+
+    def excepted(self, path):
+        """Whether a part of the definitions is meant to be in no documentation: of what only the book has, or with a reason."""
+        kind, name, *_ = path.split(".")
+        if kind in ("types", "formats") and name in self.settings.peek(ONLY_IN_BOOK):
+            return True
+        reason = self.settings.get("unsaid", path)
+        if reason is not None and (not isinstance(reason, str) or not reason):
+            raise Problem(f"unsaid.{path}: it has to say why")
+        return reason is not None
 
     def names_for_the_tests(self):
         everywhere = list(self.settings.peek("names").items())
@@ -595,6 +654,11 @@ pub const EVERYWHERE: &[(&str, &str)] = &[
 pub const IN_ROUTINE: &[(&str, &str, &str)] = &[
 {rows((*key, name) for key, name in sorted(self.renamed.items()))}];
 """
+
+
+def in_file(docs):
+    """The text of a file for `include_str!`."""
+    return "\n".join(flowed(docs, WIDTH)) + "\n"
 
 
 def grouped(paths):
@@ -645,26 +709,41 @@ def load():
 def self_test():
     def filled(text):
         """The sample with what every export has."""
-        export = json.loads(text)
+        # The sizes of the memory are in the descriptors, at 32 and 56, and the second has only the start of its memory.
+        sizes = bytearray(108)
+        sizes[44], sizes[68] = 8, 100
+        export = json.loads(text.replace("LONG", "00" * 385).replace("SIZES", sizes.hex()))
         for routine in export["routines"].values():
             for key, usual in {"ports": ["connection"], "samples": {}, "facts": [], "rules": [], "unknowns": [], "vectors": []}.items():
                 routine.setdefault(key, usual)
             for error in routine.get("errors", []):
                 error.setdefault("evidence", "mac")
+            for vector in routine["vectors"]:
+                vector.setdefault("request", "01" * 36)
+                if vector["reply_values"]:
+                    vector.setdefault("reply", "02" * 40)
             for message in filter(None, (routine.get("request"), routine.get("reply"))):
                 message.setdefault("size", 40)
                 for number, field in enumerate(message["fields"]):
                     of_type = field["type"] if field["type"] in NUMBERS else "u32"
                     message["fields"][number] = {"at": 32 + 4 * number, "evidence": "mac", "wire": of_type} | field
+        for definition in [*export["types"].values(), *export["formats"].values()]:
+            for key, usual in {"facts": [], "rules": [], "unknowns": []}.items():
+                definition.setdefault(key, usual)
+        for definition in export["formats"].values():
+            for key, usual in {"panels": [], "parts": [], "examples": [], "kind": "data", "sent_by": "server"}.items():
+                definition.setdefault(key, usual)
         for definition in export["types"].values():
+            for key, usual in {"summary": "A type.", "evidence": "mac", "kind": "id", "wire": "u32"}.items():
+                definition.setdefault(key, usual)
             for number, field in enumerate(definition.get("fields", [])):
                 definition["fields"][number] = {"at": 4 * number, "evidence": "mac"} | field
         return export
 
-    def run(old="", new="", export=samples.EXPORT):
+    def run(old="", new="", export=samples.EXPORT, kind=Generator):
         assert old in samples.SETTINGS, old
         settings = Settings(tomllib.loads(samples.SETTINGS.replace(old, new, 1)))
-        return Generator(filled(export), settings, {"sugarplum_skylight_protocol_group": {"sugarplum_models"}, "sugarplum_skylight_protocol_connection": {"sugarplum_models"}}).files()
+        return kind(filled(export), settings, {"sugarplum_skylight_protocol_group": {"sugarplum_models"}, "sugarplum_skylight_protocol_connection": {"sugarplum_models"}}).files()
 
     files, folder = run(), f"{CRATES}/group/src/part"
     assert set(files) == {f"{folder}/requests/generated.rs", f"{folder}/replies/generated.rs", NAMES, TABLE, EVENT_FIELDS, EVENT_SHAPES, EVENT_TYPES, *samples.TEXTS}, set(files)
@@ -717,15 +796,27 @@ def self_test():
         ('9 = "TYPE" }', '9 = "TYPE", 10 = "TEN" }', "nothing needs these settings, so remove them: events.names.10"),
         ('Mouse = "mouse events"', "", "field 3 doesn't say which events have it, and neither does 'Mouse'"),
         ('"note:mode" = "modes.html"', '"note:mood" = "modes.html"', "topics: no page of the book is about note:mode"),
+        ('"State", "Frame"]', '"State"]', "types.Frame: no type of ours is that"),
+        ('"State", "Frame"]', '"State", "Frame", "Gone"]', "nothing needs these settings, so remove them: only_in_book.Gone"),
+        ('"State", "Frame"]', '"State", "Frame", "ThingId", "Mode"]', "nothing needs these settings, so remove them: book.Mode, formats.Mode"),
+        ('formats = { Mode = "WireMode", ', "formats = { ", "formats.Mode: no type of ours is that"),
+        (', Mode = "formats/modes"', "", "book.Mode: the format has no page"),
+        ("[events]", '[unsaid]\n"types.Mode.summary" = "It is short."\n[events]', "remove them: unsaid.types.Mode.summary"),
         ("groups = {", "group = {", "events.group: there is no such setting"),
+        ("[events]", "[shared.Pair]\ngone = 'top'\n[events]", "nothing needs these settings, so remove them: shared.Pair.gone"),
         (', doc = "A place."', "", "joined.point: the fields of GetThing have different texts"),
     ]
     counts = samples.EXPORT[samples.EXPORT.index('"count_of": "list"') : samples.EXPORT.index('"count_of": "more"}') + 19]
     changed_exports = [
         ('"format": 6', '"format": 3', "an export of format 3"),
-        ('"big_endian": true, ', "", "field 7 of an event is of a type that no recorded one has"),
+        ('"times": 2, "big_endian": true, ', '"times": 2, ', "field 7 of an event is of a type that no recorded one has"),
+        ('"apple": "kOn", ', '"apple": "kOn", "note": "Lost.", ', "the definitions have types.Mode.values.0.note, and nothing here knows what to do with a `note` there"),
+        ('"facts": [{"text": "It is short."', '"facts": [{"when": "Now.", "text": "It is short."', "the definitions have formats.Mode.facts.0.when, and nothing"),
+        ('"id": 7, ', '"id": 7, "color": 1, ', "the definitions have routines.ListThings.color, and nothing"),
+        ('"y": 2, ', "", "GetThing.reply.y: the example one [Mode] has no value for it"),
+        ('"meaning": "None. It is `0`."', '"meaning": "None"', "types.EventType: the meaning of 0 is no sentence"),
         ('"name": "GONE"', '"name": null', "types.EventType: 20 has no name"),
-        (', {"name": "frame", "type": "Frame"}, {"name": "state", "type": "State"},\n   {"name": "one", "type": "u32"}, {"name": "two", "type": "u32"}', "", "PlaceTHING: `request!` can't declare ports without a body"),
+        (', {"name": "frame", "type": "Frame", "evidence": "run", "seen": {"values": [[[1, 2, 3], 4]]}}, {"name": "state", "type": "State"},\n   {"name": "one", "type": "u32"}, {"name": "two", "type": "u32"}', "", "PlaceTHING: `request!` can't declare ports without a body"),
         ('"key_offset", "type": "u32"', '"spare", "type": "u32"', "SetThings.request.spare: there is no rule for a field that is ignored"),
         ('"name": "new"', '"name": "tap"', "routines.PlaceTHING: `tap` is both `port` and `tap` in Rust"),
         ('"size": 48', '"size": [48, 60]', "`reply!` can't declare its reply"),
@@ -757,6 +848,50 @@ def self_test():
     assert "/// `ON` now. *(recorded)* 1 is `ON`.\n" in named[f"{folder}/requests/generated.rs"]
     assert "for `both.1` 3" in run('type = "[u32; 2]"', 'type = "Place"')[f"{folder}/requests/generated.rs"]
     assert uncapitalized("Mission Control has it.") == "Mission Control has it."
+
+    # A part of the definitions that no documentation shows is only fine with a reason. That another place has the same words does
+    # not count for it, and neither does the same evidence.
+    class NoSecondFact(Generator):
+        def ending(self, definition, crate, names):
+            for lines in super().ending(definition, crate, names):
+                yield lines[:1] if "stays" in lines[0] else lines
+
+    class NoEvidence(Generator):
+        def meaning(self, field, crate, names):
+            return self.meaning_alone(field, crate, names)
+
+    class NoSeen(Generator):
+        def layout_of(self, field, message, crate, names, ours=None):
+            return super().layout_of({key: value for key, value in field.items() if key != "seen"}, message, crate, names, ours)
+
+    fact = '{"text": "The `thing` stays. See [the notes](note:things).", "evidence": "binary"}'
+    twice = samples.EXPORT.replace(fact, f"{fact}, {fact}", 1)
+    lost = '"routines.GetThing.facts.1.text" = "{0}"\n"routines.GetThing.facts.1.evidence" = "It goes with the text."'
+    for kind, export, reason, message in (
+        (Generator, twice, None, None),
+        (NoSecondFact, twice, None, "these parts of the definitions: routines.GetThing.facts.1.text, routines.GetThing.facts.1.evidence"),
+        (NoSecondFact, twice, "Not for us.", None),
+        (NoSecondFact, twice, "", "unsaid.routines.GetThing.facts.1.text: it has to say why"),
+        (NoEvidence, samples.EXPORT, None, "types.Pair.fields.0.evidence, types.Pair.fields.1.evidence"),
+        (NoSeen, samples.EXPORT, None, "these parts of the definitions: routines.GetThing.request.fields.0.seen.values, "),
+    ):
+        try:
+            run("[events]", "[events]" if reason is None else f"[unsaid]\n{lost.format(reason)}\n[events]", export, kind)
+            assert message is None, f"{kind.__name__} has no problem"
+        except Problem as problem:
+            assert message and message in str(problem), str(problem)
+    # The example is in the documentation of the request, and has Rust's names for a reply that is written by hand too.
+    vector = '"vectors": [{"title": "One list", "from": "recorded", "recording": "one-1", "request_values": {}, "reply_values": {"things": 5}}], "reply": {"size": [40, 80]'
+    listed = run('reply_by_hand = "it has a list"', 'reply_by_hand = "it has a list"\nreply_fields = { things = { name = "items" } }', samples.EXPORT.replace('"reply": {"size": [40, 80]', vector, 1))
+    assert "- Reply: `items` = `5`." in listed[f"{folder}/generated/ListThings.txt"], listed[f"{folder}/generated/ListThings.txt"]
+    assert "\n- `items`: the things." in listed[f"{folder}/generated/ListThingsReply.txt"], listed[f"{folder}/generated/ListThingsReply.txt"]
+    # A type or a format has Rust's names of its fields too, also in its example.
+    assert "- `top`: the high." in run("[events]", "[shared.Pair]\nhigh = 'top'\n[events]")["crates/models/src/generated/Two.txt"]
+    # Fields that are one in Rust and that we know in another way each say so.
+    alone = "// - `one`: the one. *(recorded)* At 44, a `u32`.\n        /// - `two`: the one. *(run)* At 48, a `u32`.\n"
+    apart = '{"name": "one", "type": "u32", "meaning": "The one."}, {"name": "two", "type": "u32", "meaning": "The one.", "evidence": "run"}'
+    apart = samples.EXPORT.replace('{"name": "one", "type": "u32"}, {"name": "two", "type": "u32"}', apart, 1)
+    assert f"/// The one.\n        ///\n        /{alone}" in run('type = "[u32; 2]", doc = "Two."', 'type = "[u32; 2]"', apart)[f"{folder}/requests/generated.rs"]
 
     with tempfile.TemporaryDirectory() as root:
         source = Path(root, CRATES, "group/src/requests.rs")

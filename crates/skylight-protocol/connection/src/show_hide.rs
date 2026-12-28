@@ -8,8 +8,7 @@ use sugarplum_skylight_protocol_base::wire;
 pub use replies::*;
 pub use requests::*;
 
-/// The number the server gives a show or hide request, by which the client that carried it out completes it
-/// ([`CompleteServiceReq`]).
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/ServiceRequestId.txt"))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ServiceRequestId(pub u32);
 

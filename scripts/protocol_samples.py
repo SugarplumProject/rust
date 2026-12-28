@@ -1,8 +1,20 @@
 """What the self-test of generate-protocol.py reads, and what it has to write for that."""
 
 EXPORT = """{"format": 6, "table": [],
-"formats": {"Event": {"panels": [
- {"title": "Every event", "fields": [{"name": "format", "at": 0, "type": "u32", "evidence": "mac"}]},
+"formats": {
+"Page": {"kind": "memory", "sent_by": "server", "from": "GetThing.page", "size": 64, "size_chosen": true, "mapped": 32, "evidence": "binary"},
+"Drawing": {"kind": "sequence", "sent_by": "client", "summary": "How to draw.", "summary_evidence": "mac", "parts": [
+ {"title": "Start", "steps": [{"routine": "GetThing", "only": "Finder", "text": "Gives a [Mode].", "evidence": "mac"}]},
+ {"title": "Go on", "repeats": true, "steps": [{"title": "Draw", "text": "If it can.", "evidence": "run"}]}]},
+"Mode": {"kind": "data", "sent_by": "both", "summary": "A mode is two words.", "panels": [
+ {"title": "A mode", "summary": "Two words.", "fields": [
+  {"name": "word", "at": 0, "type": "u32", "wire": "u32", "big_endian": true, "seen": "3", "meaning": "A word.", "evidence": "mac"},
+  {"name": "rest", "at": null, "repeats": "Each bit", "meaning": "The rest.", "note": "Often none.", "evidence": "mac"}]},
+ {"title": "Each bit", "fields": [{"name": "bit", "bits": [0, 3], "evidence": "mac", "values": [{"value": 1, "meaning": "On.", "evidence": "run"}]}]}],
+ "examples": [{"title": "one mode", "from": "recorded", "recording": "one-1", "bytes": "00000003", "values": [["word", 3], ["rest", null]]}],
+ "facts": [{"text": "It is short.", "evidence": "mac"}]},
+"Event": {"summary": "An event.", "panels": [
+ {"title": "Every event", "fields": [{"name": "format", "at": 0, "type": "u32", "wire": "u32", "evidence": "mac"}]},
  {"title": "Mouse", "fields": [
   {"name": "type", "key": 9, "type": "EventType", "wire": "u32", "meaning": "See [EventType] and [ThingId].", "evidence": "mac"},
   {"name": "unknown_3", "key": 3, "type": "i32", "wire": "i32", "times": 15, "unknown": "", "evidence": "mac", "seen": "0 or 1", "note": "Apple calls it `it`."}]},
@@ -11,12 +23,17 @@ EXPORT = """{"format": 6, "table": [],
   {"name": "blob", "key": 6, "type": "bytes", "events": "posted events", "meaning": "Bytes.", "evidence": "binary"},
   {"name": "place", "key": 7, "type": "f32", "wire": "f32", "times": 2, "big_endian": true, "events": "types 1 and 2", "meaning": "Where.", "evidence": "run"},
   {"name": "phase", "key": 8, "type": "u64", "wire": "u64", "events": "all", "evidence": "public", "seen": "0",
-   "values": [{"value": 0, "meaning": "No phase.", "evidence": "mac"}, {"value": 1, "meaning": "Began.", "evidence": "public"}]}]}]}},
-"types": {"EventType": {"kind": "enum", "wire": "u32", "values": [{"value": 0, "name": "NULL", "apple": "kNull", "meaning": "None.", "evidence": "public"},
+   "values": [{"value": 0, "meaning": "No phase.", "evidence": "mac"}, {"value": 1, "meaning": "Began.", "evidence": "public"}]}]}],
+ "examples": [{"title": "one event", "from": "made", "bytes": "000000030a0b", "values": [["format", 3], ["type", 20], ["blob", "0a0b0c0d0e"], ["place", [1, 2]]]}]}},
+"types": {"EventType": {"kind": "enum", "other_values": "Not sent.", "other_values_evidence": "binary", "wire": "u32", "values": [{"value": 0, "name": "NULL", "apple": "kNull", "meaning": "None. It is `0`.", "evidence": "public"},
   {"value": 20, "name": "GONE", "meaning": "Gone.", "evidence": "mac"}]},
- "ThingId": {}, "Mode": {"wire": "u32"}, "State": {"kind": "enum", "values": [{"value": 1, "name": "ON"}, {"value": 2, "name": "OFF"}, {"value": 3, "name": null}]},
- "Frame": {"fields": [{"name": "left", "type": "i32"}, {"name": "mode", "type": "Mode"}, {"name": "size", "type": "u32"}]},
- "Pair": {"fields": [{"name": "high", "type": "u32"}, {"name": "low", "type": "u32"}]}},
+ "ThingId": {"summary": "Names a thing.", "apple": {"name": "CGThing", "source": "public", "where": "Thing.h"}, "life": {"made_by": "[GetThing].", "ends_with": "The end.", "evidence": "binary"},
+  "rules": [{"who": "server", "level": "MUST", "text": "keep it", "why": "It is asked for.", "evidence": "public"}], "unknowns": ["Its color."]},
+ "Mode": {"kind": "flags", "summary": "What is on.", "apple": {"name": "Mode", "source": "community", "where": "Mode.h"},
+  "values": [{"bit": 1, "name": "ON", "apple": "kOn", "meaning": "On.", "evidence": "mac"}, {"bit": 2, "name": null, "unknown": "Off.", "evidence": "run"}]},
+ "State": {"kind": "enum", "hex": true, "values": [{"value": 1, "name": "ON", "meaning": "On.", "evidence": "mac"}, {"value": 2, "name": "OFF", "meaning": "Off.", "evidence": "mac"}, {"value": 30, "name": null, "unknown": "", "evidence": "mac"}]},
+ "Frame": {"kind": "struct", "size": 12, "apple": {"name": "Frame", "source": "binary", "where": "in SkyLight"}, "fields": [{"name": "left", "type": "i32"}, {"name": "mode", "type": "Mode"}, {"name": "size", "type": "u32"}]},
+ "Pair": {"kind": "struct", "size": 8, "fields": [{"name": "high", "type": "u32"}, {"name": "low", "type": "u32"}]}},
 "routines": {
  "GetThing": {"id": 1, "summary": "Gets a thing and its `color`, as [SetThings] and [CopyOther] do.", "summary_evidence": "inferred",
   "errors": [{"code": 1000, "when": "`thing` is no [ThingId].", "refused": {"one": 2, "two": 1}}, {"code": 1001, "when": "Dock has it.", "evidence": "run"}],
@@ -24,15 +41,17 @@ EXPORT = """{"format": 6, "table": [],
   "rules": [{"who": "client", "level": "MUST", "text": "wait", "why": "It is slow.", "evidence": "run"},
    {"who": "server", "level": "MUST NOT", "text": "wait", "why": "It is fast.", "evidence": "inferred"}],
   "unknowns": ["What a `color` is."],
-  "vectors": [{"title": "one [Mode]", "from": "recorded", "recording": "one-1", "request_values": {"thing": 5}, "reply_values": {"x": 1, "color": 2147483648}},
-   {"title": "no thing", "from": "made", "status": 1000, "request_values": {"thing": 0}, "reply_values": {}}],
+  "vectors": [{"title": "one [Mode]", "from": "recorded", "recording": "one-1", "request_values": {"thing": 5}, "reply_values": {"x": 1, "y": 2, "color": 2147483648, "unknown_44": 0}},
+   {"title": "no thing", "from": "made", "status": 1000, "request_values": {"thing": 0}, "reply_values": {}},
+   {"title": "a long one", "from": "made", "request": "LONG", "request_values": {"thing": 0}, "reply_values": {}}],
   "request": {"size": 36, "fields": [{"name": "thing", "type": "ThingId", "wire": "u32", "seen": {"values": [[5, 6], [0, 1]]}}]},
   "reply": {"size": 48, "fields": [{"name": "x", "type": "i32", "meaning": "Across."}, {"name": "y", "type": "i32", "meaning": "Down.", "evidence": "inferred"},
    {"name": "color", "type": "Mode", "meaning": "Probably its color.", "evidence": "inferred", "hex": true},
    {"name": "unknown_44", "type": "Mode", "unknown": "A [mode](note:mode)."}]}},
  "SetThings": {"id": 2, "summary": "Sets things.", "one_way_evidence": "binary", "samples": {"one": 7, "two": 1}, "errors": [{"code": 1002, "when": "There are none."}], "reply": null,
   "vectors": [{"title": "two", "from": "recorded", "recording": "one-1", "cut": true, "no_reply": true,
-   "request_values": {"list": [1, 2], "key_length": 3, "key": "ab", "count": 2, "unknown_80": [0, 1.5]}, "reply_values": {}}],
+   "request": "SIZES", "request_memory": ["0100000002000000", "0a0b0c0d0e"],
+   "request_values": {"list": [1, 2], "pair": [3, 4], "key_offset": 0, "key_length": 3, "key": "ab", "count": 2, "more_count": 25, "unknown_80": [0, 1.5]}, "reply_values": {}}],
   "request": {"size": [60, 188], "recorded_sizes": [60, 64], "fields": [{"name": "list", "type": "ThingId", "in": "memory", "list": true}, {"name": "pair", "type": "Pair"},
    {"name": "key_offset", "type": "u32", "ignored": "Not read.", "evidence": "binary"}, {"name": "key_length", "type": "u32", "length_of": "key"},
    {"name": "key", "type": "str", "wire": "text", "max": 128, "meaning": "Which."}, {"name": "count", "type": "u32", "count_of": "list", "seen": {"values": [[2, 7]]},
@@ -46,15 +65,18 @@ EXPORT = """{"format": 6, "table": [],
  "CountThings": {"id": 5, "summary": "Counts things.", "errors": [], "request": {"fields": []},
   "reply": {"size": 40, "fields": [{"name": "count", "type": "u32", "wire": "u32", "meaning": "Finder has 0."}]}},
  "PlaceTHING": {"id": 6, "summary": "Places a thing.", "errors": [{"code": 1000, "when": "Not known."}, {"code": 1001, "when": "For `two` 3: it is taken."}],
-  "request": {"fields": [{"name": "tap", "type": "port", "in": "port", "right": "MOVE_SEND", "meaning": "Where to."}, {"name": "frame", "type": "Frame"}, {"name": "state", "type": "State"},
+  "vectors": [{"title": "one", "from": "recorded", "recording": "one-1", "request_values": {"frame": [1, 2, 3], "state": 1, "one": 8, "two": 9}, "reply_values": {}}],
+  "request": {"fields": [{"name": "tap", "type": "port", "in": "port", "right": "MOVE_SEND", "meaning": "Where to."}, {"name": "frame", "type": "Frame", "evidence": "run", "seen": {"values": [[[1, 2, 3], 4]]}}, {"name": "state", "type": "State"},
    {"name": "one", "type": "u32"}, {"name": "two", "type": "u32"}]},
   "reply": {"size": 64, "fields": [{"name": "old", "type": "port", "in": "port", "right": "COPY_SEND", "meaning": "The old one."},
    {"name": "new", "type": "port", "in": "port", "right": "MOVE_SEND", "meaning": "The new one."}, {"name": "thing", "type": "ThingId"}]}},
  "ListThings": {"id": 7, "summary": "Lists [PlaceTHING]'s things.", "errors": [], "request": {"fields": []}, "reply": {"size": [40, 80], "fields": [{"name": "things", "type": "ThingId"}]}},
  "CopyOther": {}
 }}"""
-SETTINGS = """subjects = { "group/part" = ["GetThing", "SetThings", "HasThing", "CopyThings", "CountThings", "PlaceTHING", "ListThings"] }
-book = { "group/part" = "page", SetThings = "other" }
+SETTINGS = """only_in_book = ["Page", "Drawing", "State", "Frame"]
+subjects = { "group/part" = ["GetThing", "SetThings", "HasThing", "CopyThings", "CountThings", "PlaceTHING", "ListThings"] }
+book = { "group/part" = "page", SetThings = "other", Mode = "formats/modes", Event = "formats/events" }
+formats = { Mode = "WireMode", Event = "EventRecord" }
 types = { Mode = "WireMode", Pair = "Two", State = "u32" }
 codecs = { memory_list = "Outside", text = "Name" }
 topics = { "note:things" = "notes.html#things", "note:mode" = "modes.html" }
@@ -67,6 +89,7 @@ docs = { 6 = "Ours." }
 [use]
 sugarplum_models = ["ArrayReply", "Outside", "Name", "EventType", "Place", "Point", "ThingId", "Two", "WordsReply"]
 sugarplum_skylight_protocol_group = ["WireMode"]
+"sugarplum_skylight_protocol_connection::event_stream" = ["EventRecord", "FieldId"]
 [not]
 Copy = ["String", "Vec"]
 Eq = ["Two"]
@@ -119,12 +142,28 @@ request! {
     /// One [`WireMode`](crate::WireMode), recorded in `one-1`.
     ///
     /// - Request: `id` = `5`.
-    /// - Reply: `x` = `1`, `hue` = `0x80000000`.
+    /// - Reply: `point` = `[1, 2]`, `hue` = `0x80000000`, `mode` = `0`.
+    ///
+    /// ```text
+    /// request  01010101 01010101 01010101 01010101 01010101 01010101 01010101 01010101
+    ///          01010101
+    /// reply    02020202 02020202 02020202 02020202 02020202 02020202 02020202 02020202
+    ///          02020202 02020202
+    /// ```
     ///
     /// No thing, made up.
     ///
     /// - Request: `id` = `0`.
     /// - Reply: the status 1000.
+    ///
+    /// ```text
+    /// request  01010101 01010101 01010101 01010101 01010101 01010101 01010101 01010101
+    ///          01010101
+    /// ```
+    ///
+    /// A long one, made up. The entry in the book has its bytes.
+    ///
+    /// - Request: `id` = `0`.
     ///
     /// In the book: [GetThing](https://sugarplumproject.github.io/macos-internals/reference/page.html#getthing).
     #[derive(Copy, Eq)]
@@ -147,7 +186,16 @@ request! {
     ///
     /// Two, recorded in `one-1`. Only the start of its memory was saved. Its reply was not saved.
     ///
-    /// - Request: `things` = `[1, 2]`, `key` = `ab`, `unknown_80` = `[0, 1.5]`.
+    /// - Request: `things` = `[1, 2]`, `pair` = `[3, 4]`, `key` = `ab`, `more` = `0a0b0c0d 0e …` (the first 5 of 100
+    ///   bytes), `a` = `0`, `b` = `1.5`.
+    ///
+    /// ```text
+    /// request  00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+    ///          00000000 00000000 00000000 08000000 00000000 00000000 00000000 00000000
+    ///          00000000 64000000 00000000 00000000 00000000 00000000 00000000 00000000
+    ///          00000000 00000000 00000000
+    /// things   01000000 02000000
+    /// ```
     ///
     /// In the book: [SetThings](https://sugarplumproject.github.io/macos-internals/reference/other.html#setthings).
     SetThings = 2 -> () {
@@ -226,6 +274,17 @@ request! {
     ///   - 1001 for `both[1]` 3: it is taken. *(recorded)*
     /// - **Samples:** none.
     ///
+    /// # Example
+    ///
+    /// One, recorded in `one-1`.
+    ///
+    /// - Request: `place` = `[1, 2]`, `size` = `3`, `state` = `1`, `both` = `[8, 9]`.
+    ///
+    /// ```text
+    /// request  01010101 01010101 01010101 01010101 01010101 01010101 01010101 01010101
+    ///          01010101
+    /// ```
+    ///
     /// In the book: [PlaceTHING](https://sugarplumproject.github.io/macos-internals/reference/page.html#placething).
     #[derive(Copy, Eq)]
     PlaceThing = 6 -> PlaceThingReply
@@ -238,7 +297,9 @@ request! {
     body {
         /// Where it is.
         ///
-        /// - `frame.left`: the frame's left. *(recorded)* At 36, an `i32`.
+        /// - `frame.left`: the frame's left. *(recorded)* At 36, an `i32`. It is the first field of `frame` at 36, a
+        ///   [`Frame`](https://sugarplumproject.github.io/macos-internals/reference/types.html#frame): the frame. *(run)*
+        ///   Seen: always `[1, 2, 3]`.
         /// - `frame.mode`: the frame's mode, a mode. *(recorded)* At 40, a `u32` ([`WireMode`](crate::WireMode)).
         place: Place,
         /// The frame's size. *(recorded)*
@@ -322,6 +383,128 @@ In the book: [ListThings](https://sugarplumproject.github.io/macos-internals/ref
 
 - `things`: the things. *(recorded)* At 32, a `u32` ([`ThingId`](sugarplum_models::ThingId)).
 """,
+    "crates/models/src/generated/EventType.txt": """A type. *(recorded)*
+
+- **On the wire:** a `u32`.
+
+# Values
+
+- Any other: not sent. *(binary)*
+
+In the book: [EventType](https://sugarplumproject.github.io/macos-internals/reference/types.html#eventtype).
+""",
+    "crates/models/src/generated/ThingId.txt": """Names a thing. *(recorded)*
+
+- **Apple's name:** `CGThing` *(public)*, in Thing.h.
+- **On the wire:** a `u32`.
+
+# Lifetime
+
+- **Made by:** [`GetThing`](https://sugarplumproject.github.io/macos-internals/reference/page.html#getthing).
+- **Ends with:** The end. *(binary)*
+
+# Rules for the server
+
+- The server MUST keep it. It is asked for. *(public)*
+
+# Not known
+
+- Its color.
+
+# Used by
+
+`GetThing`, `SetThings`, `CopyThings`, `PlaceTHING` and `ListThings`.
+
+In the book: [ThingId](https://sugarplumproject.github.io/macos-internals/reference/types.html#thingid).
+""",
+    "crates/skylight-protocol/group/src/generated/WireMode.txt": """What is on. *(recorded)*
+
+- **Apple's name:** `Mode` in a header from the community, Mode.h.
+- **On the wire:** a `u32`.
+
+A mode is two words.
+
+- **Sent by:** both sides.
+
+# A mode
+
+Two words.
+
+- `word`: a word. *(recorded)* At 0, a `u32` (big-endian). Seen: 3.
+- `rest`: the rest. *(recorded)* After the field before it, repeated: see “Each bit”. Often none.
+
+# Each bit
+
+- `bit`: the bit. *(recorded)* Bits 0 to 3.
+  - 1: On. *(run)*
+
+# Example
+
+One mode, recorded in `one-1`.
+
+- Bytes: `00000003`.
+- Values: `word` = `3`.
+
+# What Big Sur does
+
+- It is short. *(recorded)*
+
+# Bits
+
+- Bit 1, `ON` (`kOn`): on. *(recorded)*
+- Bit 2: not understood: Off. *(run)*
+
+# Used by
+
+[`GetThing`](crate::GetThing) and [`PlaceThing`](crate::PlaceThing).
+
+In the book: [Mode](https://sugarplumproject.github.io/macos-internals/reference/types.html#mode) and
+[Mode](https://sugarplumproject.github.io/macos-internals/reference/formats/modes.html#mode).
+""",
+    "crates/models/src/generated/Two.txt": """A type. *(recorded)*
+
+- **On the wire:** 8 bytes.
+
+# Fields
+
+- `high`: the high. *(recorded)* At 0, a `u32`.
+- `low`: the low. *(recorded)* At 4, a `u32`.
+
+# Used by
+
+`SetThings`.
+
+In the book: [Pair](https://sugarplumproject.github.io/macos-internals/reference/types.html#pair).
+""",
+    "crates/skylight-protocol/connection/src/generated/EventRecord.txt": """An event.
+
+- **Sent by:** WindowServer.
+
+# Every event
+
+- `format`: the format. *(recorded)* At 0, a `u32`.
+
+# Mouse
+
+- [`FieldId::TYPE`](crate::event_stream::FieldId::TYPE): field 9.
+- [`FieldId::THREE`](crate::event_stream::FieldId::THREE): field 3.
+
+# Others
+
+- [`FieldId::TEXT`](crate::event_stream::FieldId::TEXT): field 5.
+- [`FieldId::BLOB`](crate::event_stream::FieldId::BLOB): field 6.
+- [`FieldId::PLACE`](crate::event_stream::FieldId::PLACE): field 7.
+- [`FieldId::PHASE`](crate::event_stream::FieldId::PHASE): field 8.
+
+# Example
+
+One event, made up.
+
+- Bytes: `00000003 0a0b`.
+- Values: `format` = `3`, `TYPE` = `20`, `BLOB` = `0a0b0c0d 0e`, `PLACE` = `[1, 2]`.
+
+In the book: [Event](https://sugarplumproject.github.io/macos-internals/reference/formats/events.html#event).
+""",
 }
 EVENT_FIELDS = """
 pub use super::FieldId;
@@ -343,7 +526,7 @@ impl FieldId {
     ///
     /// Field 7, two `f32`, in events of types 1 and 2.
     pub const PLACE: Self = Self(7);
-    /// The phase. Field 8, one `u64`, in every event.
+    /// The phase. *(public)* Field 8, one `u64`, in every event.
     ///
     /// - 0: No phase. *(recorded)*
     /// - 1: Began. *(public)*
@@ -369,7 +552,7 @@ EVENT_TYPES = """
 pub use super::EventType;
 
 impl EventType {
-    /// None (`kNull`). *(public)*
+    /// None (`kNull`). It is `0`. *(public)*
     pub const NULL: Self = Self(0);
     /// Gone. *(recorded)*
     pub const GONE: Self = Self(20);

@@ -1,10 +1,10 @@
 """The documentation that generate-protocol.py writes: what the definitions say about a message, in the words of docs/RUST_STYLE.md."""
 
 import json
-import math
 import re
 
-from protocol_text import TOKEN, condition, known, sentence, uncapitalized
+from protocol_export import Text, mark, marks_in, without_marks
+from protocol_text import TOKEN, Block, condition, known, sentence, uncapitalized
 
 BOOK = "https://sugarplumproject.github.io/macos-internals"
 MODELS = "sugarplum_models"
@@ -12,6 +12,8 @@ NUMBER_WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 6: "six", 8: "eight"}
 NUMBERS = ("u8", "u16", "u32", "i32", "f32", "u64", "i64", "f64")
 MOST_SHOWN = 12  # Of the items of a list in an example.
 MOST_SIZES = 6  # That were recorded of a message, before only the least and the most are named.
+MOST_BYTES, FIRST_BYTES = 64, 32  # Of bytes that nothing here reads: how many are shown whole, and else how many of them.
+MOST_LINES = 12  # Of the bytes of an example.
 
 
 def listing(items, last="and"):
@@ -20,6 +22,10 @@ def listing(items, last="and"):
 
 def capitalized(text):
     return text[0].upper() + text[1:]
+
+
+def snake(name):
+    return re.sub(r"(?<=[a-z])(?=[A-Z])", "_", name).lower()
 
 
 def crate_name(crate):
@@ -41,8 +47,29 @@ def shown(value, in_hex=False):
 
 def code(field, value):
     """A value of a field as code, or in the words of the definitions, such as those for a region."""
+    if field.get("type") == "bytes" and isinstance(value, str):
+        return bytes_as_code(bytes.fromhex(value), len(value) // 2)
     said = shown(value, field.get("hex", False))
     return said if isinstance(value, str) and field.get("wire") != "text" else f"`{said}`"
+
+
+def in_words(data):
+    """Bytes in hexadecimal, with a space after each 4."""
+    return data.hex(" ", -4)
+
+
+def start_of(data, size):
+    """The bytes to show of data that has this size, of which maybe only the start was saved, and what to say about them."""
+    shown = data if len(data) <= MOST_BYTES else data[:FIRST_BYTES]
+    return (data, "") if len(shown) == size else (shown, f"the first {len(shown)} of {size} bytes")
+
+
+def bytes_as_code(data, size):
+    """Bytes that the definitions don't read, as the value of a field."""
+    shown, cut = start_of(data, size)
+    if not size:
+        return "no bytes"
+    return f"`{in_words(shown)} …` ({cut})" if cut else f"`{in_words(shown)}`"
 
 
 def in_bytes(size):
@@ -75,16 +102,17 @@ def seen(field):
     if not found:
         return ""
     if "distinct" in found:
-        said = f"{'at least ' if found.get('at_least') else ''}{found['distinct']} different values"
+        said = f"{'at least ' if found.get('at_least') else ''}{found['distinct']} different values{mark(found, 'distinct')}{mark(found, 'at_least')}"
     else:
         values = [(code(field, value), count) for value, count in found["values"]]
         if len(values) == 1 and values[0][1] > 1 and "not_saved" not in found:
             said = f"always {values[0][0]}"
         else:
             said = ", ".join(f"{value} ({times(count)})" for value, count in values)
-    said = f"Seen: {said}." if said else ""
+    values_mark = mark(found, "values")
+    said = f"Seen: {said}.{values_mark}" if said else ""
     missing = found.get("not_saved")
-    return " ".join(filter(None, [said, f"The memory of {missing} sample{'s' if missing > 1 else ''} was not saved." if missing else ""]))
+    return " ".join(filter(None, [said, f"The memory of {missing} sample{'s' if missing > 1 else ''} was not saved.{mark(found, 'not_saved')}{'' if said else values_mark}" if missing else ""]))
 
 
 def place(field):
@@ -117,13 +145,13 @@ def on_wire(field):
 
 class Docs:
     """The part of the generator that writes texts. It has `routines`, `types`, `settings` and `subjects`, and `reach`, which is
-    the crates that each crate can name in a link."""
+    the crates that each crate can name in a link. `called` and `nameless` have what Rust calls the fields."""
 
     # --- Texts and links ---
 
     def text(self, text, crate, fields):
         """A text of the definitions for rustdoc: links to our types where the crate can name them, and else to the book, and
-        Rust's names of the fields."""
+        Rust's names of the fields. Its mark is at the end."""
 
         def replace(match):
             code, words, target, name = match.groups()
@@ -131,9 +159,14 @@ class Docs:
                 if not (page := self.settings.get("topics", target)):
                     raise self.problem(f"topics: no page of the book is about {target}")
                 return f"[{words}]({BOOK}/{page})"
-            return f"`{fields.get(code, code)}`" if code else self.link(name, crate)
+            return f"`{self.one_name(fields.get(code, code))}`" if code else self.link(name, crate)
 
-        return TOKEN.sub(replace, text)
+        return TOKEN.sub(replace, text) + (text.mark if isinstance(text, Text) else "")
+
+    @staticmethod
+    def one_name(ours):
+        """What a text calls a field: one that is several in Rust has all their names."""
+        return ours if isinstance(ours, str) else "`, `".join(ours)
 
     def link(self, name, crate):
         """A link to a routine or a type of the definitions."""
@@ -167,16 +200,21 @@ class Docs:
 
     def meaning(self, field, crate, names):
         """What a field means, and how we know."""
-        if "unknown" in field:
-            said = f"Not understood: {uncapitalized(self.text(field['unknown'], crate, names))}" if field["unknown"] else "Not understood."
-        elif "ignored" in field:
-            said = self.text(field["ignored"], crate, names)
-        elif "meaning" in field:
-            said = self.text(field["meaning"], crate, names)
-        else:
-            said = sentence(field["name"], field["type"], field.get("list", False))
-        said = known(said, field["evidence"])
+        said = known(self.meaning_alone(field, crate, names), field["evidence"])
         return f"{said} {self.text(field['note'], crate, names)}" if "note" in field else said
+
+    def meaning_alone(self, field, crate, names):
+        """The same without how we know it, and without the note."""
+        if "unknown" in field:
+            return self.not_understood(field["unknown"], crate, names)
+        if key := next((key for key in ("ignored", "meaning") if key in field), None):
+            return self.text(field[key], crate, names)
+        return sentence(field["name"], field.get("type", ""), field.get("list", False))
+
+    def not_understood(self, text, crate, names):
+        if not text:
+            return "Not understood." + (text.mark if isinstance(text, Text) else "")
+        return f"Not understood: {uncapitalized(self.text(text, crate, names))}"
 
     def layout_of(self, field, message, crate, names, ours=None):
         """Where a field is and what was seen there, and the same of the words that only say how long it is and where. `ours` is
@@ -186,6 +224,9 @@ class Docs:
         if kind in self.types and self.rust_type(kind) not in re.findall(r"\w+", ours or ""):
             said += f" ({self.link(kind, crate)})"
         said = [f"{said}.", seen(field)]
+        if whole := field.get("part_of"):
+            about = f"{uncapitalized(self.meaning(whole, crate, names))} {seen(whole)}".strip()
+            said.append(f"It is the first field of `{whole['name']}` {place(whole)}, a {self.link(whole['type'], crate)}: {about}")
         for other in self.about_length(field, message):
             said.append(f"`{other['name']}` {place(other)}, {on_wire(other)}: {uncapitalized(self.meaning(other, crate, names))}")
             said.append(seen(other))
@@ -226,43 +267,106 @@ class Docs:
         for who, title in (("client", "# Rules for callers"), ("server", "# Rules for the server")):
             if rules := [rule for rule in definition["rules"] if rule["who"] == who]:
                 yield [title]
-                said = [(f"The {who} {rule['level']} {self.text(rule['text'], crate, names)}. {self.text(rule['why'], crate, names)}", rule) for rule in rules]
+                said = [(f"The {who} {rule['level']}{mark(rule, 'level')} {self.text(rule['text'], crate, names)}. {self.text(rule['why'], crate, names)}", rule) for rule in rules]
                 yield [f"- {known(text, rule['evidence'])}" for text, rule in said]
         if unknowns := definition["unknowns"]:
             yield ["# Not known"]
             yield [f"- {self.text(text, crate, names)}" for text in unknowns]
 
     def examples(self, name, crate, names):
-        """The recorded messages of a routine, with the values of their fields."""
+        """The recorded messages of a routine: the values of their fields, and their bytes."""
         vectors = self.routines[name]["vectors"]
         if vectors:
             yield ["# Example" if len(vectors) == 1 else "# Examples"]
         for vector in vectors:
-            title = self.text(vector["title"], crate, names)
-            origin = f"recorded in `{vector['recording']}`" if vector["from"] == "recorded" else "made up"
-            extra = " Only the start of its memory was saved." if vector.get("cut") else ""
-            extra += " Its reply was not saved." if vector.get("no_reply") else ""
-            yield [f"{capitalized(title)}, {origin}.{extra}"]
-            items = []
+            said = [f"{self.example_of(vector, crate, names)}."]
+            said += [f"Only the start of its memory was saved.{mark(vector, 'cut')}"] if vector.get("cut") else []
+            said += [f"Its reply was not saved.{mark(vector, 'no_reply')}"] if vector.get("no_reply") else []
+            items, rows = [], []
             for way in ("request", "reply"):
-                message = self.routines[name][way]
-                fields = {field["name"]: field for field in message["fields"]} if message else {}
-                hidden = {other["name"] for field in fields.values() for other in self.about_length(field, fields.values())}
-                found = vector[f"{way}_values"] | self.raw(fields.values(), vector.get(way), vector[f"{way}_values"])
-                values = [f"`{names.get(key, key)}` = {code(fields[key], value)}" for key, value in found.items() if key in fields and key not in hidden]
                 if way == "reply" and "status" in vector:
-                    items.append(f"- Reply: the status {vector['status']}.")
-                elif values:
+                    items.append(f"- Reply: the status {vector['status']}.{mark(vector, 'status')}")
+                if way not in vector:
+                    continue
+                message = self.routines[name][way] or {"fields": []}
+                rows.append((way, bytes.fromhex(vector[way]), vector[way].mark))
+                values, memory = self.values_in(name, way, message, vector, names)
+                rows += memory
+                if values:
                     items.append(f"- {way.capitalize()}: {', '.join(values)}.")
+            lines = list(self.lines(rows))
+            if len(lines) > MOST_LINES:
+                said.append(f"The entry in the book has its bytes.{''.join(sorted(marks_in(''.join(lines))))}")
+            yield [" ".join(said)]
             if items:
                 yield items
+            if len(lines) <= MOST_LINES:
+                yield Block(["```text", *lines, "```"])
+
+    def example_of(self, vector, crate, names):
+        """What a message or a record is an example of, and where it was recorded."""
+        origin = f"recorded in `{vector['recording']}`{mark(vector, 'recording')}" if vector["from"] == "recorded" else "made up"
+        return f"{capitalized(self.text(vector['title'], crate, names))}, {origin}"
 
     @staticmethod
-    def raw(fields, message, values):
-        """The bytes of a message that the definitions don't read, in hexadecimal: those at a place that is always the same."""
-        sizes = {field["size_of"]: values.get(field["name"]) for field in fields if "size_of" in field}
-        raw = [field for field in fields if field.get("wire") == "bytes" and "after" not in field and sizes.get(field["name"])]
-        return {field["name"]: f"`{bytes.fromhex(message)[field['at']:][:sizes[field['name']]].hex(' ')}`" for field in raw if message}
+    def lines(rows):
+        """The lines of a block with these bytes, 32 on each. A row is a name, its bytes and what stands after them."""
+        width = max(len(label) for label, _, _ in rows)
+        for label, data, note in rows:
+            lines = [in_words(data[at : at + 32]) for at in range(0, len(data), 32)] or ["no bytes"]
+            lines[-1] += note
+            yield from (f"{'' if at else label:<{width}}  {line}" for at, line in enumerate(lines))
+
+    def values_in(self, name, way, message, vector, names):
+        """The values of the fields in an example, and the memory that they were read from, for `lines`. What the definitions
+        don't read is shown as bytes. A size, a count or an offset is only in the bytes of the message."""
+        fields, found, values, rows, sizes = message["fields"], vector[f"{way}_values"], [], [], ""
+        data, memory = bytes.fromhex(vector[way]), iter(vector.get(f"{way}_memory", []))
+        hidden = {other["name"] for field in fields for other in self.about_length(field, fields)}
+        for field in fields:
+            theirs, key = field["name"], (name, field["name"])
+            ours = self.called.get(key) or self.nameless.get(key) or names.get(theirs, theirs)
+            its_mark, held = mark(found, theirs), None
+            if field.get("in") == "memory" and (held := next(memory, None)) is not None:
+                size = int.from_bytes(data[field["at"] + 12 :][:4], "little")
+                if theirs in found:
+                    shown, cut = start_of(bytes.fromhex(held), size)
+                    rows.append((ours, shown, (f" … ({cut})" if cut else "") + held.mark))
+                else:
+                    values.append((ours, bytes_as_code(bytes.fromhex(held), size) + held.mark))
+            if theirs in hidden:
+                sizes += its_mark
+                continue
+            if theirs in found and (members := self.members(name, way, field)):
+                parts = [(self.called.get((name, each["name"]), each["name"]), code(each, value)) for each, value in zip(members, found[theirs], strict=True)]
+                values += [*parts[:-1], (parts[-1][0], parts[-1][1] + its_mark)]
+            elif theirs in found:
+                parts = [(ours, code(field, found[theirs]))] if isinstance(ours, str) else [(each, code(field, value)) for each, value in zip(ours, found[theirs], strict=True)]
+                values += [*parts[:-1], (parts[-1][0], parts[-1][1] + its_mark)]
+            elif field.get("wire") == "bytes" and "status" not in vector:
+                before = [(after["each"] * found[after["count"]], after["padded"]) for after in field.get("after", [])]
+                at = field["at"] + sum((size + 3) // 4 * 4 if is_padded else size for size, is_padded in before)
+                size = next(found[other["name"]] for other in fields if other.get("size_of") == theirs)
+                values.append((ours, bytes_as_code(data[at:][:size], size)))
+            elif held is None and field.get("in") != "port" and "status" not in vector:
+                raise self.problem(f"{name}.{way}.{theirs}: the example {vector['title']} has no value for it")
+        said = [f"`{ours}` = {value}" for ours, value in self.joined_values(values)]
+        return [*said[:-1], *(each + sizes for each in said[-1:])], rows
+
+    @staticmethod
+    def joined_values(values):
+        """The names and values, those of a field that is several in the definitions put together: `point.0` and `point.1` are the
+        parts of `point`."""
+        result = []
+        for ours, value in values:
+            whole, _, at = ours.rpartition(".")
+            if at.isdecimal() and int(at) and result and result[-1][0] == whole and len(result[-1][1]) == int(at):
+                result[-1][1].append(value)
+            else:
+                result.append((whole, [value]) if at == "0" else (ours, [value]))
+        for ours, parts in result:
+            said, marks = without_marks(", ".join(parts)).replace("`", ""), "".join(sorted(marks_in("".join(parts))))
+            yield ours, f"`[{said}]`{marks}" if len(parts) > 1 else parts[0]
 
     def request_docs(self, name, crate, reply):
         """The documentation of a request. `reply` is what it declares, and its path if it is a type of its own."""
@@ -292,7 +396,8 @@ class Docs:
         said = known(said, routine["one_way_evidence"]) if "one_way_evidence" in routine else said
         errors = []
         for error in routine["errors"]:
-            text = known(f"{error['code']} {condition(self.text(error['when'], crate, names))}", error["evidence"])
+            when = condition(self.text(error["when"], crate, names))
+            text = known(f"{error['code']} {when}", error["evidence"])
             errors.append(f"{text} Seen: {by_recording(error['refused'])}." if "refused" in error else text)
         if is_shared:
             fields = list(self.described(routine["reply"], crate, names))
@@ -317,11 +422,19 @@ class Docs:
         if doc := self.settings.get("routines", name, "doc"):
             yield [doc]
 
+    def call_by_hand(self, name, way):
+        """Note what Rust calls the fields of a message whose type is written by hand. The examples are in the documentation of
+        the request and have the fields of both, so this comes before any documentation."""
+        where = ("routines", name, "request" if way == "request" else "reply_fields")
+        for field in self.settings.peek(*where):
+            if ours := self.settings.get(*where, field, "name"):
+                if field.startswith("unknown_"):
+                    self.nameless[name, field] = ours
+                else:
+                    self.call(name, field, ours)
+
     def by_hand(self, name, crate, way, reply=None):
         """The documentation of a message whose type is written by hand, which has its fields too."""
-        for field in self.settings.peek("routines", name, "request" if way == "request" else "reply_fields"):
-            if ours := self.settings.get("routines", name, "request" if way == "request" else "reply_fields", field, "name"):
-                self.call(name, field, ours)
         message, names = self.routines[name][way], self.rust_names(name)
         items = list(self.described(message, crate, names))
         held = [item[3:].partition("`")[0] for item in items]

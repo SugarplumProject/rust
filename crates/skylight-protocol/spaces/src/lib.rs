@@ -18,8 +18,8 @@ pub use replies::*;
 pub use requests::*;
 
 bitflags! {
-    /// Which windows [`CopyWindowsWithOptionsAndTags`] lists. The names are ours; the meanings are read from the server's
-    /// binary. The samples have `0x2a2` and `0x282`.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/WindowListOptions.txt"))]
+    /// The names are ours.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct WindowListOptions: u32 {
         /// Also list windows that are not ordered in.

@@ -1,20 +1,6 @@
-//! The serialized region Big Sur's SkyLight sends for window shapes: a scanline list.
+//! The serialized region Big Sur's SkyLight sends for window shapes, a list of bands of rows, which [`Region`] describes.
 //!
-//! Established from the shapes in the recordings (`goal27-mig-paired-2` and `-3`: the OOL of `CreateWindow`,
-//! `ShapeWindow`, `SetWindowOpaqueShape`, `SetWindowEventShape` and the inline region of `SetWindowRegionInline`)
-//! and checked against windows of known size: little-endian `i32` words,
-//!
-//! ```text
-//! INT_MIN  band  y1  band  y2  band ... yk  band  INT_MAX
-//! band := c  x...        (c = 2 + the number of x values, which are pairs [x0, x1) of one row band)
-//! ```
-//!
-//! Every `y` is the top of the band that follows and the bottom of the one before. The first and last bands are
-//! empty (`c == 2`). So an empty region is `80000000 00000002 7fffffff` (12 bytes; 22 of 22 recorded
-//! `CreateWindow`s of Calculator and TextEdit carry it or a 1x1 rectangle), and the 1280x800 rectangle at the
-//! origin is `80000000 2 0 4 0 500 320 2 7fffffff`. A window-button region is one band with three spans (`7 0x15
-//! 0x1b 0x29 0x2f 0x3d`), which is how the format was confirmed. The word after `INT_MIN` is always 2 and is not a
-//! version number as far as the samples go.
+//! The layout was worked out from the shapes in the recordings and checked against windows of known size.
 
 use std::marker::PhantomData;
 
@@ -33,10 +19,10 @@ pub enum RegionError {
     Malformed(usize),
 }
 
-/// The unit of a region whose coordinates the recordings do not tie to a frame: `CreateWindow`'s initial shape (empty,
-/// 1x1 or 1280x24, at 0 0 in every sample) and the shape of `SetBackgroundEventMaskAndShape` (absent in 54 of 88 samples; the
-/// others lie on the one 1280x800 display, whose origin is 0 0 in any unit). Convert
-/// with [`Region::cast_unit`], which names the unit asserted.
+/// The unit of a region whose type does not say its frame: the shape of `SetBackgroundEventMaskAndShape`, which we only take
+/// to be on the desktop (absent in 54 of 88 samples; the others lie on the one 1280x800 display, whose origin is 0 0 in any
+/// unit), and `CreateWindow`'s initial shape, although the recordings show that it is on the desktop. Convert with
+/// [`Region::cast_unit`], which names the unit asserted.
 #[derive(Clone, Copy, Debug)]
 pub enum Unestablished {}
 
@@ -49,8 +35,9 @@ struct Band {
     spans: Vec<(i32, i32)>,
 }
 
-/// A region as bands of rows, in the unit `U`: `euclid`-style, the unit is a type parameter and a region of one unit
-/// cannot be given where another is expected.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/Region.txt"))]
+/// Here it is bands of rows in the unit `U`: `euclid`-style, the unit is a type parameter and a region of one unit cannot
+/// be given where another is expected.
 pub struct Region<U> {
     bands: Vec<Band>,
     /// Whether an empty region was read as the 12-byte encoded empty region and not as no bytes at all, so that either form

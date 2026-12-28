@@ -2,7 +2,7 @@
 
 use num_enum::{IntoPrimitive, TryFromPrimitive};
 
-/// A `CGSSpaceType`.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/SpaceType.txt"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, IntoPrimitive, TryFromPrimitive)]
 #[repr(i32)]
 pub enum SpaceType {
@@ -18,7 +18,8 @@ pub enum SpaceType {
 }
 
 bitflags::bitflags! {
-    /// Which Spaces a query reports, a `CGSSpaceMask`. A client's other bits, such as 16 and 19, are kept as sent.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/SpaceMask.txt"))]
+    /// Any other bit is kept as sent.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SpaceMask: u32 {
         /// The current Space. The name is that of the reconstructed `CGSSpaceMask`. Apple's server only wants this bit or the

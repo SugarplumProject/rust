@@ -18,7 +18,8 @@ const DECODED_BUDGET: usize = 4 << 20;
 /// How deep the `plist` crate lets arrays and dictionaries nest.
 const MAX_DEPTH: usize = 128;
 
-/// The bytes of a binary property list as they are on the wire. Several messages send an empty one for no value.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/Plist.txt"))]
+/// The bytes are kept as they are on the wire. Several messages send an empty list for no value.
 ///
 /// The bytes are not checked before [`read`](Self::read): the server looks at a request's other fields and at the size
 /// first, and sends a list back exactly as it came, whether it can be read or not. Two are equal if their bytes are.

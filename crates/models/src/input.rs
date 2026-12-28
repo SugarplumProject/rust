@@ -26,7 +26,7 @@ newtype! {
 }
 
 newtype! {
-    /// A Mac virtual key code (`kVK_*`), which names a key by its place on the keyboard.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/VirtualKeycode.txt"))]
     VirtualKeycode(u16)
 }
 
@@ -36,14 +36,14 @@ newtype! {
 }
 
 newtype! {
-    /// One taking of the key focus: what `StealKeyFocusReturningID` answers and `ReleaseKeyFocusWithID` gives back.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/KeyFocusId.txt"))]
     KeyFocusId(u32)
 }
 
 bitflags::bitflags! {
-    /// How a client takes the key focus. The meanings are read from Big Sur's server, and the names are ours. The recorded values
-    /// (`0x80`, `0x880` and `0xc80`) have no other bits. Decode them with [`from_bits_retain`](Self::from_bits_retain) all the same,
-    /// which keeps any that a client sets.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/KeyFocusOptions.txt"))]
+    /// The names are ours. Decode the bits with [`from_bits_retain`](Self::from_bits_retain), which keeps any other that a
+    /// client sets.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct KeyFocusOptions: u32 {
         /// Get the keys back when a connection that takes them later releases them. Without it, that ends this taking.
@@ -145,9 +145,9 @@ bitflags::bitflags! {
 }
 
 bitflags::bitflags! {
-    /// A set of event types: bit n is [`EventType`] n ([`EventType::mask`]). Only the types this project acts on are
-    /// named. Apple's clients set others (`0xee5cffde` is recorded), so decode a mask with
-    /// [`from_bits_retain`](Self::from_bits_retain), which keeps them.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/EventMask.txt"))]
+    /// Only the types this project acts on are named here. [`EventType::mask`] makes the set of one type. Decode a mask
+    /// with [`from_bits_retain`](Self::from_bits_retain), which keeps the others.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct EventMask: u32 {
         /// The left button went down.
@@ -184,8 +184,8 @@ bitflags::bitflags! {
 }
 
 newtype! {
-    /// The type of an event (`CGEventType`). The constants come from the definitions. Apple's WindowServer can send others, which
-    /// are carried as sent.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/EventType.txt"))]
+    /// The constants come from the definitions. Any other type is carried as sent.
     EventType(u32)
 }
 
@@ -245,9 +245,9 @@ impl EventType {
 pub const KEYBOARD_TYPE: KeyboardType = KeyboardType(40);
 
 bitflags::bitflags! {
-    /// The device-independent bits of an event's flags word, from Quartz's `CGEventFlags`. The word also has bits that
-    /// say which side's modifier key is held ([`Modifiers::event_flags`]), so decode one with
-    /// [`from_bits_retain`](Self::from_bits_retain), which keeps them.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/EventFlags.txt"))]
+    /// Decode a word with [`from_bits_retain`](Self::from_bits_retain), which keeps the bits that name a side
+    /// ([`Modifiers::event_flags`]).
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct EventFlags: u32 {
         /// `kCGEventFlagMaskAlphaShift`: Caps Lock is on.

@@ -16,7 +16,7 @@ pub use generated::*;
 pub struct CreateWindow {
     /// The backing type.
     pub backing: BackingType,
-    /// The initial shape, on the desktop.
+    /// The initial shape. It is in points on the desktop, which the type does not say yet.
     pub shape: Region<Unestablished>,
     /// Not understood.
     pub flags: u32,

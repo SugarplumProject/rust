@@ -12,14 +12,14 @@ use sugarplum_skylight_protocol_base::wire;
 pub use replies::*;
 pub use requests::*;
 
-/// A notification or event kind number in an interest list: Big Sur's own numbering, not decoded.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/NotifyKind.txt"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NotifyKind(pub u32);
 
 wire!(newtype Field: NotifyKind);
 
-/// How the list of a [`SetProcessNotifyInterests`] has to go with the kinds that the server keeps. The numbers are Big Sur's,
-/// read from `__XSetProcessNotifyInterests`, and the names are ours.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/InterestOperation.txt"))]
+/// The names are ours.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, FromPrimitive, IntoPrimitive)]
 #[repr(u32)]
 pub enum InterestOperation {

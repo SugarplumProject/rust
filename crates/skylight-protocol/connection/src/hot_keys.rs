@@ -106,7 +106,7 @@ impl Words for KeyEquivalent {
     }
 }
 
-/// The number a client gives a hot key of its own, by which it removes it.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/HotKeyId.txt"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HotKeyId(pub u64);
 
@@ -125,7 +125,7 @@ bitflags! {
 
 wire!(bitflags Field: HotKeyOptions);
 
-/// A key that one process at a time is told of ([`RegisterForKey`]). Which key each number is, is not known.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/SpecialKey.txt"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SpecialKey(pub u32);
 

@@ -1,5 +1,31 @@
 # What scripts/generate-protocol.py has to know about Rust to declare the messages of the groups below. What a message has on
-# the wire and what it means is in the definitions, and never here. A setting that nothing needs is an error.
+# the wire and what it means is in the definitions, and never here. The one exception is `client`, the function of SkyLight that
+# sends a message, for which the definitions have no key. A setting that nothing needs is an error.
+
+# The types and formats of the definitions that have no type of ours. Only the book describes them, and the documentation links there.
+# A text, an evidence or a value seen that should be in no documentation goes in a table `unsaid`, by its place and with the reason. There is none.
+only_in_book = [
+    "AuditSessionId",
+    "Callbacks",
+    "Connecting",
+    "DisplayInfo",
+    "DisplayState",
+    "DockFrame",
+    "EventSource",
+    "HotKeyKind",
+    "KeyFocusEvents",
+    "RealtimeDisplayData",
+    "RealtimeDisplayInfo",
+    "Rect",
+    "Scoreboard",
+    "SharingState",
+    "ShowHideOperation",
+    "StatusItemEvents",
+    "SurfaceContentKind",
+    "Transform",
+    "Wakeup",
+    "WindowBacking",
+]
 
 # The routines of each group and subject, in the order of the generated file: `spaces` is spaces/src/requests/generated.rs and
 # replies/generated.rs, and `window/shape` is window/src/shape/requests/generated.rs. A build has them in `OUT_DIR`.
@@ -323,13 +349,24 @@ WindowSetActiveShadowLegacy = "windows/appearance"
 WindowSetShadowProperties = "windows/appearance"
 WindowSetTrustedForObscuring = "windows/attributes"
 
+# And of the formats.
+Event = "formats/events"
+EventStream = "formats/events"
+Notification = "formats/events"
+PropertyList = "formats/data"
+Region = "formats/data"
+
 # Where the book has what a link with words of its own is about.
 [topics]
 "flow:drawing" = "reference/formats/sequences.html#window-backing"
 "format:display-state" = "reference/displays-and-spaces/displays.html#display-state"
+"format:event" = "reference/formats/events.html#event"
 "format:event-stream" = "reference/formats/events.html#event-stream"
 "format:key-focus-events" = "reference/formats/events.html#key-focus-events"
+"format:notification" = "reference/formats/events.html#notification"
 "format:operations" = "reference/windows/ordering.html#the-list-of-operations"
+"format:property-list" = "reference/formats/data.html#property-list"
+"format:region" = "reference/formats/data.html#region"
 "format:shared-pages" = "reference/formats/shared-pages.html#shared-pages"
 "format:status-item-events" = "reference/formats/events.html#status-item-events"
 "format:wakeup" = "reference/formats/events.html#wakeup"
@@ -346,6 +383,7 @@ WindowSetTrustedForObscuring = "windows/attributes"
 [use]
 euclid = ["Rect", "Size2D", "Transform2D", "Vector2D"]
 sugarplum_models = [
+    "BackingType",
     "AppearanceTheme",
     "ColorSpaceId",
     "ConnectionId",
@@ -378,6 +416,7 @@ sugarplum_models = [
     "SymbolicHotKey",
     "TransformPlacement",
     "UpdateSeed",
+    "VirtualKeycode",
     "WindowId",
     "WindowLevel",
     "WindowLocal",
@@ -412,9 +451,11 @@ sugarplum_skylight_protocol_connection = [
     "ServiceRequestId",
     "SpecialKey",
 ]
+"sugarplum_skylight_protocol_connection::event_stream" = ["EventRecord", "FieldId", "NotificationRecord", "StreamRecord"]
 sugarplum_skylight_protocol_displays = ["AcceleratorId"]
 "sugarplum_skylight_protocol_displays::display_state" = ["DisplayStateSeed", "DisplayUnit"]
 sugarplum_skylight_protocol_handshake = ["ServerVersion", "UnknownByte", "UnknownWord"]
+sugarplum_skylight_protocol_menu_bar = ["MenuBar"]
 sugarplum_skylight_protocol_session = [
     "EventTapId",
     "EventTapLocation",
@@ -429,7 +470,7 @@ sugarplum_skylight_protocol_session = [
 ]
 "sugarplum_skylight_protocol_session::notifications::requests::helpers" = ["MAX_BROADCAST", "MAX_KINDS"]
 sugarplum_skylight_protocol_spaces = ["SpaceCreateOptions", "WindowListOptions"]
-sugarplum_skylight_protocol_window = ["FadeTime", "MAX_LIST_WINDOWS", "PropertyValue", "WindowRight"]
+sugarplum_skylight_protocol_window = ["FadeTime", "MAX_LIST_WINDOWS", "PropertyValue", "SnappingEdges", "WindowRight"]
 "sugarplum_skylight_protocol_window::shape::requests::helpers" = ["MAX_INLINE_REGION"]
 
 # The usual Rust type for a type of the definitions, if it is not one of the same name in `use`.
@@ -437,11 +478,13 @@ sugarplum_skylight_protocol_window = ["FadeTime", "MAX_LIST_WINDOWS", "PropertyV
 AuditSessionId = "u32"
 HotKeyId = "SymbolicHotKey"
 HotKeyNumber = "HotKeyId"
+KeyCode = "VirtualKeycode"
 LayerContextId = "ContextId"
 NotificationKind = "NotifyKind"
 PropertyList = "Plist"
 Region = "Region<WindowLocal>"
 ShowHideOperation = "u32"
+SnapEdges = "SnappingEdges"
 Transform = "Transform2D<f32, WindowLocal, WindowLocal>"
 bytes = "Vec<u8>"
 u8 = "bool" # The stub reads its low byte. A yes or no of which it reads the whole word is a `WideBool`, below.
@@ -478,6 +521,33 @@ window = "wid"
 # place of their texts, which it needs if those differ.
 [joined]
 point = { fields = ["x", "y"], each = "i32", type = "DesktopPoint", doc = "The point on the desktop." }
+
+# The names in Rust of the fields of a type or a format, where they differ. The names above are only for messages.
+[shared.MenuBar]
+image_window = "image.window"
+image_window_light = "image.light"
+image_window_dark = "image.dark"
+inactive_image_window = "inactive_image.window"
+inactive_image_window_light = "inactive_image.light"
+inactive_image_window_dark = "inactive_image.dark"
+revealed = "reveal"
+status_bar_space = "available_space"
+title = "titles[0]"
+second_title = "titles[1]"
+
+[shared.Notification]
+type = "kind"
+rest = "payload"
+
+# --- Types and formats that are described ---
+
+# The type of ours that has the documentation of a format. That of a type is the one above.
+[formats]
+Event = "EventRecord"
+EventStream = "StreamRecord"
+Notification = "NotificationRecord"
+PropertyList = "Plist"
+Region = "Region"
 
 # --- Events ---
 
@@ -714,6 +784,9 @@ tap = { type = "EventTapId", doc = "0 is [`EventTapId::ALL`]." }
 [routines.EventAppUnresponsiveStatus]
 reply_by_hand = "it has a `Duration`, which is an `f32` of seconds on the wire"
 
+[routines.EventAppUnresponsiveStatus.reply_fields]
+seconds = { name = "unresponsive_for" }
+
 [routines.EventTapIsEnabled.request]
 tap = { type = "EventTapId" }
 
@@ -850,6 +923,12 @@ reply_by_hand = "it has lists, which `reply!` can't have, and the bounds of no w
 max_displays = { name = "max_screens" }
 max_rectangles = { name = "max_rects" }
 
+[routines.GetWindowSnappingRects2.reply_fields]
+all_displays = { name = "total_screens" }
+all_rectangles = { name = "total_rects" }
+displays = { name = "screens" }
+frame = { name = "bounds" }
+
 [routines.GetWindowTransform]
 reply = "WindowTransformReply"
 reply_by_hand = "it depends on the request whether it is the main transform or a stored one with its options"
@@ -870,6 +949,11 @@ exists = { type = "WideBool" }
 
 [routines.NewConnectionPort]
 by_hand = "the relay treats it specially, which the comments of its id and its decoder explain"
+
+[routines.NewConnectionPort.request]
+unknown_56 = { name = "flags.0" }
+unknown_60 = { name = "flags.1" }
+unknown_64 = { name = "flags.2" }
 
 [routines.NewConnectionPort.reply_fields]
 connection = { constant = "CONNECTION" }
@@ -913,6 +997,11 @@ color_space = { name = "id" }
 
 [routines.RegisterCursorImages]
 by_hand = "its words are put together into images, and each has to be inside the pixels in its memory"
+
+[routines.RegisterCursorImages.request]
+frame_time = { name = "frame_duration" }
+hot_x = { name = "hot_spot.0" }
+hot_y = { name = "hot_spot.1" }
 
 [routines.RegisterCursorImages.reply_fields]
 seed = { type = "CursorSeed" }
@@ -985,6 +1074,10 @@ layout = { name = "table" }
 
 [routines.SetMenuBars]
 by_hand = "its memory is an array of structures, which are no words and which Rust has as `MenuBar`"
+
+[routines.SetMenuBars.request]
+has_hidden_bar = { name = "hidden_userspace_bar" }
+right_to_left = { name = "rtl" }
 
 [routines.SetNotifications]
 reply_by_hand = "its status can be another than 0, and then it has no word"

@@ -38,8 +38,7 @@ impl Handler for CreateWindow {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        // The initial shape's unit is not established by the recordings (empty, 1x1 or 1280x24, at 0 0). Its bounds are read as
-        // the frame in desktop points.
+        // The initial shape is in desktop points, although its type does not say so, and its bounds are the window's frame.
         let rect = self
             .shape
             .cast_unit::<Desktop>()

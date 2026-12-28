@@ -2,10 +2,9 @@
 
 use std::time::Duration;
 
-/// A point on the host's monotonic clock.
-///
-/// Linux's `CLOCK_MONOTONIC` and `mach_absolute_time` under Darling read the same clock, so a time taken in either
-/// process can be compared with one from the other. The wire and Apple's events carry it as whole nanoseconds.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/HostTime.txt"))]
+/// It is a point on the host's monotonic clock. Linux's `CLOCK_MONOTONIC` and `mach_absolute_time` under Darling read the
+/// same clock, so a time taken in either process can be compared with one from the other.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HostTime(Duration);
 

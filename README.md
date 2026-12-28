@@ -53,7 +53,7 @@ The tests in [`meta/tests/definitions/`](crates/skylight-protocol/meta/tests/def
 
 A build generates the declarations of the messages from the definitions, except for those that [`generate.toml`](crates/skylight-protocol/generate.toml) says are written by hand. So is their documentation, which says as much as the book, the table of the server's routines, and the constants of `FieldId` and `EventType`. A type that is written by hand includes its documentation from a `generated/NAME.txt`. The [build script](crates/skylight-protocol/build.rs) of a crate runs [`generate-protocol.py`](scripts/generate-protocol.py), and the source files include what it wrote to `OUT_DIR`. So a build needs Python and the definitions, which the development shell has.
 
-The files are never committed. To read them, open the "Source" link of an item in the [API documentation](https://sugarplumproject.github.io/rust/), or run `nix develop -c just show-generated`, which writes them to `dist/generated`. `just check-quick` fails if a setting in `generate.toml` is not needed, if no source file includes a generated file, or if one is committed.
+The files are never committed. To read them, open the "Source" link of an item in the [API documentation](https://sugarplumproject.github.io/rust/), or run `nix develop -c just show-generated`, which writes them to `dist/generated`. `just check-quick` fails if a text of the definitions, how we know it or a value seen is in no Rust documentation, unless only the book describes it, because it has no type in Rust. It also fails if a setting in `generate.toml` is not needed, if no source file includes a generated file, or if one is committed.
 
 ## Issues
 

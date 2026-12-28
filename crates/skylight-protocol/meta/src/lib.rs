@@ -42,7 +42,12 @@
 //!
 //! # How to read the documentation
 //!
-//! The documentation of the requests, the replies, their fields and the formats is generated from the definitions of the
+//! What has no Rust type here is described only in the book, such as the
+//! [shared pages](https://sugarplumproject.github.io/macos-internals/reference/formats/shared-pages.html), the
+//! [order in which a client connects](https://sugarplumproject.github.io/macos-internals/reference/formats/sequences.html) and some of the
+//! [types](https://sugarplumproject.github.io/macos-internals/reference/types.html). The documentation links there.
+//!
+//! The documentation of the requests, the replies, their fields, the shared types and the formats is generated from the definitions of the
 //! [`skylight-protocol`](https://github.com/SugarplumProject/skylight-protocol) repository, and says what Apple's WindowServer
 //! does. The word after a statement is how we know it:
 //!
@@ -56,7 +61,9 @@
 //!
 //! "At 36" is an offset in the message, which starts with its header. **Samples** counts the requests in each recording, which
 //! [`recordings.toml`](https://github.com/SugarplumProject/skylight-protocol/blob/main/definitions/recordings.toml) describes,
-//! and "Seen" the values that a field had in all of them. What our server does with a routine is in the
+//! and "Seen" the values that a field had in all of them. An example has the values of the fields by the names that they have
+//! here, and then the bytes: those of the message with its header, in which the port names and the addresses are 0, and those of
+//! its memory. "…" stands for what is left out or was not saved. What our server does with a routine is in the
 //! [book](https://sugarplumproject.github.io/macos-internals/reference/overview.html).
 //!
 //! How the messages reach the server (ports become handles, out-of-line memory a blob) is the relay's
