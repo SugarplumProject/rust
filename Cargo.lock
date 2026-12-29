@@ -1822,6 +1822,7 @@ name = "sugarplum-ipc"
 version = "0.1.0"
 dependencies = [
  "postcard",
+ "rustix 1.1.7",
  "serde",
  "serde_bytes",
  "sugarplum-models",

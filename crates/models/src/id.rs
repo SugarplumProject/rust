@@ -72,6 +72,10 @@ newtype! {
     BufferGeneration(u32)
 }
 newtype! {
+    /// One of the two shared buffers that WindowServer makes for a window. The server chooses it, and never uses one again.
+    BufferId(u64)
+}
+newtype! {
     /// The number of a window's frame, which the library in the app that draws the windows counts.
     FrameNumber(u32)
 }

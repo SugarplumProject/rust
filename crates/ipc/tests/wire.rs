@@ -9,9 +9,9 @@ use sugarplum_ipc::{
     ClientMessage, DecodeError, MAX_MESSAGE_LEN, MessageDecoder, ServerMessage, encode,
 };
 use sugarplum_models::{
-    BufferGeneration, DesktopSize, DisplayConfig, DisplayScale, FrameNumber, MemoryAccess,
-    MessageId, Pid, PixelSize, PortHandle, PortKind, ProcessSerialNumber, RefreshRate, ReturnCode,
-    ScreenshotError, ScreenshotFlags, Seq, Stride, WindowId,
+    BufferGeneration, BufferId, DesktopSize, DisplayConfig, DisplayScale, FrameNumber,
+    MemoryAccess, MessageId, Pid, PixelSize, PortHandle, PortKind, ProcessSerialNumber,
+    RefreshRate, ReturnCode, Rows, ScreenshotError, ScreenshotFlags, Seq, Stride, WindowId,
 };
 
 const LARGEST: u32 = u32::MAX;
@@ -68,6 +68,19 @@ fn client_messages_round_trip() {
             stride: Stride(0),
             generation: BufferGeneration(LARGEST),
             frame: FrameNumber(3),
+        },
+        ClientMessage::RequestBuffers {
+            wid: WindowId(100),
+            size: PixelSize::new(2560, 1600),
+        },
+        ClientMessage::FlushBuffer {
+            wid: WindowId(100),
+            buffer: BufferId(u64::MAX),
+            frame: FrameNumber(LARGEST),
+            rows: Rows {
+                first: 1599,
+                count: LARGEST,
+            },
         },
         request(None, Vec::new()),
         request(Some(Seq(LARGEST)), bytes.clone()),
@@ -152,6 +165,26 @@ fn server_messages_round_trip() {
             wid: WindowId(100),
             generation: BufferGeneration(2),
             frame: FrameNumber(LARGEST),
+        },
+        ServerMessage::WindowBuffers {
+            wid: WindowId(100),
+            size: PixelSize::new(2560, 1600),
+            stride: Stride(10240),
+            buffers: [BufferId(7), BufferId(u64::MAX)],
+        },
+        ServerMessage::BuffersRefused {
+            wid: WindowId(100),
+            size: PixelSize::new(1, LARGEST),
+        },
+        ServerMessage::BufferReleased {
+            wid: WindowId(100),
+            buffer: BufferId(7),
+            frame: FrameNumber(3),
+            taken: false,
+        },
+        ServerMessage::BuffersDropped {
+            wid: WindowId(100),
+            buffers: [BufferId(7), BufferId(LARGEST.into())],
         },
         ServerMessage::WindowGone { wid: WindowId(100) },
         ServerMessage::Screenshot(Ok(PixelSize::new(2560, 1600))),
@@ -241,10 +274,10 @@ fn bytes_that_are_no_message_are_refused() {
     }
     // A variant that does not exist, and a port kind that does not.
     refused(&[200]);
-    refused(&[2, 1, 0, 9, 0, 0]);
+    refused(&[4, 1, 0, 9, 0, 0]);
     // A payload whose length says more than there is, and a name that is not text.
-    refused(&[2, 1, 0, 1, 0, 200, 1, 1]);
-    refused(&[6, 1, 0xff]);
+    refused(&[4, 1, 0, 1, 0, 200, 1, 1]);
+    refused(&[8, 1, 0xff]);
 
     let longer = framed(&[body, &[0, 0]].concat());
     assert_eq!(

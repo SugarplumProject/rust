@@ -18,7 +18,7 @@ pub mod surfaces;
 pub mod time;
 pub mod window;
 
-pub use bitmap::Bitmap;
+pub use bitmap::{Bitmap, Rows};
 pub use display::{DisplayConfig, DisplayScale, DockOrientation, DockReason, RefreshRate};
 pub use geometry::{
     Desktop, DesktopBox, DesktopBox32, DesktopLength, DesktopOffset, DesktopPoint, DesktopRect,
@@ -26,9 +26,9 @@ pub use geometry::{
     PixelSize, Stride, WindowBox, WindowLocal, WindowPoint, WindowSize, window_to_desktop,
 };
 pub use id::{
-    BufferGeneration, ColorSpaceId, ConnectionId, ContextId, DisplayChangedSeed, DisplayId,
-    DisplayUuid, EventNumber, FrameNumber, Gid, MessageId, Pid, PortHandle, PortName, ReturnCode,
-    Seq, SessionId, SpaceId, SpaceUuid, StructuralRegionId, SurfaceId, SymbolicHotKey,
+    BufferGeneration, BufferId, ColorSpaceId, ConnectionId, ContextId, DisplayChangedSeed,
+    DisplayId, DisplayUuid, EventNumber, FrameNumber, Gid, MessageId, Pid, PortHandle, PortName,
+    ReturnCode, Seq, SessionId, SpaceId, SpaceUuid, StructuralRegionId, SurfaceId, SymbolicHotKey,
     TransformPlacement, UpdateSeed, WindowId,
 };
 pub use input::{

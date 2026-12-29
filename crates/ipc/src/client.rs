@@ -2,8 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 use sugarplum_models::{
-    BufferGeneration, FrameNumber, MessageId, Pid, PixelSize, PortKind, ScreenshotFlags, Seq,
-    Stride, WindowId,
+    BufferGeneration, BufferId, FrameNumber, MessageId, Pid, PixelSize, PortKind, Rows,
+    ScreenshotFlags, Seq, Stride, WindowId,
 };
 
 use crate::mach::FrontAppOutcome;
@@ -37,6 +37,37 @@ pub enum ClientMessage {
         generation: BufferGeneration,
         /// The producer's frame counter.
         frame: FrameNumber,
+    },
+    /// Ask for shared buffers to draw a window of the presenter's process into. Answered with
+    /// [`WindowBuffers`](crate::ServerMessage::WindowBuffers), with
+    /// [`BuffersRefused`](crate::ServerMessage::BuffersRefused), or with
+    /// [`WindowGone`](crate::ServerMessage::WindowGone) for a window that does not exist.
+    ///
+    /// The buffers replace the pair the window has, which the server drops at once. A refused request changes nothing.
+    RequestBuffers {
+        /// The window.
+        wid: WindowId,
+        /// The size of a frame, which has to be the size in pixels that the server expects of the window now.
+        size: PixelSize,
+    },
+    /// Show the frame that the presenter wrote to a buffer. From here on the buffer is the server's, and the presenter must
+    /// not write to it until [`BufferReleased`](crate::ServerMessage::BufferReleased) gives it back. If it does, only the
+    /// pixels of its own window are spoiled.
+    ///
+    /// Every one that names a live buffer is answered with exactly one `BufferReleased`. A buffer is live from its
+    /// [`WindowBuffers`](crate::ServerMessage::WindowBuffers) until the server drops the pair. One that names a dropped
+    /// buffer, which it can if it crossed the message that says so, is ignored. So the presenter forgets what it presented in
+    /// buffers that are [dropped](crate::ServerMessage::BuffersDropped) or replaced by a new pair, and presents the window
+    /// again. One for a window that does not exist is answered with [`WindowGone`](crate::ServerMessage::WindowGone).
+    FlushBuffer {
+        /// The window.
+        wid: WindowId,
+        /// The buffer, which holds the whole frame.
+        buffer: BufferId,
+        /// The presenter's frame counter.
+        frame: FrameNumber,
+        /// Every row that differs from the last frame of the window that the server took.
+        rows: Rows,
     },
     /// A Mach message the relay received on one of its ports.
     MachRequest {

@@ -38,6 +38,20 @@ pub enum DecodeError {
     /// The message ends before its bytes do.
     #[error("{0} bytes too many in a message")]
     Trailing(usize),
+    /// A message that comes with descriptors came with too few.
+    #[error("a message needs {needed} descriptors, and {there} came")]
+    MissingDescriptors {
+        /// How many belong to it.
+        needed: usize,
+        /// How many had arrived and belonged to no earlier message.
+        there: usize,
+    },
+    /// Descriptors came that belong to no message.
+    #[error("{0} descriptors belong to no message")]
+    StrayDescriptors(usize),
+    /// More descriptors came at once than any message has, and the kernel did not pass them all on.
+    #[error("descriptors were cut off")]
+    DescriptorsCutOff,
 }
 
 /// Buffers received bytes until they make whole messages.
@@ -53,6 +67,13 @@ impl MessageDecoder {
         self.buffer.drain(..self.consumed);
         self.consumed = 0;
         self.buffer.extend_from_slice(bytes);
+    }
+
+    /// Whether the start of a message has arrived without its end. Only of interest once
+    /// [`next_message`](Self::next_message) has returned `None`.
+    #[must_use]
+    pub const fn has_part(&self) -> bool {
+        self.buffer.len() > self.consumed
     }
 
     /// The next message, or `None` until more bytes arrive.

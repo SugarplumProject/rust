@@ -5,14 +5,19 @@
 //! [`MessageDecoder`]. The bytes follow from the types. Reordering the variants of [`ClientMessage`] or [`ServerMessage`]
 //! or the fields of one, or changing a type in one, changes the format. Nothing on the stream says which format it is,
 //! because both ends always come from the same build. Input that does not decode therefore ends the connection.
+//!
+//! One message, [`ServerMessage::WindowBuffers`], comes with file descriptors. Only the readback library receives it, with a
+//! [`ServerStream`].
 
 #![forbid(unsafe_code)]
 
 mod client;
+mod descriptors;
 pub mod mach;
 mod server;
 mod stream;
 
 pub use client::ClientMessage;
-pub use server::ServerMessage;
+pub use descriptors::{Received, ServerStream, send_with_descriptors};
+pub use server::{BUFFERS_PER_WINDOW, ServerMessage};
 pub use stream::{DecodeError, MAX_MESSAGE_LEN, MessageDecoder, encode};

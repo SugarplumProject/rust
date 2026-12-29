@@ -166,14 +166,16 @@ impl<B: Backings> WindowServer<B> {
                     tools::request_screenshot(client, name, flags)
                 }
                 ClientMessage::WindowList { name } => self.request_window_list(client, name),
-                ClientMessage::Flush { wid, .. } => {
+                ClientMessage::Flush { wid, .. }
+                | ClientMessage::FlushBuffer { wid, .. }
+                | ClientMessage::RequestBuffers { wid, .. } => {
                     peer_warn!(
                         self,
                         client,
-                        "frame of no presenter",
+                        "window of no presenter",
                         cid = client.0,
                         wid = wid.0,
-                        "frame of a connection that is no presenter dropped"
+                        "window message of a connection that is no presenter dropped"
                     );
                     Outgoing::default()
                 }
