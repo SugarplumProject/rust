@@ -1,10 +1,12 @@
 //! Presenters: a process's readback library, which publishes frames of the process's windows on a socket of its own
-//! (`ClientMessage::Present`).
+//! (`ClientMessage::Present`), and the render server, which does so for the windows of every process that have a layer context
+//! (`ClientMessage::PresentLayerContexts`).
 
 use sugarplum_ipc::{ClientMessage, ServerMessage};
-use sugarplum_models::{ConnectionId, Pid, Stride};
+use sugarplum_models::{ConnectionId, Pid, Stride, WindowId};
 
-use crate::{Backings, Delivery, Outgoing, WindowServer};
+use crate::connection::PresentsFor;
+use crate::{Backings, Delivery, Outgoing, Window, WindowKey, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
     /// Make `client` the presenter of process `pid`'s windows. Refused (and the connection left as it is) unless that
@@ -18,10 +20,13 @@ impl<B: Backings> WindowServer<B> {
             && self.is_connected(pid)
             && self.pid_of(client).is_none()
             && self.connections.presents_for(client).is_none()
-            && self.connections.presenter_of(pid).is_none()
+            && self
+                .connections
+                .presenter_of(PresentsFor::Process(pid))
+                .is_none()
             && let Some(connection) = self.connections.get_mut(client)
         {
-            connection.presents_for = Some(pid);
+            connection.presents_for = Some(PresentsFor::Process(pid));
             tracing::info!(cid = client.0, pid = pid.0, "presenter attached");
             let display = self.display();
             fx.send(client, ServerMessage::PresenterAttached { display });
@@ -40,29 +45,83 @@ impl<B: Backings> WindowServer<B> {
         fx
     }
 
-    /// What a presenter may send: requests for buffers and frames of its own process's windows, and nothing else.
+    /// Make `client` the presenter of the windows that have a layer context, and tell it of those there are. Refused (and the
+    /// connection left as it is) unless the session takes a render server and has none, and if `client` is registered as an app
+    /// or is a presenter already.
+    pub(crate) fn attach_render_server(&mut self, client: ConnectionId) -> Outgoing {
+        let mut fx = Outgoing::default();
+        let windows = PresentsFor::LayerContexts;
+        if self.config.render_server
+            && self.pid_of(client).is_none()
+            && self.connections.presents_for(client).is_none()
+            && self.connections.presenter_of(windows).is_none()
+            && let Some(connection) = self.connections.get_mut(client)
+        {
+            connection.presents_for = Some(windows);
+            tracing::info!(cid = client.0, "render server attached");
+            let display = self.display();
+            fx.send(client, ServerMessage::PresenterAttached { display });
+            let keys = self.scene.iter().map(Window::key);
+            for message in keys.filter_map(|key| self.layer_context_message(key)) {
+                fx.send(client, message);
+            }
+        } else {
+            peer_warn!(
+                self,
+                client,
+                "render server refused",
+                cid = client.0,
+                "render server refused"
+            );
+            fx.send(client, ServerMessage::PresenterRefused);
+        }
+        fx
+    }
+
+    /// The window `wid` that a presenter draws, if there is one.
+    fn presented_window(&self, presenting: PresentsFor, wid: WindowId) -> Option<WindowKey> {
+        let window = match presenting {
+            PresentsFor::Process(pid) => self.window((pid, wid)),
+            PresentsFor::LayerContexts => {
+                self.find_window(wid).filter(|win| win.has_layer_context())
+            }
+        };
+        window.map(Window::key)
+    }
+
+    /// What a presenter may send: requests for buffers and frames of the windows it presents, and nothing else.
     pub(crate) fn presenter_message(
         &mut self,
         client: ConnectionId,
-        presenting: Pid,
+        presenting: PresentsFor,
         message: ClientMessage,
     ) -> Outgoing {
         let mut fx = Outgoing::default();
-        if let ClientMessage::RequestBuffers { wid, .. } | ClientMessage::Flush { wid, .. } =
+        let (ClientMessage::RequestBuffers { wid, .. } | ClientMessage::Flush { wid, .. }) =
             message
-            && self.window((presenting, wid)).is_none()
-        {
+        else {
+            peer_warn!(
+                self,
+                client,
+                "presenter message refused",
+                cid = client.0,
+                ?presenting,
+                "presenter message refused"
+            );
+            return fx;
+        };
+        let Some(key) = self.presented_window(presenting, wid) else {
             // Answered, not ignored: the presenter cannot see a window go, and without the answer it would ask for ever.
             tracing::debug!(
-                pid = presenting.0,
+                ?presenting,
                 wid = wid.0,
                 "presenter named an unknown window"
             );
             fx.send(client, ServerMessage::WindowGone { wid });
             return fx;
-        }
+        };
         if let ClientMessage::RequestBuffers { wid, size } = message {
-            match self.make_buffers(client, (presenting, wid), size) {
+            match self.make_buffers(client, key, size, &mut fx) {
                 Some((pair, descriptors)) => fx.deliveries.push(Delivery {
                     to: client,
                     message: ServerMessage::WindowBuffers {
@@ -84,10 +143,9 @@ impl<B: Backings> WindowServer<B> {
             rows,
         } = message
         {
-            let key = (presenting, wid);
-            let Some(taken) = self.take_buffer(key, buffer, frame, rows, &mut fx) else {
+            let Some(taken) = self.take_buffer(client, key, buffer, frame, rows, &mut fx) else {
                 tracing::debug!(
-                    pid = presenting.0,
+                    ?presenting,
                     wid = wid.0,
                     %buffer,
                     "frame in a buffer that the window does not have ignored"
@@ -102,32 +160,26 @@ impl<B: Backings> WindowServer<B> {
                 taken,
             };
             fx.send(client, released);
-            return fx;
         }
-        peer_warn!(
-            self,
-            client,
-            "presenter message refused",
-            cid = client.0,
-            pid = presenting.0,
-            "presenter message refused"
-        );
         fx
     }
 
-    /// Nothing presents for process `pid` any more. Its windows still show their last frames, but what its Mach clients flush
-    /// counts again, and the shared buffers go: a presenter that attaches later asks for new ones.
-    pub(crate) fn presenter_left(&mut self, pid: Pid) {
-        self.client_backing_presenter_left(pid);
-        let buffers = self.shared_buffers.forget_process(pid);
+    /// `client` presents nothing any more. Its windows still show their last frames, but what their Mach clients flush counts
+    /// again, and the shared buffers go: a presenter that attaches later asks for new ones.
+    pub(crate) fn presenter_left(&mut self, client: ConnectionId, presenting: PresentsFor) {
+        self.client_backing_presenter_left(client, presenting);
+        let buffers = self.shared_buffers.forget_presenter(client);
         self.drop_buffers(buffers);
     }
 
     /// The last connection of process `pid` closed, so nothing presents for it any more.
     pub(crate) fn detach_presenter(&mut self, pid: Pid) {
-        self.presenter_left(pid);
-        let presenter = self.connections.presenter_of(pid);
-        if let Some(connection) = presenter.and_then(|client| self.connections.get_mut(client)) {
+        let presenting = PresentsFor::Process(pid);
+        let Some(presenter) = self.connections.presenter_of(presenting) else {
+            return;
+        };
+        self.presenter_left(presenter, presenting);
+        if let Some(connection) = self.connections.get_mut(presenter) {
             connection.presents_for = None;
         }
     }

@@ -218,6 +218,7 @@ transaction = [
     "WindowSetActiveShadowLegacy",
     "SetWindowHasKeyAppearance",
     "SetWindowHasMainAppearance",
+    "SetWindowLayerContext",
     "WindowSetShadowProperties",
 ]
 "window/events" = [

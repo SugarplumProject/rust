@@ -26,14 +26,23 @@ pub(crate) struct Connection {
     pid: Option<Pid>,
     /// What an app has said about itself, from its `NewConnectionPort` on.
     pub app: Option<AppConnection>,
-    /// The process whose windows it presents buffers for (`ClientMessage::Present`).
-    pub presents_for: Option<Pid>,
+    /// Whose windows it presents buffers for, if it is a presenter.
+    pub presents_for: Option<PresentsFor>,
     /// Message ids of unhandled Mach routines already logged for it.
     unhandled: FxHashSet<MessageId>,
     /// Opcodes of transaction operations that are not read, already logged for it.
     unread: FxHashSet<Opcode>,
     /// The kinds of peer-triggered warning already logged for it.
     warned: FxHashSet<&'static str>,
+}
+
+/// Whose windows a presenter draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PresentsFor {
+    /// Those of one process, whose readback library it is (`ClientMessage::Present`).
+    Process(Pid),
+    /// Those of every process that have a layer context: it is the render server (`ClientMessage::PresentLayerContexts`).
+    LayerContexts,
 }
 
 /// The open connections.
@@ -210,16 +219,16 @@ impl Connections {
         true
     }
 
-    /// The process that a connection presents for, if it is a presenter.
-    pub fn presents_for(&self, id: ConnectionId) -> Option<Pid> {
+    /// Whose windows a connection presents, if it is a presenter.
+    pub fn presents_for(&self, id: ConnectionId) -> Option<PresentsFor> {
         self.by_id.get(&id)?.presents_for
     }
 
-    /// The connection that presents for process `pid`, if any.
-    pub fn presenter_of(&self, pid: Pid) -> Option<ConnectionId> {
+    /// The connection that presents these windows, if any.
+    pub fn presenter_of(&self, windows: PresentsFor) -> Option<ConnectionId> {
         self.by_id
             .iter()
-            .find(|(_, connection)| connection.presents_for == Some(pid))
+            .find(|(_, connection)| connection.presents_for == Some(windows))
             .map(|(&id, _)| id)
     }
 

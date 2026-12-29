@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use color::{AlphaColor, Rgba8};
 use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_models::{
-    BackingType, ColorSpaceId, ConnectionId, DesktopLength, DesktopPoint, DesktopSize,
+    BackingType, ColorSpaceId, ConnectionId, ContextId, DesktopLength, DesktopPoint, DesktopSize,
     DisplayChangedSeed, DisplayId, DisplayScale, EvdevCode, EventType, HostTime, MemoryAccess,
     MenuBarRect, MenuBarTitle, OrderMode, OrderPlace, Pid, PixelScale, PixelSize, PortHandle,
     PortKind, ProcessSerialNumber, Seq, SpaceId, Stride, SymbolicHotKey, WindowBox, WindowId,
@@ -36,8 +36,8 @@ use sugarplum_skylight_protocol::session::SessionUser;
 use sugarplum_skylight_protocol::session::{SetFrontProcess, Word};
 use sugarplum_skylight_protocol::window::{
     CreateWindow, DoDeferredOrdering, GetWindowHasAlpha, MoveWindowOnMatchingDisplayChangedSeed,
-    OrderWindow, SetWindowHasAlpha, SetWindowLevel, SetWindowListTags, SetWindowResolution,
-    ShapeWindow, TerminateWindow,
+    OrderWindow, SetWindowHasAlpha, SetWindowLayerContext, SetWindowLevel, SetWindowListTags,
+    SetWindowResolution, ShapeWindow, TerminateWindow,
 };
 use sugarplum_skylight_protocol::window::{GetOnScreenWindowCount, GetWindowListWithTags};
 use sugarplum_windowserver_base::limits::{
@@ -54,6 +54,7 @@ fn server_at(scale: u32) -> Server {
         desktop: DesktopSize::new(1280, 800),
         scale: DisplayScale::new(scale),
         hotkeys: false,
+        render_server: true,
     };
     WindowServer::new(config, SessionUser::default(), SharedMemory::default())
 }
@@ -757,6 +758,33 @@ fn a_frame_of_the_readback_library_wins_over_what_the_client_flushes() {
     assert!(flush(&mut server, client, wid, None).deliveries.is_empty());
     // With the library gone the client's flushes count again.
     let _ = server.disconnect(presenter.id);
+    assert_eq!(reads(&flush(&mut server, client, wid, None)).len(), 1);
+}
+
+#[test]
+fn the_readback_library_keeps_a_window_that_the_render_server_lets_go_of() {
+    let (mut server, client, wid, _) = backed_window();
+    let set_context = |server: &mut Server, context| {
+        let request = SetWindowLayerContext {
+            wid,
+            context: ContextId(context),
+        };
+        let _ = call(server, client, &request);
+    };
+    set_context(&mut server, 7);
+    let render_server = socket(&mut server, 900);
+    let _ = server.handle(render_server.id, ClientMessage::PresentLayerContexts);
+    let library = socket(&mut server, client.pid.0);
+    let _ = server.handle(library.id, ClientMessage::Present { pid: client.pid });
+    let size = PixelSize::new(10, 4);
+    let _ = present_frame(&mut server, library.id, wid, size, &[7; 160]);
+    // Neither without its context nor without the render server do the client's flushes count again.
+    set_context(&mut server, 0);
+    assert!(flush(&mut server, client, wid, None).deliveries.is_empty());
+    set_context(&mut server, 7);
+    let _ = server.disconnect(render_server.id);
+    assert!(flush(&mut server, client, wid, None).deliveries.is_empty());
+    let _ = server.disconnect(library.id);
     assert_eq!(reads(&flush(&mut server, client, wid, None)).len(), 1);
 }
 

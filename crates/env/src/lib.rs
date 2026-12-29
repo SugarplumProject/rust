@@ -112,6 +112,18 @@ pub mod mach_relay {
     }
 }
 
+/// The render server's variables.
+pub mod render_server {
+    use super::{OsString, PathBuf, path};
+
+    variables! {
+        /// The compositor socket the render server presents frames on.
+        SOCKET = "SUGARPLUM_RENDER_SERVER_SOCKET" => fn socket -> Option<PathBuf> = path;
+        /// The render server's log file.
+        LOG_FILE = "SUGARPLUM_RENDER_SERVER_LOG_FILE" => fn log_file -> Option<PathBuf> = path;
+    }
+}
+
 /// WindowServer's variables.
 pub mod windowserver {
     use super::{OsString, PathBuf, path};
@@ -119,6 +131,9 @@ pub mod windowserver {
     /// The backing pixel scale (1 or 2) WindowServer exposes. Clap reads it, so
     /// it has no function here.
     pub const SCALE: &str = "SUGARPLUM_WINDOWSERVER_SCALE";
+
+    /// Whether WindowServer lets a render server draw the windows that have a layer context. Clap reads it too.
+    pub const RENDER_SERVER: &str = "SUGARPLUM_WINDOWSERVER_RENDER_SERVER";
 
     variables! {
         /// WindowServer's log file.

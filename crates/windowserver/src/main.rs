@@ -60,6 +60,10 @@ struct Args {
     /// Backing pixels per desktop point (1 or 2). Defaults to 2 on HiDPI outputs, else 1.
     #[arg(long, env = env::windowserver::SCALE, value_parser = clap::value_parser!(u32).range(1..=2))]
     scale: Option<u32>,
+    /// Let a render server draw the windows that have a layer context. Nothing checks yet who says it is one, so any program
+    /// that can open the socket could draw them (SugarplumProject/sugarplum#254).
+    #[arg(long, env = env::windowserver::RENDER_SERVER, value_parser = clap::builder::FalseyValueParser::new())]
+    render_server: bool,
     /// Where the desktop is shown.
     #[arg(long, value_enum, default_value_t = Backend::Winit)]
     backend: Backend,
@@ -113,6 +117,7 @@ fn main() -> anyhow::Result<ExitCode> {
         scale: DisplayScale::default(),
         // Only the DRM backend owns the keyboard, so only it has shortcuts.
         hotkeys: args.backend == Backend::Drm,
+        render_server: args.render_server,
     };
 
     match signals {
@@ -171,8 +176,14 @@ mod tests {
         assert_eq!(args.backend, Backend::Winit);
         assert_eq!((args.width, args.height), (1280, 800));
         assert_eq!(args.scale, None);
+        assert!(!args.render_server);
         assert!(args.screenshot_dir.is_none());
         assert!(args.tool.is_none());
+    }
+
+    #[test]
+    fn takes_a_render_server_if_asked_to() {
+        assert!(parse(&["--render-server"]).unwrap().render_server);
     }
 
     #[test]

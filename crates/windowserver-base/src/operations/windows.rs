@@ -34,12 +34,14 @@ impl<B: Backings> WindowServer<B> {
     pub(crate) fn resize_window(&mut self, key: WindowKey, size: DesktopSize, fx: &mut Outgoing) {
         let (pid, wid) = key;
         let origin = self.scene.get(key).map(|win| win.rect().origin);
+        let layer_context = self.layer_context_message(key);
         let (Some(origin), Some(change)) = (origin, self.scene.resize(key, size)) else {
             return;
         };
         if change.frame_dropped {
             self.drop_contents(key, fx);
         }
+        self.layer_context_changed(key, layer_context.as_ref(), fx);
         tracing::info!(
             pid = pid.0,
             wid = wid.0,

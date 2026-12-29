@@ -106,6 +106,7 @@ impl Rig {
             desktop: DesktopSize::new(1280, 800),
             scale: sugarplum_models::DisplayScale::new(1),
             hotkeys: false,
+            render_server: false,
         };
         Self {
             server: WindowServer::new(config, SessionUser::default(), NoPixels),

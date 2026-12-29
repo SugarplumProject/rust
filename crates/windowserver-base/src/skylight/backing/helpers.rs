@@ -4,11 +4,10 @@
 use std::ops::Range;
 
 use sugarplum_models::display::BYTES_PER_PIXEL;
-use sugarplum_models::{
-    ConnectionId, Pid, PixelScale, PixelSize, PortHandle, Seq, Stride, WindowLocal,
-};
+use sugarplum_models::{ConnectionId, PixelScale, PixelSize, PortHandle, Seq, Stride, WindowLocal};
 use sugarplum_skylight_protocol::formats::region::Region;
 
+use crate::connection::PresentsFor;
 use crate::limits::MAX_BACKING_READS_PER_CONNECTION;
 use crate::memory::BackingRead;
 use crate::scene::BackingGeneration;
@@ -199,10 +198,22 @@ impl<B: Backings> WindowServer<B> {
         let _ = self.memory.take_deferred(owner, key);
     }
 
-    /// The process's readback library is gone: its windows' flushes count again.
-    pub(crate) fn client_backing_presenter_left(&mut self, pid: Pid) {
-        for win in self.scene.iter_mut().filter(|win| win.pid() == pid) {
-            win.client_backing.presented = false;
+    /// `presenter`, which presented these windows, is gone: what their clients flush counts again, except where another
+    /// presenter draws the window now.
+    pub(crate) fn client_backing_presenter_left(
+        &mut self,
+        presenter: ConnectionId,
+        presenting: PresentsFor,
+    ) {
+        let windows = self.scene.iter_mut().filter(|win| match presenting {
+            PresentsFor::Process(pid) => win.pid() == pid,
+            PresentsFor::LayerContexts => win.has_layer_context(),
+        });
+        for win in windows {
+            let pair = self.shared_buffers.pair(win.key());
+            if pair.is_none_or(|pair| pair.presenter == presenter) {
+                win.client_backing.presented = false;
+            }
         }
     }
 }

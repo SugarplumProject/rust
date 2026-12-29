@@ -256,6 +256,8 @@ impl<T: Transport> Clients<T> {
                 | ServerMessage::WindowBuffers { .. }
                 | ServerMessage::BuffersRefused { .. }
                 | ServerMessage::BufferReleased { .. }
+                // A render server that attaches is told of every window at once, which may be more than the queue takes.
+                | ServerMessage::WindowLayerContext { .. }
         );
         client.queue(&delivery.message, delivery.descriptors);
         if reply {
@@ -487,9 +489,9 @@ pub(crate) mod tests {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     use sugarplum_ipc::{BUFFERS_PER_WINDOW, ServerStream};
     use sugarplum_models::{
-        BackingType, BufferId, DesktopPoint, DesktopSize, DisplayScale, FrameNumber, HostTime,
-        OrderMode, OrderPlace, Pid, PixelSize, PortKind, Rows, ScreenshotError, ScreenshotFlags,
-        Seq, Stride, WindowBox, WindowId, WindowTags,
+        BackingType, BufferId, ContextId, DesktopPoint, DesktopSize, DisplayScale, FrameNumber,
+        HostTime, OrderMode, OrderPlace, Pid, PixelScale, PixelSize, PortKind, Rows,
+        ScreenshotError, ScreenshotFlags, Seq, Stride, WindowBox, WindowId, WindowTags,
     };
     use sugarplum_skylight_protocol::formats::region::Region;
     use sugarplum_skylight_protocol::handshake::{
@@ -670,6 +672,7 @@ pub(crate) mod tests {
                 desktop: DesktopSize::new(1280, 800),
                 scale: DisplayScale::default(),
                 hotkeys: false,
+                render_server: false,
             };
             Self {
                 server: WindowServer::new(config, SessionUser::default(), Mappings::default()),
@@ -1168,6 +1171,28 @@ pub(crate) mod tests {
         app.hang_up();
         harness.poll();
         assert!(!harness.server.is_connected(Pid(60)));
+    }
+
+    #[test]
+    fn a_render_server_hears_of_more_windows_than_the_queue_takes() {
+        let mut harness = Harness::new();
+        let (id, pipe) = harness.connect();
+        for wid in 0..=QUEUE_LIMIT as u32 {
+            let message = ServerMessage::WindowLayerContext {
+                wid: WindowId(wid),
+                context: ContextId(1),
+                size: PixelSize::new(2, 2),
+                scale: PixelScale::new(1.0),
+            };
+            harness.clients.deliver(Delivery {
+                to: id,
+                message,
+                descriptors: Vec::new(),
+            });
+        }
+        harness.poll();
+        assert!(harness.clients.map.contains_key(&id));
+        assert_eq!(pipe.received().len(), QUEUE_LIMIT + 1);
     }
 
     #[test]

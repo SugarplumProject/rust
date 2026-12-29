@@ -11,7 +11,7 @@ use sugarplum_skylight_protocol::session::SessionUser;
 
 use crate::background::Background;
 use crate::color_spaces::ColorSpaces;
-use crate::connection::Connections;
+use crate::connection::{Connections, PresentsFor};
 use crate::cursors::Cursors;
 use crate::display_description::DisplayDescription;
 use crate::event_taps::EventTaps;
@@ -47,6 +47,9 @@ pub struct Config {
     /// Report Ctrl+Alt+F1..F12 and Ctrl+Alt+Backspace as [`Hotkey`](crate::Hotkey)s instead of
     /// forwarding them.
     pub hotkeys: bool,
+    /// Let a client draw the windows that have a layer context (`ClientMessage::PresentLayerContexts`). Nothing checks who it is
+    /// yet (SugarplumProject/sugarplum#254), so this is off unless the session has a render server.
+    pub render_server: bool,
 }
 
 impl Config {
@@ -137,7 +140,8 @@ impl<B: Backings> WindowServer<B> {
     /// Add a client socket, which the process `peer` opened. `None` once connection IDs run out.
     ///
     /// `peer` is what the caller found out about the socket itself, not what the client says, and `None` if it couldn't. A
-    /// client presents frames for that process only (`ClientMessage::Present`), so one of an unknown process for none.
+    /// client presents frames for that process only (`ClientMessage::Present`), so one of an unknown process for none. The render
+    /// server is the exception ([`Config::render_server`]).
     pub fn connect(&mut self, peer: Option<Pid>) -> Option<ConnectionId> {
         self.connections.connect(peer)
     }
@@ -145,18 +149,15 @@ impl<B: Backings> WindowServer<B> {
     /// Handle one message from a client.
     pub fn handle(&mut self, client: ConnectionId, message: ClientMessage) -> Outgoing {
         let fx = if let Some(presenting) = self.connections.presents_for(client)
-            && !matches!(message, ClientMessage::Present { .. })
-        {
+            && !matches!(
+                message,
+                ClientMessage::Present { .. } | ClientMessage::PresentLayerContexts
+            ) {
             self.presenter_message(client, presenting, message)
         } else {
             match message {
                 ClientMessage::Present { pid } => self.attach_presenter(client, pid),
-                // No session takes a render server yet.
-                ClientMessage::PresentLayerContexts => {
-                    let mut fx = Outgoing::default();
-                    fx.send(client, ServerMessage::PresenterRefused);
-                    fx
-                }
+                ClientMessage::PresentLayerContexts => self.attach_render_server(client),
                 // The relay's control socket carries requests of many processes and has no pid of its own; a connection socket
                 // has the pid its `NewConnectionPort` named. So a Mach request names its sender, is checked against the
                 // socket's pid (if it has one) in `mach_request`, and binds none.
@@ -240,7 +241,7 @@ impl<B: Backings> WindowServer<B> {
         background.remove_client(client);
         scroll_gesture.forget_connection(client);
         if let Some(presenting) = self.connections.presents_for(client) {
-            self.presenter_left(presenting);
+            self.presenter_left(client, presenting);
         }
         self.remove_connection(client, &mut fx);
         self.tell_clients(&mut fx);
@@ -309,7 +310,7 @@ impl<B: Backings> WindowServer<B> {
         }
     }
 
-    /// A window is gone: its memory objects and structural regions go too, and its presenter is told.
+    /// A window is gone: its memory objects and structural regions go too, and its presenters are told.
     fn window_released(&mut self, win: &Window, fx: &mut Outgoing) {
         let (pid, wid) = win.key();
         let owner = win.owner();
@@ -322,7 +323,11 @@ impl<B: Backings> WindowServer<B> {
             }
             let _ = self.memory.take_deferred(owner, win.key());
         }
-        if let Some(presenter) = self.connections.presenter_of(pid) {
+        let app = self.connections.presenter_of(PresentsFor::Process(pid));
+        let render_server = win
+            .has_layer_context()
+            .then(|| self.connections.presenter_of(PresentsFor::LayerContexts));
+        for presenter in app.into_iter().chain(render_server.flatten()) {
             fx.send(presenter, ServerMessage::WindowGone { wid });
         }
         self.structural_regions.forget_window(wid);

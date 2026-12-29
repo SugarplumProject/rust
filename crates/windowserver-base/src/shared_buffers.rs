@@ -3,7 +3,7 @@
 
 use rustc_hash::FxHashMap;
 use sugarplum_ipc::BUFFERS_PER_WINDOW;
-use sugarplum_models::{BufferId, Pid, PixelSize, Rows, Stride};
+use sugarplum_models::{BufferId, ConnectionId, PixelSize, Rows, Stride};
 
 use crate::WindowKey;
 use crate::limits::MAX_CONTENT_BYTES_PER_PROCESS;
@@ -16,6 +16,8 @@ pub(crate) struct BufferPair {
     pub ids: [BufferId; BUFFERS_PER_WINDOW],
     /// The size of the frames they hold, in packed rows.
     pub size: PixelSize,
+    /// The connection that asked for them, which draws the frames.
+    pub presenter: ConnectionId,
 }
 
 impl BufferPair {
@@ -39,11 +41,13 @@ pub(crate) struct SharedBuffers {
 }
 
 impl SharedBuffers {
-    /// Choose the ids for a new pair of a window, for frames of `size` pixels. `None` if the contents of its process's windows
-    /// would take more than [`MAX_CONTENT_BYTES_PER_PROCESS`] with it. `others` are the other windows of the process, with the
-    /// size of the copy that the server has of each. The window's own pair and copy do not count: the new ones replace them.
+    /// Choose the ids for a new pair of a window, for frames of `size` pixels that `presenter` draws. `None` if the contents of
+    /// the windows of the window's process would take more than [`MAX_CONTENT_BYTES_PER_PROCESS`] with it. `others` are the
+    /// other windows of the process, with the size of the copy that the server has of each. The window's own pair and copy do
+    /// not count: the new ones replace them.
     pub(crate) fn plan(
         &mut self,
+        presenter: ConnectionId,
         size: PixelSize,
         others: impl Iterator<Item = (WindowKey, PixelSize)>,
     ) -> Option<BufferPair> {
@@ -62,7 +66,11 @@ impl SharedBuffers {
                 with_pair(pair, frame_bytes(copy))
             })
             .fold(with_pair(frame_bytes(size), 0), usize::saturating_add);
-        (bytes <= MAX_CONTENT_BYTES_PER_PROCESS).then_some(BufferPair { ids, size })
+        (bytes <= MAX_CONTENT_BYTES_PER_PROCESS).then_some(BufferPair {
+            ids,
+            size,
+            presenter,
+        })
     }
 
     /// Give a window a pair. Returns the one that it had, whose memory the caller drops.
@@ -70,15 +78,20 @@ impl SharedBuffers {
         self.pairs.insert(key, pair)
     }
 
-    /// The size of a frame in one of the window's own buffers. `None` if it has no such buffer (any more).
-    pub(crate) fn frame_size(&self, key: WindowKey, buffer: BufferId) -> Option<PixelSize> {
-        let pair = self.pairs.get(&key)?;
-        pair.ids.contains(&buffer).then_some(pair.size)
+    /// The size of a frame in one of the window's own buffers. `None` if `presenter` has no such buffer of it (any more).
+    pub(crate) fn frame_size(
+        &self,
+        key: WindowKey,
+        presenter: ConnectionId,
+        buffer: BufferId,
+    ) -> Option<PixelSize> {
+        let pair = self.pair(key)?;
+        (pair.presenter == presenter && pair.ids.contains(&buffer)).then_some(pair.size)
     }
 
-    /// The size of a frame in the window's pair, if it has one.
-    pub(crate) fn pair_size(&self, key: WindowKey) -> Option<PixelSize> {
-        self.pairs.get(&key).map(|pair| pair.size)
+    /// The window's pair, if it has one.
+    pub(crate) fn pair(&self, key: WindowKey) -> Option<BufferPair> {
+        self.pairs.get(&key).copied()
     }
 
     /// Forget a window. Returns its pair, whose memory the caller drops.
@@ -86,10 +99,10 @@ impl SharedBuffers {
         self.pairs.remove(&key)
     }
 
-    /// Forget the windows of a process. Returns their pairs, whose memory the caller drops.
-    pub(crate) fn forget_process(&mut self, pid: Pid) -> Vec<BufferPair> {
+    /// Forget the pairs of a presenter. Returns them, whose memory the caller drops.
+    pub(crate) fn forget_presenter(&mut self, presenter: ConnectionId) -> Vec<BufferPair> {
         self.pairs
-            .extract_if(|&(owner, _), _| owner == pid)
+            .extract_if(|_, pair| pair.presenter == presenter)
             .map(|(_, pair)| pair)
             .collect()
     }

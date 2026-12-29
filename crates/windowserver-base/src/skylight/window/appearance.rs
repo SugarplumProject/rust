@@ -1,12 +1,13 @@
-//! How a window looks: its opacity, resolution, color space and shadow.
+//! How a window looks: its opacity, resolution, color space and shadow, and the layer context that fills it.
 
 use sugarplum_models::PixelScale;
 use sugarplum_skylight_protocol::replies::WordsReply;
 use sugarplum_skylight_protocol::window::{
     GetWindowColorProfile, GetWindowColorProfileReply, GetWindowDepth, GetWindowHasAlpha,
     GetWindowResolution, ResolutionReply, SetWindowColorProfile, SetWindowHasAlpha,
-    SetWindowHasKeyAppearance, SetWindowHasMainAppearance, SetWindowListAlpha, SetWindowResolution,
-    SetWindowShadowParametersWithStretch, WindowSetActiveShadowLegacy, WindowSetShadowProperties,
+    SetWindowHasKeyAppearance, SetWindowHasMainAppearance, SetWindowLayerContext,
+    SetWindowListAlpha, SetWindowResolution, SetWindowShadowParametersWithStretch,
+    WindowSetActiveShadowLegacy, WindowSetShadowProperties,
 };
 
 use crate::limits::MAX_BLOB_BYTES;
@@ -45,6 +46,15 @@ impl WindowHandler for SetWindowResolution {
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.server.set_window_resolution(key, self.resolution, cx.fx);
         cx.server.tell_clients(cx.fx);
+        Ok(())
+    }
+}
+
+impl WindowHandler for SetWindowLayerContext {
+    on_window!(Change, Answered);
+
+    fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        cx.server.set_layer_context(key, self.context, cx.fx);
         Ok(())
     }
 }

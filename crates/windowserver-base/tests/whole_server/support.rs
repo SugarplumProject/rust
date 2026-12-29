@@ -348,6 +348,7 @@ pub(crate) fn server_with_scale(width: u32, height: u32, scale: u32) -> Server {
         desktop: DesktopSize::new(width, height),
         scale: DisplayScale::new(scale),
         hotkeys: false,
+        render_server: false,
     })
 }
 
