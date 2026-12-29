@@ -18,7 +18,7 @@ const MAX_TEXT: usize = 20;
 const PLAIN_MODIFIERS: CarbonModifiers = CarbonModifiers::SHIFT.union(CarbonModifiers::CAPS_LOCK);
 
 bitflags::bitflags! {
-    /// Which character fields a Quartz event has (field 80).
+    /// Which character fields a Quartz event has (field 80). It is written by hand, because this crate has no build script.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct KeyContents: u32 {
         /// Fields 76 to 78, from a layout or of a special key.
@@ -186,7 +186,7 @@ impl KeyTranslation {
             let working = working_flags(flags);
             let character = key.us_character(
                 working.contains(EventFlags::SHIFT),
-                working.contains(EventFlags::ALPHA_SHIFT),
+                working.contains(EventFlags::CAPS_LOCK),
             );
             let mut characters = special_key(key.code, flags).unwrap_or_else(|| KeyCharacters {
                 flags,
@@ -218,7 +218,7 @@ impl KeyTranslation {
 /// The flags that count for the translation: Command turns Caps Lock off.
 const fn working_flags(flags: EventFlags) -> EventFlags {
     if flags.contains(EventFlags::COMMAND) {
-        flags.difference(EventFlags::ALPHA_SHIFT)
+        flags.difference(EventFlags::CAPS_LOCK)
     } else {
         flags
     }

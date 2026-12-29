@@ -8,7 +8,9 @@
 use std::time::{Duration, Instant};
 
 use euclid::{Rect, point2, size2};
-use sugarplum_models::{ConnectionId, ContextId, OrderPlace, SurfaceId, WindowId, WindowLocal};
+use sugarplum_models::{
+    ConnectionId, ContextId, OrderMode, OrderPlace, SurfaceId, WindowId, WindowLocal,
+};
 use sugarplum_sys::darwin;
 use sugarplum_sys::quartzcore::CaContext;
 
@@ -93,7 +95,7 @@ pub(crate) fn surface_bound(wid: u32, sid: u32, kind: i32, id: u32) {
 /// `SLSOrderSurface` ordered a surface.
 pub(crate) fn surface_ordered(wid: u32, sid: u32, place: i32, relative: u32) {
     changed(|library| {
-        if let Ok(place) = OrderPlace::try_from(place) {
+        if let Some(place) = OrderPlace::of(OrderMode(place)) {
             library.state().table.order_surface(
                 WindowId(wid),
                 SurfaceId(sid),

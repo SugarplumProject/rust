@@ -140,7 +140,7 @@ impl KeyFocusStack {
         if dropped {
             self.entries.remove(0);
         }
-        self.last = if self.last.0 == i32::MAX.cast_unsigned() {
+        self.last = if self.last.0 == i32::MAX {
             KeyFocusId(BEFORE_FIRST.0 + 1)
         } else {
             KeyFocusId(self.last.0 + 1)

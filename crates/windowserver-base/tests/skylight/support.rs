@@ -2,8 +2,8 @@
 
 use sugarplum_ipc::ClientMessage;
 use sugarplum_models::{
-    BackingType, ConnectionId, ContextId, DesktopSize, MessageId, OrderMode, OrderPlace, Pid,
-    PixelSize, PortKind, StructuralRegionId, StructuralRegionType, WindowId, WindowTags,
+    BackingType, ConnectionId, ContextId, DesktopSize, MessageId, OrderPlace, Pid, PixelSize,
+    PortKind, StructuralRegionId, StructuralRegionType, WindowId, WindowTags,
 };
 use sugarplum_skylight_protocol::connection::AddStructuralRegionOfType;
 use sugarplum_skylight_protocol::connection::event_stream::{NotificationRecord, StreamRecord};
@@ -75,10 +75,10 @@ pub(crate) fn client_window(
 ) -> WindowId {
     use sugarplum_skylight_protocol::window::CreateWindow;
     let create = CreateWindow {
-        backing: BackingType::Buffered,
+        backing: BackingType::BUFFERED,
         shape: window_region(0, 0).cast_unit(),
         flags: 0,
-        tags: WindowTags::default(),
+        tags: WindowTags::empty(),
         unknown_72: 0,
     };
     let created = reply(&send(
@@ -131,7 +131,7 @@ pub(crate) fn order(
 ) {
     let request = OrderWindow {
         wid,
-        mode: OrderMode::Place(place),
+        mode: place.into(),
         relative: WindowId::NONE,
     };
     let _ = send(
@@ -295,7 +295,7 @@ pub(crate) const fn region(
     shape: sugarplum_skylight_protocol::formats::region::Region<sugarplum_models::WindowLocal>,
 ) -> AddStructuralRegionOfType {
     AddStructuralRegionOfType {
-        kind: StructuralRegionType::Tracking,
+        kind: StructuralRegionType::TRACKING,
         wid,
         shape,
         parent: StructuralRegionId::NONE,

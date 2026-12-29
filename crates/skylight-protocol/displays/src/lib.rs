@@ -16,15 +16,13 @@ mod generated {
 mod replies;
 mod requests;
 
-use sugarplum_skylight_protocol_base::wire;
+use sugarplum_skylight_protocol_base::{newtype, wire};
 
 pub use generated::*;
 pub use replies::*;
 pub use requests::*;
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/AcceleratorId.txt"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AcceleratorId(pub u32);
+include!(concat!(env!("OUT_DIR"), "/generated/AcceleratorId.rs"));
 
 wire!(newtype Field: AcceleratorId);
 

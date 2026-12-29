@@ -132,12 +132,11 @@ impl AppConnection {
     ) -> bool {
         let new = sorted(kinds);
         let taken = match (operation, &self.process_interests) {
-            (InterestOperation::Replace, _) | (InterestOperation::Confirm, None) => true,
-            (InterestOperation::Confirm, Some(kept)) => *kept == new,
-            (InterestOperation::Add, Some(kept)) => has_one_more(&new, kept),
-            (InterestOperation::Remove, Some(kept)) => has_one_more(kept, &new),
-            (InterestOperation::Add | InterestOperation::Remove, None)
-            | (InterestOperation::Other(_), _) => false,
+            (InterestOperation::REPLACE, _) | (InterestOperation::CONFIRM, None) => true,
+            (InterestOperation::CONFIRM, Some(kept)) => *kept == new,
+            (InterestOperation::ADD, Some(kept)) => has_one_more(&new, kept),
+            (InterestOperation::REMOVE, Some(kept)) => has_one_more(kept, &new),
+            _ => false,
         };
         if taken {
             self.process_interests = Some(new);
@@ -156,7 +155,7 @@ impl AppConnection {
             process_interests: None,
             connection_interests: Vec::new(),
             notifications: SetNotifications::INITIAL,
-            gesture_mask: GestureMask(0),
+            gesture_mask: GestureMask::empty(),
             window_modification: false,
             occlusion: false,
             coalesce_mask: EventMask::empty(),

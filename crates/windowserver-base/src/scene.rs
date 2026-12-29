@@ -300,7 +300,7 @@ mod tests {
     fn a_new_window_goes_below_those_of_a_higher_level() {
         let mut scene = Scene::default();
         let [normal, floating] = [(); 2].map(|()| shown(&mut scene, OWNER));
-        scene.set_own_level(floating, WindowLevel::Floating);
+        scene.set_own_level(floating, WindowLevel::FLOATING);
         let new = shown(&mut scene, OWNER);
         assert_eq!(stack(&scene), [normal, new, floating]);
     }

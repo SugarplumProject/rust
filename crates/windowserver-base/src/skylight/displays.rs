@@ -69,7 +69,7 @@ impl Handler for AcceleratorForDisplayNumber {
 
     fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
         Ok(AcceleratorForDisplayNumberReply {
-            id: AcceleratorId(self.unit.0),
+            id: AcceleratorId(self.unit.0.cast_unsigned()),
         })
     }
 }

@@ -610,7 +610,7 @@ mod tests {
     const DOCK_PLACE: DockPlace = DockPlace {
         rect: Rect::new(point2(40.0, 730.0), size2(1200.0, 70.0)),
         reason: DockReason::NONE,
-        orientation: DockOrientation::Bottom,
+        orientation: DockOrientation::BOTTOM,
     };
 
     #[test]
@@ -642,7 +642,7 @@ mod tests {
             wid: WindowId::NONE,
             parent: StructuralRegionId::NONE,
             layer_context: ContextId(0x9),
-            kind: StructuralRegionType::Tracking,
+            kind: StructuralRegionType::TRACKING,
             shape: Region::default(),
             event_mask: EventMask::empty(),
             clipped_by: WindowId::NONE,
@@ -666,7 +666,7 @@ mod tests {
         assert!(server.claim_universal_owner(client));
         server.set_dock_place(client, DOCK_PLACE);
         assert_ne!(server.dock_place(), before);
-        let space = server.create_connection_space(client, SpaceType::System, String::new());
+        let space = server.create_connection_space(client, SpaceType::SYSTEM, String::new());
         assert!(space.is_some());
         // An app hears once that the pointer is over its region.
         let position = server.pointer_position();

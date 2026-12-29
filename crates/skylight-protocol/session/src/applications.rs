@@ -3,19 +3,16 @@
 mod replies;
 mod requests;
 
-use bitflags::bitflags;
 use sugarplum_skylight_protocol_base::wire;
 
 pub use replies::*;
 pub use requests::*;
 
-bitflags! {
-    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/UnresponsiveFlags.txt"))]
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct UnresponsiveFlags: u32 {
-        /// The bits that are not understood.
-        const UNDECODED = 0x1 | 0x2 | 0x4;
-    }
+include!(concat!(env!("OUT_DIR"), "/generated/UnresponsiveFlags.rs"));
+
+impl UnresponsiveFlags {
+    /// The bits that are not understood.
+    pub const UNDECODED: Self = Self::from_bits_retain(1 << 0 | 1 << 1 | 1 << 2);
 }
 
 wire!(bitflags Field: UnresponsiveFlags);

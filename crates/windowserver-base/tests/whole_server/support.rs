@@ -11,7 +11,7 @@ use sugarplum_models::{
     BackingType, BufferId, ConnectionId, DesktopLength, DesktopPoint, DesktopRect, DesktopSize,
     DisplayChangedSeed, DisplayId, DisplayScale, EvdevCode, EventFlags, EventMask, EventType,
     FrontOptions, GroupOrdering, HostTime, MenuBarRecord, MenuBarRect, MenuBarTitle, Modifiers,
-    MouseButton, MouseButtons, OrderMode, OrderPlace, Pid, PixelScale, PixelSize, PortKind,
+    MouseButton, MouseButtons, OrderPlace, Pid, PixelScale, PixelSize, PortKind,
     ProcessSerialNumber, SpaceId, StatusItemRegistration, WindowId, WindowLevel, WindowPoint,
     WindowTags, XkbKeycode,
 };
@@ -332,7 +332,7 @@ pub(crate) fn hit_test(
     };
     let request = FindWindow {
         start,
-        relation: OrderMode::Place(place),
+        relation: place.into(),
         point,
         unknown_48: 0,
         unknown_52: 0,
@@ -453,10 +453,10 @@ fn region<U>(rect: DesktopRect) -> Region<U> {
 
 pub(crate) fn create(server: &mut Server, client: Client, width: u32, height: u32) -> WindowKey {
     let request = CreateWindow {
-        backing: BackingType::Buffered,
+        backing: BackingType::BUFFERED,
         shape: region(rect(0, 0, width, height)),
         flags: 0,
-        tags: WindowTags::default(),
+        tags: WindowTags::empty(),
         unknown_72: 0,
     };
     let created = send(server, client, &request).reply.expect("an answer");
@@ -611,7 +611,7 @@ pub(crate) fn add_window(
 ) -> WindowKey {
     let first = server.front_window_for(client.pid).is_none();
     let key = add_window_quietly(server, client, title, level, bounds);
-    if first && i32::from(level) < i32::from(WindowLevel::Dock) {
+    if first && i32::from(level) < i32::from(WindowLevel::DOCK) {
         let _ = request_front(server, client, client.pid, FrontOptions::empty());
     }
     key
@@ -756,7 +756,7 @@ pub(crate) fn order_against(
 ) -> Outcome {
     let request = OrderWindow {
         wid: window.1,
-        mode: OrderMode::Place(place),
+        mode: place.into(),
         relative,
     };
     send_for(server, window, &request)
@@ -770,7 +770,7 @@ pub(crate) fn order_group(
 ) -> Outcome {
     let operation = Operation::OrderGroup {
         wid: window.1,
-        mode: OrderMode::Place(place),
+        mode: place.into(),
         relative,
     };
     let client = server.app_of(window);
@@ -866,7 +866,7 @@ pub(crate) fn two_apps() -> (Server, Client, Client, WindowKey, WindowKey) {
     let mut server = server();
     let a = connect(&mut server, 10);
     let b = connect(&mut server, 20);
-    let normal = WindowLevel::Normal;
+    let normal = WindowLevel::NORMAL;
     let a_window = add_window(&mut server, a, "A", normal, rect(0, 100, 200, 200));
     let b_window = add_window(&mut server, b, "B", normal, rect(100, 100, 200, 200));
     assert_eq!(server.active_pid(), Some(b.pid));

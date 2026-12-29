@@ -46,23 +46,42 @@ fn an_event_is_described_whole() {
         ),
         (
             (EVENT_TYPE, "None. It is `0`.", "None"),
-            "types.EventType: the meaning of 0 is no sentence",
-        ),
-        (
-            (EVENT_TYPE, "GONE = 20", "_ = 20"),
-            "types.EventType: 20 has no name",
-        ),
-        (
-            (
-                EVENT_TYPE,
-                "/// Gone.\n    #[recorded] GONE",
-                "/// Gone.\n    #[recorded, unknown] GONE",
-            ),
-            "types.EventType: nobody knows what 20 means",
+            "types.EventType: the meaning of NULL is no sentence",
         ),
     ] {
         assert_problem(change, wanted);
     }
+}
+
+#[test]
+fn a_type_that_is_a_number_is_written_unless_it_is_by_hand() {
+    const TYPE: &str = "crates/models/src/generated/EventType";
+
+    // A value without a name has no constant, and the documentation of the type has it.
+    let unnamed = file(
+        &[(EVENT_TYPE, "GONE = 20", "_ = 20")],
+        &format!("{TYPE}.rs"),
+    );
+    assert!(
+        unnamed.contains("/// - `20`: Gone. *(recorded)*\n"),
+        "{unnamed}"
+    );
+    assert!(!unnamed.contains("Self(20)"), "{unnamed}");
+    // By hand there is only the documentation, with every value.
+    let by_hand = (
+        SETTINGS,
+        "numbers = { ",
+        "numbers = { EventType = { by_hand = \"it is odd\" }, ",
+    );
+    let text = file(&[by_hand], &format!("{TYPE}.txt"));
+    assert!(text.contains("- `0`, `NULL` (`kNull`): "), "{text}");
+    // A type that is no number is by hand anyway.
+    let change = (
+        SETTINGS,
+        "numbers = { ",
+        "numbers = { Pair = { by_hand = \"it is odd\" }, ",
+    );
+    assert_problem(change, "nothing needs the setting `numbers.Pair.by_hand`");
 }
 
 #[test]

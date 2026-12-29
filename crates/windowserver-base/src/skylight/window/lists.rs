@@ -30,8 +30,8 @@ impl Handler for GetWindowListWithTags {
             .windows_by_order(self.cid, self.on_screen)
             // An empty mask takes every window.
             .filter(|win| {
-                (any_set == WindowTags::default() || win.tags().intersects(any_set))
-                    && (any_clear == WindowTags::default() || !win.tags().contains(any_clear))
+                (any_set == WindowTags::empty() || win.tags().intersects(any_set))
+                    && (any_clear == WindowTags::empty() || !win.tags().contains(any_clear))
             })
             .take((self.max as usize).min(GetWindowListWithTagsReply::MAX_WINDOWS))
             .map(Window::wid)

@@ -243,7 +243,7 @@ fn a_new_pair_replaces_the_old_one_at_once() {
 fn a_resized_window_shows_its_last_frame_until_one_of_the_new_size_comes() {
     let mut server = server();
     let app = connect(&mut server, 10);
-    let level = WindowLevel::Normal;
+    let level = WindowLevel::NORMAL;
     let window = add_window(&mut server, app, "App", level, rect(0, 0, 4, 3));
     let old = buffers(&mut server, window, SIZE);
     fill(&server, old[0], SIZE, 1);

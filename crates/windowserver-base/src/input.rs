@@ -387,7 +387,7 @@ impl<B: Backings> WindowServer<B> {
         std::iter::from_fn(move || {
             let above_bar = windows
                 .peek()
-                .is_some_and(|win| win.level() > WindowLevel::Dock);
+                .is_some_and(|win| win.level() > WindowLevel::DOCK);
             if !above_bar && let Some(bar) = bar.take() {
                 return Some(bar);
             }

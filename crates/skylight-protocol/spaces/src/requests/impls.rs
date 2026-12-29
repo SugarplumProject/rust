@@ -4,7 +4,7 @@ use sugarplum_models::{Pid, SpaceType};
 use sugarplum_skylight_protocol_base::formats::plist::Value;
 
 use super::{SetPreferencesForWorkspaces, SpaceCreate};
-use crate::{NewSpace, NewSpaceType, SpaceCreateOptions};
+use crate::{NewSpace, SpaceCreateOptions};
 
 impl SpaceCreate {
     /// The Space to make, which is what the attributes say where the server takes it, and its defaults for the rest:
@@ -13,18 +13,16 @@ impl SpaceCreate {
     /// `wsid` and the keys of a full-screen Space, which are in no sample, are not read.
     #[must_use]
     pub fn new_space(&self) -> NewSpace {
-        use NewSpaceType::{Known, Other};
-
         let attributes = self.attributes.read();
         let entry = |key| attributes.as_ref()?.as_dictionary()?.get(key);
-        let connection = Known(SpaceType::Connection);
+        let connection = SpaceType::CONNECTION;
         let asked = entry("type")
             .and_then(Value::as_signed_integer)
-            .map_or(connection, |number| NewSpaceType::from(number as i32));
+            .map_or(connection, |number| SpaceType(number as i32));
         // The types that only the server's own Spaces have. No sample has 1.
         let managed = matches!(
             asked,
-            Known(SpaceType::User | SpaceType::System | SpaceType::Fullscreen) | Other(1)
+            SpaceType::USER | SpaceType::SYSTEM | SpaceType::FULL_SCREEN | SpaceType(1)
         );
         let kind = match (
             self.options.contains(SpaceCreateOptions::CONNECTION),
@@ -32,7 +30,7 @@ impl SpaceCreate {
         ) {
             (true, true) => connection,
             (true, false) | (false, true) => asked,
-            (false, false) => Known(SpaceType::User),
+            (false, false) => SpaceType::USER,
         };
         let pid = |value: &Value| u32::try_from(value.as_unsigned_integer()?).ok().map(Pid);
         NewSpace {

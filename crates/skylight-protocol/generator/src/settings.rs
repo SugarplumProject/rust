@@ -28,6 +28,7 @@ keys! {
         topics: Table<Setting<Words>>,
         formats: Table<Setting<Words>>,
         shared: Table<Table<Setting<Words>>>,
+        numbers: Table<NumberSettings>,
         /// The parts of the definitions that are in no documentation, each with the reason.
         unsaid: Table<Setting<Words>>,
     }
@@ -37,6 +38,12 @@ keys! {
         crates: Option<Setting<Vec<String>>>,
         group: Option<Setting<Words>>,
         about: Option<Setting<Words>>,
+    }
+
+    /// The settings of one type that is a number.
+    NumberSettings {
+        by_hand: Option<Setting<Words>>,
+        doc: Option<Setting<Words>>,
     }
 
     /// What the documentation of an event needs.

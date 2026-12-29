@@ -19,7 +19,7 @@ fn input_goes_to_the_clicked_window_and_is_released_there() {
     let mut server = server();
     let a = connect(&mut server, 10);
     let b = connect(&mut server, 20);
-    let normal = WindowLevel::Normal;
+    let normal = WindowLevel::NORMAL;
     add_window(&mut server, a, "A", normal, rect(0, 100, 100, 100));
     add_window(&mut server, b, "B", normal, rect(200, 100, 100, 100));
     let left = |down| Input::Button {
@@ -69,7 +69,7 @@ fn hotkeys_are_reported_and_never_forwarded() {
     let mut server = Server::new(config);
     let a = connect(&mut server, 10);
     let bounds = rect(0, 0, 9, 9);
-    add_window(&mut server, a, "A", WindowLevel::Normal, bounds);
+    add_window(&mut server, a, "A", WindowLevel::NORMAL, bounds);
     let press = |server: &mut Server, evdev, down| {
         let code = XkbKeycode::from(EvdevCode(evdev));
         server.input(Input::Key { code, down }, at(1))
@@ -89,7 +89,7 @@ fn events_carry_the_buttons_and_the_modifiers_after_them() {
     let mut server = server();
     let app = connect(&mut server, 10);
     let bounds = rect(0, 0, 100, 100);
-    add_window(&mut server, app, "A", WindowLevel::Normal, bounds);
+    add_window(&mut server, app, "A", WindowLevel::NORMAL, bounds);
     let (shift, caps) = (42, 58);
     let state = |fx: &Outcome| {
         let [(_, event)] = inputs(fx)[..] else {
@@ -129,21 +129,21 @@ fn the_active_app_gets_keys_with_only_a_menu_bar_desktop_or_pop_up_window() {
         &mut server,
         other,
         "Other",
-        WindowLevel::Normal,
+        WindowLevel::NORMAL,
         rect(0, 0, 300, 300),
     );
     add_window(
         &mut server,
         finder,
         "Desktop",
-        WindowLevel::DesktopIcon,
+        WindowLevel::DESKTOP_ICON,
         rect(0, 0, 1280, 800),
     );
     let image = add_window(
         &mut server,
         finder,
         "Bar image",
-        WindowLevel::MainMenu,
+        WindowLevel::MAIN_MENU,
         rect(0, 0, 1280, 24),
     );
     let _ = set_menu_bar(&mut server, finder, menu_bars(image, None));
@@ -151,7 +151,7 @@ fn the_active_app_gets_keys_with_only_a_menu_bar_desktop_or_pop_up_window() {
         &mut server,
         finder,
         "Menu",
-        WindowLevel::PopUpMenu,
+        WindowLevel::POP_UP_MENU,
         rect(500, 400, 80, 80),
     );
     let _ = request_front(&mut server, finder, finder.pid, FrontOptions::empty());
@@ -184,7 +184,7 @@ fn keys_never_go_to_an_inactive_app_and_a_release_follows_the_press() {
     let mut server = server();
     let a = connect(&mut server, 10);
     let b = connect(&mut server, 20);
-    let normal = WindowLevel::Normal;
+    let normal = WindowLevel::NORMAL;
     add_window(&mut server, a, "A", normal, rect(0, 100, 100, 100));
     add_window(&mut server, b, "B", normal, rect(200, 100, 100, 100));
     assert_eq!(server.active_pid(), Some(b.pid));
@@ -220,14 +220,14 @@ fn moves_of_a_tracking_app_are_for_its_open_menu_wherever_the_pointer_is() {
         &mut server,
         finder,
         "Browser",
-        WindowLevel::Normal,
+        WindowLevel::NORMAL,
         rect(300, 200, 400, 300),
     );
     let image = add_window(
         &mut server,
         finder,
         "Bar image",
-        WindowLevel::MainMenu,
+        WindowLevel::MAIN_MENU,
         rect(0, 0, 1280, 24),
     );
     let _ = set_menu_bar(&mut server, finder, menu_bars(image, None));
@@ -235,14 +235,14 @@ fn moves_of_a_tracking_app_are_for_its_open_menu_wherever_the_pointer_is() {
         &mut server,
         finder,
         "Menu",
-        WindowLevel::PopUpMenu,
+        WindowLevel::POP_UP_MENU,
         rect(600, 30, 100, 100),
     );
     let _other_window = add_window(
         &mut server,
         other,
         "Other",
-        WindowLevel::Normal,
+        WindowLevel::NORMAL,
         rect(900, 400, 200, 200),
     );
     let _ = move_pointer(&mut server, 1200, 700, at(1));
@@ -324,8 +324,8 @@ fn only_the_front_app_hides_the_cursor_and_only_until_the_pointer_moves() {
     let front = connect(&mut server, 10);
     let behind = connect(&mut server, 20);
     let bounds = rect(0, 0, 400, 400);
-    add_window(&mut server, behind, "Behind", WindowLevel::Normal, bounds);
-    add_window(&mut server, front, "Front", WindowLevel::Normal, bounds);
+    add_window(&mut server, behind, "Behind", WindowLevel::NORMAL, bounds);
+    add_window(&mut server, front, "Front", WindowLevel::NORMAL, bounds);
     let _ = move_pointer(&mut server, 50, 60, at(1));
     let here = Some(DesktopPoint::new(50, 60));
     let hide = |server: &mut Server, app: Client| {

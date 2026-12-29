@@ -56,7 +56,7 @@ impl Handler for CreateWindow {
         if self.flags == CREATE_FLAGS_WITH_ALPHA {
             cx.server.scene.set_window_opaque((cx.pid, wid), false);
         }
-        if self.tags != WindowTags::default() {
+        if self.tags != WindowTags::empty() {
             cx.server.set_window_tags((cx.pid, wid), self.tags, false);
         }
         // The window's state page stays read-write: nothing known says the client only reads it (unlike the

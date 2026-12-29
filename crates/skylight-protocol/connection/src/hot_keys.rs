@@ -4,12 +4,11 @@
 mod replies;
 mod requests;
 
-use bitflags::bitflags;
 use sugarplum_models::{EventFlags, VirtualKeycode};
 use sugarplum_skylight_protocol_base::body::{BodyReader, Field, Words};
 use sugarplum_skylight_protocol_base::layout::{Number, Run};
 use sugarplum_skylight_protocol_base::message::{MessageBuilder, MigError};
-use sugarplum_skylight_protocol_base::wire;
+use sugarplum_skylight_protocol_base::{newtype, wire};
 
 pub use replies::*;
 pub use requests::*;
@@ -106,39 +105,27 @@ impl Words for KeyEquivalent {
     }
 }
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/HotKeyId.txt"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct HotKeyId(pub u64);
+include!(concat!(env!("OUT_DIR"), "/generated/HotKeyId.rs"));
 
 wire!(newtype u64: HotKeyId);
 
-bitflags! {
-    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/HotKeyOptions.txt"))]
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct HotKeyOptions: u32 {
-        /// No other connection may ask for the key.
-        const EXCLUSIVE = 0x1;
-        /// Kept by the server and not understood.
-        const UNDECODED = 0x2;
-    }
+include!(concat!(env!("OUT_DIR"), "/generated/HotKeyOptions.rs"));
+
+impl HotKeyOptions {
+    /// Kept by the server and not understood.
+    pub const UNDECODED: Self = Self::from_bits_retain(1 << 1);
 }
 
 wire!(bitflags Field: HotKeyOptions);
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/SpecialKey.txt"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct SpecialKey(pub u32);
+include!(concat!(env!("OUT_DIR"), "/generated/SpecialKey.rs"));
 
 impl SpecialKey {
     /// The last one the server knows; the first is 0.
     pub const LAST: Self = Self(6);
-    /// Any key, for [`ExitSpecialKeyMode`].
-    pub const ANY: Self = Self(0x3e7);
 }
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/HotKeyMode.txt"))]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct HotKeyMode(pub u32);
+include!(concat!(env!("OUT_DIR"), "/generated/HotKeyMode.rs"));
 
 wire!(newtype Field: SpecialKey, HotKeyMode);
 

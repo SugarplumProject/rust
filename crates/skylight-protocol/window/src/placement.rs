@@ -3,25 +3,10 @@
 mod replies;
 mod requests;
 
-use bitflags::bitflags;
-
 pub use replies::*;
 pub use requests::*;
 
-bitflags! {
-    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/SnappingEdges.txt"))]
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct SnappingEdges: u64 {
-        /// The left one.
-        const LEFT = 0x1;
-        /// The top one.
-        const TOP = 0x2;
-        /// The right one.
-        const RIGHT = 0x4;
-        /// The bottom one.
-        const BOTTOM = 0x8;
-    }
-}
+include!(concat!(env!("OUT_DIR"), "/generated/SnappingEdges.rs"));
 
 #[cfg(test)]
 mod tests;

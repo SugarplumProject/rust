@@ -8,6 +8,7 @@ units = { Dots = "Dot" }
 codecs = { memory_list = "Outside", text = "Text<{max}>", none = "NoneIs<{none}>" }
 topics = { "note:things" = "notes.html#things", "note:mode" = "modes.html" }
 names = { thing = "id" }
+numbers = { ThingId = { doc = "Ours." } }
 
 [events]
 names = { 3 = "THREE", 5 = "TEXT", 6 = "BLOB", 7 = "PLACE", 8 = "PHASE", 9 = "TYPE" }
@@ -15,7 +16,7 @@ docs = { 6 = "Ours." }
 
 [use]
 euclid = ["Point2D"]
-sugarplum_models = ["ArrayReply", "Box", "Dot", "EventType", "Gap", "Inline", "NoneIs", "Outside", "Point", "Text", "ThingId", "Two", "WideBool", "WordsReply"]
+sugarplum_models = ["ArrayReply", "Sides", "Box", "Dot", "EventType", "Gap", "Inline", "NoneIs", "Outside", "Point", "Text", "ThingId", "Two", "WideBool", "WordsReply"]
 sugarplum_skylight_protocol_group = ["WireMode"]
 "sugarplum_skylight_protocol_connection::event_stream" = ["EventRecord", "FieldId"]
 

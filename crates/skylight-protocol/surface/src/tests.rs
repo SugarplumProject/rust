@@ -1,7 +1,5 @@
 use euclid::{Rect, point2, size2};
-use sugarplum_models::{
-    ContextId, DisplayId, OrderMode, OrderPlace, PixelScale, SurfaceId, WindowId,
-};
+use sugarplum_models::{ContextId, DisplayId, OrderMode, PixelScale, SurfaceId, WindowId};
 use sugarplum_skylight_protocol_base::formats::region::Region;
 use sugarplum_skylight_protocol_base::message::{Message, MessageBuilder, MigError};
 use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
@@ -57,7 +55,7 @@ fn docks_first_surface_is_made_as_recorded() {
     let order = OrderSurface {
         wid: WID,
         surface: SURFACE,
-        place: OrderMode::Place(OrderPlace::Above),
+        place: OrderMode::ABOVE,
         relative: SurfaceId::NONE,
     };
     assert_recorded(&order, &[0x44, 0x1009, 1, 0]);
@@ -91,7 +89,7 @@ fn a_surface_can_be_ordered_below_another_scaled_and_removed() {
     let below = OrderSurface {
         wid: WID,
         surface: SURFACE,
-        place: OrderMode::Place(OrderPlace::Below),
+        place: OrderMode::BELOW,
         relative: SurfaceId(0x100a),
     };
     assert_recorded(&below, &[0x44, 0x1009, u32::MAX, 0x100a]);

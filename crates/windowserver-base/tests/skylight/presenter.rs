@@ -150,10 +150,10 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
         &RequestMessage::encode(&hello),
     );
     let create = sugarplum_skylight_protocol::window::CreateWindow {
-        backing: BackingType::Buffered,
+        backing: BackingType::BUFFERED,
         shape: window_region(0, 0).cast_unit(),
         flags: 0,
-        tags: WindowTags::default(),
+        tags: WindowTags::empty(),
         unknown_72: 0,
     };
     let created = reply(&call(

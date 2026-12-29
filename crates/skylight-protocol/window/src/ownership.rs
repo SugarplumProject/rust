@@ -3,14 +3,12 @@
 mod replies;
 mod requests;
 
-use sugarplum_skylight_protocol_base::wire;
+use sugarplum_skylight_protocol_base::{newtype, wire};
 
 pub use replies::*;
 pub use requests::*;
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/WindowRight.txt"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WindowRight(pub u32);
+include!(concat!(env!("OUT_DIR"), "/generated/WindowRight.rs"));
 
 impl WindowRight {
     /// Whether the server knows the right: 1, 2 or 4. The stub reads the owner for 1, and for 2 and 4 a connection of their

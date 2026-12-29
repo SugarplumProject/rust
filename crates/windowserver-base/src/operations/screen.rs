@@ -59,7 +59,7 @@ impl<B: Backings> WindowServer<B> {
         // Big Sur's bottom Dock orientation, with no special reason.
         DockPlace {
             rect,
-            orientation: DockOrientation::Bottom,
+            orientation: DockOrientation::BOTTOM,
             reason: DockReason::NONE,
         }
     }
@@ -81,7 +81,7 @@ impl<B: Backings> WindowServer<B> {
         for win in self.visible_windows().rev() {
             let rect = win.rect();
             if win.wid() != wid
-                && (WindowLevel::Normal..=level).contains(&win.level())
+                && (WindowLevel::NORMAL..=level).contains(&win.level())
                 && win.alpha() >= MIN_ALPHA
                 && !rect.size.is_empty()
                 && !rects

@@ -15,10 +15,7 @@ impl StatusItemPriority {
     pub const ORDINARY: Self = Self(1000);
 }
 
-newtype! {
-    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/AppearanceTheme.txt"))]
-    AppearanceTheme(u32)
-}
+include!(concat!(env!("OUT_DIR"), "/generated/AppearanceTheme.rs"));
 
 impl AppearanceTheme {
     /// The light appearance.

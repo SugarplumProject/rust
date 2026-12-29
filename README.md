@@ -55,7 +55,7 @@ A build generates these from the definitions:
 
 - the declarations of the messages, except for those that [`generate.toml`](crates/skylight-protocol/generate.toml) says are written by hand,
 - the documentation of the messages, shared types and formats, which says as much as the book. A type that is written by hand includes its own from a `generated/NAME.txt`,
-- the constants of `FieldId` and `EventType`,
+- the types of ids, quantities, enums and flags, with their constants, and the constants of `FieldId`,
 - the enums that decode the requests,
 - the table of the server's routines.
 

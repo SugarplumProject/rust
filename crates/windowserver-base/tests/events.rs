@@ -14,8 +14,8 @@ use sugarplum_ipc::mach::FrontAppOutcome;
 use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, EvdevCode, EventMask,
-    EventType, FrontOptions, HostTime, MouseButton, OrderMode, OrderPlace, Pid, PortHandle,
-    PortKind, ProcessSerialNumber, ReturnCode, Seq, WindowBox, WindowId, WindowLocal, WindowTags,
+    EventType, FrontOptions, HostTime, MouseButton, OrderMode, Pid, PortHandle, PortKind,
+    ProcessSerialNumber, ReturnCode, Seq, WindowBox, WindowId, WindowLocal, WindowTags,
 };
 use sugarplum_skylight_protocol::connection::event_stream::{
     EventRecord, FieldId, FieldValue, StreamRecord, shapes,
@@ -176,10 +176,10 @@ impl Rig {
             ))
         };
         let create = CreateWindow {
-            backing: BackingType::Buffered,
+            backing: BackingType::BUFFERED,
             shape: region(0, 0).cast_unit(),
             flags: 0,
-            tags: WindowTags::default(),
+            tags: WindowTags::empty(),
             unknown_72: 0,
         };
         let fx = self.send(
@@ -215,7 +215,7 @@ impl Rig {
         );
         let order = OrderWindow {
             wid,
-            mode: OrderMode::Place(OrderPlace::Above),
+            mode: OrderMode::ABOVE,
             relative: WindowId::NONE,
         };
         let _ = self.send(

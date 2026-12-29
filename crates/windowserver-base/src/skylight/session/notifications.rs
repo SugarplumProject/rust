@@ -194,7 +194,7 @@ mod tests {
         let reply = ask(&mut server, client, sender(30, 6), &interests);
         assert_eq!(retcode(&reply), 0);
         let process = SetProcessNotifyInterests {
-            operation: InterestOperation::Replace,
+            operation: InterestOperation::REPLACE,
             kinds: vec![sugarplum_skylight_protocol::session::NotifyKind(0xc8)],
         };
         let fx = send(&mut server, client, sender(30, 8), &process);
@@ -208,7 +208,9 @@ mod tests {
         assert_eq!(app.connection_interests(), interests.kinds);
         assert_eq!(app.process_interests(), Some(&process.kinds[..]));
         let mask = SetGestureEventSubmask {
-            mask: sugarplum_skylight_protocol::session::GestureMask(0x6000_0000_0000_0100),
+            mask: sugarplum_skylight_protocol::session::GestureMask::from_bits_retain(
+                0x6000_0000_0000_0100,
+            ),
         };
         let _ = ask(&mut server, client, sender(30, 7), &mask);
         assert_eq!(
@@ -277,7 +279,7 @@ mod tests {
         let mut server = server();
         let client = new_client(&mut server, 30);
         let process = SetProcessNotifyInterests {
-            operation: InterestOperation::Replace,
+            operation: InterestOperation::REPLACE,
             kinds: Vec::new(),
         };
         let fx = send(&mut server, client, sender(30, 9), &process);

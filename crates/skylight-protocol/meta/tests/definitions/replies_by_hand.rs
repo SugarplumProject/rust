@@ -58,7 +58,7 @@ const REPLIES: &[(&str, Encode)] = &[
             dock: DockFrame {
                 frame: rect(43.0, 730.0, 1193.0, 70.0),
                 reason: DockReason(5),
-                orientation: DockOrientation::Bottom,
+                orientation: DockOrientation::BOTTOM,
             },
         }
         .encode()

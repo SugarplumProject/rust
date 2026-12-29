@@ -189,7 +189,7 @@ fn recorded_requests_have_the_fields_the_stubs_read() {
             .bounds()
             .is_none_or(|bounds| bounds.width() == 1 && bounds.height() == 1)
     );
-    assert_eq!((create.tags.low_u64(), create.unknown_72), (0, 0));
+    assert_eq!((create.tags.bits(), create.unknown_72), (0, 0));
     let message = Message::parse(reply).unwrap();
     assert_eq!(message.header.size, 68);
     assert_eq!(&message.body[16..20], &0x3_0007_u32.to_le_bytes());
@@ -206,7 +206,7 @@ fn recorded_requests_have_the_fields_the_stubs_read() {
     assert_eq!(Message::parse(&ours).unwrap().body[..8], message.body[..8]);
     // GetWindowLevel's reply is a status and one word, 40 bytes.
     let reply = ReplyMessage::encode(&GetWindowLevelReply {
-        level: WindowLevel::Normal,
+        level: WindowLevel::NORMAL,
     });
     assert_eq!(reply.len(), 40);
     // The kCGSWindowTitle property: key and a one-object plist.

@@ -19,13 +19,14 @@
 mod raw;
 
 use std::ffi::CString;
+use std::fmt;
 
 use bitflags::bitflags;
 use sugarplum_models::{
     ColorSpaceId, Desktop, DesktopSize, DisplayChangedSeed, DisplayId, DisplayUuid, Pixel,
     PixelSize, Stride,
 };
-use sugarplum_skylight_protocol_base::wire;
+use sugarplum_skylight_protocol_base::{newtype, wire};
 
 /// Why bytes are not a display system state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -44,9 +45,13 @@ pub enum DisplayStateError {
     TrailingBytes(usize),
 }
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/DisplayStateSeed.txt"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, derive_more::Display)]
-pub struct DisplayStateSeed(pub u64);
+include!(concat!(env!("OUT_DIR"), "/generated/DisplayStateSeed.rs"));
+
+impl fmt::Display for DisplayStateSeed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
 
 wire!(newtype u64: DisplayStateSeed);
 
@@ -101,9 +106,7 @@ pub struct DisplaySystemState {
     pub displays: Vec<DisplayRecord>,
 }
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/DisplayUnit.txt"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DisplayUnit(pub u32);
+include!(concat!(env!("OUT_DIR"), "/generated/DisplayUnit.rs"));
 
 wire!(newtype Field: DisplayUnit);
 
@@ -115,7 +118,7 @@ impl OpenGlDisplayMask {
     /// The mask of one unit. A unit past the 32 that have a bit has none.
     #[must_use]
     pub const fn of(unit: DisplayUnit) -> Self {
-        Self(match 1u32.checked_shl(unit.0) {
+        Self(match 1u32.checked_shl(unit.0.cast_unsigned()) {
             Some(mask) => mask,
             None => 0,
         })

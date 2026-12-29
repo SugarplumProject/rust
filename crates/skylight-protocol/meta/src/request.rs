@@ -404,8 +404,8 @@ mod tests {
                 cid: ConnectionId(0x3793),
                 max: 2,
                 on_screen: true,
-                any_set: WindowTags::default(),
-                any_clear: WindowTags::default(),
+                any_set: WindowTags::empty(),
+                any_clear: WindowTags::empty(),
             }))
         );
         let reply = GetWindowListWithTagsReply {
@@ -430,8 +430,8 @@ mod tests {
                 cid: ConnectionId(0x3793),
                 max: 2,
                 on_screen: false,
-                any_set: WindowTags::from_low_u64(0x0807_0605_0403_0201),
-                any_clear: WindowTags::from_low_u64(0x100f_0e0d_0c0b_0a09),
+                any_set: WindowTags::from_bits_retain(0x0807_0605_0403_0201),
+                any_clear: WindowTags::from_bits_retain(0x100f_0e0d_0c0b_0a09),
             }))
         );
     }

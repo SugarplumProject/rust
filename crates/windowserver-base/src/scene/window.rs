@@ -116,7 +116,7 @@ impl Window {
             ordered: false,
             opaque: true,
             resolution: PixelScale::new(1.0),
-            tags: WindowTags::default(),
+            tags: WindowTags::empty(),
             title: String::new(),
             dirty: Rows::NONE,
             presented: false,
@@ -349,14 +349,14 @@ impl Window {
     }
 
     pub(crate) fn is_dock(&self) -> bool {
-        self.level == WindowLevel::Dock
+        self.level == WindowLevel::DOCK
     }
 
     /// Whether the window can be where the keyboard goes: an app window below the Dock's level.
     /// The Dock, menu bar, status items, pop-up menus and overlays are all at or above it. A menu
     /// still gets its clicks, but it never becomes the key target or moves activation.
     pub(crate) fn is_focusable(&self) -> bool {
-        i32::from(self.level) < i32::from(WindowLevel::Dock)
+        i32::from(self.level) < i32::from(WindowLevel::DOCK)
     }
 
     /// Whether the window takes a click at this point offset from its top left.

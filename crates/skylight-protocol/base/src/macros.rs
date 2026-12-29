@@ -561,6 +561,17 @@ macro_rules! calls {
     };
 }
 
+/// Declare a type that wraps a number, as the generated files do for the ids, the quantities and the enums of the definitions.
+#[macro_export]
+macro_rules! newtype {
+    ($(#[$doc:meta])* $name:ident($number:ty)) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        #[repr(transparent)]
+        pub struct $name(pub $number);
+    };
+}
+
 /// Implement `Field` or `Words` for types that wrap a number or a set of flags, as the [`macros`](crate::macros) module
 /// describes.
 #[macro_export]
@@ -598,6 +609,19 @@ macro_rules! wire {
             }
             fn write(self, message: $crate::message::MessageBuilder) -> $crate::message::MessageBuilder {
                 message.value(self.0)
+            }
+        }
+    )+};
+
+    (bitflags u64: $($name:ty),+ $(,)?) => {$(
+        /// A `u64`: its low word, then its high.
+        impl $crate::body::Words for $name {
+            const RUNS: &'static [$crate::layout::Run] = <u64 as $crate::body::Words>::RUNS;
+            fn read(body: &mut $crate::body::BodyReader<'_>) -> Result<Self, $crate::message::MigError> {
+                body.value().map(Self::from_bits_retain)
+            }
+            fn write(self, message: $crate::message::MessageBuilder) -> $crate::message::MessageBuilder {
+                message.value(self.bits())
             }
         }
     )+};

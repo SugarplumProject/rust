@@ -1,4 +1,4 @@
-//! The constants of `FieldId` and `EventType`, which have what is known about each field and each type of an event.
+//! The constants of `FieldId`, which have what is known about each field of an event.
 
 use std::collections::BTreeMap;
 
@@ -7,7 +7,7 @@ use skylight_idl::words::NumberType;
 
 use crate::HEADER;
 use crate::context::Context;
-use crate::model::{Field, Meaning, Number, PanelField, PanelPlace, Type, Wire, Wired};
+use crate::model::{Field, PanelField, PanelPlace, Wire};
 use crate::names::FieldNames;
 use crate::problem::Problem;
 use crate::text::{Paragraph, Text, as_comment, known, number_word, said};
@@ -15,13 +15,10 @@ use crate::wire::none_of;
 
 /// The format with the fields of an event.
 pub(crate) const EVENT: &str = "Event";
-/// The type with the numbers of the events.
-pub(crate) const EVENT_TYPE: &str = "EventType";
 /// Our type for the number of a field.
 pub(crate) const FIELD_ID: &str = "FieldId";
-/// The crates whose files have the constants.
+/// The crate whose file has the constants.
 const FIELDS_HOME: &str = "connection";
-const TYPES_HOME: &str = "models";
 
 /// A field of an event.
 struct EventField<'c> {
@@ -187,14 +184,8 @@ fn field_docs(context: &Context<'_>, event: &EventField<'_>) -> Result<Vec<Parag
     Ok(paragraphs)
 }
 
-/// A file with an `impl` that has these constants. The type is public there because rustdoc shows the source of a file only if it
-/// has an item of its own, which an `impl` is not.
-fn constants(kind: &str, lines: Vec<Text>) -> Text {
-    let start = format!("{HEADER}\n\npub use super::{kind};\n\nimpl {kind} {{\n");
-    said!(start, Text::joined(lines, "\n"), "\n}\n")
-}
-
-/// The constants of `FieldId`.
+/// The file with the constants of `FieldId`. The type is public there because rustdoc shows the source of a file only if it has an
+/// item of its own, which an `impl` is not.
 pub(crate) fn field_constants(context: &Context<'_>) -> Result<Text, Problem> {
     let mut lines = Vec::new();
     for event in event_fields(context)? {
@@ -202,7 +193,8 @@ pub(crate) fn field_constants(context: &Context<'_>) -> Result<Text, Problem> {
         let EventField { key, name, .. } = event;
         lines.push(format!("    pub const {name}: Self = Self({key});").into());
     }
-    Ok(constants(FIELD_ID, lines))
+    let start = format!("{HEADER}\n\npub use super::{FIELD_ID};\n\nimpl {FIELD_ID} {{\n");
+    Ok(said!(start, Text::joined(lines, "\n"), "\n}\n"))
 }
 
 /// What each field is on the wire, for the tests.
@@ -249,54 +241,4 @@ pub(super) const SHAPES: &[(FieldId, Wire, Option<usize>)] = &[
 "
     )
     .into())
-}
-
-/// The constants of `EventType`.
-pub(crate) fn type_constants(context: &Context<'_>) -> Result<Text, Problem> {
-    /// Where the first sentence ends, which says what the type is.
-    fn first_sentence(text: &str) -> Option<usize> {
-        let ends = text.match_indices('.').map(|(at, _)| at);
-        let is_in_word = |next: char| next.is_alphanumeric() || next == '_';
-        ends.into_iter()
-            .find(|at| !text[at + 1..].starts_with(is_in_word))
-    }
-
-    let problem = |message: String| Problem::new(format!("types.{EVENT_TYPE}: {message}"));
-    let Some(Type {
-        values,
-        wired: Wired::Other { .. },
-        ..
-    }) = context.definition(EVENT_TYPE)
-    else {
-        return Err(problem("the definitions have no such enum".to_owned()));
-    };
-    let mut lines = Vec::new();
-    for value in values {
-        let number = match value.number {
-            Number::Integer(number) => number,
-            Number::Text(_) | Number::Bit(_) => {
-                return Err(problem("a value is no number".to_owned()));
-            }
-        };
-        let name = value.name;
-        let name = name.ok_or_else(|| problem(format!("{number} has no name")))?;
-        let Meaning::Known(meaning) = &value.meaning else {
-            return Err(problem(format!("nobody knows what {number} means")));
-        };
-        let mut text = context.text(meaning, TYPES_HOME, &FieldNames::default())?;
-        if let Some(apple) = &value.apple {
-            let end = first_sentence(text.as_str());
-            let no_sentence = || problem(format!("the meaning of {number} is no sentence"));
-            let end = end.ok_or_else(no_sentence)?;
-            let with_apple = |text: &str| {
-                let (start, rest) = text.split_at(end);
-                format!("{start} (`{}`){rest}", apple.as_str())
-            };
-            text = text.reworded(with_apple).showing_all(apple);
-        }
-        let docs = Paragraph::one(known(text, &value.evidence));
-        lines.push(as_comment(&[docs], 4));
-        lines.push(format!("    pub const {name}: Self = Self({number});").into());
-    }
-    Ok(constants(EVENT_TYPE, lines))
 }

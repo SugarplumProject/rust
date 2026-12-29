@@ -12,10 +12,9 @@ use rustc_hash::FxHashMap;
 use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, DisplayId,
-    DisplayScale, DisplayUuid, EventFlags, FrontOptions, HostTime, MessageId, OrderMode,
-    OrderPlace, Pid, PixelSize, PortHandle, PortKind, ProcessSerialNumber, Seq, SpaceId,
-    SymbolicHotKey, TransformPlacement, VirtualKeycode, WindowBox, WindowId, WindowLevel,
-    WindowRole, WindowTags,
+    DisplayScale, DisplayUuid, EventFlags, FrontOptions, HostTime, MessageId, OrderMode, Pid,
+    PixelSize, PortHandle, PortKind, ProcessSerialNumber, Seq, SpaceId, SymbolicHotKey,
+    TransformPlacement, VirtualKeycode, WindowBox, WindowId, WindowLevel, WindowRole, WindowTags,
 };
 use sugarplum_skylight_protocol::body::Text;
 use sugarplum_skylight_protocol::connection::{
@@ -204,10 +203,10 @@ fn region(width: i32, height: i32) -> Region<sugarplum_models::WindowLocal> {
 /// A new window and the page its state goes in.
 fn create(server: &mut Server, client: Client) -> (WindowId, PortHandle) {
     let request = CreateWindow {
-        backing: BackingType::Buffered,
+        backing: BackingType::BUFFERED,
         shape: region(0, 0).cast_unit(),
         flags: 0x94,
-        tags: WindowTags::default(),
+        tags: WindowTags::empty(),
         unknown_72: 0,
     };
     let created = call(server, client, &request);
@@ -328,11 +327,11 @@ fn a_menu_opens_over_the_bar_and_the_app_closes_and_opens_again() {
         let open = [
             Operation::SetLevel {
                 wid: menu,
-                level: WindowLevel::PopUpMenu,
+                level: WindowLevel::POP_UP_MENU,
             },
             Operation::Order {
                 wid: menu,
-                mode: OrderMode::Place(OrderPlace::Above),
+                mode: OrderMode::ABOVE,
                 relative: WindowId::NONE,
             },
         ];
@@ -359,7 +358,7 @@ fn a_menu_opens_over_the_bar_and_the_app_closes_and_opens_again() {
 
         let request = OrderWindow {
             wid: menu,
-            mode: OrderMode::Place(OrderPlace::Out),
+            mode: OrderMode::OUT,
             relative: WindowId::NONE,
         };
         let fx = send(&mut server, app, PortKind::Connection, 9, &request.encode());
@@ -453,7 +452,7 @@ fn the_menu_bar_window_has_an_owner_a_level_and_a_transform_and_nothing_else() {
         // Nothing else takes the bar for a window, and an unknown window is still none.
         let raise = SetWindowLevel {
             wid: bar,
-            level: WindowLevel::Floating,
+            level: WindowLevel::FLOATING,
         };
         assert_eq!(status(&call(&mut server, app, &raise)), 1000);
         let shape = ShapeWindow {
@@ -517,7 +516,7 @@ fn the_recorded_menu_requests_open_and_close_the_menu() {
             // The ids are packed in a list: write it again with ours.
             let menu_level = Operation::SetLevel {
                 wid: menu,
-                level: WindowLevel::PopUpMenu,
+                level: WindowLevel::POP_UP_MENU,
             };
             let list = OperationList::write(&[menu_level.clone(), menu_level]);
             request = TransactionCommitAsync { list }.encode();
@@ -587,7 +586,7 @@ fn a_transaction_skips_what_it_may_not_do_and_stops_at_what_it_cannot_read() {
     };
     let level = |wid| Operation::SetLevel {
         wid,
-        level: WindowLevel::Floating,
+        level: WindowLevel::FLOATING,
     };
     let list = OperationList::write(&[
         show(theirs, 1),
@@ -607,9 +606,9 @@ fn a_transaction_skips_what_it_may_not_do_and_stops_at_what_it_cannot_read() {
     assert_eq!(
         levels(&server),
         [
-            WindowLevel::Floating,
-            WindowLevel::Normal,
-            WindowLevel::Normal
+            WindowLevel::FLOATING,
+            WindowLevel::NORMAL,
+            WindowLevel::NORMAL
         ]
     );
     // What comes before an opcode that is not read is applied, and what comes after is not.
@@ -627,9 +626,9 @@ fn a_transaction_skips_what_it_may_not_do_and_stops_at_what_it_cannot_read() {
     assert_eq!(
         levels(&server),
         [
-            WindowLevel::Floating,
-            WindowLevel::Floating,
-            WindowLevel::Normal
+            WindowLevel::FLOATING,
+            WindowLevel::FLOATING,
+            WindowLevel::NORMAL
         ]
     );
 }
@@ -649,7 +648,7 @@ fn a_transaction_that_changes_the_screen_redraws_it_and_operations_past_the_limi
         (fx.redraw, win.level())
     };
     let reset = Operation::Reset { wid };
-    let (normal, floating) = (WindowLevel::Normal, WindowLevel::Floating);
+    let (normal, floating) = (WindowLevel::NORMAL, WindowLevel::FLOATING);
     assert_eq!(redraws(&[]), (false, normal));
     assert_eq!(redraws(std::slice::from_ref(&reset)), (false, normal));
     assert_eq!(redraws(&[level(floating), reset.clone()]), (true, floating));
@@ -814,7 +813,7 @@ fn the_windows_of_spaces_are_listed_front_to_back_by_owner_options_and_tags() {
     let app = connect(&mut server, 100);
     let other = connect(&mut server, 200);
     let bit = WindowTags::bit;
-    let bits = |a: u8, b: u8| WindowTags::from_low_u64((1 << a) | (1 << b));
+    let bits = |a: u8, b: u8| WindowTags::from_bits_retain((1 << a) | (1 << b));
     let tagged = |server: &mut Server, client, tags| {
         let (wid, _) = create(server, client);
         assert_eq!(order(server, client, wid, 1, WindowId::NONE), 0);
@@ -826,16 +825,16 @@ fn the_windows_of_spaces_are_listed_front_to_back_by_owner_options_and_tags() {
         assert_eq!(status(&call(server, client, &tags)), 0);
         wid
     };
-    let plain = tagged(&mut server, app, WindowTags::default());
+    let plain = tagged(&mut server, app, WindowTags::empty());
     let two_tags = tagged(&mut server, app, bits(1, 2));
     let sticky = tagged(&mut server, app, bit(11));
     let tag_36 = tagged(&mut server, app, bit(36));
     let tag_44 = tagged(&mut server, app, bit(44));
     let theirs = tagged(&mut server, other, bit(49));
-    let icons = tagged(&mut server, app, WindowTags::default());
+    let icons = tagged(&mut server, app, WindowTags::empty());
     let to_icons = Operation::SetLevel {
         wid: icons,
-        level: WindowLevel::DesktopIcon,
+        level: WindowLevel::DESKTOP_ICON,
     };
     commit(&mut server, app, OperationList::write(&[to_icons]));
     let (hidden, _) = create(&mut server, app);
@@ -844,8 +843,8 @@ fn the_windows_of_spaces_are_listed_front_to_back_by_owner_options_and_tags() {
         cid: ConnectionId(0),
         spaces: vec![SpaceId::USER],
         options: O::empty(),
-        any_set: WindowTags::default(),
-        all_clear: WindowTags::default(),
+        any_set: WindowTags::empty(),
+        all_clear: WindowTags::empty(),
     };
     let mut list =
         |request: &CopyWindowsWithOptionsAndTags| listed(&call(&mut server, app, request));
@@ -860,7 +859,7 @@ fn the_windows_of_spaces_are_listed_front_to_back_by_owner_options_and_tags() {
         };
         list(&request).unwrap()
     };
-    let none = WindowTags::default();
+    let none = WindowTags::empty();
     assert_eq!(with(O::empty(), none, none), [two_tags, plain]);
     // Each option lets in one more kind of window. Bit 44 makes a window sticky too.
     assert_eq!(with(O::STICKY, none, none), [sticky, two_tags, plain]);
@@ -873,7 +872,7 @@ fn the_windows_of_spaces_are_listed_front_to_back_by_owner_options_and_tags() {
     let desktop = with(O::DESKTOP_ICONS, none, none);
     assert_eq!(desktop.len(), 3);
     assert!(desktop.contains(&icons));
-    let ordered_out = with(O::ORDERED_OUT, none, none);
+    let ordered_out = with(O::NOT_ORDERED_IN, none, none);
     assert_eq!(ordered_out.len(), 3);
     assert!(ordered_out.contains(&hidden));
     assert_eq!(
@@ -1338,7 +1337,7 @@ fn a_display_has_one_desktop_window_until_it_goes() {
         assert!(fx.deliveries.is_empty() && !fx.redraw);
         assert_eq!(status(&call(server, client, &request)), 0);
     }
-    let role = WindowRole::Desktop;
+    let role = WindowRole::DESKTOP;
     let desktop = |server: &Server| server.role_window(DisplayUuid::MAIN, role);
 
     let mut server = server();
@@ -1359,8 +1358,8 @@ fn a_display_has_one_desktop_window_until_it_goes() {
     let elsewhere = DisplayUuid::of(DisplayId(7)).to_string();
     set(&mut server, other, &elsewhere, role, wid);
     set(&mut server, other, "Displays", role, wid);
-    set(&mut server, other, &main, WindowRole::Other(0), wid);
-    set(&mut server, other, &main, WindowRole::Other(2), wid);
+    set(&mut server, other, &main, WindowRole(0), wid);
+    set(&mut server, other, &main, WindowRole(2), wid);
     set(&mut server, other, &main, role, WindowId(9999));
     set(&mut server, other, "", role, WindowId::NONE);
     assert_eq!(desktop(&server), kept);

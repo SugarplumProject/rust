@@ -2,7 +2,7 @@
 
 use std::cmp::Ordering;
 
-use sugarplum_models::{GroupOrdering, OrderPlace, Pid, WindowId, WindowLevel};
+use sugarplum_models::{GroupOrdering, OrderMode, OrderPlace, Pid, WindowId, WindowLevel};
 
 use crate::WindowKey;
 use crate::scene::Scene;
@@ -37,7 +37,7 @@ impl Scene {
         tracing::info!(
             pid = pid.0,
             wid = wid.0,
-            place = i32::from(place),
+            place = OrderMode::from(place).0,
             "window ordered"
         );
         true
@@ -197,7 +197,7 @@ mod tests {
 
     #[test]
     fn the_stack_is_sorted_by_level_whichever_way_a_level_changes() {
-        use WindowLevel::{Floating, Normal, PopUpMenu};
+        type Level = WindowLevel;
         type Change = fn(&mut Scene, WindowKey, WindowLevel);
         let ways: [Change; 3] = [
             Scene::set_own_level,
@@ -205,14 +205,19 @@ mod tests {
             Scene::change_level,
         ];
         for change in ways {
-            let (mut scene, [a, b, c, d]) = windows_at([Normal, Normal, Floating, PopUpMenu]);
+            let (mut scene, [a, b, c, d]) = windows_at([
+                Level::NORMAL,
+                Level::NORMAL,
+                Level::FLOATING,
+                Level::POP_UP_MENU,
+            ]);
             // Up to the top of a level that has a window, and down again.
-            change(&mut scene, a, Floating);
+            change(&mut scene, a, Level::FLOATING);
             assert_eq!(stack(&scene), [b, c, a, d]);
-            change(&mut scene, d, Normal);
+            change(&mut scene, d, Level::NORMAL);
             assert_eq!(stack(&scene), [b, d, c, a]);
             // The level it has moves nothing.
-            change(&mut scene, b, Normal);
+            change(&mut scene, b, Level::NORMAL);
             assert_eq!(stack(&scene), [b, d, c, a]);
             assert!(scene.visible().is_sorted_by_key(|win| win.level()));
         }
@@ -220,24 +225,27 @@ mod tests {
 
     #[test]
     fn an_own_level_does_not_count_while_there_is_a_system_level() {
-        use WindowLevel::{DesktopIcon, Floating, Normal, PopUpMenu};
-        let (mut scene, [a, b]) = windows_at([Normal, Floating]);
-        scene.set_system_level(a, PopUpMenu);
+        type Level = WindowLevel;
+        let (mut scene, [a, b]) = windows_at([Level::NORMAL, Level::FLOATING]);
+        scene.set_system_level(a, Level::POP_UP_MENU);
         let levels = |scene: &Scene| scene.get(a).map(|win| (win.level(), win.own_level()));
-        assert_eq!(levels(&scene), Some((PopUpMenu, Normal)));
-        scene.set_own_level(a, DesktopIcon);
-        assert_eq!(levels(&scene), Some((PopUpMenu, DesktopIcon)));
+        assert_eq!(levels(&scene), Some((Level::POP_UP_MENU, Level::NORMAL)));
+        scene.set_own_level(a, Level::DESKTOP_ICON);
+        assert_eq!(
+            levels(&scene),
+            Some((Level::POP_UP_MENU, Level::DESKTOP_ICON))
+        );
         assert_eq!(stack(&scene), [b, a]);
         // Another system level leaves the own one alone.
-        scene.set_system_level(a, Normal);
-        assert_eq!(levels(&scene), Some((Normal, DesktopIcon)));
+        scene.set_system_level(a, Level::NORMAL);
+        assert_eq!(levels(&scene), Some((Level::NORMAL, Level::DESKTOP_ICON)));
         assert_eq!(stack(&scene), [a, b]);
     }
 
     #[test]
     fn ordering_and_raising_a_window_keep_it_in_its_level() {
-        use WindowLevel::{Floating, Normal};
-        let (mut scene, [a, b, c]) = windows_at([Normal, Normal, Floating]);
+        type Level = WindowLevel;
+        let (mut scene, [a, b, c]) = windows_at([Level::NORMAL, Level::NORMAL, Level::FLOATING]);
         assert!(scene.order(a, OrderPlace::Above, c.1));
         assert_eq!(stack(&scene), [b, a, c]);
         scene.raise(b);
@@ -248,7 +256,7 @@ mod tests {
 
     #[test]
     fn a_window_that_does_not_exist_is_neither_ordered_nor_raised_nor_attached() {
-        let (mut scene, [a]) = windows_at([WindowLevel::Normal]);
+        let (mut scene, [a]) = windows_at([WindowLevel::NORMAL]);
         let none = (a.0, WindowId(1));
         assert!(!scene.order(none, OrderPlace::Above, WindowId::NONE));
         scene.raise(none);

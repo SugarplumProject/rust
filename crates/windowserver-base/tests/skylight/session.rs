@@ -381,12 +381,10 @@ fn a_connections_interests_change_by_one_kind_at_a_time() {
 
 #[test]
 fn a_processs_interests_change_on_all_its_connections_as_the_operation_says() {
-    use sugarplum_skylight_protocol::session::InterestOperation::{
-        Add, Confirm, Other, Remove, Replace,
-    };
     use sugarplum_skylight_protocol::session::{
         InterestOperation, NotifyKind, SetProcessNotifyInterests,
     };
+    type Change = InterestOperation;
     let kinds = |list: &[u32]| list.iter().copied().map(NotifyKind).collect::<Vec<_>>();
     let mut server = server();
     let first = connect(&mut server, 50, "com.apple.dock");
@@ -404,23 +402,23 @@ fn a_processs_interests_change_on_all_its_connections_as_the_operation_says() {
         app.process_interests().map(<[_]>::to_vec)
     };
     // Before a list is taken there is nothing to add to or take from.
-    for operation in [Add, Remove, Other(4)] {
+    for operation in [Change::ADD, Change::REMOVE, InterestOperation(4)] {
         assert_eq!(set(&mut server, first, operation, &[1]), 1010);
         assert_eq!(kept(&server, first), None);
     }
     // The operation, the list, the status, and what is kept then.
     let steps: [(InterestOperation, &[u32], i32, &[u32]); 11] = [
-        (Confirm, &[1], 0, &[1]),
-        (Confirm, &[1], 0, &[1]),
-        (Confirm, &[2], 1010, &[1]),
-        (Add, &[2, 1], 0, &[1, 2]),
-        (Add, &[1, 2], 1010, &[1, 2]),
-        (Add, &[1, 2, 3, 4], 1010, &[1, 2]),
-        (Add, &[1, 3, 4], 1010, &[1, 2]),
-        (Remove, &[2], 0, &[2]),
-        (Remove, &[2], 1010, &[2]),
-        (Other(4), &[2], 1010, &[2]),
-        (Replace, &[7, 6, 5], 0, &[5, 6, 7]),
+        (Change::CONFIRM, &[1], 0, &[1]),
+        (Change::CONFIRM, &[1], 0, &[1]),
+        (Change::CONFIRM, &[2], 1010, &[1]),
+        (Change::ADD, &[2, 1], 0, &[1, 2]),
+        (Change::ADD, &[1, 2], 1010, &[1, 2]),
+        (Change::ADD, &[1, 2, 3, 4], 1010, &[1, 2]),
+        (Change::ADD, &[1, 3, 4], 1010, &[1, 2]),
+        (Change::REMOVE, &[2], 0, &[2]),
+        (Change::REMOVE, &[2], 1010, &[2]),
+        (InterestOperation(4), &[2], 1010, &[2]),
+        (Change::REPLACE, &[7, 6, 5], 0, &[5, 6, 7]),
     ];
     for (operation, sent, answered, then) in steps {
         let step = (operation, sent);
@@ -437,10 +435,10 @@ fn a_processs_interests_change_on_all_its_connections_as_the_operation_says() {
     // A new connection has no list, so the process can't add until one is set for all of it. The older connections have
     // taken the list by then.
     let third = connect(&mut server, 50, "com.apple.dock");
-    assert_eq!(set(&mut server, first, Add, &[5, 6, 7, 8]), 1010);
+    assert_eq!(set(&mut server, first, Change::ADD, &[5, 6, 7, 8]), 1010);
     assert_eq!(kept(&server, first), Some(kinds(&[5, 6, 7, 8])));
     assert_eq!(kept(&server, third), None);
-    assert_eq!(set(&mut server, third, Replace, &[9]), 0);
+    assert_eq!(set(&mut server, third, Change::REPLACE, &[9]), 0);
     for client in [first, second, third] {
         assert_eq!(kept(&server, client), Some(kinds(&[9])));
     }

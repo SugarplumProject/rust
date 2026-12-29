@@ -14,7 +14,7 @@ use sugarplum_skylight_protocol::spaces::{
     CopyWindowsWithOptionsAndTags, EnsureSpaceSwitchToActiveProcess, GetSpaceManagementMode,
     GetSpaceManagementModeReply, ManagedDisplayCurrentSpaceAllowsWindow,
     ManagedDisplayGetCurrentSpace, ManagedDisplayGetCurrentSpaceReply, ManagedDisplaySetRoleWindow,
-    ManagedSpace, NewSpace, NewSpaceType, ReassociateWindowsSpacesByGeometry,
+    ManagedSpace, NewSpace, ReassociateWindowsSpacesByGeometry,
     SetNotificationConnectionForWorkspaces, SetPreferencesForWorkspaces, ShowSpaces, SpaceCall,
     SpaceCopyManagedShape, SpaceCopyName, SpaceCopyNameReply, SpaceCreate, SpaceCreateOptions,
     SpaceCreateReply, SpaceDestroy, SpaceGetType, SpaceGetTypeReply, SpaceReply, WindowListOptions,
@@ -181,10 +181,10 @@ impl Handler for CopyWindowsWithOptionsAndTags {
             if !(anyones || exempt || win.owner() == request.cid) {
                 return false;
             }
-            if win.level() == WindowLevel::DesktopIcon {
+            if win.level() == WindowLevel::DESKTOP_ICON {
                 return options.contains(O::DESKTOP_ICONS);
             }
-            let none = WindowTags::default();
+            let none = WindowTags::empty();
             let set = request.any_set == none
                 || if options.contains(O::ALL_SET) {
                     tags.contains(request.any_set)
@@ -201,7 +201,7 @@ impl Handler for CopyWindowsWithOptionsAndTags {
                 return false;
             }
             if !win.is_ordered_in() {
-                return options.contains(O::ORDERED_OUT);
+                return options.contains(O::NOT_ORDERED_IN);
             }
             let sticky = (tagged(11) && !tagged(42)) || tagged(44);
             (!sticky || options.contains(O::STICKY)) && (!tagged(44) || options.contains(O::TAG_44))
@@ -249,12 +249,12 @@ impl Handler for SpaceCreate {
         let allowed = self.options.contains(SpaceCreateOptions::CONNECTION)
             && held < MAX_SPACES_PER_CONNECTION
             && identifier.len() <= MAX_PROPERTY_BYTES;
-        let space = match kind {
-            NewSpaceType::Known(kind) if allowed => cx
-                .server
-                .create_connection_space(cx.client, kind, identifier),
-            _ => None,
-        };
+        let space = (allowed && kind.is_known())
+            .then(|| {
+                let server = &mut cx.server;
+                server.create_connection_space(cx.client, kind, identifier)
+            })
+            .flatten();
         let Some(space) = space else {
             let options = self.options;
             let reason = Reason::SpaceCreate {

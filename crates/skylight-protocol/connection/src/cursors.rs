@@ -6,17 +6,12 @@ mod requests;
 use sugarplum_skylight_protocol_base::body::{BodyReader, Words};
 use sugarplum_skylight_protocol_base::layout::Run;
 use sugarplum_skylight_protocol_base::message::{MessageBuilder, MigError};
-use sugarplum_skylight_protocol_base::wire;
+use sugarplum_skylight_protocol_base::{newtype, wire};
 
 pub use replies::*;
 pub use requests::*;
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/CursorSeed.txt"))]
-///
-/// A client compares the number it got for its cursor with the one in the scoreboard (`shmem::Page::EventScoreboard`), at 0x10,
-/// to see whether that cursor is still the current one.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CursorSeed(pub u32);
+include!(concat!(env!("OUT_DIR"), "/generated/CursorSeed.rs"));
 
 wire!(newtype Field: CursorSeed);
 

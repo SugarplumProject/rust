@@ -166,22 +166,16 @@ pub const EXCEPTIONS: &[Exception] = &[
             "ConnectionGetPIDAndVersion.reply.pid",
             "CreateApplication.request.pid",
         ],
-        reason: "the definition has the sign of Apple's `pid_t`, and `Pid` none; no recorded one is negative, so the bytes are \
-                 the same",
+        reason: "the definition has the sign of Apple's `pid_t`, and `Pid` none, because `postcard` would write it in other \
+                 bytes in our own messages; the bits are the same",
     },
     Exception {
         what: What::Number {
             ours: "u32",
             theirs: "i32",
         },
-        names: &[
-            "AcceleratorForDisplayNumber.request.unit",
-            "DoDeferredOrdering.request.event_number",
-            "ReleaseKeyFocusWithID.request.id",
-            "ServiceForDisplayNumber.request.unit",
-            "StealKeyFocusReturningID.reply.id",
-        ],
-        reason: "the server's code does not tell whether it has a sign; no recorded one is negative, so the bytes are the same",
+        names: &["DoDeferredOrdering.request.event_number"],
+        reason: "the number has a sign in this message alone, and `EventNumber` none; the bits are the same",
     },
     Exception {
         what: What::Number {

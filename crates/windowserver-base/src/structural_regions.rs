@@ -206,7 +206,7 @@ mod tests {
             wid,
             parent: StructuralRegionId::NONE,
             layer_context: ContextId::NONE,
-            kind: StructuralRegionType::Tracking,
+            kind: StructuralRegionType::TRACKING,
             shape: Region::default(),
             event_mask: EventMask::empty(),
             clipped_by: WindowId::NONE,

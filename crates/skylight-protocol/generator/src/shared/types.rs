@@ -6,7 +6,6 @@ use skylight_idl::words::{NameSource, TypeKind};
 use super::{Section, field_names};
 use crate::context::Context;
 use crate::describe::names_of_type;
-use crate::events::EVENT_TYPE;
 use crate::links::BOOK;
 use crate::model::{Field, Meaning, Number, Type, Wired};
 use crate::names::FieldNames;
@@ -15,7 +14,12 @@ use crate::text::{Paragraph, Text, known, listing, said, uncapitalized};
 use crate::wire::{shown, wire_in_words};
 use skylight_idl::value::Value;
 
-pub(super) fn section(context: &Context<'_>, name: &str, home: &str) -> Result<Section, Problem> {
+pub(super) fn section(
+    context: &Context<'_>,
+    name: &str,
+    home: &str,
+    has_constants: bool,
+) -> Result<Section, Problem> {
     /// How a thing with this id comes and goes.
     fn lifetime(
         context: &Context<'_>,
@@ -113,8 +117,6 @@ pub(super) fn section(context: &Context<'_>, name: &str, home: &str) -> Result<S
     let summary = known(summary, &definition.evidence);
 
     let mut rest = fields(context, definition, home, &names)?;
-    // The constants of our type say what each value is.
-    let has_constants = name == EVENT_TYPE;
     rest.extend(values(context, definition, has_constants, home)?);
     rest.extend(lifetime(context, definition, home)?);
     rest.extend(context.ending(&definition.notes, home, &names)?);
@@ -158,7 +160,8 @@ fn values(
 ) -> Result<Vec<Paragraph>, Problem> {
     let none = FieldNames::default();
     let mut items = Vec::new();
-    let values = definition.values.iter().filter(|_| !has_constants);
+    let values = definition.values.iter();
+    let values = values.filter(|value| !has_constants || value.name.is_none());
     for value in values {
         let number = match value.number {
             Number::Bit(bit) => format!("Bit {bit}"),
@@ -195,10 +198,13 @@ fn values(
     if items.is_empty() {
         return Ok(Vec::new());
     }
-    let title = if definition.kind == TypeKind::Flags {
-        "Bits"
-    } else {
-        "Values"
+    let is_flags = definition.kind == TypeKind::Flags;
+    let has_others = has_constants && definition.values.iter().any(|value| value.name.is_some());
+    let title = match (is_flags, has_others) {
+        (true, false) => "Bits",
+        (true, true) => "Other bits",
+        (false, false) => "Values",
+        (false, true) => "Other values",
     };
     Ok(vec![Paragraph::title(title), Paragraph::Lines(items)])
 }

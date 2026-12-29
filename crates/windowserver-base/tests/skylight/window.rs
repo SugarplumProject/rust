@@ -286,7 +286,7 @@ fn the_windows_of_two_apps_stack_and_list_together() {
     assert_eq!(owners(&server), [600, 500]);
     let level = SetWindowLevel {
         wid: below,
-        level: WindowLevel::Floating,
+        level: WindowLevel::FLOATING,
     };
     assert_eq!(status(&mut server, first, 500, &level), 0);
     assert_eq!(owners(&server), [500, 600]);
@@ -305,10 +305,10 @@ fn a_connection_holds_a_bounded_number_of_windows() {
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 2400);
     let create = CreateWindow {
-        backing: BackingType::Buffered,
+        backing: BackingType::BUFFERED,
         shape: window_region(1, 1).cast_unit(),
         flags: 0x94,
-        tags: WindowTags::default(),
+        tags: WindowTags::empty(),
         unknown_72: 0,
     };
     for _ in 1..MAX_WINDOWS_PER_CONNECTION {
@@ -346,13 +346,13 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
     // Tags: set two bits, clear one.
     let set = SetWindowListTags {
         windows: vec![wid],
-        tags: WindowTags::from_low_u64(0x1_0000_0003),
+        tags: WindowTags::from_bits_retain(0x1_0000_0003),
         clear: false,
     };
     assert_eq!(retcode(&call(&mut server, set.encode())), 0);
     let clear = SetWindowListTags {
         windows: vec![wid],
-        tags: WindowTags::from_low_u64(0x1),
+        tags: WindowTags::from_bits_retain(0x1),
         clear: true,
     };
     assert_eq!(retcode(&call(&mut server, clear.encode())), 0);
@@ -364,7 +364,7 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
             &mut server,
             SetWindowLevel {
                 wid,
-                level: sugarplum_models::WindowLevel::Floating
+                level: sugarplum_models::WindowLevel::FLOATING
             }
             .encode()
         )),
@@ -514,7 +514,7 @@ fn a_connection_cannot_touch_another_connections_window() {
     let other = connect(&mut server, 801, "com.apple.textedit");
     let level = SetWindowLevel {
         wid,
-        level: sugarplum_models::WindowLevel::Floating,
+        level: sugarplum_models::WindowLevel::FLOATING,
     };
     let answered = reply(&send(
         &mut server,
@@ -629,7 +629,7 @@ fn window_zero_and_unknown_windows_are_answered_1000_and_change_nothing() {
     for named in [WindowId::NONE, unknown] {
         let set = SetWindowLevel {
             wid: named,
-            level: sugarplum_models::WindowLevel::Floating,
+            level: sugarplum_models::WindowLevel::FLOATING,
         };
         let answer = ask(&mut server, RequestMessage::encode(&set));
         assert_eq!(
@@ -665,7 +665,7 @@ fn window_zero_and_unknown_windows_are_answered_1000_and_change_nothing() {
         assert_eq!(retcode(&answer), 1000, "ShapeWindow on {named:?}");
         let tags = SetWindowListTags {
             windows: vec![named],
-            tags: WindowTags::from_low_u64(1),
+            tags: WindowTags::from_bits_retain(1),
             clear: false,
         };
         let answer = ask(&mut server, RequestMessage::encode(&tags));
@@ -698,10 +698,10 @@ fn a_list_of_tags_applies_to_each_owned_window_and_fails_if_it_owns_none() {
     let mut server = server();
     let (client, first) = client_with_window(&mut server, 820);
     let create = sugarplum_skylight_protocol::window::CreateWindow {
-        backing: BackingType::Buffered,
+        backing: BackingType::BUFFERED,
         shape: window_region(0, 0).cast_unit(),
         flags: 0,
-        tags: WindowTags::default(),
+        tags: WindowTags::empty(),
         unknown_72: 0,
     };
     let created = reply(&send(
@@ -720,7 +720,7 @@ fn a_list_of_tags_applies_to_each_owned_window_and_fails_if_it_owns_none() {
     let other = connect(&mut server, 821, "com.apple.textedit");
     let list = SetWindowListTags {
         windows: vec![first, second],
-        tags: WindowTags::from_low_u64(0x6),
+        tags: WindowTags::from_bits_retain(0x6),
         clear: false,
     };
     let answer = reply(&send(
@@ -773,7 +773,7 @@ fn an_empty_list_of_tags_succeeds_and_changes_nothing() {
     let before = ask(RequestMessage::encode(&GetWindowTags { wid }));
     let answer = ask(RequestMessage::encode(&SetWindowListTags {
         windows: vec![],
-        tags: WindowTags::from_low_u64(0x6),
+        tags: WindowTags::from_bits_retain(0x6),
         clear: false,
     }));
     assert_eq!((answer.len(), retcode(&answer)), (36, 0));
@@ -1053,10 +1053,10 @@ fn a_new_windows_alpha_follows_the_creation_flags_the_recordings_show() {
     for (flags, has_alpha) in [(0x94, 1), (0x20d, 0), (0, 0), (0x1234, 0)] {
         token += 1;
         let create = CreateWindow {
-            backing: BackingType::Buffered,
+            backing: BackingType::BUFFERED,
             shape: window_region(0, 0).cast_unit(),
             flags,
-            tags: WindowTags::default(),
+            tags: WindowTags::empty(),
             unknown_72: 0,
         };
         let created = ask(
@@ -1393,7 +1393,7 @@ fn what_a_window_is_asked_is_answered_with_these_whole_messages() {
     whole(&mut server, client, &GetWindowTags { wid }, &[0, 0]);
     let set = SetWindowListTags {
         windows: vec![wid],
-        tags: WindowTags::from_low_u64(0x8000_0001_0009_0401),
+        tags: WindowTags::from_bits_retain(0x8000_0001_0009_0401),
         clear: false,
     };
     assert_eq!(status(&mut server, client, 1900, &set), 0);

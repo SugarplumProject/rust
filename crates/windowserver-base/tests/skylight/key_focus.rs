@@ -100,7 +100,7 @@ fn steal(
     let request = StealKeyFocusReturningID { options };
     let answer = ask(server, app.client, app.pid, 5, &request.encode());
     match retcode(&answer) {
-        0 => Ok(KeyFocusId(word(&answer, 12))),
+        0 => Ok(KeyFocusId(word(&answer, 12).cast_signed())),
         code => Err(ReturnCode(code)),
     }
 }

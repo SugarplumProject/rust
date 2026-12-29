@@ -1,7 +1,7 @@
 //! Which window an event is for, and which events a window gets. The routines that find a window end in the function that the
 //! pointer uses too, so there is one answer to which window is at a point.
 
-use sugarplum_models::{OrderMode, OrderPlace, ReturnCode, WindowId};
+use sugarplum_models::{OrderMode, ReturnCode, WindowId};
 use sugarplum_skylight_protocol::replies::ArrayReply;
 use sugarplum_skylight_protocol::window::{
     FindWindow, FindWindowReply, PackagesEnableWindowOcclusionNotifications, SetMouseFocusWindow,
@@ -21,7 +21,7 @@ impl Handler for FindWindow {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let start = match (self.start, self.relation) {
             (WindowId::NONE, _) => HitStart::Front,
-            (wid, OrderMode::Place(OrderPlace::Below)) => HitStart::Below(wid),
+            (wid, OrderMode::BELOW) => HitStart::Below(wid),
             (wid, _) => HitStart::At(wid),
         };
         Ok(FindWindowReply(cx.server.found_window(self.point, start)))

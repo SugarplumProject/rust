@@ -33,11 +33,11 @@ fn the_stubs_errors_reach_the_client_as_the_replies_the_stub_sends() {
             &request,
         ))
     };
-    let make = |backing: i32, shape| CreateWindow {
+    let make = |backing: u32, shape| CreateWindow {
         backing: BackingType::from(backing),
         shape,
         flags: 0,
-        tags: WindowTags::default(),
+        tags: WindowTags::empty(),
         unknown_72: 0,
     };
     let valid = RequestMessage::encode(&make(5, window_region(1, 1).cast_unit()));
@@ -255,7 +255,7 @@ fn a_refused_structural_region_warns_once_and_says_which_check_it_failed() {
         };
         let context = ContextId(9);
         add(AddStructuralRegionOfType {
-            kind: StructuralRegionType::Other(2),
+            kind: StructuralRegionType(2),
             ..inside(4200, 0)
         });
         add(AddStructuralRegionOfType {

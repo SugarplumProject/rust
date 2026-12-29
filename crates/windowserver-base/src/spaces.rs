@@ -52,7 +52,7 @@ pub(crate) struct Spaces {
     display: DisplayUuid,
     next_id: SpaceId,
     spaces: BTreeMap<SpaceId, Space>,
-    /// The display's window of [`WindowRole::Desktop`], the only role there is.
+    /// The display's window of [`WindowRole::DESKTOP`], the only role there is.
     desktop_window: Option<WindowId>,
     /// `SetNotificationConnectionForWorkspaces`: the connection that wants to hear of changes to Spaces, until it closes.
     /// What it is to be sent is not known, so it is sent nothing.
@@ -65,7 +65,7 @@ pub(crate) struct Spaces {
 impl Spaces {
     pub fn new(display: DisplayUuid) -> Self {
         let user = Space {
-            kind: SpaceType::User,
+            kind: SpaceType::USER,
             name: String::new(),
             shown: true,
             windows: BTreeSet::new(),
@@ -99,19 +99,19 @@ impl Spaces {
     /// The display's window of a role.
     pub const fn role_window(&self, role: WindowRole) -> Option<WindowId> {
         match role {
-            WindowRole::Desktop => self.desktop_window,
-            WindowRole::Other(_) => None,
+            WindowRole::DESKTOP => self.desktop_window,
+            _ => None,
         }
     }
 
     /// Give a role to a window in place of the one that had it, or to none. `false` for a role that does not exist.
     pub const fn set_role_window(&mut self, role: WindowRole, window: Option<WindowId>) -> bool {
         match role {
-            WindowRole::Desktop => {
+            WindowRole::DESKTOP => {
                 self.desktop_window = window;
                 true
             }
-            WindowRole::Other(_) => false,
+            _ => false,
         }
     }
 
@@ -132,11 +132,11 @@ impl Spaces {
 
     /// The Space the display shows and those it can switch to.
     pub fn managed_display(&self) -> ManagedDisplay {
-        let listed = |space: &Space| matches!(space.kind, SpaceType::User | SpaceType::Fullscreen);
+        let listed = |space: &Space| matches!(space.kind, SpaceType::USER | SpaceType::FULL_SCREEN);
         ManagedDisplay {
             current: SpaceRecord {
                 id: SpaceId::USER,
-                kind: SpaceType::User,
+                kind: SpaceType::USER,
             },
             spaces: self
                 .spaces
@@ -258,8 +258,6 @@ impl Default for Spaces {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use SpaceType::{Connection, Fullscreen, System, User};
-
     const USER: SpaceId = SpaceId::USER;
     const MAKER: (ConnectionId, Pid) = (ConnectionId(9), Pid(90));
 
@@ -274,7 +272,7 @@ mod tests {
     #[test]
     fn starts_with_one_user_space() {
         let model = Spaces::default();
-        assert_eq!(model.kind(USER), Some(User));
+        assert_eq!(model.kind(USER), Some(SpaceType::USER));
         assert_eq!(model.name(USER), Some(""));
         assert_eq!(model.list(SpaceMask::ALL), [USER]);
         assert!(is_shown(&model, USER));
@@ -284,12 +282,12 @@ mod tests {
     #[test]
     fn create_hands_out_ids_from_two_and_none_twice() {
         let mut model = Spaces::default();
-        assert_eq!(create(&mut model, System), SpaceId(2));
-        assert_eq!(create(&mut model, Fullscreen), SpaceId(3));
-        assert_eq!(model.kind(SpaceId(2)), Some(System));
+        assert_eq!(create(&mut model, SpaceType::SYSTEM), SpaceId(2));
+        assert_eq!(create(&mut model, SpaceType::FULL_SCREEN), SpaceId(3));
+        assert_eq!(model.kind(SpaceId(2)), Some(SpaceType::SYSTEM));
         model.destroy(SpaceId(3));
         assert!(!model.contains(SpaceId(3)));
-        assert_eq!(create(&mut model, System), SpaceId(4));
+        assert_eq!(create(&mut model, SpaceType::SYSTEM), SpaceId(4));
     }
 
     #[test]
@@ -304,7 +302,7 @@ mod tests {
     fn a_role_is_one_windows_until_it_is_forgotten() {
         let mut model = Spaces::default();
         let (desktop, next) = (WindowId(10), WindowId(11));
-        let role = WindowRole::Desktop;
+        let role = WindowRole::DESKTOP;
         assert_eq!(model.role_window(role), None);
         for window in [desktop, next] {
             assert!(model.set_role_window(role, Some(window)));
@@ -316,14 +314,14 @@ mod tests {
         model.forget_window(next);
         assert_eq!(model.role_window(role), None);
         // There is no other role to have.
-        assert!(!model.set_role_window(WindowRole::Other(2), Some(desktop)));
-        assert_eq!(model.role_window(WindowRole::Other(2)), None);
+        assert!(!model.set_role_window(WindowRole(2), Some(desktop)));
+        assert_eq!(model.role_window(WindowRole(2)), None);
     }
 
     #[test]
     fn a_window_is_in_the_user_space_until_it_is_put_in_another() {
         let mut model = Spaces::default();
-        let system = create(&mut model, System);
+        let system = create(&mut model, SpaceType::SYSTEM);
         let (a, b) = (WindowId(10), WindowId(11));
         let spaces =
             |model: &Spaces, windows: &[_]| model.spaces_for_windows(SpaceMask::ALL, windows);
@@ -351,7 +349,7 @@ mod tests {
     #[test]
     fn a_new_space_has_its_name_and_is_not_shown_at_first() {
         let mut model = Spaces::default();
-        let space = model.create(MAKER, System, "Mission".into());
+        let space = model.create(MAKER, SpaceType::SYSTEM, "Mission".into());
         assert_eq!(model.name(space), Some("Mission"));
         assert!(!is_shown(&model, space));
         assert!(model.show(space));
@@ -365,7 +363,7 @@ mod tests {
             assert_eq!(model.list(mask), [USER]);
             assert_eq!(model.spaces_for_windows(mask, &[WindowId(5)]), [USER]);
         }
-        let own = create(&mut model, Connection);
+        let own = create(&mut model, SpaceType::CONNECTION);
         assert!(model.add_windows(&[WindowId(5)], own));
         for (mask, spaces) in [(7, vec![USER]), (0xb, vec![own]), (0xf, vec![USER, own])] {
             assert_eq!(
@@ -401,14 +399,17 @@ mod tests {
     #[test]
     fn the_managed_display_lists_user_and_fullscreen_spaces_only() {
         let mut model = Spaces::default();
-        create(&mut model, System);
-        let fullscreen = create(&mut model, Fullscreen);
+        create(&mut model, SpaceType::SYSTEM);
+        let fullscreen = create(&mut model, SpaceType::FULL_SCREEN);
         let record = |id, kind| SpaceRecord { id, kind };
         let display = model.managed_display();
-        assert_eq!(display.current, record(USER, User));
+        assert_eq!(display.current, record(USER, SpaceType::USER));
         assert_eq!(
             display.spaces,
-            [record(USER, User), record(fullscreen, Fullscreen)]
+            [
+                record(USER, SpaceType::USER),
+                record(fullscreen, SpaceType::FULL_SCREEN)
+            ]
         );
     }
 }

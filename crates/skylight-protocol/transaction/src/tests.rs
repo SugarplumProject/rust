@@ -1,6 +1,6 @@
 use euclid::{Length, Rect};
 use sugarplum_models::{
-    AppearanceTheme, DisplayUuid, OrderMode, OrderPlace, StatusItemFlags, StatusItemPriority,
+    AppearanceTheme, DisplayUuid, OrderMode, StatusItemFlags, StatusItemPriority,
     StatusItemRegistration, WindowId, WindowLevel,
 };
 use sugarplum_skylight_protocol_base::fields::DisplayIdentifier;
@@ -264,9 +264,9 @@ fn a_status_item_without_an_index_or_a_position_is_written_with_the_servers_valu
 #[test]
 fn an_order_mode_is_a_signed_byte() {
     for (mode, byte) in [
-        (OrderMode::Place(OrderPlace::Below), 0xff),
-        (OrderMode::Other(-2), 0xfe),
-        (OrderMode::Other(0x7f), 0x7f),
+        (OrderMode::BELOW, 0xff),
+        (OrderMode(-2), 0xfe),
+        (OrderMode(0x7f), 0x7f),
     ] {
         let operations = [Operation::Order {
             wid: WindowId(7),

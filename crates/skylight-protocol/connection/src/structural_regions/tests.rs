@@ -29,7 +29,7 @@ fn a_region_names_the_region_or_the_layer_context_it_is_in() {
     let shape = Region::from_box(bounds);
     let count = shape.encode().len() as u32;
     let request = AddStructuralRegionOfType {
-        kind: StructuralRegionType::Tracking,
+        kind: StructuralRegionType::TRACKING,
         wid: WindowId(0x64),
         parent: StructuralRegionId(0x2_0000_0001),
         layer_context: ContextId(0x75ec_ef90),
@@ -49,9 +49,9 @@ fn a_region_names_the_region_or_the_layer_context_it_is_in() {
 
     // A type that does not exist is kept as it was sent.
     for (kind, word) in [
-        (StructuralRegionType::Structural, 0),
-        (StructuralRegionType::Other(2), 2),
-        (StructuralRegionType::Other(u32::MAX), u32::MAX),
+        (StructuralRegionType::PLAIN, 0),
+        (StructuralRegionType(2), 2),
+        (StructuralRegionType(u32::MAX), u32::MAX),
     ] {
         let request = AddStructuralRegionOfType {
             kind,

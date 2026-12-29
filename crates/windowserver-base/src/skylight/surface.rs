@@ -6,7 +6,7 @@
 
 mod helpers;
 
-use sugarplum_models::{OrderMode, ReturnCode};
+use sugarplum_models::{OrderPlace, ReturnCode};
 use sugarplum_skylight_protocol::surface::{
     AddSurface, AddSurfaceReply, BindSurface, OrderSurface, RemoveAllSurfaces, RemoveSurface,
     SetSurfaceOpacity, SetSurfaceResolution, ShapeSurfaceInline, SurfaceCall,
@@ -111,7 +111,7 @@ impl Handler for OrderSurface {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let key = changeable_or_ignored(self.wid, cx);
-        if let (Some(key), OrderMode::Place(place)) = (key, self.place) {
+        if let (Some(key), Some(place)) = (key, OrderPlace::of(self.place)) {
             let ordered = cx
                 .server
                 .scene

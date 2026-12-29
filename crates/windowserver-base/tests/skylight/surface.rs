@@ -2,8 +2,7 @@
 
 use euclid::{Rect, point2, size2};
 use sugarplum_models::{
-    BackingType, ConnectionId, ContextId, OrderMode, OrderPlace, PixelScale, SurfaceId, WindowId,
-    WindowTags,
+    BackingType, ConnectionId, ContextId, OrderMode, PixelScale, SurfaceId, WindowId, WindowTags,
 };
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::surface::{
@@ -22,10 +21,10 @@ type Server = WindowServer<SharedMemory>;
 /// Another window of a client.
 fn window(server: &mut Server, client: ConnectionId, pid: u32) -> WindowId {
     let create = CreateWindow {
-        backing: BackingType::Buffered,
+        backing: BackingType::BUFFERED,
         shape: window_region(0, 0).cast_unit(),
         flags: 0,
-        tags: WindowTags::default(),
+        tags: WindowTags::empty(),
         unknown_72: 0,
     };
     WindowId(word(&ask(server, client, pid, 4, &create.encode()), 8))
@@ -73,7 +72,7 @@ fn a_surface_is_kept_on_its_window_until_the_window_goes() {
         OrderSurface {
             wid,
             surface: first,
-            place: OrderMode::Place(OrderPlace::Above),
+            place: OrderMode::ABOVE,
             relative: SurfaceId::NONE,
         }
         .encode(),

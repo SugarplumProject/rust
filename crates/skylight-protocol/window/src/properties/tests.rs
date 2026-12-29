@@ -51,7 +51,7 @@ fn plist_values_decode_booleans_reals_and_both_string_kinds() {
 
 #[test]
 fn a_tag_list_sends_the_low_64_tags_low_word_first() {
-    let mut tags = WindowTags::from_low_u64(0x2000_0000_0040);
+    let mut tags = WindowTags::from_bits_retain(0x2000_0000_0040);
     tags.insert(WindowTags::bit(64));
     let request = SetWindowListTags {
         windows: vec![WindowId(7)],
@@ -65,6 +65,6 @@ fn a_tag_list_sends_the_low_64_tags_low_word_first() {
     assert_eq!(words, [1, 7, 0x40, 0x2000, 1]);
     assert_eq!(
         SetWindowListTags::decode(&message).unwrap().tags,
-        WindowTags::from_low_u64(0x2000_0000_0040)
+        WindowTags::from_bits_retain(0x2000_0000_0040)
     );
 }

@@ -17,7 +17,7 @@ impl RequestMessage for CreateWindow {
     /// 3 or 5 (else status 1001), and a region that is present, not empty and readable (else status 1000).
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
         let mut body = BodyReader::with_regions(message, 1)?;
-        let backing: i32 = body.value()?;
+        let backing: u32 = body.value()?;
         let shape = body.region(1)?;
         let flags = body.value()?;
         let tags = body.value()?;
@@ -30,7 +30,7 @@ impl RequestMessage for CreateWindow {
             return Err(MigError::CgFailure);
         }
         Ok(Self {
-            backing: BackingType::from(backing),
+            backing: BackingType(backing),
             shape: Region::decode(shape).map_err(|_| MigError::CgFailure)?,
             flags,
             tags,
@@ -41,7 +41,7 @@ impl RequestMessage for CreateWindow {
     fn encode(&self) -> Vec<u8> {
         MessageBuilder::request(Self::ID)
             .ndr()
-            .value(i32::from(self.backing))
+            .value(self.backing.0)
             .counted_region(&self.shape.encode(), 1)
             .value(self.flags)
             .value(self.tags)

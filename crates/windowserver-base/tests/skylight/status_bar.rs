@@ -182,7 +182,7 @@ fn an_item_that_moves_another_is_heard_of_by_the_owner_of_each_only() {
     );
     assert_eq!(woken(&fx), [system_ui]);
     let level = server.find_window(eject).unwrap().level();
-    assert_eq!(level, WindowLevel::Status);
+    assert_eq!(level, WindowLevel::STATUS);
     assert_eq!(
         told(&mut server, system_ui, SYSTEM_UI),
         [

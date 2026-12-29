@@ -3,20 +3,18 @@
 mod replies;
 mod requests;
 
-use bitflags::bitflags;
 use sugarplum_skylight_protocol_base::wire;
 
 pub use requests::*;
 
-bitflags! {
-    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/EventCaptureOptions.txt"))]
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct EventCaptureOptions: u32 {
-        /// No other connection may capture events meanwhile.
-        const EXCLUSIVE = 0x4;
-        /// The bits that are not understood.
-        const UNDECODED = 0x1 | 0x2 | 0x1_0000;
-    }
+include!(concat!(
+    env!("OUT_DIR"),
+    "/generated/EventCaptureOptions.rs"
+));
+
+impl EventCaptureOptions {
+    /// The bits that are not understood.
+    pub const UNDECODED: Self = Self::from_bits_retain(1 << 0 | 1 << 1 | 1 << 16);
 }
 
 wire!(bitflags Field: EventCaptureOptions);

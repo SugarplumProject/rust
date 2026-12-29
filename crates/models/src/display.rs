@@ -144,37 +144,8 @@ pub fn backing_size(logical: DesktopSize, scale: PixelScale) -> PixelSize {
     PixelSize::new(axis(logical.width), axis(logical.height))
 }
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/DockOrientation.txt"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DockOrientation {
-    /// The bottom edge.
-    Bottom,
-    /// Another orientation code reported by WindowServer.
-    Other(i32),
-}
-
-newtype! {
-    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/DockReason.txt"))]
-    DockReason(i32)
-}
-
-impl From<i32> for DockOrientation {
-    fn from(code: i32) -> Self {
-        match code {
-            2 => Self::Bottom,
-            code => Self::Other(code),
-        }
-    }
-}
-
-impl From<DockOrientation> for i32 {
-    fn from(orientation: DockOrientation) -> Self {
-        match orientation {
-            DockOrientation::Bottom => 2,
-            DockOrientation::Other(code) => code,
-        }
-    }
-}
+include!(concat!(env!("OUT_DIR"), "/generated/DockOrientation.rs"));
+include!(concat!(env!("OUT_DIR"), "/generated/DockReason.rs"));
 
 impl DockReason {
     /// No special reason.

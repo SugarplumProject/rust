@@ -102,7 +102,7 @@ pub(crate) const fn default_hot_key(hot_key: SymbolicHotKey) -> Option<HotKeyRep
         0x62 => key(0x2f, 0x2c, 0x12_0000),
         0xa4 => HotKeyTrigger::Modifiers {
             up: EventFlags::from_bits_retain(0x1e_0000),
-            down: EventFlags::SECONDARY_FN,
+            down: EventFlags::FN,
         },
         _ => return None,
     };

@@ -22,7 +22,7 @@ fn values(reply: &[u8]) -> Vec<u8> {
 fn the_space_replies_are_the_recorded_ones() {
     // Space 1 is a user Space, and the main display shows it.
     let user = SpaceGetTypeReply {
-        kind: SpaceType::User,
+        kind: SpaceType::USER,
     }
     .encode();
     assert_eq!((user.len(), values(&user)), (40, vec![0; 4]));
@@ -35,7 +35,7 @@ fn the_space_replies_are_the_recorded_ones() {
 fn the_whole_replies_about_one_space() {
     let bytes = |words: &[u32]| -> Vec<u8> { words.iter().flat_map(|w| w.to_le_bytes()).collect() };
     let kind = SpaceGetTypeReply {
-        kind: SpaceType::Fullscreen,
+        kind: SpaceType::FULL_SCREEN,
     }
     .encode();
     assert_eq!(kind, bytes(&[0, 40, 0, 0, 0, 29635, 0, 1, 0, 4]));
@@ -79,7 +79,7 @@ fn a_role_window_is_named_after_its_displays_text() {
         role,
         wid,
     };
-    let desktop = request("Main", WindowRole::Desktop, WindowId(0xfb));
+    let desktop = request("Main", WindowRole::DESKTOP, WindowId(0xfb));
     let words = [0, 60, 0, 0, 0, 29577, 0, 1, 0, 5].map(u32::to_le_bytes);
     let bytes = [
         &words.concat()[..],
@@ -89,8 +89,8 @@ fn a_role_window_is_named_after_its_displays_text() {
     .concat();
     assert_eq!(desktop.encode(), bytes);
     // The smallest and the largest request the table allows.
-    let empty = request("", WindowRole::Other(1 << 32), WindowId::NONE);
-    let uuid = request(&"A".repeat(0x7f), WindowRole::Desktop, WindowId(1));
+    let empty = request("", WindowRole(1 << 32), WindowId::NONE);
+    let uuid = request(&"A".repeat(0x7f), WindowRole::DESKTOP, WindowId(1));
     for (request, size) in [(desktop, 60), (empty, 56), (uuid, 180)] {
         let payload = request.encode();
         assert_eq!(payload.len(), size);
@@ -106,7 +106,7 @@ fn a_window_list_names_its_spaces_out_of_line() {
         spaces: vec![SpaceId(1), SpaceId(1 << 32)],
         options: WindowListOptions::from_bits_retain(0x2a2),
         any_set: WindowTags::bit(40),
-        all_clear: WindowTags::default(),
+        all_clear: WindowTags::empty(),
     };
     let payload = request.encode();
     let message = Message::parse(&payload).unwrap();
@@ -165,7 +165,7 @@ fn docks_space_is_made_from_its_attributes() {
     assert_eq!(message.header.size, 60);
     assert_eq!(SpaceCreate::decode(&message).as_ref(), Ok(&request));
     let want = NewSpace {
-        kind: NewSpaceType::Known(SpaceType::Connection),
+        kind: SpaceType::CONNECTION,
         identifier: "dock".into(),
         pids: vec![],
     };
@@ -186,11 +186,11 @@ fn docks_space_is_made_from_its_attributes() {
     let none = SpaceCreateOptions::empty();
     assert_eq!(
         [0, 1, 2, 3, 4, 5].map(|t| kind(connection, t)),
-        [3, 3, 3, 3, 3, 5].map(NewSpaceType::from)
+        [3, 3, 3, 3, 3, 5].map(SpaceType)
     );
     assert_eq!(
         [0, 1, 2, 3, 4, 5].map(|t| kind(none, t)),
-        [0, 1, 2, 0, 4, 0].map(NewSpaceType::from)
+        [0, 1, 2, 0, 4, 0].map(SpaceType)
     );
 
     // Attributes that are no dictionary, or have other types, count as none.
@@ -200,7 +200,7 @@ fn docks_space_is_made_from_its_attributes() {
         attributes(&[("type", "3".into()), ("uuid", 1.into()), ("pid", 1.into())]),
     ] {
         let want = NewSpace {
-            kind: NewSpaceType::Known(SpaceType::Connection),
+            kind: SpaceType::CONNECTION,
             identifier: String::new(),
             pids: vec![],
         };
@@ -222,10 +222,7 @@ fn a_type_below_zero_is_none_of_the_servers_own() {
         options: SpaceCreateOptions::empty(),
         attributes: attributes(&[("type", (-1).into())]),
     };
-    assert_eq!(
-        request.new_space().kind,
-        NewSpaceType::Known(SpaceType::User)
-    );
+    assert_eq!(request.new_space().kind, SpaceType::USER);
 }
 
 #[test]
@@ -241,7 +238,7 @@ fn the_managed_display_and_its_spaces_are_the_recorded_plists() {
     ];
     let user = ManagedSpace {
         id: SpaceId(1),
-        kind: SpaceType::User,
+        kind: SpaceType::USER,
         uuid: None,
     };
     let ours = managed_displays(DisplayUuid::MAIN, user, &[user]);

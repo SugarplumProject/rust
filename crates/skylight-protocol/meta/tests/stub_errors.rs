@@ -71,10 +71,10 @@ use sugarplum_skylight_protocol::window::{
 
 fn create(shape: Region<Desktop>) -> Vec<u8> {
     CreateWindow {
-        backing: BackingType::Other(5),
+        backing: BackingType(5),
         shape,
         flags: 0,
-        tags: WindowTags::default(),
+        tags: WindowTags::empty(),
         unknown_72: 0,
     }
     .encode()
@@ -607,7 +607,7 @@ fn a_list_may_be_empty_and_fills_its_message() {
     }
     let empty = SetWindowListTags {
         windows: vec![],
-        tags: WindowTags::from_low_u64(6),
+        tags: WindowTags::from_bits_retain(6),
         clear: true,
     };
     assert_eq!(

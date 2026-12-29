@@ -128,7 +128,7 @@ fn a_window_owner_gets_each_event_once() {
         &mut server,
         app,
         "Dock",
-        WindowLevel::Normal,
+        WindowLevel::NORMAL,
         rect(200, 100, 100, 100),
     );
     server.place_pointer(DesktopPoint::new(500, 500));
@@ -276,7 +276,7 @@ fn a_mask_without_a_shape_sends_presses_over_other_apps_windows_with_that_window
         &mut server,
         other,
         "Other",
-        WindowLevel::Normal,
+        WindowLevel::NORMAL,
         rect(200, 100, 300, 300),
     );
     let _ = move_pointer(&mut server, 900, 700, at(1));
@@ -324,7 +324,7 @@ fn a_mask_without_a_shape_sends_presses_over_a_desktop_window_with_that_window()
         &mut server,
         finder,
         "Desktop",
-        WindowLevel::Desktop,
+        WindowLevel::DESKTOP,
         rect(0, 0, 1280, 800),
     );
     let _ = move_pointer(&mut server, 600, 500, at(1));
@@ -343,7 +343,7 @@ fn an_app_tracking_a_menu_gets_the_scrolls_over_other_apps_windows_with_that_win
     let mut server = server();
     let tracker = connect(&mut server, 10);
     let other = connect(&mut server, 20);
-    let normal = WindowLevel::Normal;
+    let normal = WindowLevel::NORMAL;
     let window = add_window(
         &mut server,
         other,
@@ -355,7 +355,7 @@ fn an_app_tracking_a_menu_gets_the_scrolls_over_other_apps_windows_with_that_win
         &mut server,
         tracker,
         "Menu",
-        WindowLevel::PopUpMenu,
+        WindowLevel::POP_UP_MENU,
         rect(600, 300, 100, 100),
     );
     let _ = set_background_mask(&mut server, tracker, TRACKING_MASK);
@@ -396,7 +396,7 @@ fn an_app_tracking_a_menu_gets_the_scrolls_over_other_apps_windows_with_that_win
 fn a_gesture_stays_with_the_apps_that_got_its_start_in_the_background() {
     let mut server = server();
     let [stays, leaves, late, owner] = [10, 20, 30, 40].map(|pid| connect(&mut server, pid));
-    let normal = WindowLevel::Normal;
+    let normal = WindowLevel::NORMAL;
     let window = add_window(
         &mut server,
         owner,
@@ -461,14 +461,14 @@ fn a_mask_without_a_shape_sends_moves_for_the_open_menu_window() {
         &mut server,
         other,
         "Other",
-        WindowLevel::Normal,
+        WindowLevel::NORMAL,
         rect(200, 100, 300, 300),
     );
     let menu = add_window(
         &mut server,
         tracker,
         "Menu",
-        WindowLevel::PopUpMenu,
+        WindowLevel::POP_UP_MENU,
         rect(600, 300, 100, 100),
     );
     let _ = move_pointer(&mut server, 900, 700, at(1));
@@ -515,14 +515,14 @@ fn a_shape_set_after_a_shapeless_mask_replaces_the_whole_screen() {
         &mut server,
         other,
         "Other",
-        WindowLevel::Normal,
+        WindowLevel::NORMAL,
         rect(200, 100, 300, 300),
     );
     let menu = add_window(
         &mut server,
         tracker,
         "Menu",
-        WindowLevel::PopUpMenu,
+        WindowLevel::POP_UP_MENU,
         rect(600, 300, 100, 100),
     );
     let _ = move_pointer(&mut server, 900, 700, at(1));
@@ -561,7 +561,7 @@ fn a_rectangle_shape_tags_moves_with_the_window_under_the_pointer() {
         &mut server,
         other,
         "Other",
-        WindowLevel::Normal,
+        WindowLevel::NORMAL,
         rect(200, 100, 300, 300),
     );
     let _ = move_pointer(&mut server, 900, 700, at(1));

@@ -5,8 +5,7 @@ use rustc_hash::FxHashMap;
 use sugarplum_ipc::ServerMessage;
 use sugarplum_models::{
     ConnectionId, DesktopPoint, DockOrientation, DockReason, EvdevCode, EventType, HostTime,
-    MessageId, OrderMode, OrderPlace, Pid, ProcessSerialNumber, SpaceId, SpaceMask, WindowId,
-    WindowLevel,
+    MessageId, OrderMode, Pid, ProcessSerialNumber, SpaceId, SpaceMask, WindowId, WindowLevel,
 };
 use sugarplum_skylight_protocol::connection::event_stream::{NotificationRecord, StreamRecord};
 use sugarplum_skylight_protocol::formats::plist::{Dictionary, Plist, Value};
@@ -142,7 +141,7 @@ fn docks_recorded_start_builds_its_windows_surfaces_and_spaces() {
                     },
                     Operation::OrderGroup {
                         wid: switcher_window,
-                        mode: OrderMode::Place(OrderPlace::Above),
+                        mode: OrderMode::ABOVE,
                         relative: WindowId::NONE,
                     },
                 ]),
@@ -219,7 +218,7 @@ fn docks_recorded_start_builds_its_windows_surfaces_and_spaces() {
     let window = server.find_window(switcher_window).unwrap();
     assert!(window.is_ordered_in());
     assert_eq!(i32::from(window.level()), 498);
-    assert_eq!(window.own_level(), WindowLevel::Normal);
+    assert_eq!(window.own_level(), WindowLevel::NORMAL);
     // The Dock's rectangle is what it said, to the last bit.
     let dock = Rect::new(point2(43.0, 730.0), size2(1193.0, 70.0));
     assert_eq!(server.dock_place().rect, dock);
@@ -260,7 +259,7 @@ fn a_broadcast_reaches_every_connection_and_wakes_those_that_want_it() {
     assert_eq!(status(&mut server, other, 61, &interests(&[904])), 0);
     assert_eq!(status(&mut server, second, 62, &interests(&[904])), 0);
     let of_process = SetProcessNotifyInterests {
-        operation: InterestOperation::Replace,
+        operation: InterestOperation::REPLACE,
         kinds: vec![NotifyKind::DOCK_RECT],
     };
     assert_eq!(status(&mut server, first, 62, &of_process), 0);
@@ -323,7 +322,7 @@ fn the_docks_rectangle_is_returned_as_it_was_set_until_its_connection_closes() {
     let place = DockFrame {
         frame: Rect::new(point2(42.5, 730.0), size2(1192.25, 70.0)),
         reason: DockReason(5),
-        orientation: DockOrientation::Bottom,
+        orientation: DockOrientation::BOTTOM,
     };
     let set = SetDockRectWithReason { dock: place };
     assert_eq!(status(&mut server, dock, DOCK, &set), 0);
@@ -407,7 +406,7 @@ fn a_system_level_takes_the_place_of_a_windows_own_until_the_window_goes() {
     assert_eq!(levels(&server), (498, 0));
     let own = SetWindowLevel {
         wid,
-        level: WindowLevel::Dock,
+        level: WindowLevel::DOCK,
     };
     assert_eq!(status(&mut server, client, DOCK, &own), 0);
     assert_eq!(levels(&server), (498, 20));
@@ -437,7 +436,7 @@ fn the_connections_of_one_process_have_their_own_windows_and_events() {
     let presenting = presenter(&mut server, DOCK);
     let order = |wid| OrderWindow {
         wid,
-        mode: OrderMode::Place(OrderPlace::Above),
+        mode: OrderMode::ABOVE,
         relative: WindowId::NONE,
     };
     // Each connection orders its own window, and not the other's until it is the universal owner.

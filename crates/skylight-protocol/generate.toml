@@ -14,12 +14,10 @@ only_in_book = [
     "EventSource",
     "EventSourceState",
     "FixedScrollLines",
-    "GroupId",
     "HotKeyKind",
     "KeyContents",
     "KeyFocusEvents",
     "KeyboardEventSeed",
-    "KeyboardType",
     "KitEventSubtype",
     "MenuBarMaterial",
     "MomentumPhase",
@@ -27,8 +25,6 @@ only_in_book = [
     "MouseSubtype",
     "Nanoseconds",
     "NotificationNumber",
-    "PortName",
-    "ProcessNotification",
     "RealtimeDisplayData",
     "RealtimeDisplayInfo",
     "Scoreboard",
@@ -424,15 +420,18 @@ sugarplum_models = [
     "EventNumber",
     "EventType",
     "FrontOptions",
+    "Gid",
     "GroupOrdering",
     "HostTime",
     "KeyFocusId",
     "KeyFocusOptions",
+    "KeyboardType",
     "MenuBarLocal",
     "OrderMode",
     "Pid",
     "Pixel",
     "PixelScale",
+    "PortName",
     "ProcessSerialNumber",
     "SpaceId",
     "SpaceMask",
@@ -477,7 +476,7 @@ sugarplum_skylight_protocol_connection = [
     "ServiceRequestId",
     "SpecialKey",
 ]
-"sugarplum_skylight_protocol_connection::event_stream" = ["EventRecord", "FieldId", "NotificationRecord", "StreamRecord"]
+"sugarplum_skylight_protocol_connection::event_stream" = ["EventRecord", "FieldId", "NotificationRecord", "ProcessNotification", "StreamRecord"]
 sugarplum_skylight_protocol_displays = ["AcceleratorId"]
 "sugarplum_skylight_protocol_displays::display_state" = ["DisplayStateSeed", "DisplayUnit"]
 sugarplum_skylight_protocol_handshake = ["ServerVersion"]
@@ -506,6 +505,7 @@ AuditSessionId = "{number}"
 Bytes = "{number}"
 DebugOptions = "{number}"
 Fraction = "{number}"
+GroupId = "Gid"
 HotKeyId = "SymbolicHotKey"
 HotKeyNumber = "HotKeyId"
 KeyCode = "VirtualKeycode"
@@ -555,6 +555,23 @@ text = "InlineText<{max}>"
 [not]
 Copy = ["DisplayIdentifier", "Plist", "PressureConfiguration", "PropertyValue", "Region", "SerializedColorSpace", "Text", "Vec"]
 Eq = ["DockFrame", "FadeTime", "PixelScale", "PropertyValue", "f32", "f64"]
+
+# The ids, quantities, enums and flags of the definitions are written by the generator, unless `by_hand` says why one is not. `doc` is what
+# only we know about one.
+[numbers]
+CursorSeed = { doc = "A client compares the number it got for its cursor with the one in the scoreboard (`shmem::Page::EventScoreboard`), at 0x10, to see whether that cursor is still the current one." }
+DisplayUuid = { by_hand = "it is 16 bytes, and a `Uuid` prints and parses them" }
+EventFlags = { doc = "[`Modifiers::event_flags`] makes those of the keys that are held." }
+EventMask = { doc = "[`EventType::mask`] makes the set of one type." }
+EventNumber = { doc = "One more than the press before. Zero is no press." }
+GroupId = { doc = "It is the one of the Linux host." }
+HostTime = { by_hand = "it is a `Duration`, so that it can be compared with the host's clock" }
+KeyCode = { by_hand = "it is the `u16` of Apple's header, which is all that the server reads of its word" }
+Pid = { by_hand = "`postcard` writes an `i32` in other bytes than a `u32`, so our own messages with a pid would change" }
+PortName = { by_hand = "it is shown in hexadecimal" }
+ProcessNotificationMask = { doc = "There is a bit for each kind (`connection::event_stream::ProcessNotification::interest`)." }
+RowBytes = { doc = "It is at least the row's pixels." }
+UpdateSeed = { doc = "What issues it is not understood; the ones Calculator sent in a recording only grow." }
 
 # --- Names ---
 

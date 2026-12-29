@@ -12,10 +12,10 @@ impl SetHotKey {
     pub const fn has_valid_modifiers(&self) -> bool {
         const ALLOWED: EventFlags = EventFlags::SHIFT
             .union(EventFlags::CONTROL)
-            .union(EventFlags::ALTERNATE)
+            .union(EventFlags::OPTION)
             .union(EventFlags::COMMAND)
             .union(EventFlags::NUMERIC_PAD)
-            .union(EventFlags::SECONDARY_FN);
+            .union(EventFlags::FN);
         let modifiers = self.key.modifiers;
         modifiers.bits() == KeyEquivalent::ANY_MODIFIERS.bits() || ALLOWED.contains(modifiers)
     }

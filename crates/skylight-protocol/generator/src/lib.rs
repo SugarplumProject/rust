@@ -6,11 +6,11 @@
 //!
 //! What the definitions don't say, because it is only about Rust, is in `crates/skylight-protocol/generate.toml`, which covers the
 //! groups that are listed there. There is a file for the requests and one for the replies of each subject, one with the names that
-//! Rust gives to fields, for the tests in `meta/tests/definitions/`, one with the table of all routines, those with the constants of
-//! `FieldId` and `EventType`, and those with the `calls!` of each crate, which decode the requests. For a message whose type is
-//! written by hand there is only the documentation, as `generated/NAME.txt`, and also for the types and the formats of the
-//! definitions. One that has no type in Rust is only in the book. A message, field, type or format that no setting covers is an
-//! error.
+//! Rust gives to fields, for the tests in `meta/tests/definitions/`, one with the table of all routines, the one with the
+//! constants of `FieldId`, and those with the `calls!` of each crate, which decode the requests. An id, a quantity, an enum or flags
+//! of the definitions is a type in `generated/NAME.rs`. For a message or a type that is written by hand there is only the
+//! documentation, as `generated/NAME.txt`, and also for the other types and the formats of the definitions. One that has no type in
+//! Rust is only in the book. A message, field, type or format that no setting covers is an error.
 //!
 //! Every text that comes from the definitions knows its place there, so what no file shows is known at the end:
 //! [`Generated::left_over`].
@@ -29,6 +29,7 @@ mod messages;
 mod model;
 mod names;
 mod names_for_tests;
+mod numbers;
 mod problem;
 mod rust_types;
 mod settings;
@@ -65,7 +66,7 @@ const HEADER: &str = "// `sugarplum-skylight-protocol-generator` writes this fro
 /// The folder of the crates that have the messages.
 const CRATES: &str = "crates/skylight-protocol";
 const SETTINGS: &str = "crates/skylight-protocol/generate.toml";
-/// The folder of the texts for what is written by hand.
+/// The folder of our types that are numbers, and of the texts for those that are written by hand.
 const TEXTS: &str = "generated";
 
 /// Files that are being written, by their path in the repository.
@@ -210,9 +211,16 @@ fn files_of(context: &Context<'_>, loaded: &Loaded) -> Result<Files, Problem> {
         } else {
             format!("{CRATES}/{home}")
         };
-        let docs = shared::docs(context, definitions, home)?;
-        let path = format!("{folder}/src/{TEXTS}/{name}.txt");
-        add_file(&mut files, path, as_file(&docs))?;
+        let number = definitions.only_type();
+        let number = number.filter(|kind| numbers::is_generated(context, kind));
+        let docs = shared::docs(context, definitions, home, number.is_some())?;
+        let path = format!("{folder}/src/{TEXTS}/{name}");
+        if let Some(number) = number {
+            let file = numbers::file(context, (number, name), home, docs)?;
+            add_file(&mut files, path + ".rs", file)?;
+        } else {
+            add_file(&mut files, path + ".txt", as_file(&docs))?;
+        }
     }
     calls::files(context, &mut files)?;
     let stream = format!("{CRATES}/connection/src/event_stream");
@@ -232,10 +240,6 @@ fn files_of(context: &Context<'_>, loaded: &Loaded) -> Result<Files, Problem> {
         (
             format!("{stream}/shapes/generated.rs"),
             events::field_shapes(context)?,
-        ),
-        (
-            "crates/models/src/input/generated.rs".to_owned(),
-            events::type_constants(context)?,
         ),
     ] {
         add_file(&mut files, path, text)?;

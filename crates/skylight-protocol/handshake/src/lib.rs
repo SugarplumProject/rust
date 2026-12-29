@@ -10,14 +10,12 @@
 mod replies;
 mod requests;
 
-use sugarplum_skylight_protocol_base::wire;
+use sugarplum_skylight_protocol_base::{newtype, wire};
 
 pub use replies::*;
 pub use requests::*;
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/ServerVersion.txt"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ServerVersion(pub u32);
+include!(concat!(env!("OUT_DIR"), "/generated/ServerVersion.rs"));
 
 wire!(newtype Field: ServerVersion);
 

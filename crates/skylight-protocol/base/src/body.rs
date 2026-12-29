@@ -218,23 +218,17 @@ impl Words for HostTime {
     }
 }
 
-wire!(newtype u64: StructuralRegionId, SpaceId);
-
-impl Words for WindowRole {
-    const RUNS: &'static [Run] = u64::RUNS;
-    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
-        body.value::<u64>().map(Self::from)
-    }
-    fn write(self, message: MessageBuilder) -> MessageBuilder {
-        message.value(u64::from(self))
-    }
-}
+wire!(newtype u64: StructuralRegionId, SpaceId, WindowRole);
+wire!(bitflags u64: WindowTags);
 
 /// A Space's type, as an `i32`. Any other number than those of the types is refused.
 impl Words for SpaceType {
     const RUNS: &'static [Run] = i32::RUNS;
     fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
-        Self::try_from(body.value::<i32>()?).map_err(|_| MigError::BadArguments)
+        let kind = Self(body.value()?);
+        kind.is_known()
+            .then_some(kind)
+            .ok_or(MigError::BadArguments)
     }
     fn write(self, message: MessageBuilder) -> MessageBuilder {
         message.value(i32::from(self))
@@ -252,17 +246,6 @@ impl Words for DisplayUuid {
     }
     fn write(self, message: MessageBuilder) -> MessageBuilder {
         message.fixed(&self.into_bytes())
-    }
-}
-
-/// The low 64 tag bits, which are all a message has room for, as a `u64`.
-impl Words for WindowTags {
-    const RUNS: &'static [Run] = u64::RUNS;
-    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
-        body.value().map(Self::from_low_u64)
-    }
-    fn write(self, message: MessageBuilder) -> MessageBuilder {
-        message.value(self.low_u64())
     }
 }
 
@@ -333,25 +316,7 @@ impl Field for VirtualKeycode {
         self.0.into()
     }
 }
-impl Field for OrderMode {
-    const NUMBER: Number = Number::I32;
-    fn from_word(word: u32) -> Self {
-        i32::from_word(word).into()
-    }
-    fn word(self) -> u32 {
-        i32::from(self).word()
-    }
-}
 impl Field for GroupOrdering {
-    const NUMBER: Number = Number::I32;
-    fn from_word(word: u32) -> Self {
-        i32::from_word(word).into()
-    }
-    fn word(self) -> u32 {
-        i32::from(self).word()
-    }
-}
-impl Field for DockOrientation {
     const NUMBER: Number = Number::I32;
     fn from_word(word: u32) -> Self {
         i32::from_word(word).into()
@@ -367,36 +332,22 @@ wire!(newtype Field:
     ConnectionId,
     DisplayId,
     DisplayChangedSeed,
+    DockOrientation,
     DockReason,
     KeyFocusId,
     UpdateSeed,
     ColorSpaceId,
     ContextId,
     SurfaceId,
+    OrderMode,
+    StructuralRegionType,
     SymbolicHotKey,
     Stride,
     TransformPlacement,
     WindowId,
+    WindowLevel,
 );
 wire!(bitflags Field: EventFlags, EventMask, FrontOptions, KeyFocusOptions, SpaceMask);
-impl Field for StructuralRegionType {
-    const NUMBER: Number = Number::U32;
-    fn from_word(word: u32) -> Self {
-        Self::from(word)
-    }
-    fn word(self) -> u32 {
-        self.into()
-    }
-}
-impl Field for WindowLevel {
-    const NUMBER: Number = Number::I32;
-    fn from_word(word: u32) -> Self {
-        Self::from(word as i32)
-    }
-    fn word(self) -> u32 {
-        i32::from(self) as u32
-    }
-}
 
 /// Reads the fields of a message body in order, from after the NDR record.
 #[derive(Clone, Debug)]

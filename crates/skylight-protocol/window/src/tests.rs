@@ -77,7 +77,7 @@ fn the_whole_replies_of_the_getters_that_have_a_value_or_two() {
         whole(&reply, 29313, &[level.cast_unsigned()]);
     }
     // The tags past 63 are not sent.
-    let mut tags = WindowTags::from_low_u64(0x0807_0605_0403_0201);
+    let mut tags = WindowTags::from_bits_retain(0x0807_0605_0403_0201);
     tags.insert(WindowTags::bit(64));
     whole(
         &GetWindowTagsReply { tags },

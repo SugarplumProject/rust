@@ -17,16 +17,16 @@ fn visible_windows_use_four_tiers() {
     let a = connect(&mut server, 10);
     let b = connect(&mut server, 20);
     let (popup, menu, normal) = (
-        WindowLevel::PopUpMenu,
-        WindowLevel::MainMenu,
-        WindowLevel::Normal,
+        WindowLevel::POP_UP_MENU,
+        WindowLevel::MAIN_MENU,
+        WindowLevel::NORMAL,
     );
     let square = rect(0, 0, 100, 100);
     let popup = add_window(&mut server, a, "Popup", popup, square);
     let image = add_window(&mut server, a, "Bar image", menu, rect(0, 0, 1280, 24));
     let _ = set_menu_bar(&mut server, a, menu_bars(image, None));
     let screen = rect(0, 0, 1280, 800);
-    let dock = add_window(&mut server, b, "Dock", WindowLevel::Dock, screen);
+    let dock = add_window(&mut server, b, "Dock", WindowLevel::DOCK, screen);
     let inner = rect(100, 100, 200, 200);
     let normal = add_window(&mut server, a, "Normal", normal, inner);
     assert_eq!(server.active_pid(), Some(a.pid));
@@ -48,21 +48,21 @@ fn a_level_message_moves_a_window_to_the_top_tier_and_makes_it_the_open_menu() {
         &mut server,
         other,
         "Other",
-        WindowLevel::Normal,
+        WindowLevel::NORMAL,
         rect(200, 100, 300, 300),
     );
     let banner = add_window(
         &mut server,
         tracker,
         "Banner",
-        WindowLevel::MainMenu,
+        WindowLevel::MAIN_MENU,
         rect(0, 0, 1280, 24),
     );
     let menu = add_window(
         &mut server,
         tracker,
         "Menu",
-        WindowLevel::Normal,
+        WindowLevel::NORMAL,
         rect(600, 300, 100, 100),
     );
     let _ = move_pointer(&mut server, 900, 700, at(1));
@@ -78,7 +78,7 @@ fn a_level_message_moves_a_window_to_the_top_tier_and_makes_it_the_open_menu() {
             .all(|event| event.wid != menu.1)
     );
 
-    let _ = set_level(&mut server, menu, WindowLevel::PopUpMenu);
+    let _ = set_level(&mut server, menu, WindowLevel::POP_UP_MENU);
     assert_eq!(order(&server).last(), Some(&menu));
     let moved = move_pointer(&mut server, 260, 160, at(3));
     let [event] = events_to(&moved, tracker.id)[..] else {
@@ -97,7 +97,7 @@ fn sheet_setup() -> (Server, Client, Client, [WindowKey; 3], WindowKey) {
     let mut server = server();
     let a = connect(&mut server, 10);
     let b = connect(&mut server, 20);
-    let normal = WindowLevel::Normal;
+    let normal = WindowLevel::NORMAL;
     let document = add_window_quietly(&mut server, a, "Doc", normal, rect(0, 0, 300, 300));
     let sheet = add_window_quietly(&mut server, a, "Sheet", normal, rect(20, 0, 200, 100));
     let extra = add_window_quietly(&mut server, a, "Sheet 2", normal, rect(30, 0, 100, 50));
@@ -206,28 +206,28 @@ fn orders_without_a_relative_window_stay_in_their_level() {
         &mut server,
         a,
         "Desktop",
-        WindowLevel::DesktopIcon,
+        WindowLevel::DESKTOP_ICON,
         rect(0, 0, 1280, 800),
     );
     let one = add_window_quietly(
         &mut server,
         a,
         "1",
-        WindowLevel::Normal,
+        WindowLevel::NORMAL,
         rect(0, 0, 100, 100),
     );
     let two = add_window_quietly(
         &mut server,
         a,
         "2",
-        WindowLevel::Normal,
+        WindowLevel::NORMAL,
         rect(0, 0, 100, 100),
     );
     let floating = add_window_quietly(
         &mut server,
         a,
         "F",
-        WindowLevel::Floating,
+        WindowLevel::FLOATING,
         rect(0, 0, 50, 50),
     );
     assert_eq!(stack(&server), [desktop, one, two, floating]);
@@ -256,7 +256,7 @@ fn a_desktop_window_that_gets_its_level_after_its_first_frame_goes_behind_other_
     let mut server = server();
     let a = connect(&mut server, 10);
     let b = connect(&mut server, 20);
-    let normal = WindowLevel::Normal;
+    let normal = WindowLevel::NORMAL;
     let calculator = add_window(
         &mut server,
         a,
@@ -269,7 +269,7 @@ fn a_desktop_window_that_gets_its_level_after_its_first_frame_goes_behind_other_
     assert_eq!(stack(&server), [calculator, desktop]);
     assert_eq!(server.window_at(point), Some(desktop));
 
-    let fx = set_level(&mut server, desktop, WindowLevel::DesktopIcon);
+    let fx = set_level(&mut server, desktop, WindowLevel::DESKTOP_ICON);
     assert!(fx.redraw);
     assert_eq!(stack(&server), [desktop, calculator]);
     assert_eq!(server.window_at(point), Some(calculator));
@@ -279,44 +279,62 @@ fn a_desktop_window_that_gets_its_level_after_its_first_frame_goes_behind_other_
 
 #[test]
 fn a_level_change_puts_a_window_on_top_of_its_new_level() {
-    use WindowLevel::{BackstopMenu, Floating, Normal};
+    type Level = WindowLevel;
     let add = |server: &mut Server, client, level| {
         add_window_quietly(server, client, "W", level, rect(0, 0, 100, 100))
     };
     let mut server = server();
     let a = connect(&mut server, 10);
-    let [low, one, two, three, high] =
-        [BackstopMenu, Normal, Normal, Normal, Floating].map(|at| add(&mut server, a, at));
+    let [low, one, two, three, high] = [
+        Level::BACKSTOP_MENU,
+        Level::NORMAL,
+        Level::NORMAL,
+        Level::NORMAL,
+        Level::FLOATING,
+    ]
+    .map(|at| add(&mut server, a, at));
     let set = |server: &mut Server, window: WindowKey, to: WindowLevel| {
         let _ = set_level(server, window, to);
         stack(server)
     };
     assert_eq!(
-        set(&mut server, one, Floating),
+        set(&mut server, one, Level::FLOATING),
         [low, two, three, high, one]
     );
     assert_eq!(
-        set(&mut server, three, BackstopMenu),
+        set(&mut server, three, Level::BACKSTOP_MENU),
         [low, three, two, high, one]
     );
     // Back into a level that has a window, from above and from below.
-    assert_eq!(set(&mut server, one, Normal), [low, three, two, one, high]);
     assert_eq!(
-        set(&mut server, three, Normal),
+        set(&mut server, one, Level::NORMAL),
+        [low, three, two, one, high]
+    );
+    assert_eq!(
+        set(&mut server, three, Level::NORMAL),
         [low, two, one, three, high]
     );
     // The level it already has moves nothing.
-    assert_eq!(set(&mut server, two, Normal), [low, two, one, three, high]);
+    assert_eq!(
+        set(&mut server, two, Level::NORMAL),
+        [low, two, one, three, high]
+    );
 }
 
 #[test]
 fn an_order_against_a_window_of_another_level_stays_in_the_windows_own() {
-    use WindowLevel::{BackstopMenu, Floating, Normal};
+    type Level = WindowLevel;
     for place in [OrderPlace::Above, OrderPlace::Below] {
         let mut server = server();
         let a = connect(&mut server, 10);
-        let [low, one, two, three, high] = [BackstopMenu, Normal, Normal, Normal, Floating]
-            .map(|at| add_window_quietly(&mut server, a, "W", at, rect(0, 0, 100, 100)));
+        let [low, one, two, three, high] = [
+            Level::BACKSTOP_MENU,
+            Level::NORMAL,
+            Level::NORMAL,
+            Level::NORMAL,
+            Level::FLOATING,
+        ]
+        .map(|at| add_window_quietly(&mut server, a, "W", at, rect(0, 0, 100, 100)));
         let mut order = |window: WindowKey, relative: WindowKey| {
             let _ = order_against(&mut server, window, place, relative.1);
             stack(&server)
@@ -342,9 +360,9 @@ impl Grouped {
             .chars()
             .map(|name| {
                 let level = match name {
-                    'Q' => WindowLevel::Other(-1),
-                    'X'..='Z' => WindowLevel::Floating,
-                    _ => WindowLevel::Normal,
+                    'Q' => WindowLevel(-1),
+                    'X'..='Z' => WindowLevel::FLOATING,
+                    _ => WindowLevel::NORMAL,
                 };
                 let square = rect(0, 0, 100, 100);
                 (
@@ -394,63 +412,63 @@ impl Grouped {
 #[test]
 fn a_level_change_takes_the_group_at_the_new_level_along_if_a_window_belongs_above() {
     use GroupOrdering::{Above, Below};
-    use WindowLevel::{Floating, Normal};
+    type Level = WindowLevel;
     for (links, window, to, expected) in [
         // The topmost of the group at the new level moves alone.
-        (&[('A', 'X', Above)][..], 'X', Normal, "ZYXEDCBAQ"),
+        (&[('A', 'X', Above)][..], 'X', Level::NORMAL, "ZYXEDCBAQ"),
         (
             &[('A', 'B', Above), ('A', 'X', Above)],
             'X',
-            Normal,
+            Level::NORMAL,
             "ZYXEDCBAQ",
         ),
         (
             &[('A', 'C', Above), ('C', 'X', Above)],
             'X',
-            Normal,
+            Level::NORMAL,
             "ZYXEDCBAQ",
         ),
         // Otherwise all of them move, those below the window too.
         (
             &[('A', 'X', Below), ('A', 'C', Above)],
             'X',
-            Normal,
+            Level::NORMAL,
             "ZYCAXEDBQ",
         ),
         (
             &[('A', 'C', Above), ('C', 'X', Below)],
             'X',
-            Normal,
+            Level::NORMAL,
             "ZYCAXEDBQ",
         ),
         (
             &[('A', 'X', Above), ('A', 'C', Above)],
             'X',
-            Normal,
+            Level::NORMAL,
             "ZYCXAEDBQ",
         ),
         (
             &[('A', 'X', Above), ('X', 'B', Above)],
             'X',
-            Normal,
+            Level::NORMAL,
             "ZYBXAEDCQ",
         ),
         // A parent that goes to the level of its children.
-        (&[('A', 'X', Above)], 'A', Floating, "XAZYEDCBQ"),
+        (&[('A', 'X', Above)], 'A', Level::FLOATING, "XAZYEDCBQ"),
         (
             &[('A', 'Z', Above), ('A', 'X', Above)],
             'A',
-            Floating,
+            Level::FLOATING,
             "XZAYEDCBQ",
         ),
         (
             &[('A', 'X', Above), ('A', 'Y', Below)],
             'A',
-            Floating,
+            Level::FLOATING,
             "XAYZEDCBQ",
         ),
         // The level it has moves nothing, although its group is not together.
-        (&[('A', 'C', Above)], 'A', Normal, "ZYXEDCBAQ"),
+        (&[('A', 'C', Above)], 'A', Level::NORMAL, "ZYXEDCBAQ"),
     ] {
         let mut grouped = Grouped::new(links);
         assert_eq!(
@@ -463,24 +481,24 @@ fn a_level_change_takes_the_group_at_the_new_level_along_if_a_window_belongs_abo
 
 #[test]
 fn a_group_that_a_level_change_split_comes_together_at_the_level_they_share_again() {
-    use WindowLevel::{Floating, Normal};
+    type Level = WindowLevel;
     let mut grouped = Grouped::new(&[('A', 'C', GroupOrdering::Above)]);
     // The child stays at its level, and is there when the parent comes back.
-    assert_eq!(grouped.set_level('A', Floating), "AZYXEDCBQ");
-    assert_eq!(grouped.set_level('A', Normal), "ZYXCAEDBQ");
+    assert_eq!(grouped.set_level('A', Level::FLOATING), "AZYXEDCBQ");
+    assert_eq!(grouped.set_level('A', Level::NORMAL), "ZYXCAEDBQ");
 }
 
 #[test]
 fn windows_that_are_ordered_out_are_not_moved_with_a_group_and_move_none_of_it() {
-    use WindowLevel::Floating;
+    type Level = WindowLevel;
     // The child is out: the parent goes to the top alone.
     let mut grouped = Grouped::new(&[('A', 'X', GroupOrdering::Above)]);
     grouped.order('X', OrderPlace::Out);
-    assert_eq!(grouped.set_level('A', Floating), "AZYEDCBQ");
+    assert_eq!(grouped.set_level('A', Level::FLOATING), "AZYEDCBQ");
     // The parent is out: it stays out, and its child stays where it is.
     let mut grouped = Grouped::new(&[('A', 'X', GroupOrdering::Above)]);
     grouped.order('A', OrderPlace::Out);
-    assert_eq!(grouped.set_level('A', Floating), "ZYXEDCBQ");
+    assert_eq!(grouped.set_level('A', Level::FLOATING), "ZYXEDCBQ");
 }
 
 /// The stacks in the list are Big Sur's.
@@ -534,14 +552,19 @@ fn a_group_order_against_a_window_keeps_siblings_of_other_levels_out_of_each_oth
 
 #[test]
 fn a_level_set_while_ordered_out_counts_when_the_window_comes_back() {
-    use WindowLevel::{BackstopMenu, Floating, Normal};
+    type Level = WindowLevel;
     let mut server = server();
     let a = connect(&mut server, 10);
-    let [low, one, two, high] = [BackstopMenu, Normal, Normal, Floating]
-        .map(|at| add_window_quietly(&mut server, a, "W", at, rect(0, 0, 100, 100)));
+    let [low, one, two, high] = [
+        Level::BACKSTOP_MENU,
+        Level::NORMAL,
+        Level::NORMAL,
+        Level::FLOATING,
+    ]
+    .map(|at| add_window_quietly(&mut server, a, "W", at, rect(0, 0, 100, 100)));
     for (to, expected) in [
-        (Floating, [low, two, high, one]),
-        (BackstopMenu, [low, one, two, high]),
+        (Level::FLOATING, [low, two, high, one]),
+        (Level::BACKSTOP_MENU, [low, one, two, high]),
     ] {
         let _ = order(&mut server, one, OrderPlace::Out);
         let _ = set_level(&mut server, one, to);
@@ -557,8 +580,8 @@ fn a_new_window_goes_below_a_floating_one_that_is_already_there() {
     let mut server = server();
     let a = connect(&mut server, 10);
     let square = rect(0, 0, 100, 100);
-    let floating = add_window_quietly(&mut server, a, "F", WindowLevel::Floating, square);
-    let normal = add_window_quietly(&mut server, a, "N", WindowLevel::Normal, square);
+    let floating = add_window_quietly(&mut server, a, "F", WindowLevel::FLOATING, square);
+    let normal = add_window_quietly(&mut server, a, "N", WindowLevel::NORMAL, square);
     assert_eq!(stack(&server), [normal, floating]);
 }
 
@@ -567,29 +590,29 @@ fn a_status_item_gets_its_level_from_its_app_or_its_registration_and_not_from_it
     let mut server = server();
     let a = connect(&mut server, 10);
     let square = rect(0, 0, 30, 24);
-    let menu = add_window_quietly(&mut server, a, "Menu", WindowLevel::MainMenu, square);
-    let item = add_window_quietly(&mut server, a, "Item", WindowLevel::Normal, square);
-    let extra = add_window_quietly(&mut server, a, "Extra", WindowLevel::Normal, square);
-    let normal = add_window_quietly(&mut server, a, "Normal", WindowLevel::Normal, square);
+    let menu = add_window_quietly(&mut server, a, "Menu", WindowLevel::MAIN_MENU, square);
+    let item = add_window_quietly(&mut server, a, "Item", WindowLevel::NORMAL, square);
+    let extra = add_window_quietly(&mut server, a, "Extra", WindowLevel::NORMAL, square);
+    let normal = add_window_quietly(&mut server, a, "Normal", WindowLevel::NORMAL, square);
     assert_eq!(stack(&server), [item, extra, normal, menu]);
     let _ = status_item(&mut server, a, item);
     assert_eq!(stack(&server), [extra, normal, menu, item]);
     let _ = set_title(&mut server, extra, "com.apple.menuextra.clock");
     assert_eq!(stack(&server), [extra, normal, menu, item]);
     // The level is its app's to set, whether it is registered or not.
-    let _ = set_level(&mut server, extra, WindowLevel::Status);
+    let _ = set_level(&mut server, extra, WindowLevel::STATUS);
     assert_eq!(stack(&server), [normal, menu, item, extra]);
     // A status item keeps its level, so a level message does not move it.
-    let _ = set_level(&mut server, item, WindowLevel::Normal);
+    let _ = set_level(&mut server, item, WindowLevel::NORMAL);
     assert_eq!(stack(&server), [normal, menu, item, extra]);
-    assert_eq!(server.window(item).unwrap().level(), WindowLevel::Status);
+    assert_eq!(server.window(item).unwrap().level(), WindowLevel::STATUS);
 }
 
 #[test]
 fn a_list_of_orders_applies_each_entry_in_order() {
     let mut server = server();
     let a = connect(&mut server, 10);
-    let normal = WindowLevel::Normal;
+    let normal = WindowLevel::NORMAL;
     let one = add_window_quietly(&mut server, a, "1", normal, rect(0, 0, 100, 100));
     let two = add_window_quietly(&mut server, a, "2", normal, rect(0, 0, 100, 100));
     let three = add_window_quietly(&mut server, a, "3", normal, rect(0, 0, 100, 100));

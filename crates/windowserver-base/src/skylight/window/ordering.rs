@@ -1,6 +1,6 @@
 //! Apple's routines that order windows. They end in the function that the pointer uses too, so there is one order.
 
-use sugarplum_models::{OrderMode, OrderPlace, ReturnCode, WindowId, WindowLevel};
+use sugarplum_models::{OrderPlace, ReturnCode, WindowId, WindowLevel};
 use sugarplum_skylight_protocol::replies::WordsReply;
 use sugarplum_skylight_protocol::window::{
     AddWindowToWindowOrderingGroup, BlockWindowOrdering, DoDeferredOrdering, GetWindowLevel,
@@ -26,7 +26,7 @@ impl Handler for OrderWindow {
         } = self;
         let ordered = if !cx.server.may_change_window(cx.client, cx.pid, wid) {
             Err(Reason::OtherWindow(wid).with(ReturnCode::CG_FAILURE))
-        } else if let OrderMode::Place(place) = mode {
+        } else if let Some(place) = OrderPlace::of(mode) {
             cx.server
                 .order_window((cx.pid, wid), place, relative, cx.fx);
             cx.server.tell_clients(cx.fx);
@@ -77,13 +77,13 @@ impl WindowHandler for GetWindowLevel {
     on_window!(Read, Answered);
 
     fn for_menu_bar<B: Backings>(&self, _: &Cx<'_, B>) -> Option<Answer<Self>> {
-        let level = WindowLevel::MainMenu;
+        let level = WindowLevel::MAIN_MENU;
         Some(Ok(GetWindowLevelReply { level }))
     }
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let win = cx.server.window(key);
-        let level = win.map_or(WindowLevel::Normal, Window::own_level);
+        let level = win.map_or(WindowLevel::NORMAL, Window::own_level);
         Ok(GetWindowLevelReply { level })
     }
 }

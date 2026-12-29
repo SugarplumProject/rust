@@ -58,7 +58,7 @@ impl<B: Backings> WindowServer<B> {
                     "alpha": win.alpha(),
                     "ordered_in": win.is_ordered_in(),
                     "onscreen": tier != "off_screen",
-                    "tags": format!("{:#x}", win.tags.low_u64()),
+                    "tags": format!("{:#x}", win.tags.bits()),
                     "title": win.title,
                     "menu_bar_image": self.is_bar_image(win),
                     "surfaces": win.surfaces().iter().map(surface).collect::<Vec<_>>(),

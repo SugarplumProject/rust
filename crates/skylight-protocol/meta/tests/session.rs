@@ -243,7 +243,7 @@ fn the_interest_lists_decode_from_the_recording() {
     };
     assert_eq!(
         (list.operation, list.kinds.len()),
-        (InterestOperation::Replace, 18)
+        (InterestOperation::REPLACE, 18)
     );
     assert_eq!(list.kinds[..3], [0xc8, 0x67, 0x66].map(NotifyKind));
     // The recorded reply of the connection list is a bare status.
@@ -326,7 +326,10 @@ fn the_status_only_replies_are_the_36_byte_status() {
     else {
         panic!("wrong routine");
     };
-    assert_eq!(request.mask, GestureMask(0x2000_0000_0000_0000));
+    assert_eq!(
+        request.mask,
+        GestureMask::from_bits_retain(0x2000_0000_0000_0000)
+    );
     let (ours, recorded) = same_as(
         &success::<CreateApplication>(),
         &recorded::CREATE_APPLICATION_REPLY,
@@ -646,7 +649,7 @@ fn whole_replies_the_recordings_do_not_pin() {
         dock: DockFrame {
             frame: Rect::new(point2(-1.0, 2.0), size2(3.0, 4.0)),
             reason: DockReason(5),
-            orientation: DockOrientation::Other(6),
+            orientation: DockOrientation(6),
         },
     };
     #[rustfmt::skip]

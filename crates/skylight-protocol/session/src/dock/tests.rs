@@ -22,7 +22,7 @@ fn the_dock_reply_is_four_floats_the_reason_and_the_orientation() {
         dock: DockFrame {
             frame: Rect::new(point2(43.0, 730.0), size2(1193.0, 70.0)),
             reason: DockReason(5),
-            orientation: DockOrientation::Bottom,
+            orientation: DockOrientation::BOTTOM,
         },
     };
     let (ours, recorded) = same_as(

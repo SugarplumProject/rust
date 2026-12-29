@@ -746,7 +746,7 @@ fn a_structural_region_is_refused_with_big_surs_statuses_in_its_order() {
 
     // An id outside the range, and one that was used, come before all else.
     let everything_wrong = |id| AddStructuralRegionOfType {
-        kind: StructuralRegionType::Other(2),
+        kind: StructuralRegionType(2),
         ..region(id, none, empty())
     };
     regions.add(client, 1850, everything_wrong(first + 100), 1001);
@@ -757,8 +757,8 @@ fn a_structural_region_is_refused_with_big_surs_statuses_in_its_order() {
         parent: StructuralRegionId(others),
         ..in_context(none)
     };
-    regions.next(client, both(StructuralRegionType::Other(2)), 1008);
-    regions.next(client, both(StructuralRegionType::Structural), 1001);
+    regions.next(client, both(StructuralRegionType(2)), 1008);
+    regions.next(client, both(StructuralRegionType::PLAIN), 1001);
     // A window that does not exist, none at all, and another process's.
     regions.next(client, on(none), 1010);
     regions.next(client, on(WindowId::NONE), 1010);

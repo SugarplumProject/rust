@@ -46,6 +46,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
      | `src/generated.rs` | `src/generated.rs` | The enums that decode the requests (`SpaceCall` and `SpaceReply`), which a build generates from `[subjects]` and `[calls]` in `generate.toml`. A variant has the name of its request |
      | `src/requests/generated.rs`, `src/replies/generated.rs` | `src/<subject>/requests/generated.rs`, `src/<subject>/replies/generated.rs` | The `request!` and `reply!` blocks that a build generates. The generated files are in `OUT_DIR`, without the `src/`, and not in the repository. The parent includes and re-exports them, and holds only what is written by hand |
      | `src/generated/NAME.txt` | `src/<subject>/generated/NAME.txt` | The generated documentation of a type that is written by hand, which includes it |
+     | `src/generated/NAME.rs` | `src/generated/NAME.rs` | A generated type that is a number or a set of flags, which `src/<subject>.rs` includes |
      | `src/requests/helpers.rs` | `src/<subject>/requests/helpers.rs` | The constants of the requests, such as the most items one may list |
      | `src/requests/impls.rs` | `src/<subject>/requests/impls.rs` | Hand-written `impl`s of the requests: `RequestMessage` and methods |
      | `src/replies.rs` | `src/<subject>/replies.rs` | The structs of replies encoded by hand, and the types that are part of one |
@@ -217,14 +218,16 @@ The labels come in this order, each at most once. Each ends with a period, or wi
 
 The types that several messages use, such as `WindowTags`, and the formats, such as the event stream, are described in the definitions too. Those that have a type of ours have their documentation at one place in Rust, also as a text to include:
 
-- **With a type of ours**, on that type: `[types]`, `[formats]` and `[use]` in `generate.toml` say which. The file is `/generated/NAME.txt` in the `OUT_DIR` of its crate, and `[shared]` has the fields with another name in Rust. After it comes what only our type does, such as keeping bits that it has no name for. The constants and variants keep a short comment of their own.
+- **With a type of ours**, on that type: `[types]`, `[formats]` and `[use]` in `generate.toml` say which.
+  - **An id, a quantity, an enum or flags** is generated whole, with a constant for each value that has a name: a `newtype!` around its number, or `bitflags!`. The file is `/generated/NAME.rs` in the `OUT_DIR` of its crate, and our module includes it. An enum is a newtype too, so that a value without a name is kept as it was sent; a `match` on it needs a `_`. Our methods, and values that only we know, are in an `impl` next to the `include!`. `[numbers]` has what only we know about the type itself, and with `by_hand` the reason if the type is written by hand.
+  - **Any other**, and one that is by hand, gets the text `/generated/NAME.txt`, and `[shared]` has the fields with another name in Rust. After it comes what only our type does. The constants and variants keep a short comment of their own.
 - **Without one**, only in the book. The list `only_in_book` in `generate.toml` names them, and our documentation links there. Don't make an empty item just to document something.
 
 `just check-quick` fails if a type or a format is in neither, and if no file that its crate builds includes a generated text or module. The documentation also has to show each text, how we know it, the values seen and the examples. Every one of them is looked for by its place, so it does not help that another place says the same. If `skylight-idl` gets a new kind of text, the generator does not compile until [its model](../crates/skylight-protocol/generator/src/model.rs) says what happens with it. If one should be left out, `[unsaid]` in `generate.toml` names it with the reason.
 
 ## Fields of an Event
 
-`FieldId` and `EventType` have their constants in a generated file too. `generate.toml` has the names of the fields, and what only our code knows about one.
+`FieldId` has its constants in a generated file too. `generate.toml` has the names of the fields, and what only our code knows about one.
 
 A test that reads a stream decodes it with `event_stream::shapes::decode_stream`, which fails on a field that the definitions don't have or that has other values than there. It is behind the feature `test-support`, which another crate turns on through `sugarplum-skylight-protocol`.
 

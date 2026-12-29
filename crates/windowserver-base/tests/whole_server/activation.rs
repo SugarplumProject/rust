@@ -20,13 +20,13 @@ fn activate_pid_raises_target_windows_and_updates_active_pid() {
     let calculator = connect(&mut server, 10);
     let finder = connect(&mut server, 20);
     let dock = connect(&mut server, 30);
-    let normal = WindowLevel::Normal;
+    let normal = WindowLevel::NORMAL;
     let small = rect(100, 100, 200, 200);
     let calculator_window = add_window(&mut server, calculator, "Calculator", normal, small);
     let large = rect(100, 100, 400, 400);
     let finder_window = add_window(&mut server, finder, "Finder", normal, large);
     let screen = rect(0, 0, 1280, 800);
-    add_window(&mut server, dock, "Dock", WindowLevel::Dock, screen);
+    add_window(&mut server, dock, "Dock", WindowLevel::DOCK, screen);
     assert_eq!(server.active_pid(), Some(finder.pid));
 
     assert!(request_front(&mut server, dock, Pid(10), FrontOptions::ALL_WINDOWS).redraw);
@@ -40,7 +40,7 @@ fn closing_the_front_window_activates_the_next_app_once_whether_ordered_out_or_r
     let mut server = server();
     let a = connect(&mut server, 10);
     let b = connect(&mut server, 20);
-    let normal = WindowLevel::Normal;
+    let normal = WindowLevel::NORMAL;
     add_window(&mut server, a, "A", normal, rect(0, 0, 300, 300));
     let b_window = add_window(&mut server, b, "B", normal, rect(100, 100, 300, 300));
     assert_eq!(server.active_pid(), Some(b.pid));
@@ -59,7 +59,7 @@ fn releasing_the_front_window_without_ordering_it_out_still_activates_the_next_a
     let mut server = server();
     let a = connect(&mut server, 10);
     let b = connect(&mut server, 20);
-    let normal = WindowLevel::Normal;
+    let normal = WindowLevel::NORMAL;
     add_window(&mut server, a, "A", normal, rect(0, 0, 300, 300));
     let b_window = add_window(&mut server, b, "B", normal, rect(100, 100, 300, 300));
     let released = release(&mut server, b_window);
@@ -71,14 +71,14 @@ fn a_menu_ordered_out_never_moves_activation_or_the_key_window() {
     let mut server = server();
     let a = connect(&mut server, 10);
     let b = connect(&mut server, 20);
-    let normal = WindowLevel::Normal;
+    let normal = WindowLevel::NORMAL;
     add_window(&mut server, a, "A", normal, rect(0, 0, 300, 300));
     let b_window = add_window(&mut server, b, "B", normal, rect(100, 100, 300, 300));
     let menu = add_window(
         &mut server,
         b,
         "Menu",
-        WindowLevel::PopUpMenu,
+        WindowLevel::POP_UP_MENU,
         rect(120, 120, 80, 80),
     );
     assert_eq!(server.active_pid(), Some(b.pid));
@@ -102,7 +102,7 @@ fn a_menu_of_an_app_with_only_a_desktop_window_does_not_activate_another_app() {
         &mut server,
         finder,
         "Desktop",
-        WindowLevel::DesktopIcon,
+        WindowLevel::DESKTOP_ICON,
         desktop,
     );
     let calculator_rect = rect(0, 0, 300, 300);
@@ -110,10 +110,10 @@ fn a_menu_of_an_app_with_only_a_desktop_window_does_not_activate_another_app() {
         &mut server,
         calculator,
         "Calculator",
-        WindowLevel::Normal,
+        WindowLevel::NORMAL,
         calculator_rect,
     );
-    let popup = WindowLevel::PopUpMenu;
+    let popup = WindowLevel::POP_UP_MENU;
     let menu = add_window(&mut server, finder, "Menu", popup, rect(500, 400, 80, 80));
     let _ = move_pointer(&mut server, 900, 700, at(1));
     let _ = server.input(left(true), at(2));
@@ -129,7 +129,7 @@ fn ordering_a_window_out_and_in_again_keeps_the_app_active_when_it_has_another()
     let mut server = server();
     let a = connect(&mut server, 10);
     let b = connect(&mut server, 20);
-    let normal = WindowLevel::Normal;
+    let normal = WindowLevel::NORMAL;
     add_window(&mut server, a, "A", normal, rect(0, 0, 300, 300));
     add_window(&mut server, b, "B1", normal, rect(100, 100, 300, 300));
     let second = add_window(&mut server, b, "B2", normal, rect(150, 150, 300, 300));
@@ -206,7 +206,7 @@ fn only_the_all_windows_option_raises_the_targets_windows() {
         &mut server,
         a,
         "A2",
-        WindowLevel::Normal,
+        WindowLevel::NORMAL,
         rect(0, 400, 100, 100),
     );
     // A's own order-in put A2 on top; put B back on top.
@@ -248,7 +248,7 @@ fn the_options_are_the_last_word_of_a_front_request() {
     let shown_after = |request: &[u8]| {
         let (mut server, a, b, a_window, b_window) = two_apps();
         let bounds = rect(0, 400, 100, 100);
-        let a_second = add_window(&mut server, a, "A2", WindowLevel::Normal, bounds);
+        let a_second = add_window(&mut server, a, "A2", WindowLevel::NORMAL, bounds);
         let _ = order(&mut server, b_window, OrderPlace::Front);
         let _ = send_bytes(&mut server, b, PortKind::Connection, request);
         assert_eq!(server.active_pid(), Some(a.pid));
@@ -280,7 +280,7 @@ fn a_windows_first_flush_or_order_in_does_not_activate_its_app() {
         &mut server,
         a,
         "A",
-        WindowLevel::Normal,
+        WindowLevel::NORMAL,
         rect(0, 0, 100, 100),
     );
     assert_eq!(server.active_pid(), None);
@@ -397,7 +397,7 @@ fn panel_setup() -> (Server, Client, Client, WindowKey, WindowKey) {
     let mut server = server();
     let a = connect(&mut server, 10);
     let b = connect(&mut server, 20);
-    let normal = WindowLevel::Normal;
+    let normal = WindowLevel::NORMAL;
     let panel = add_window(&mut server, a, "Panel", normal, rect(500, 100, 100, 100));
     set_tags(&mut server, panel, WindowTags::PREVENTS_ACTIVATION);
     let b_window = add_window(&mut server, b, "B", normal, rect(100, 100, 200, 200));
@@ -534,7 +534,7 @@ fn tag_bits_other_than_16_are_stored_but_change_nothing_about_a_click() {
         set_tags(&mut server, a_window, tag);
     }
     assert_eq!(
-        server.window(a_window).unwrap().tags().as_u128(),
+        server.window(a_window).unwrap().tags().bits(),
         (1 << 15) | (1 << 19) | (1 << 20) | (1 << 21)
     );
     let _ = click(&mut server, 10, 110, at(30));
@@ -550,14 +550,14 @@ fn a_click_on_a_desktop_window_activates_its_app_but_stays_below_app_windows() {
         &mut server,
         finder,
         "Desktop",
-        WindowLevel::DesktopIcon,
+        WindowLevel::DESKTOP_ICON,
         rect(0, 0, 1280, 800),
     );
     let window = add_window(
         &mut server,
         b,
         "B",
-        WindowLevel::Normal,
+        WindowLevel::NORMAL,
         rect(100, 100, 200, 200),
     );
     assert_eq!(server.active_pid(), Some(b.pid));
@@ -576,21 +576,21 @@ fn an_all_windows_request_raises_each_window_within_its_level() {
         &mut server,
         a,
         "Desktop",
-        WindowLevel::DesktopIcon,
+        WindowLevel::DESKTOP_ICON,
         rect(0, 0, 1280, 800),
     );
     let a_window = add_window(
         &mut server,
         a,
         "A",
-        WindowLevel::Normal,
+        WindowLevel::NORMAL,
         rect(0, 300, 100, 100),
     );
     let b_window = add_window(
         &mut server,
         b,
         "B",
-        WindowLevel::Normal,
+        WindowLevel::NORMAL,
         rect(100, 100, 200, 200),
     );
     let _ = request_front(&mut server, b, a.pid, FrontOptions::ALL_WINDOWS);

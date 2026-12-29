@@ -117,8 +117,8 @@ impl From<EventFlags> for CarbonModifiers {
         [
             (EventFlags::COMMAND, Self::COMMAND),
             (EventFlags::SHIFT, Self::SHIFT),
-            (EventFlags::ALPHA_SHIFT, Self::CAPS_LOCK),
-            (EventFlags::ALTERNATE, Self::OPTION),
+            (EventFlags::CAPS_LOCK, Self::CAPS_LOCK),
+            (EventFlags::OPTION, Self::OPTION),
             (EventFlags::CONTROL, Self::CONTROL),
         ]
         .into_iter()

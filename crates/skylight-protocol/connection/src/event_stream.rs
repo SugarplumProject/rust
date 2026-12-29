@@ -15,6 +15,7 @@ mod generated {
 pub mod shapes;
 
 use sugarplum_models::{DesktopSize, EventType, WindowId};
+use sugarplum_skylight_protocol_base::newtype;
 use sugarplum_skylight_protocol_session::{NotifyKind, ProcessNotificationMask};
 
 /// The record kinds of a stream.
@@ -56,22 +57,12 @@ impl ActivationReason {
     pub const CLICK: Self = Self(9);
 }
 
-/// What a process notification ([`EventType::PROCESS_NOTIFICATION`]) is about (`CPSNotificationCode`). There are more; the names
-/// of these are ours.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(transparent)]
-pub struct ProcessNotification(pub u32);
+include!(concat!(
+    env!("OUT_DIR"),
+    "/generated/ProcessNotification.rs"
+));
 
 impl ProcessNotification {
-    /// The receiver lost the keys to another connection for good.
-    pub const KEY_FOCUS_DISPLACED: Self = Self(0x1000);
-    /// The receiver lost the keys to another connection, until that releases them.
-    pub const KEY_FOCUS_TAKEN: Self = Self(0x4000);
-    /// The receiver has the keys back.
-    pub const KEY_FOCUS_RETURNED: Self = Self(0x8000);
-    /// The receiver gained (1) or lost (0) the typing focus.
-    pub const TYPING_FOCUS_CHANGED: Self = Self(0xf105);
-
     /// The bit of the connection's notification word
     /// ([`SetNotifications`](sugarplum_skylight_protocol_session::SetNotifications)) without which it is not sent, read from
     /// the server's binary: the same number, and for the kinds from `0xf100` up the bits from `0x10000` on.

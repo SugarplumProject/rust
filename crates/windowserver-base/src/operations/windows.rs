@@ -175,7 +175,7 @@ impl<B: Backings> WindowServer<B> {
                 pid = pid.0,
                 wid = wid.0,
                 clear,
-                tags = %format_args!("{:#034x}", win.tags.as_u128()),
+                tags = %format_args!("{:#018x}", win.tags.bits()),
                 "window tags"
             );
         }
@@ -294,23 +294,12 @@ mod tests {
         );
     }
 
-    /// Those past the 64th are in no message.
     #[test]
-    fn a_window_has_128_tags() {
+    fn a_windows_tags_are_set_and_cleared_one_by_one() {
         let (mut server, window) = server_with_window();
-        let mut set = [0; 16];
-        set[0] = 0b110;
-        set[15] = 0xff;
-        let mut clear = [0; 16];
-        clear[0] = 0b010;
-        server.set_window_tags(window, WindowTags(set), false);
-        server.set_window_tags(window, WindowTags(clear), true);
-        let mut expected_tags = [0; 16];
-        expected_tags[0] = 4;
-        expected_tags[15] = 255;
-        assert_eq!(
-            server.window(window).unwrap().tags(),
-            WindowTags(expected_tags)
-        );
+        let tags = WindowTags::from_bits_retain;
+        server.set_window_tags(window, tags(1 << 63 | 0b110), false);
+        server.set_window_tags(window, tags(0b010), true);
+        assert_eq!(server.window(window).unwrap().tags(), tags(1 << 63 | 0b100));
     }
 }

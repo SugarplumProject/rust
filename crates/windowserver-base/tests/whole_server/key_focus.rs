@@ -78,7 +78,7 @@ fn try_take(
 ) -> (Option<KeyFocusId>, Outcome) {
     let fx = send(server, client, &StealKeyFocusReturningID { options });
     let answer = fx.reply.as_ref().expect("an answer");
-    let id = succeeded(&fx).then(|| KeyFocusId(word(answer, 12)));
+    let id = succeeded(&fx).then(|| KeyFocusId(word(answer, 12).cast_signed()));
     (id, fx)
 }
 
@@ -317,7 +317,7 @@ fn a_new_front_app_takes_the_keys_back_unless_the_head_persists() {
 fn a_left_press_in_another_processs_window_ends_it() {
     let (mut server, _, app, _, _) = two_apps();
     let extra = connect(&mut server, 30);
-    let level = WindowLevel::PopUpMenu;
+    let level = WindowLevel::POP_UP_MENU;
     let _ = add_window_quietly(&mut server, extra, "menu", level, rect(600, 100, 50, 50));
     let press = |server: &mut Server, x, button: MouseButton| {
         let _ = move_pointer(server, x, 120, at(1));
@@ -392,7 +392,7 @@ fn a_taker_goes_before_a_clicked_panel_that_has_the_keys() {
     let (mut server, _, app, _, window) = two_apps();
     let panel = connect(&mut server, 30);
     let extra = connect(&mut server, 40);
-    let level = WindowLevel::Floating;
+    let level = WindowLevel::FLOATING;
     let key = add_window_quietly(&mut server, panel, "panel", level, rect(600, 100, 50, 50));
     set_tags(&mut server, key, WindowTags::PREVENTS_ACTIVATION);
     let _ = move_pointer(&mut server, 620, 120, at(1));

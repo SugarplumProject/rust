@@ -11,9 +11,9 @@ use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_models::{
     BackingType, ColorSpaceId, ConnectionId, DesktopLength, DesktopPoint, DesktopSize,
     DisplayChangedSeed, DisplayId, DisplayScale, EvdevCode, EventNumber, EventType, FrontOptions,
-    HostTime, MemoryAccess, MenuBarRect, MenuBarTitle, OrderMode, OrderPlace, Pid, PixelScale,
-    PixelSize, PortHandle, PortKind, ProcessSerialNumber, Seq, SpaceId, Stride, SymbolicHotKey,
-    WindowBox, WindowId, WindowLevel, WindowLocal, WindowTags,
+    HostTime, MemoryAccess, MenuBarRect, MenuBarTitle, OrderPlace, Pid, PixelScale, PixelSize,
+    PortHandle, PortKind, ProcessSerialNumber, Seq, SpaceId, Stride, SymbolicHotKey, WindowBox,
+    WindowId, WindowLevel, WindowLocal, WindowTags,
 };
 use sugarplum_skylight_protocol::backing::{
     FlushRegion, GetWindowBackingInfo, GetWindowBackingPort, SynchronizeWindowBackingStore,
@@ -198,10 +198,10 @@ fn window_with_flags(
     flags: u32,
 ) -> WindowId {
     let create = CreateWindow {
-        backing: BackingType::Buffered,
+        backing: BackingType::BUFFERED,
         shape: region(0, 0, 0, 0).cast_unit(),
         flags,
-        tags: WindowTags::default(),
+        tags: WindowTags::empty(),
         unknown_72: 0,
     };
     let created = reply(&call(server, client, &create));
@@ -224,7 +224,7 @@ fn order_against(
 ) {
     let request = OrderWindow {
         wid,
-        mode: OrderMode::Place(place),
+        mode: place.into(),
         relative,
     };
     let _ = tell(server, client, &request);
@@ -821,8 +821,8 @@ const fn on_screen(cid: ConnectionId) -> GetWindowListWithTags {
         cid,
         max: 100,
         on_screen: true,
-        any_set: WindowTags::from_low_u64(0),
-        any_clear: WindowTags::from_low_u64(0),
+        any_set: WindowTags::from_bits_retain(0),
+        any_clear: WindowTags::from_bits_retain(0),
     }
 }
 
@@ -844,7 +844,7 @@ fn the_window_list_is_the_counted_windows_front_to_back_with_or_without_a_frame(
     let [parent, sibling, dock, menu, child, out] =
         [(); 6].map(|()| window(&mut server, first, 10, 4));
     let other = window(&mut server, second, 10, 4);
-    for (wid, level) in [(dock, WindowLevel::Dock), (menu, WindowLevel::PopUpMenu)] {
+    for (wid, level) in [(dock, WindowLevel::DOCK), (menu, WindowLevel::POP_UP_MENU)] {
         let _ = tell(&mut server, first, &SetWindowLevel { wid, level });
     }
     for wid in [menu, dock, parent, sibling, out] {
@@ -908,15 +908,15 @@ fn the_window_list_takes_any_one_set_bit_of_one_mask_and_any_one_clear_bit_of_th
     for (wid, tags) in [(both, 0b11), (low, 0b01), (high, 0x100_0000_0000)] {
         let tags = SetWindowListTags {
             windows: vec![wid],
-            tags: WindowTags::from_low_u64(tags),
+            tags: WindowTags::from_bits_retain(tags),
             clear: false,
         };
         let _ = call(&mut server, client, &tags);
     }
     let mut list = |any_set, any_clear| {
         let request = GetWindowListWithTags {
-            any_set: WindowTags::from_low_u64(any_set),
-            any_clear: WindowTags::from_low_u64(any_clear),
+            any_set: WindowTags::from_bits_retain(any_set),
+            any_clear: WindowTags::from_bits_retain(any_clear),
             ..on_screen(client.id)
         };
         listed(&mut server, client, &request)

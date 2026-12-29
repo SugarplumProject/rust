@@ -1,6 +1,8 @@
 //! Integer geometry with the origin at the top left, in two units the type
 //! system keeps apart: desktop points and backing pixels.
 
+use crate::id::newtype;
+
 #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/Desktop.txt"))]
 #[derive(Clone, Copy, Debug)]
 pub enum Desktop {}
@@ -55,25 +57,7 @@ pub type PixelSize = euclid::Size2D<u32, Pixel>;
 /// A length in desktop points.
 pub type DesktopLength = euclid::Length<i32, Desktop>;
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/Stride.txt"))]
-///
-/// It is at least the row's pixels.
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    Default,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    Hash,
-    derive_more::Display,
-    serde::Serialize,
-    serde::Deserialize,
-)]
-#[display("{_0}")]
-pub struct Stride(pub u32);
+include!(concat!(env!("OUT_DIR"), "/generated/Stride.rs"));
 
 impl Stride {
     /// The stride of a row `width` pixels wide with nothing after it.

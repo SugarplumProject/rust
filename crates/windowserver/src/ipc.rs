@@ -488,8 +488,8 @@ pub(crate) mod tests {
     use sugarplum_ipc::{BUFFERS_PER_WINDOW, ServerStream};
     use sugarplum_models::{
         BackingType, BufferId, DesktopPoint, DesktopSize, DisplayScale, FrameNumber, HostTime,
-        OrderMode, OrderPlace, Pid, PixelSize, PortKind, Rows, ScreenshotError, ScreenshotFlags,
-        Seq, Stride, WindowBox, WindowId, WindowTags,
+        OrderMode, Pid, PixelSize, PortKind, Rows, ScreenshotError, ScreenshotFlags, Seq, Stride,
+        WindowBox, WindowId, WindowTags,
     };
     use sugarplum_skylight_protocol::formats::region::Region;
     use sugarplum_skylight_protocol::handshake::{
@@ -828,10 +828,10 @@ pub(crate) mod tests {
     pub(crate) fn create_window(harness: &mut Harness, app: &Pipe, pid: u32) -> WindowKey {
         let bounds = WindowBox::new(euclid::point2(0, 0), euclid::point2(100, 100));
         let create = CreateWindow {
-            backing: BackingType::Buffered,
+            backing: BackingType::BUFFERED,
             shape: Region::from_box(bounds).cast_unit(),
             flags: 0,
-            tags: WindowTags::default(),
+            tags: WindowTags::empty(),
             unknown_72: 0,
         };
         app.write_in(&mach_request(
@@ -846,7 +846,7 @@ pub(crate) mod tests {
         let wid = WindowId(u32::from_le_bytes(body[8..12].try_into().unwrap()));
         let order = OrderWindow {
             wid,
-            mode: OrderMode::Place(OrderPlace::Above),
+            mode: OrderMode::ABOVE,
             relative: WindowId::NONE,
         };
         app.write_in(&mach_request(pid, 0, PortKind::Connection, &order.encode()));

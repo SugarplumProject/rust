@@ -114,7 +114,7 @@ fn the_managed_display_shows_the_user_space_and_can_switch_to_no_other() {
     assert_eq!(status(&mut server, client, 1200, &create), 0);
     let user = ManagedSpace {
         id: SpaceId::USER,
-        kind: SpaceType::User,
+        kind: SpaceType::USER,
         uuid: None,
     };
     let displays = managed_displays(DisplayUuid::MAIN, user, &[user]);

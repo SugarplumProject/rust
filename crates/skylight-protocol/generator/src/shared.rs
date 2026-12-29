@@ -31,6 +31,16 @@ pub(crate) struct OurType<'c> {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Definitions<'c>(Vec<(Kind, &'c str)>);
 
+impl<'c> Definitions<'c> {
+    /// The type, if it is all that there is.
+    pub(crate) fn only_type(&self) -> Option<&'c str> {
+        match *self.0 {
+            [(Kind::Type, name)] => Some(name),
+            _ => None,
+        }
+    }
+}
+
 /// What is written about one of them. A type of ours can be both a type and a format, and starts with what both are.
 #[derive(Debug, Default)]
 struct Section {
@@ -95,11 +105,12 @@ pub(crate) fn our_types<'c>(
     Ok(found)
 }
 
-/// The documentation of a type of ours.
+/// The documentation of a type of ours. One that `has_constants` has the named values there.
 pub(crate) fn docs(
     context: &Context<'_>,
     definitions: &Definitions<'_>,
     home: &str,
+    has_constants: bool,
 ) -> Result<Vec<Paragraph>, Problem> {
     /// The address of the entry in the book.
     fn page_of(context: &Context<'_>, kind: Kind, name: &str) -> Result<String, Problem> {
@@ -120,7 +131,7 @@ pub(crate) fn docs(
     let (mut intro, mut rest, mut pages) = (Vec::new(), Vec::new(), Vec::new());
     for (kind, name) in definitions {
         let section = match kind {
-            Kind::Type => types::section(context, name, home)?,
+            Kind::Type => types::section(context, name, home, has_constants)?,
             Kind::Format => formats::section(context, name, home)?,
         };
         intro.extend(section.intro);

@@ -51,7 +51,10 @@ impl Handler for AddStructuralRegionOfType {
             return Err(reason.with(ReturnCode::CG_ILLEGAL_ARGUMENT));
         }
         let kind = self.kind;
-        if let StructuralRegionType::Other(_) = kind {
+        if !matches!(
+            kind,
+            StructuralRegionType::PLAIN | StructuralRegionType::TRACKING
+        ) {
             return Err(Reason::RegionType { id, kind }.with(ReturnCode::CG_TYPE_CHECK));
         }
         cx.server.check_region_place(cx.client, cx.pid, &self)?;

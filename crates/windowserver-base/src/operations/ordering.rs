@@ -120,7 +120,7 @@ impl<B: Backings> WindowServer<B> {
         }
         fx.redraw = true;
         let level = if self.status_items.contains(key) {
-            WindowLevel::Status
+            WindowLevel::STATUS
         } else {
             level
         };

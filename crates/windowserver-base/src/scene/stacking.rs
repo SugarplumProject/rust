@@ -167,7 +167,7 @@ impl Stacking {
     /// level, the Dock, below it), reversed, then the windows that are not on screen from the top of the
     /// stack down, then those never stacked.
     pub fn listing<'a>(&'a self, windows: &'a Windows) -> Vec<(&'a Window, &'static str)> {
-        let tier = |win: &Window| match win.level.cmp(&WindowLevel::Dock) {
+        let tier = |win: &Window| match win.level.cmp(&WindowLevel::DOCK) {
             std::cmp::Ordering::Less => "below_dock",
             std::cmp::Ordering::Equal => "dock",
             std::cmp::Ordering::Greater => "above_dock",
@@ -209,7 +209,7 @@ impl Stacking {
             )
             .collect();
         // Stable: within a tier the order stays.
-        list.sort_by_key(|win| std::cmp::Reverse(win.level.cmp(&WindowLevel::Dock)));
+        list.sort_by_key(|win| std::cmp::Reverse(win.level.cmp(&WindowLevel::DOCK)));
         list
     }
 
@@ -220,7 +220,7 @@ impl Stacking {
         windows: &'a Windows,
     ) -> impl DoubleEndedIterator<Item = &'a Window> {
         self.candidates(windows, true)
-            .filter(|win| win.level <= WindowLevel::Dock)
+            .filter(|win| win.level <= WindowLevel::DOCK)
     }
 
     /// The windows to draw above the menu bar, bottom first, with those fading out: those above the
@@ -230,7 +230,7 @@ impl Stacking {
         windows: &'a Windows,
     ) -> impl DoubleEndedIterator<Item = &'a Window> {
         self.candidates(windows, true)
-            .filter(|win| win.level > WindowLevel::Dock)
+            .filter(|win| win.level > WindowLevel::DOCK)
     }
 }
 
@@ -267,8 +267,13 @@ mod tests {
 
     #[test]
     fn a_new_window_goes_to_the_top_of_its_level() {
-        use WindowLevel::{DesktopIcon, Floating, Normal};
-        let (mut stacking, windows, k) = setup(&[Floating, Normal, DesktopIcon, Normal]);
+        type Level = WindowLevel;
+        let (mut stacking, windows, k) = setup(&[
+            Level::FLOATING,
+            Level::NORMAL,
+            Level::DESKTOP_ICON,
+            Level::NORMAL,
+        ]);
         assert_eq!(stacking.order, [k[2], k[1], k[3], k[0]]);
         // One that is not recorded yet has the default level, under the floating window.
         let new = (Pid(1), WindowId(20));
@@ -281,9 +286,14 @@ mod tests {
 
     #[test]
     fn raising_stops_at_the_top_of_the_windows_own_level() {
-        use WindowLevel::{DesktopIcon, Floating, Normal};
-        let (mut stacking, windows, k) =
-            setup(&[DesktopIcon, DesktopIcon, Normal, Normal, Floating]);
+        type Level = WindowLevel;
+        let (mut stacking, windows, k) = setup(&[
+            Level::DESKTOP_ICON,
+            Level::DESKTOP_ICON,
+            Level::NORMAL,
+            Level::NORMAL,
+            Level::FLOATING,
+        ]);
         stacking.raise_in_level(k[0], &windows);
         assert_eq!(stacking.order, [k[1], k[0], k[2], k[3], k[4]]);
         stacking.raise_in_level(k[2], &windows);
@@ -295,21 +305,21 @@ mod tests {
 
     #[test]
     fn a_level_change_moves_a_window_to_the_top_of_its_new_level() {
-        use WindowLevel::{BackstopMenu, DesktopIcon, Floating, Normal};
+        type Level = WindowLevel;
         // Raised and lowered into a level that has windows, and into an empty one between two others.
         for (level, expected) in [
-            (Floating, [1, 2, 3, 5, 6, 7, 4]),
-            (DesktopIcon, [1, 2, 4, 3, 5, 6, 7]),
-            (BackstopMenu, [1, 2, 4, 3, 5, 6, 7]),
+            (Level::FLOATING, [1, 2, 3, 5, 6, 7, 4]),
+            (Level::DESKTOP_ICON, [1, 2, 4, 3, 5, 6, 7]),
+            (Level::BACKSTOP_MENU, [1, 2, 4, 3, 5, 6, 7]),
         ] {
             let (mut stacking, mut windows, k) = setup(&[
-                DesktopIcon,
-                DesktopIcon,
-                Normal,
-                Normal,
-                Normal,
-                Floating,
-                Floating,
+                Level::DESKTOP_ICON,
+                Level::DESKTOP_ICON,
+                Level::NORMAL,
+                Level::NORMAL,
+                Level::NORMAL,
+                Level::FLOATING,
+                Level::FLOATING,
             ]);
             set_level(&mut stacking, &mut windows, k[3], level);
             assert_eq!(
@@ -321,21 +331,26 @@ mod tests {
 
     #[test]
     fn a_level_change_does_not_stack_a_window() {
-        let (mut stacking, mut windows, k) = setup(&[WindowLevel::Normal]);
+        let (mut stacking, mut windows, k) = setup(&[WindowLevel::NORMAL]);
         let loose = (Pid(1), WindowId(20));
-        set_level(&mut stacking, &mut windows, loose, WindowLevel::Floating);
+        set_level(&mut stacking, &mut windows, loose, WindowLevel::FLOATING);
         assert_eq!(stacking.order, k);
     }
 
     #[test]
     fn a_relative_window_of_another_level_does_not_take_a_window_out_of_its_own() {
         use OrderPlace::{Above, Below, Out};
-        use WindowLevel::{DesktopIcon, Floating, Normal};
+        type Level = WindowLevel;
         // Window 3 in the middle of its level, ordered against 1 (lower) and 5 (higher).
         for (relative, expected) in [(1, [1, 3, 2, 4, 5]), (5, [1, 2, 4, 3, 5])] {
             for place in [Above, Below, Out] {
-                let (mut stacking, windows, _) =
-                    setup(&[DesktopIcon, Normal, Normal, Normal, Floating]);
+                let (mut stacking, windows, _) = setup(&[
+                    Level::DESKTOP_ICON,
+                    Level::NORMAL,
+                    Level::NORMAL,
+                    Level::NORMAL,
+                    Level::FLOATING,
+                ]);
                 stacking.place((Pid(1), WindowId(3)), place, WindowId(relative), &windows);
                 let order: Vec<u32> = stacking.order.iter().map(|key| key.1.0).collect();
                 assert_eq!(order, expected, "{place:?} {relative}");
@@ -345,8 +360,9 @@ mod tests {
 
     #[test]
     fn a_window_ordered_out_stays_in_its_level() {
-        use WindowLevel::{Floating, Normal};
-        let (mut stacking, windows, k) = setup(&[Normal, Normal, Normal, Floating]);
+        type Level = WindowLevel;
+        let (mut stacking, windows, k) =
+            setup(&[Level::NORMAL, Level::NORMAL, Level::NORMAL, Level::FLOATING]);
         // On top of its level without a relative window, and directly below one of its own level.
         stacking.place(k[0], OrderPlace::Out, WindowId::NONE, &windows);
         assert_eq!(stacking.order, [k[1], k[2], k[0], k[3]]);
@@ -356,13 +372,19 @@ mod tests {
 
     #[test]
     fn front_to_back_keeps_each_tiers_stack_and_ends_it_with_the_windows_never_stacked() {
-        use WindowLevel::{Dock, Floating, Normal, PopUpMenu};
+        type Level = WindowLevel;
         // None has a frame.
-        let (stacking, mut windows, k) =
-            setup(&[PopUpMenu, Normal, Dock, Floating, PopUpMenu, Dock]);
+        let (stacking, mut windows, k) = setup(&[
+            Level::POP_UP_MENU,
+            Level::NORMAL,
+            Level::DOCK,
+            Level::FLOATING,
+            Level::POP_UP_MENU,
+            Level::DOCK,
+        ]);
         let (above, below) = ((Pid(1), WindowId(20)), (Pid(1), WindowId(21)));
-        windows.entry(above).level = PopUpMenu;
-        windows.entry(below).level = Normal;
+        windows.entry(above).level = Level::POP_UP_MENU;
+        windows.entry(below).level = Level::NORMAL;
         let keys: Vec<WindowKey> = stacking
             .front_to_back(&windows)
             .into_iter()
@@ -373,8 +395,13 @@ mod tests {
 
     #[test]
     fn raising_each_keeps_relative_order() {
-        use WindowLevel::{DesktopIcon, Normal};
-        let (mut stacking, windows, k) = setup(&[Normal, DesktopIcon, Normal, Normal]);
+        type Level = WindowLevel;
+        let (mut stacking, windows, k) = setup(&[
+            Level::NORMAL,
+            Level::DESKTOP_ICON,
+            Level::NORMAL,
+            Level::NORMAL,
+        ]);
         let wanted = [k[0], k[1], k[2]];
         assert_eq!(
             stacking.raise_each_in_level(&windows, |key| wanted.contains(&key)),

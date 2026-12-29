@@ -5,8 +5,8 @@
 
 use sugarplum_models::{
     ColorSpaceId, ConnectionId, DesktopPoint, DisplayId, KeyFocusId, OrderMode, Pid, PortKind,
-    ProcessSerialNumber, ReturnCode, SpaceId, StructuralRegionId, StructuralRegionType, SurfaceId,
-    SymbolicHotKey, WindowId,
+    ProcessSerialNumber, ReturnCode, SpaceId, SpaceType, StructuralRegionId, StructuralRegionType,
+    SurfaceId, SymbolicHotKey, WindowId,
 };
 use sugarplum_skylight_protocol::body::Text;
 use sugarplum_skylight_protocol::connection::{HotKeyId, SpecialKey};
@@ -16,7 +16,7 @@ use sugarplum_skylight_protocol::request::Rejection;
 use sugarplum_skylight_protocol::session::{
     EventTapId, EventTapLocation, InterestOperation, NotifyKind,
 };
-use sugarplum_skylight_protocol::spaces::{NewSpaceType, SpaceCreateOptions};
+use sugarplum_skylight_protocol::spaces::SpaceCreateOptions;
 use sugarplum_skylight_protocol::window::WindowRight;
 
 /// A refused request: what the client is told, and what the log says.
@@ -158,7 +158,7 @@ pub(super) enum Reason {
         "over a limit, or a kind of Space this server does not make: {kind:?} with {options:?} for a connection that has made {held}"
     )]
     SpaceCreate {
-        kind: NewSpaceType,
+        kind: SpaceType,
         options: SpaceCreateOptions,
         held: usize,
     },
