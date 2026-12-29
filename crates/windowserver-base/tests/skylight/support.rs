@@ -59,6 +59,14 @@ pub(crate) fn client_with_window(
     (client, client_window(server, client, pid))
 }
 
+/// The bytes of a request with 0xff, which UTF-8 never has, for each `?` in them.
+pub(crate) fn not_utf_8(request: &[u8]) -> Vec<u8> {
+    let bytes = request.iter();
+    bytes
+        .map(|&byte| if byte == b'?' { 0xff } else { byte })
+        .collect()
+}
+
 /// A new window of a client.
 pub(crate) fn client_window(
     server: &mut WindowServer<SharedMemory>,

@@ -86,7 +86,7 @@ impl Handler for RegisterCursorImages {
         }
         tracing::debug!(
             cid = client.0,
-            name,
+            %name,
             for_session,
             make_current,
             "cursor registered"

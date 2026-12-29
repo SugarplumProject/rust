@@ -17,6 +17,7 @@ use sugarplum_models::{
     SymbolicHotKey, TransformPlacement, VirtualKeycode, WindowBox, WindowId, WindowLevel,
     WindowRole, WindowTags,
 };
+use sugarplum_skylight_protocol::body::Text;
 use sugarplum_skylight_protocol::connection::{
     ConnectionSetSpinning, ForceWaitCursorActive, GetSymbolicHotKeyRepresentation,
     GetSymbolicHotKeyValue, GetSymbolicHotKeyValuesAndStates, HotKeyId, HotKeyOptions,
@@ -1328,7 +1329,7 @@ fn the_front_app_hides_the_cursor_on_the_session_port_until_the_pointer_moves() 
 fn a_display_has_one_desktop_window_until_it_goes() {
     fn set(server: &mut Server, client: Client, display: &str, role: WindowRole, wid: WindowId) {
         let request = ManagedDisplaySetRoleWindow {
-            display: DisplayIdentifier::from(display.to_string()),
+            display: Text::from(display.to_string()).into(),
             role,
             wid,
         };

@@ -44,6 +44,7 @@ impl Handler for NewConnectionPort {
             unknown_64,
         } = self;
         let (client, pid) = (cx.client, cx.pid);
+        let bundle = bundle.to_string();
         if pid == Pid::default() {
             return Err(Reason::NoSenderPid { bundle }.with(MigError::BadArguments));
         }

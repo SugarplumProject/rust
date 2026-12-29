@@ -281,13 +281,13 @@ impl Maxima {
                 self.properties_by_window
                     .entry(window)
                     .or_default()
-                    .insert(r.key.clone());
+                    .insert(r.key.to_string());
                 self.properties_by_connection
                     .entry(connection)
                     .or_default()
-                    .insert((r.wid, r.key.clone()));
+                    .insert((r.wid, r.key.to_string()));
                 self.value_bytes = self.value_bytes.max(region_len(0));
-                if r.key == "kCGSWindowTitle"
+                if r.key.as_str() == Some("kCGSWindowTitle")
                     && let sugarplum_skylight_protocol::window::PropertyValue::String(title) =
                         &r.value
                 {
@@ -299,7 +299,7 @@ impl Maxima {
                 self.regions_by_window
                     .entry(window)
                     .or_default()
-                    .insert(r.name.clone());
+                    .insert(r.name.to_string());
             }
             Call::Window(
                 WindowCall::ShapeWindow(_)
@@ -318,7 +318,7 @@ impl Maxima {
                 self.connection_properties
                     .entry(connection)
                     .or_default()
-                    .insert(r.key.clone());
+                    .insert(r.key.to_string());
                 self.connection_value_bytes = self.connection_value_bytes.max(r.value.len());
             }
             Call::Connection(ConnectionCall::AddStructuralRegionOfType(r)) => {

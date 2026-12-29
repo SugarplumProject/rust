@@ -21,7 +21,7 @@ impl RequestMessage for NewConnectionPort {
     /// is not a moved send right.
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
         let ([event_port], mut body) = BodyReader::with_ports(message)?;
-        let bundle = body.string(Self::MAX_BUNDLE)?.to_lossy();
+        let bundle = body.string(Self::MAX_BUNDLE)?;
         let unknown_56 = body.value()?;
         let unknown_60 = body.value()?;
         let unknown_64 = body.value()?;

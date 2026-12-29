@@ -6,6 +6,7 @@ use sugarplum_models::{
     MenuBarTitle, PortKind, ProcessSerialNumber, SpaceId, StatusItemFlags, StatusItemPriority,
     StatusItemRegistration, WindowId, WindowLevel,
 };
+use sugarplum_skylight_protocol::body::Text;
 use sugarplum_skylight_protocol::connection::event_stream::{FieldId, FieldValue, StreamRecord};
 use sugarplum_skylight_protocol::fields::{DisplayIdentifier, WideBool};
 use sugarplum_skylight_protocol::menu_bar::{
@@ -358,7 +359,7 @@ fn the_questions_about_the_bar_are_answered_for_its_one_display() {
     );
 
     let rtl = |display: &str| {
-        let display = DisplayIdentifier::from(display.to_owned());
+        let display = DisplayIdentifier::from(Text::from(display));
         GetMenuBarUsesRTLLayoutOnDisplayLegacy { display }.encode()
     };
     let main = rtl(&DisplayUuid::MAIN.to_string());

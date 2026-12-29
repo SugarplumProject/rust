@@ -11,15 +11,20 @@ use sugarplum_models::{
     BackingType, ColorSpaceId, DesktopPoint, DisplayChangedSeed, EventMask, HostTime, MessageId,
     OrderPlace, Pid, PixelScale, PortKind, WindowId, WindowTags,
 };
+use sugarplum_skylight_protocol::body::Text;
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
+use sugarplum_skylight_protocol::window::{
+    DeleteWindowProperty, DeleteWindowRegion, PropertyValue, SetWindowProperty,
+    SetWindowRegionInline,
+};
 use sugarplum_windowserver_base::WindowServer;
 
 use crate::replay::{KnownDifference, Replies};
 use crate::support::{
-    SharedMemory, ask, client_window, client_with_window, connect, flush, order, presenter,
-    recorded, region_of_bands, release, reply, retcode, send, server, shaped_client, status,
-    window_region, word, words_reply,
+    SharedMemory, ask, client_window, client_with_window, connect, flush, not_utf_8, order,
+    presenter, recorded, region_of_bands, release, reply, retcode, send, server, shaped_client,
+    status, window_region, word, words_reply,
 };
 
 /// Where a routine's body keeps the window id: after the NDR record, except for `SetWindowListTags` (the number of
@@ -785,7 +790,7 @@ fn window_properties_regions_and_titles_are_bounded() {
     };
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 1900);
-    let set = |server: &mut WindowServer<SharedMemory>, key: String, value: PropertyValue| {
+    let set = |server: &mut WindowServer<SharedMemory>, key: Text, value: PropertyValue| {
         retcode(&ask(
             server,
             client,
@@ -798,7 +803,7 @@ fn window_properties_regions_and_titles_are_bounded() {
         assert_eq!(
             set(
                 &mut server,
-                format!("key{index}"),
+                format!("key{index}").into(),
                 PropertyValue::Bool(true)
             ),
             0
@@ -821,7 +826,7 @@ fn window_properties_regions_and_titles_are_bounded() {
         ),
         1000
     );
-    let region = |name: String| SetWindowRegionInline {
+    let region = |name: Text| SetWindowRegionInline {
         wid,
         name,
         region: window_region(5, 5),
@@ -832,7 +837,7 @@ fn window_properties_regions_and_titles_are_bounded() {
             client,
             1900,
             41,
-            &RequestMessage::encode(&region(format!("r{index}"))),
+            &RequestMessage::encode(&region(format!("r{index}").into())),
         );
         assert_eq!(retcode(&answer), 0);
     }
@@ -1422,4 +1427,52 @@ fn what_a_window_is_asked_is_answered_with_these_whole_messages() {
     whole(&mut server, client, &holder, &[0]);
     let owner = [0, 0x1_0000, 1];
     whole(&mut server, client, &GetWindowOwner { wid }, &owner);
+}
+
+#[test]
+fn a_window_has_no_property_with_a_key_that_is_not_utf_8() {
+    let mut server = server();
+    let (client, wid) = client_with_window(&mut server, 700);
+    let set = |wid, key: &str| {
+        let value = PropertyValue::Bool(true);
+        let key = key.into();
+        SetWindowProperty { wid, key, value }.encode()
+    };
+    let delete = |wid| {
+        let key = "n?me".into();
+        DeleteWindowProperty { wid, key }.encode()
+    };
+    let mut ask = |request: &[u8]| retcode(&ask(&mut server, client, 700, 5, request));
+    assert_eq!(ask(&set(wid, "name")), 0);
+    assert_eq!(ask(&not_utf_8(&set(wid, "n?me"))), 0);
+    assert_eq!(ask(&not_utf_8(&delete(wid))), 0);
+    // For a window that is not the sender's or does not exist, the status is that of any other key.
+    let none = WindowId(wid.0 + 100);
+    assert_eq!(ask(&not_utf_8(&set(none, "n?me"))), ask(&set(none, "name")));
+    assert_eq!(ask(&not_utf_8(&set(none, "n?me"))), 1000);
+    assert_eq!(ask(&not_utf_8(&delete(none))), 1000);
+    let window = server.window((Pid(700), wid)).unwrap();
+    let keys: Vec<_> = window.attributes().properties.keys().collect();
+    assert_eq!(keys, ["name"]);
+}
+
+#[test]
+fn a_region_can_have_a_name_that_is_not_utf_8() {
+    let mut server = server();
+    let (client, wid) = client_with_window(&mut server, 700);
+    let set = SetWindowRegionInline {
+        wid,
+        name: "n?me".into(),
+        region: window_region(5, 5),
+    };
+    let delete = DeleteWindowRegion {
+        wid,
+        name: "n?me".into(),
+    };
+    for (request, held) in [(set.encode(), 1), (delete.encode(), 0)] {
+        let reply = ask(&mut server, client, 700, 5, &not_utf_8(&request));
+        assert_eq!(retcode(&reply), 0);
+        let window = server.window((Pid(700), wid)).unwrap();
+        assert_eq!(window.attributes().regions.len(), held);
+    }
 }

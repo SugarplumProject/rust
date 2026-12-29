@@ -4,7 +4,7 @@ use std::fmt;
 
 use sugarplum_models::DisplayUuid;
 
-use crate::body::{BodyReader, Codec, Field, LossyText};
+use crate::body::{BodyReader, Codec, Field, InlineText, Text};
 use crate::layout::{Number, Shape};
 use crate::message::{MessageBuilder, MigError};
 
@@ -35,7 +35,7 @@ pub enum DisplayIdentifier {
     /// Its UUID, written as Apple writes one.
     Uuid(DisplayUuid),
     /// Any other text, as sent.
-    Other(String),
+    Other(Text),
 }
 
 impl DisplayIdentifier {
@@ -45,8 +45,10 @@ impl DisplayIdentifier {
     pub fn uuid(&self) -> Option<DisplayUuid> {
         let uuid = match self {
             Self::Uuid(uuid) => *uuid,
-            Self::Other(text) if text == "Main" => DisplayUuid::MAIN,
-            Self::Other(text) => text.parse().ok()?,
+            Self::Other(text) => match text.as_str()? {
+                "Main" => DisplayUuid::MAIN,
+                text => text.parse().ok()?,
+            },
         };
         Some(if uuid.into_bytes() == [0; 16] {
             DisplayUuid::MAIN
@@ -56,11 +58,11 @@ impl DisplayIdentifier {
     }
 }
 
-impl From<String> for DisplayIdentifier {
+impl From<Text> for DisplayIdentifier {
     /// A UUID in another form, such as in lower case, is [`Other`](Self::Other), so that every text is written back as it was.
-    fn from(text: String) -> Self {
-        match text.parse::<DisplayUuid>() {
-            Ok(uuid) if uuid.to_string() == text => Self::Uuid(uuid),
+    fn from(text: Text) -> Self {
+        match text.as_str().map(str::parse::<DisplayUuid>) {
+            Some(Ok(uuid)) if text == uuid.to_string().into() => Self::Uuid(uuid),
             _ => Self::Other(text),
         }
     }
@@ -70,18 +72,21 @@ impl fmt::Display for DisplayIdentifier {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Uuid(uuid) => uuid.fmt(f),
-            Self::Other(text) => f.write_str(text),
+            Self::Other(text) => text.fmt(f),
         }
     }
 }
 
-impl<const MAX: usize> Codec<DisplayIdentifier> for LossyText<MAX> {
-    const SHAPE: Shape = <Self as Codec<String>>::SHAPE;
+impl<const MAX: usize> Codec<DisplayIdentifier> for InlineText<MAX> {
+    const SHAPE: Shape = <Self as Codec<Text>>::SHAPE;
     fn read(body: &mut BodyReader<'_>) -> Result<DisplayIdentifier, MigError> {
-        <Self as Codec<String>>::read(body).map(DisplayIdentifier::from)
+        <Self as Codec<Text>>::read(body).map(DisplayIdentifier::from)
     }
     fn write(value: &DisplayIdentifier, message: MessageBuilder) -> MessageBuilder {
-        message.string(&value.to_string())
+        match value {
+            DisplayIdentifier::Uuid(uuid) => message.string(uuid.to_string()),
+            DisplayIdentifier::Other(text) => message.string(text),
+        }
     }
 }
 
@@ -113,10 +118,10 @@ mod tests {
             ("Main", DisplayIdentifier::Other("Main".into())),
             (
                 &main.to_lowercase(),
-                DisplayIdentifier::Other(main.to_lowercase()),
+                DisplayIdentifier::Other(main.to_lowercase().into()),
             ),
         ] {
-            let identifier = DisplayIdentifier::from(text.to_string());
+            let identifier = DisplayIdentifier::from(Text::from(text));
             assert_eq!(identifier, want);
             assert_eq!(identifier.to_string(), text);
         }
@@ -124,7 +129,7 @@ mod tests {
 
     #[test]
     fn a_displays_identifier_names_the_display_apples_server_finds() {
-        let uuid = |text: &str| DisplayIdentifier::from(text.to_string()).uuid();
+        let uuid = |text: &str| DisplayIdentifier::from(Text::from(text)).uuid();
         let other: DisplayUuid = "A4DA117B-2067-4430-8001-000000000001".parse().unwrap();
         assert_eq!(uuid(&other.to_string()), Some(other));
         assert_eq!(uuid(&other.to_string().to_lowercase()), Some(other));

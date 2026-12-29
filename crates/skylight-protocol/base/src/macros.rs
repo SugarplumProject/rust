@@ -20,7 +20,7 @@
 //!         /// The window.
 //!         wid: WindowId,
 //!         /// The key.
-//!         key: String as Name,
+//!         key: Text as InlineText<0x80>,
 //!         /// The value.
 //!         value: PropertyValue as OutOfLine,
 //!     }
@@ -607,7 +607,7 @@ macro_rules! wire {
 mod tests {
     use sugarplum_models::{PortHandle, WindowId};
 
-    use crate::body::{List, Name, OutOfLine, OutOfLineList};
+    use crate::body::{InlineText, List, OutOfLine, OutOfLineList, Text};
     use crate::layout::{FieldLayout, Number, ReplyLayout, RoutineLayout, Run, Shape, least_size};
     use crate::message::{Disposition, Message, MessageBuilder, MigError};
     use crate::replies::NoReply;
@@ -622,7 +622,7 @@ mod tests {
             /// The first region.
             bytes: Vec<u8> as OutOfLine,
             /// A string between the counts of the two regions.
-            name: String as Name,
+            name: Text as InlineText<0x80>,
             /// The second region.
             windows: Vec<WindowId> as OutOfLineList,
             /// A list, last.
@@ -648,7 +648,7 @@ mod tests {
             /// Words.
             wid: WindowId,
             /// A string.
-            name: String as Name,
+            name: Text as InlineText<0x80>,
         }
     }
 
@@ -656,7 +656,7 @@ mod tests {
         Everything {
             wid: WindowId(7),
             bytes: vec![1, 2, 3],
-            name: "abc".to_owned(),
+            name: "abc".into(),
             windows: vec![WindowId(8), WindowId(9)],
             list: vec![5, 6],
         }
@@ -694,7 +694,7 @@ mod tests {
             first: PortHandle(7),
             second: PortHandle(8),
             wid: WindowId(5),
-            name: "abc".to_owned(),
+            name: "abc".into(),
         };
         #[rustfmt::skip]
         let expected = [
@@ -948,7 +948,7 @@ mod tests {
         let empty = Everything {
             wid: WindowId(0),
             bytes: vec![],
-            name: String::new(),
+            name: Text::default(),
             windows: vec![],
             list: vec![],
         };

@@ -3,7 +3,7 @@ only_in_book = ["Page", "State", "EventStream"]
 subjects = { "group/part" = ["GetThing", "SetThings", "HasThing", "CopyThings", "CountThings", "PlaceTHING", "DrawThing", "MoveThing", "GetEvents", "ListThings"] }
 book = { "group/part" = "page", SetThings = "other", Mode = "formats/modes", Event = "formats/events" }
 formats = { Mode = "WireMode", Event = "EventRecord" }
-types = { Mode = "WireMode", Pair = "Two", Frame = "Box", Place = "Point2D<{number}, {unit}>", Steps = "Gap", State = "{number}", bytes = "Vec<u8>" }
+types = { Mode = "WireMode", Pair = "Two", Frame = "Box", Place = "Point2D<{number}, {unit}>", Steps = "Gap", State = "{number}", bytes = "Vec<u8>", str = "String" }
 units = { Dots = "Dot" }
 codecs = { memory_list = "Outside", text = "Text<{max}>", none = "NoneIs<{none}>" }
 topics = { "note:things" = "notes.html#things", "note:mode" = "modes.html" }

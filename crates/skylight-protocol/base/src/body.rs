@@ -21,9 +21,7 @@
 //! | --- | --- | --- |
 //! | [`Plain`] | [`Words`] | its words |
 //! | [`NoneIs`] | [`Option`] of [`Words`] | its words, or the number that means that there is none |
-//! | [`Text`], [`Name`] | [`String`] | an inline string, refused if it is not UTF-8 |
-//! | [`ArgumentName`] | [`String`] | the same, refused with `kCGErrorIllegalArgument` |
-//! | [`LossyText`] | [`String`] | an inline string, with U+FFFD for what is not UTF-8 |
+//! | [`InlineText`] | [`Text`] and types made from it, such as [`DisplayIdentifier`](crate::fields::DisplayIdentifier) | an inline string |
 //! | [`List`] | [`Vec`] of [`Words`] | a count, then the values |
 //! | [`InlineBytes`] | [`Vec<u8>`] | counted bytes, padded to four |
 //! | [`InlineRegion`] | [`Region`] | counted bytes, padded to four |
@@ -44,12 +42,14 @@
 //! [`BodyReader::finish`] the message's size and rule 3. What a region holds is the routine's own business, so a decoder
 //! looks at that last.
 //!
-//! The stubs search a string for its NUL, and make text of it, only after those three rules. So `finish` also gives what was
-//! wrong with a string.
+//! The stubs search a string for its NUL only after those three rules, so `finish` also refuses one without it. They refuse no
+//! string for its encoding. What a routine does with one that is not UTF-8 is its own business, so a [`Text`] keeps what was sent.
 //!
 //! A stub refuses a request that is not exactly as long as its fields say, so a decoder ends with
 //! [`BodyReader::finish`]. The rules are from the disassembly of the server stubs in SkyLight 20G1443;
 //! `meta/tests/stub_errors.rs` names the stubs and tests each rule.
+
+use std::fmt;
 
 use euclid::{Point2D, Rect, Size2D, Transform2D};
 use sugarplum_models::{
@@ -67,10 +67,6 @@ use crate::formats::region::Region;
 use crate::layout::{FieldLayout, Number, Run, Shape, words};
 use crate::message::{Descriptor, Disposition, Message, MessageBuilder, MigError, NdrRecord};
 use crate::wire;
-
-/// The longest name, with its NUL, that a stub takes in a property, region, cursor or application request: each compares
-/// the string's count with `0x80` (`cmp edx, 0x80; ja` in `__XSetWindowProperty`).
-pub const MAX_NAME: usize = 0x80;
 
 /// One word of a request or reply, as the type it carries.
 pub trait Field: Copy {
@@ -539,7 +535,7 @@ impl<'a> BodyReader<'a> {
     /// # Errors
     ///
     /// Returns [`MigError::BadArguments`] if the count is larger than `max` or the body ends before the padding does.
-    pub fn string(&mut self, max: usize) -> Result<InlineString<'a>, MigError> {
+    pub fn string(&mut self, max: usize) -> Result<Text, MigError> {
         let _offset: u32 = self.value()?;
         let count = self.count(max)?;
         let padded = self.padded(count)?;
@@ -547,16 +543,7 @@ impl<'a> BodyReader<'a> {
         if end.is_none() {
             self.refused.get_or_insert(MigError::BadArguments);
         }
-        Ok(InlineString(&padded[..end.unwrap_or_default()]))
-    }
-
-    /// A string as text. A stub makes text of one only after it has compared the sizes, so one that is not UTF-8 reads as
-    /// empty here, and [`finish`](Self::finish) returns `error`.
-    pub fn text(&mut self, string: InlineString<'_>, error: MigError) -> String {
-        string.to_utf8().unwrap_or_else(|_| {
-            self.refused.get_or_insert(error);
-            String::new()
-        })
+        Ok(Text(padded[..end.unwrap_or_default()].to_vec()))
     }
 
     /// The next out-of-line region, whose size the next field counts in units of `unit` bytes. A size that is not a multiple
@@ -692,26 +679,52 @@ impl<'a> ReplyReader<'a> {
     }
 }
 
-/// An inline string as [`BodyReader::string`] reads it: the bytes up to the first NUL. The caller picks how they become text.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InlineString<'a>(&'a [u8]);
+/// A text as it was sent, which is not always UTF-8: the bytes of an inline string up to its first NUL.
+#[derive(Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Text(Vec<u8>);
 
-impl InlineString<'_> {
-    /// The text, for a name the server looks things up by.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`MigError::BadArguments`] if the bytes are not UTF-8.
-    pub fn to_utf8(self) -> Result<String, MigError> {
-        str::from_utf8(self.0)
-            .map(str::to_owned)
-            .map_err(|_| MigError::BadArguments)
+impl Text {
+    /// The text, or `None` if it is not UTF-8, of which `CFStringCreateWithCString` makes no string.
+    #[must_use]
+    pub fn as_str(&self) -> Option<&str> {
+        str::from_utf8(&self.0).ok()
     }
 
-    /// The text with U+FFFD for what is not UTF-8, for a name that is only shown or logged and must not refuse the request.
+    /// Whether it has no bytes.
     #[must_use]
-    pub fn to_lossy(self) -> String {
-        String::from_utf8_lossy(self.0).into_owned()
+    pub const fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl AsRef<[u8]> for Text {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl From<&str> for Text {
+    fn from(text: &str) -> Self {
+        Self(text.into())
+    }
+}
+
+impl From<String> for Text {
+    fn from(text: String) -> Self {
+        Self(text.into_bytes())
+    }
+}
+
+/// With U+FFFD for what is not UTF-8.
+impl fmt::Display for Text {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&String::from_utf8_lossy(&self.0))
+    }
+}
+
+impl fmt::Debug for Text {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "\"{}\"", self.0.escape_ascii())
     }
 }
 
@@ -750,8 +763,8 @@ impl MessageBuilder {
 
     /// Append an inline string: an offset word of 0, then the text and its NUL as counted bytes.
     #[must_use]
-    pub fn string(self, text: &str) -> Self {
-        self.value(0u32).bytes(&[text.as_bytes(), &[0]].concat())
+    pub fn string(self, text: impl AsRef<[u8]>) -> Self {
+        self.value(0u32).bytes(&[text.as_ref(), &[0]].concat())
     }
 
     /// Append an out-of-line region: a descriptor with the bytes, and a count of units of `unit` bytes in the body.
@@ -843,47 +856,15 @@ impl<T: Words + Copy, const NONE: u64> Codec<Option<T>> for NoneIs<NONE> {
     }
 }
 
-/// [`Codec`] of an inline string of at most `MAX` bytes with its NUL, which must be UTF-8 ([`BodyReader::text`]).
-pub enum Text<const MAX: usize> {}
+/// [`Codec`] of an inline string of at most `MAX` bytes with its NUL.
+pub enum InlineText<const MAX: usize> {}
 
-/// [`Codec`] of a name that the server looks things up by.
-pub type Name = Text<MAX_NAME>;
-
-impl<const MAX: usize> Codec<String> for Text<MAX> {
+impl<const MAX: usize> Codec<Text> for InlineText<MAX> {
     const SHAPE: Shape = Shape::Text { max: MAX };
-    fn read(body: &mut BodyReader<'_>) -> Result<String, MigError> {
-        let string = body.string(MAX)?;
-        Ok(body.text(string, MigError::BadArguments))
+    fn read(body: &mut BodyReader<'_>) -> Result<Text, MigError> {
+        body.string(MAX)
     }
-    fn write(value: &String, message: MessageBuilder) -> MessageBuilder {
-        message.string(value)
-    }
-}
-
-/// [`Codec`] of a name that is an argument of its own: one that is not UTF-8 is `kCGErrorIllegalArgument`. The stub of
-/// `SetConnectionProperty` answers that when `CFStringCreateWithCString` makes no string of its key.
-pub enum ArgumentName {}
-
-impl Codec<String> for ArgumentName {
-    const SHAPE: Shape = Name::SHAPE;
-    fn read(body: &mut BodyReader<'_>) -> Result<String, MigError> {
-        let string = body.string(MAX_NAME)?;
-        Ok(body.text(string, MigError::CgIllegalArgument))
-    }
-    fn write(value: &String, message: MessageBuilder) -> MessageBuilder {
-        Name::write(value, message)
-    }
-}
-
-/// [`Codec`] of an inline string of at most `MAX` bytes with its NUL, whatever its bytes are ([`InlineString::to_lossy`]).
-pub enum LossyText<const MAX: usize> {}
-
-impl<const MAX: usize> Codec<String> for LossyText<MAX> {
-    const SHAPE: Shape = Shape::Text { max: MAX };
-    fn read(body: &mut BodyReader<'_>) -> Result<String, MigError> {
-        Ok(body.string(MAX)?.to_lossy())
-    }
-    fn write(value: &String, message: MessageBuilder) -> MessageBuilder {
+    fn write(value: &Text, message: MessageBuilder) -> MessageBuilder {
         message.string(value)
     }
 }
@@ -1089,8 +1070,8 @@ mod tests {
             want.resize(8 + padded, 0);
             let fields = written(|message| message.string(text));
             assert_eq!(fields, want, "{text:?}");
-            let back = read(&fields, |body| body.string(MAX_NAME)?.to_utf8());
-            assert_eq!(back.as_deref(), Ok(text));
+            let back = read(&fields, |body| body.string(8));
+            assert_eq!(back, Ok(Text::from(text)));
         }
         // Bytes of 0 to 5, and a field after them that starts where the padding ends.
         for (len, padded) in [(0, 0), (1, 4), (2, 4), (3, 4), (4, 4), (5, 8)] {
@@ -1184,7 +1165,7 @@ mod tests {
                 assert_eq!(pairs, Err(bad), "a list of {count:#x} pairs");
             }
             let long = string(0, count.saturating_add(6), b"abcd\0\0\0\0");
-            for max in [MAX_NAME, usize::MAX] {
+            for max in [0x80, usize::MAX] {
                 assert!(read(&long, |body| body.string(max).map(|_| ())).is_err());
                 assert!(read(&long[4..], |body| body.bytes(max).map(|_| ())).is_err());
             }
@@ -1210,7 +1191,7 @@ mod tests {
                 body.value::<u32>()?,
                 body.fixed::<[U32; 2]>()?.map(U32::get),
                 body.list::<u32>(4)?,
-                body.string(MAX_NAME)?.to_utf8()?,
+                body.string(8)?,
                 body.bytes(8)?.to_vec(),
             ))
         };
@@ -1222,7 +1203,7 @@ mod tests {
                 .string("name")
                 .bytes(b"bytes")
         });
-        let whole = (1, [2, 3], vec![4, 5], "name".to_owned(), b"bytes".to_vec());
+        let whole = (1, [2, 3], vec![4, 5], Text::from("name"), b"bytes".to_vec());
         assert_eq!(read(&fields, all), Ok(whole));
         // Cut anywhere, inside a field, between two or in the last one's padding.
         for len in 0..fields.len() {
@@ -1241,13 +1222,13 @@ mod tests {
 
     #[test]
     fn a_string_ends_at_its_first_nul() {
-        let text = |fields: &[u8]| read(fields, |body| body.string(MAX_NAME)?.to_utf8());
+        let text = |fields: &[u8]| read(fields, |body| body.string(8));
         // The offset word is not read.
-        assert_eq!(text(&string(9, 3, b"ab\0\0")).as_deref(), Ok("ab"));
+        assert_eq!(text(&string(9, 3, b"ab\0\0")), Ok("ab".into()));
         // The NUL is only in the padding.
-        assert_eq!(text(&string(0, 3, b"abc\0")).as_deref(), Ok("abc"));
+        assert_eq!(text(&string(0, 3, b"abc\0")), Ok("abc".into()));
         // There is one in the middle.
-        assert_eq!(text(&string(0, 6, b"ab\0cd\0\0\0")).as_deref(), Ok("ab"));
+        assert_eq!(text(&string(0, 6, b"ab\0cd\0\0\0")), Ok("ab".into()));
         // There is none, or no bytes to have one.
         for none in [string(0, 4, b"abcd"), string(0, 0, b"")] {
             assert_eq!(text(&none), Err(MigError::BadArguments));
@@ -1255,15 +1236,16 @@ mod tests {
     }
 
     #[test]
-    fn a_string_that_is_not_utf_8_is_refused_or_replaced_as_the_caller_picks() {
+    fn a_text_that_is_not_utf_8_is_kept_as_it_was_sent() {
         let fields = string(0, 3, b"a\xff\0\0");
-        let strict = read(&fields, |body| body.string(MAX_NAME)?.to_utf8());
-        assert_eq!(strict, Err(MigError::BadArguments));
-        let lossy = read(&fields, |body| Ok(body.string(MAX_NAME)?.to_lossy()));
-        assert_eq!(lossy.as_deref(), Ok("a\u{fffd}"));
-        // What follows the NUL is not part of the string, so it need not be UTF-8.
-        let after = string(0, 4, b"a\0\xff\xff");
-        let strict = read(&after, |body| body.string(MAX_NAME)?.to_utf8());
-        assert_eq!(strict.as_deref(), Ok("a"));
+        let text: Text = read(&fields, InlineText::<3>::read).unwrap();
+        assert_eq!(AsRef::<[u8]>::as_ref(&text), b"a\xff");
+        assert_eq!(text.as_str(), None);
+        assert_eq!(text.to_string(), "a\u{fffd}");
+        assert_eq!(format!("{text:?}"), r#""a\xff""#);
+        assert_eq!(written(|message| message.string(&text)), fields);
+        // What follows the NUL is not part of the text, so it need not be UTF-8.
+        let text = read(&string(0, 4, b"a\0\xff\xff"), InlineText::<4>::read);
+        assert_eq!(text, Ok(Text::from("a")));
     }
 }

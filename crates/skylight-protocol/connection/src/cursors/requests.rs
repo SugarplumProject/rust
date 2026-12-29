@@ -7,6 +7,7 @@ mod impls;
 
 use euclid::{Point2D, Size2D};
 use sugarplum_models::Desktop;
+use sugarplum_skylight_protocol_base::body::Text;
 
 use super::CursorImage;
 
@@ -16,7 +17,7 @@ pub use generated::*;
 #[derive(Clone, Debug, PartialEq)]
 pub struct RegisterCursorImages {
     /// The cursor's name.
-    pub name: String,
+    pub name: Text,
     /// Whether the name is for the whole session.
     pub for_session: bool,
     /// Whether the connection takes the cursor at once.

@@ -88,12 +88,6 @@ impl<'c> Reader<'_, 'c> {
     }
 
     fn usual_type(&self, field: &Field<'c>) -> Usual<'c> {
-        if field.wire == Wire::Text {
-            return Usual {
-                value: Ok("String".to_owned()),
-                rules: Vec::new(),
-            };
-        }
         let ty = field.ty.as_ref().ok_or_else(|| "it has none".to_owned());
         let item = match ty.and_then(|ty| self.context.our_type(ty)) {
             Ok(item) => item,

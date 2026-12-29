@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use euclid::Size2D;
 use sugarplum_models::{ColorSpaceId, Desktop, EventMask, WindowLocal};
+use sugarplum_skylight_protocol::body::Text;
 use sugarplum_skylight_protocol::formats::plist::Plist;
 use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::window::PropertyValue;
@@ -40,7 +41,7 @@ pub struct WindowAttributes {
     /// `SetWindowCornerMask`; nothing rounds the window's corners with it yet.
     pub corner_mask: Option<CornerMask>,
     /// `SetWindowRegionInline`: named regions in window coordinates (`kPkgDragRegion`, `kPkgButtonRegion`, ...).
-    pub regions: BTreeMap<String, Region<WindowLocal>>,
+    pub regions: BTreeMap<Text, Region<WindowLocal>>,
     /// `PackagesSetWindowConstraints`.
     pub constraints: SizeConstraints,
 }

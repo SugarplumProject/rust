@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use sugarplum_models::{EventMask, PortHandle, ProcessSerialNumber, SymbolicHotKey};
+use sugarplum_skylight_protocol::body::Text;
 use sugarplum_skylight_protocol::connection::{
     HotKeyId, HotKeyMode, ServiceRequestId, SetEventCapture, SetHotKey, SetSymbolicHotKeyWithOption,
 };
@@ -62,9 +63,9 @@ pub struct AppConnection {
     /// `SetEventCapture`: the events the connection wants, whatever window they are for. No event is routed by it yet.
     pub event_capture: Option<SetEventCapture>,
     /// The cursor the client made current, by `SetRegisteredCursor` or as it registered it, if that has a name.
-    pub current_cursor: Option<String>,
+    pub current_cursor: Option<Text>,
     /// `RegisterCursorImages`: the names of the cursors that are for this connection alone.
-    pub cursors: BTreeSet<String>,
+    pub cursors: BTreeSet<Text>,
     /// `ConnectionSetSpinning`: whether the app stopped responding. Big Sur shows the wait cursor over its windows then, which
     /// there is none of here.
     pub spinning: bool,

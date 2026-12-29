@@ -388,7 +388,7 @@ fn create_application_and_set_front_process_decode_from_the_recording() {
         }
     );
     assert_eq!(app.pid, Pid(0x3ca));
-    assert_eq!(app.name, "Calculator");
+    assert_eq!(app.name.as_str(), Some("Calculator"));
     assert_eq!(
         (app.session, app.unknown_44, app.unknown_48),
         (0x186a6, 0x2030, 3)

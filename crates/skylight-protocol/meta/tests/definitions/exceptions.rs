@@ -105,8 +105,7 @@ pub const EXCEPTIONS: &[Exception] = &[
     Exception {
         what: What::RequestByHand,
         names: &["NewConnectionPort"],
-        reason: "a string that is not UTF-8 is read as well as possible, next to a port; the recorded requests are \
-                 compared",
+        reason: "the relay treats it specially; the recorded requests are compared",
     },
     Exception {
         what: What::RequestByHand,

@@ -8,6 +8,7 @@ use sugarplum_models::{
     ProcessSerialNumber, ReturnCode, SpaceId, StructuralRegionId, StructuralRegionType, SurfaceId,
     SymbolicHotKey, WindowId,
 };
+use sugarplum_skylight_protocol::body::Text;
 use sugarplum_skylight_protocol::connection::{HotKeyId, SpecialKey};
 use sugarplum_skylight_protocol::displays::display_state::DisplayUnit;
 use sugarplum_skylight_protocol::fields::DisplayIdentifier;
@@ -105,6 +106,9 @@ pub(super) enum Reason {
     ShowHideLimit { op: u32, psn: ProcessSerialNumber },
     #[error("over the limit of color spaces, with one of {bytes} bytes")]
     ColorSpaceLimit { bytes: usize },
+
+    #[error("the key {0:?} of a connection property is not UTF-8")]
+    PropertyKey(Text),
 
     // Windows and surfaces.
     #[error("there is no window {0}")]

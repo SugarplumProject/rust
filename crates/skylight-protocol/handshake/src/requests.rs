@@ -6,6 +6,7 @@ mod generated {
 mod impls;
 
 use sugarplum_models::PortHandle;
+use sugarplum_skylight_protocol_base::body::Text;
 
 pub use generated::*;
 
@@ -15,7 +16,7 @@ pub struct NewConnectionPort {
     /// The relay's handle for the event wakeup port.
     pub event_port: PortHandle,
     /// The client's bundle identifier.
-    pub bundle: String,
+    pub bundle: Text,
     /// The first flag. It is not understood, and the server does not use it.
     pub unknown_56: u32,
     /// The second flag, as the first.

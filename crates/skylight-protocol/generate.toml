@@ -452,11 +452,10 @@ sugarplum_models = [
     "WindowTags",
 ]
 "sugarplum_skylight_protocol_base::body" = [
-    "ArgumentName",
     "InlineBytes",
     "InlineRegion",
+    "InlineText",
     "List",
-    "LossyText",
     "NoneIs",
     "OutOfLine",
     "OutOfLineList",
@@ -530,6 +529,7 @@ UserId = "{number}"
 Utf16Unit = "{number}"
 WindowAccess = "{number}"
 bytes = "Vec<u8>"
+str = "Text"
 
 # What euclid counts in for a unit of the definitions. A unit is here if it is one of a point, a rectangle or a region, and above if
 # a field is a number of it.
@@ -549,11 +549,11 @@ list = "List<{max}>"
 memory = "OutOfLine"
 memory_list = "OutOfLineList"
 none = "NoneIs<{none}>"
-text = "Text<{max}>"
+text = "InlineText<{max}>"
 
 # The types that are not `Copy` or not `Eq`. A request derives what all of its fields have.
 [not]
-Copy = ["DisplayIdentifier", "Plist", "PressureConfiguration", "PropertyValue", "Region", "SerializedColorSpace", "String", "Vec"]
+Copy = ["DisplayIdentifier", "Plist", "PressureConfiguration", "PropertyValue", "Region", "SerializedColorSpace", "Text", "Vec"]
 Eq = ["DockFrame", "FadeTime", "PixelScale", "PropertyValue", "f32", "f64"]
 
 # --- Names ---
@@ -758,10 +758,6 @@ doc = "[`status_bar_metrics`](crate::status_bar_metrics) makes the property list
 all_clear = { doc = "See also [`WindowListOptions::ANY_CLEAR`]." }
 any_set = { doc = "See also [`WindowListOptions::ALL_SET`]." }
 
-[routines.CreateApplication.request]
-# It is read as well as possible if it is not UTF-8.
-name = { codec = "LossyText<{max}>" }
-
 [routines.CreateWindow]
 by_hand = "a `backing` other than 2, 3 or 5 and a `shape` that is no region each get a status that the codecs don't give"
 
@@ -824,8 +820,8 @@ scoreboard = { doc = "It is [`Page::EventScoreboard`](crate::Page::EventScoreboa
 event_source = { doc = "It is [`Page::EventSource`](crate::Page::EventSource)." }
 
 [routines.GetMenuBarUsesRTLLayoutOnDisplayLegacy.request]
-# The definition has a text. Our type knows which ones name a display. It is read as well as possible if it is not UTF-8.
-display = { type = "DisplayIdentifier", codec = "LossyText<{max}>", doc = "That is [`DisplayUuid::MAIN`](sugarplum_models::DisplayUuid::MAIN)." }
+# The definition has a text. Our type knows which ones name a display.
+display = { type = "DisplayIdentifier", doc = "That is [`DisplayUuid::MAIN`](sugarplum_models::DisplayUuid::MAIN)." }
 
 [routines.GetOnScreenWindowCount]
 reply = "WordsReply<Self, 1>"
@@ -895,8 +891,8 @@ reply = "WordsReply<Self, 1>"
 doc = "0xbd is [`LAST_SYMBOLIC_HOT_KEY`](crate::LAST_SYMBOLIC_HOT_KEY)."
 
 [routines.ManagedDisplaySetRoleWindow.request]
-# The definition has a text. Our type knows which ones name a display. It is read as well as possible if it is not UTF-8.
-display = { type = "DisplayIdentifier", codec = "LossyText<{max}>" }
+# The definition has a text. Our type knows which ones name a display.
+display = { type = "DisplayIdentifier" }
 
 [routines.NewConnectionPort]
 by_hand = "the relay treats it specially, which the comments of its id and its decoder explain"
@@ -926,14 +922,10 @@ service = { constant = "NULL" }
 watch = { doc = "Our server sends the relay's session port, because it dies with the relay, which ends the session." }
 
 [routines.SetActiveMenuBarDisplayIdentifier.request]
-# The definition has a text. Our type knows which ones name a display. It is read as well as possible if it is not UTF-8.
-display = { type = "DisplayIdentifier", codec = "LossyText<{max}>", doc = "That is [`DisplayUuid::MAIN`](sugarplum_models::DisplayUuid::MAIN)." }
+# The definition has a text. Our type knows which ones name a display.
+display = { type = "DisplayIdentifier", doc = "That is [`DisplayUuid::MAIN`](sugarplum_models::DisplayUuid::MAIN)." }
 # Without a name of its own, `names` would call it `event_time`, which it is not.
 time = { name = "time" }
-
-[routines.SetConnectionProperty.request]
-# One that is not UTF-8 is refused with another status here.
-key = { codec = "ArgumentName" }
 
 [routines.SetFrontProcess.request]
 # Without a name of its own, `names` would call it `wid`, and the messages about one window have that.

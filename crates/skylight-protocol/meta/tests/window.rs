@@ -216,7 +216,7 @@ fn recorded_requests_have_the_fields_the_stubs_read() {
     else {
         panic!()
     };
-    assert_eq!(property.key, "kCGSWindowTitle");
+    assert_eq!(property.key.as_str(), Some("kCGSWindowTitle"));
     assert!(matches!(property.value, PropertyValue::String(_)));
 }
 

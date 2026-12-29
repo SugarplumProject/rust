@@ -6,9 +6,11 @@ use sugarplum_models::{
     ConnectionId, ContextId, Pid, PortHandle, PortKind, StructuralRegionId, StructuralRegionType,
     SymbolicHotKey, UpdateSeed, WindowBox, WindowId,
 };
+use sugarplum_skylight_protocol::body::Text;
 use sugarplum_skylight_protocol::connection::{
-    AddStructuralRegionOfType, CursorImage, DisableUpdateForConnection, IsCursorRegistered,
-    ReenableUpdateForConnectionSync, RegisterCursorImages,
+    AddStructuralRegionOfType, CursorImage, DisableUpdateForConnection, GetConnectionProperty,
+    IsCursorRegistered, ReenableUpdateForConnectionSync, RegisterCursorImages,
+    SetConnectionProperty, SetRegisteredCursor,
 };
 use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::routine::RequestMessage;
@@ -16,8 +18,9 @@ use sugarplum_skylight_protocol::window::TerminateWindow;
 use sugarplum_windowserver_base::{Outgoing, WindowServer, limits};
 
 use crate::support::{
-    SharedMemory, ask, client_with_window, connect, region, region_of_bands, register_application,
-    reply, reserve, retcode, send, server, status, window_region, word, words_reply,
+    SharedMemory, ask, client_with_window, connect, not_utf_8, region, region_of_bands,
+    register_application, reply, reserve, retcode, send, server, status, window_region, word,
+    words_reply,
 };
 
 /// Send a request that has no reply port, as the relay forwards it (token 0): nothing comes back.
@@ -529,6 +532,60 @@ fn cursor(name: &str, for_session: bool, make_current: bool) -> Vec<u8> {
 }
 
 #[test]
+fn cursor_names_that_are_not_utf_8_are_compared_by_their_bytes() {
+    let mut server = server();
+    let dock = connect(&mut server, 50, "com.apple.dock");
+    let mut ask = |request: &[u8]| ask(&mut server, dock, 50, 5, request);
+    let known = |name: &str| IsCursorRegistered { name: name.into() }.encode();
+    assert_eq!(word(&ask(&not_utf_8(&known("n?me"))), 12) & 0xff, 0);
+    let reply = ask(&not_utf_8(&cursor("n?me", false, true)));
+    assert_eq!((reply.len(), retcode(&reply)), (40, 0));
+    assert_eq!(word(&ask(&not_utf_8(&known("n?me"))), 12) & 0xff, 1);
+    // Another name that reads the same with U+FFFD in it, and one with the byte elsewhere.
+    for other in [known("n\u{fffd}me"), not_utf_8(&known("?nme"))] {
+        assert_eq!(word(&ask(&other), 12) & 0xff, 0);
+    }
+    let set = SetRegisteredCursor {
+        name: "n?me".into(),
+    };
+    assert_eq!(retcode(&ask(&not_utf_8(&set.encode()))), 0);
+}
+
+#[test]
+fn a_connection_property_has_no_key_that_is_not_utf_8() {
+    let mut server = server();
+    let client = connect(&mut server, 50, "com.apple.calculator");
+    let set = |cid| SetConnectionProperty {
+        cid,
+        key: "n?me".into(),
+        value: vec![1, 2, 3].into(),
+    };
+    let get = |cid| GetConnectionProperty {
+        cid,
+        key: "n?me".into(),
+    };
+    let other = ConnectionId(client.0 + 1);
+    // The key is looked at before the connection, whose status is 1000.
+    for cid in [client, other] {
+        let reply = ask(&mut server, client, 50, 5, &not_utf_8(&set(cid).encode()));
+        assert_eq!((reply.len(), retcode(&reply)), (36, 1001));
+    }
+    assert!(server.app_connection(client).unwrap().properties.is_empty());
+    // It has no value, as any key that was not set.
+    let unset = ask(&mut server, client, 50, 6, &get(client).encode());
+    let reply = ask(
+        &mut server,
+        client,
+        50,
+        6,
+        &not_utf_8(&get(client).encode()),
+    );
+    assert_eq!(reply, unset);
+    let reply = ask(&mut server, client, 50, 7, &not_utf_8(&get(other).encode()));
+    assert_eq!((reply.len(), retcode(&reply)), (36, 1000));
+}
+
+#[test]
 fn a_registered_cursor_is_known_to_the_session_or_to_its_connection() {
     let mut server = server();
     let dock = connect(&mut server, 50, "com.apple.dock");
@@ -546,7 +603,11 @@ fn a_registered_cursor_is_known_to_the_session_or_to_its_connection() {
         assert_eq!(word(&reply, 12), seed, "{name}");
         let current = &server.app_connection(dock).unwrap().current_cursor;
         let want = (!name.is_empty()).then_some("shared");
-        assert_eq!(current.as_deref(), want, "after {name:?}");
+        assert_eq!(
+            current.as_ref().and_then(Text::as_str),
+            want,
+            "after {name:?}"
+        );
     }
     for (client, pid, name, known) in [
         (dock, 50, "shared", true),

@@ -4,6 +4,7 @@ use sugarplum_models::{
     ConnectionId, ContextId, Pid, ProcessSerialNumber, ReturnCode, StructuralRegionId,
     SymbolicHotKey, WindowId,
 };
+use sugarplum_skylight_protocol::body::Text;
 use sugarplum_skylight_protocol::connection::event_stream::ProcessNotification;
 use sugarplum_skylight_protocol::connection::{
     AddStructuralRegionOfType, HotKeyRepresentation, LAST_SYMBOLIC_HOT_KEY,
@@ -59,7 +60,7 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// Whether a connection can use a cursor by this name: one of its own, of the session's or of the system's.
-    pub(super) fn knows_cursor(&self, client: ConnectionId, name: &str) -> bool {
+    pub(super) fn knows_cursor(&self, client: ConnectionId, name: &Text) -> bool {
         let own = self.connections.app(client).map(|app| &app.cursors);
         own.is_some_and(|own| own.contains(name)) || self.cursors.knows(name)
     }

@@ -5,7 +5,8 @@ use sugarplum_models::{
     AppearanceTheme, OrderMode, StatusItemFlags, StatusItemPriority, StatusItemRegistration,
     WindowId, WindowLevel,
 };
-use sugarplum_skylight_protocol_base::fields::{DisplayIdentifier, NO_PREFERRED_POSITION};
+use sugarplum_skylight_protocol_base::body::Text;
+use sugarplum_skylight_protocol_base::fields::NO_PREFERRED_POSITION;
 
 use super::Operation;
 
@@ -164,7 +165,7 @@ impl<'a> PackedReader<'a> {
         let appearance = AppearanceTheme(self.integer()? as u32);
         Some(Operation::RegisterStatusItem {
             wid,
-            display: display.map(DisplayIdentifier::from),
+            display: display.map(|text| Text::from(text).into()),
             registration: StatusItemRegistration {
                 priority,
                 flags,

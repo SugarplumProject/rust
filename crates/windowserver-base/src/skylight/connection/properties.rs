@@ -11,7 +11,7 @@ use crate::limits::{MAX_CONNECTION_PROPERTIES, MAX_CONNECTION_PROPERTY_BYTES};
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
 use crate::skylight::refusal::Reason;
 
-/// The connection named is the sender's own.
+/// The connection named is the sender's own. No property has a key that is not UTF-8.
 impl Handler for GetConnectionProperty {
     const OUTCOME: Outcome = Outcome::Answered;
 
@@ -21,16 +21,20 @@ impl Handler for GetConnectionProperty {
         if self.cid != client {
             return Err(Reason::OtherConnection(self.cid).with(ReturnCode::CG_FAILURE));
         }
-        let value = app.properties.get(&self.key).cloned();
+        let key = self.key.as_str();
+        let value = key.and_then(|key| app.properties.get(key)).cloned();
         Ok(ArrayReply::new(value.unwrap_or_default()))
     }
 }
 
-/// On the sender's own connection.
+/// On the sender's own connection. Of a key that is not UTF-8 Apple's server makes no string, and answers 1001 before all else.
 impl Handler for SetConnectionProperty {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let Some(key) = self.key.as_str() else {
+            return Err(Reason::PropertyKey(self.key).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
+        };
         let client = cx.client;
         let app = cx.app()?;
         if self.cid != client {
@@ -39,12 +43,10 @@ impl Handler for SetConnectionProperty {
         if self.value.len() > MAX_CONNECTION_PROPERTY_BYTES {
             return Err(Reason::Limit("connection property bytes").with(ReturnCode::CG_FAILURE));
         }
-        if !app.properties.contains_key(&self.key)
-            && app.properties.len() >= MAX_CONNECTION_PROPERTIES
-        {
+        if !app.properties.contains_key(key) && app.properties.len() >= MAX_CONNECTION_PROPERTIES {
             return Err(Reason::Limit("connection properties").with(ReturnCode::CG_FAILURE));
         }
-        app.properties.insert(self.key, self.value);
+        app.properties.insert(key.to_owned(), self.value);
         Ok(())
     }
 }

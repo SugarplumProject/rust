@@ -43,7 +43,7 @@ impl Handler for CreateApplication {
         tracing::info!(pid = pid.0, psn = %self.psn, name = %self.name, "Mach application");
         app.application = Some(Application {
             psn: self.psn,
-            name: self.name,
+            name: self.name.to_string(),
         });
         Ok(())
     }

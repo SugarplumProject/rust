@@ -2,7 +2,7 @@ use sugarplum_models::{
     ConnectionId, Desktop, DisplayUuid, Pid, SpaceId, SpaceType, SpaceUuid, WindowId, WindowRole,
     WindowTags,
 };
-use sugarplum_skylight_protocol_base::fields::DisplayIdentifier;
+use sugarplum_skylight_protocol_base::body::Text;
 use sugarplum_skylight_protocol_base::formats::plist::{Dictionary, Plist, Value};
 use sugarplum_skylight_protocol_base::formats::region::Region;
 use sugarplum_skylight_protocol_base::message::Message;
@@ -75,7 +75,7 @@ fn a_spaces_name_is_an_inline_string() {
 fn a_role_window_is_named_after_its_displays_text() {
     // No recording has this request: the bytes are what the client's disassembly writes for Finder's call.
     let request = |display: &str, role, wid| ManagedDisplaySetRoleWindow {
-        display: DisplayIdentifier::from(display.to_string()),
+        display: Text::from(display).into(),
         role,
         wid,
     };
