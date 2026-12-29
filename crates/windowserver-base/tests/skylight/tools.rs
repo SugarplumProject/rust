@@ -25,7 +25,7 @@ fn window_list(name: &str) -> ClientMessage {
 /// The one message in the effects, which must be for the tool and answer its request.
 fn refusal(fx: &Outgoing, tool: ConnectionId) -> ScreenshotError {
     assert!(fx.screenshots.is_empty() && fx.window_lists.is_empty());
-    let [Delivery { to, message }] = &fx.deliveries[..] else {
+    let [Delivery { to, message, .. }] = &fx.deliveries[..] else {
         panic!("one answer expected: {:?}", fx.deliveries)
     };
     assert_eq!(*to, tool);

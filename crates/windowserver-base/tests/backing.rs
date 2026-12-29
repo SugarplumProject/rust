@@ -48,6 +48,22 @@ use sugarplum_windowserver_base::{Backings, Config, Input, Outgoing, WindowKey, 
 struct Pixels(FxHashMap<WindowKey, (PixelSize, Vec<u8>)>);
 
 impl Backings for Pixels {
+    fn make_buffer(
+        &mut self,
+        _: sugarplum_models::BufferId,
+        _: usize,
+    ) -> std::io::Result<std::os::fd::OwnedFd> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+    fn drop_buffer(&mut self, _: sugarplum_models::BufferId) {}
+    fn copy_rows(
+        &mut self,
+        _: WindowKey,
+        _: sugarplum_models::PixelSize,
+        _: sugarplum_models::BufferId,
+        _: sugarplum_models::Rows,
+    ) {
+    }
     fn map(&mut self, key: WindowKey) {
         self.0.remove(&key);
     }

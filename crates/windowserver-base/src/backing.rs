@@ -1,10 +1,26 @@
-use sugarplum_models::PixelSize;
+use std::io;
+use std::os::fd::OwnedFd;
+
+use sugarplum_models::{BufferId, PixelSize, Rows};
 
 use crate::WindowKey;
 
 /// The shared memory apps draw their windows into, which the state machine
 /// reads to pass clicks through transparent Dock pixels.
 pub trait Backings {
+    /// Make shared memory of `bytes` zero bytes that can be neither shrunk nor grown, to be known as `buffer`. Returns its
+    /// descriptor, for the presenter.
+    ///
+    /// # Errors
+    ///
+    /// The system's, if it has no memory or descriptor left. There is no such buffer then.
+    fn make_buffer(&mut self, buffer: BufferId, bytes: usize) -> io::Result<OwnedFd>;
+    /// Drop a buffer, if there is one. The presenter's own mapping of the memory stays.
+    fn drop_buffer(&mut self, buffer: BufferId);
+    /// Copy `rows` of a frame of `size` pixels from a shared buffer that holds it, in packed rows, to the server's own copy of
+    /// the window's pixels, which is what [`Backings::pixels`] returns. The presenter can write to the buffer at any time, so
+    /// nobody reads the buffer but this. The rows are in the frame and the frame in the buffer.
+    fn copy_rows(&mut self, key: WindowKey, size: PixelSize, buffer: BufferId, rows: Rows);
     /// Map a window's pixels if they are not mapped yet, in place of rows [`Backings::store`] kept. A failure is retried
     /// on the next frame.
     fn map(&mut self, key: WindowKey);

@@ -9,6 +9,9 @@ mod input;
 mod key_focus;
 mod menu_bar;
 mod sessions;
+mod shared_buffers;
+#[path = "../support/shared_memory.rs"]
+mod shared_memory;
 mod stacking;
 mod support;
 mod windows;

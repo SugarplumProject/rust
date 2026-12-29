@@ -38,7 +38,7 @@ impl<B: Backings> WindowServer<B> {
             return;
         };
         if change.frame_dropped {
-            self.backings.unmap(key);
+            self.drop_contents(key, fx);
         }
         tracing::info!(
             pid = pid.0,
@@ -212,13 +212,15 @@ impl<B: Backings> WindowServer<B> {
         fx.redraw = true;
     }
 
-    /// A window left the scene: forget its Space, pixels, status item and input focus. Laying out the menu bar and passing the
+    /// A window left the scene: forget its Space, pixels, shared buffers, status item and input focus. Laying out the menu bar and passing the
     /// focus on are up to the caller. Its memory objects and structural regions go later, when [`Event::WindowReleased`] is
     /// handled (`window_released` in `server.rs`).
     pub(crate) fn forget_window(&mut self, win: Window, fx: &mut Outgoing) {
         let key = win.key();
         self.spaces.forget_window(key.1);
         self.backings.discard(key);
+        let buffers = self.shared_buffers.forget_window(key);
+        self.drop_buffers(buffers);
         self.status_items.remove(key);
         self.focus.forget_window(key);
         fx.events.push(Event::WindowReleased(Box::new(win)));

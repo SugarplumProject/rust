@@ -1,5 +1,6 @@
 //! Shared scene composition: texture cache, dirty imports and drawing.
 
+use std::fmt;
 use std::time::Instant;
 
 use euclid::Rect;
@@ -9,7 +10,7 @@ use smithay::backend::renderer::{Color32F, Frame, ImportMem, Texture, TextureFil
 use smithay::utils::{Buffer, Physical, Point, Rectangle, Size, Transform};
 use sugarplum_models::{
     Desktop, DesktopPoint, DesktopRect, DesktopSize, DesktopVector, DisplayScale, MenuBarRect,
-    PixelSize,
+    PixelSize, Rows,
 };
 use sugarplum_paths as paths;
 use sugarplum_windowserver_base::{Backings, Window, WindowKey, WindowServer};
@@ -227,6 +228,43 @@ impl<T: Texture> SceneRenderer<T> {
     }
 }
 
+/// How the pixels of a window get to the renderer, which are always those of the whole frame in packed rows.
+pub trait Uploads<T> {
+    type Error: fmt::Debug;
+
+    /// Make a texture of a frame of `size` pixels.
+    fn upload(&mut self, pixels: &[u8], size: PixelSize) -> Result<T, Self::Error>;
+
+    /// Replace rows of a texture that has the size of the frame. The rest stays as it is.
+    fn upload_rows(
+        &mut self,
+        texture: &T,
+        pixels: &[u8],
+        size: PixelSize,
+        rows: Rows,
+    ) -> Result<(), Self::Error>;
+}
+
+impl<R: ImportMem> Uploads<R::TextureId> for R {
+    type Error = R::Error;
+
+    fn upload(&mut self, pixels: &[u8], size: PixelSize) -> Result<R::TextureId, R::Error> {
+        self.import_memory(pixels, Fourcc::Argb8888, buffer_size(size), false)
+    }
+
+    fn upload_rows(
+        &mut self,
+        texture: &R::TextureId,
+        pixels: &[u8],
+        size: PixelSize,
+        rows: Rows,
+    ) -> Result<(), R::Error> {
+        let first = Point::from((0, rows.first as i32));
+        let region = Rectangle::new(first, buffer_size(PixelSize::new(size.width, rows.count)));
+        self.update_memory(texture, pixels, region)
+    }
+}
+
 /// Textures of one renderer: one per window plus the cursor.
 pub struct SceneRenderer<T> {
     textures: FxHashMap<WindowKey, T>,
@@ -251,8 +289,9 @@ impl<T> SceneRenderer<T> {
     /// Import the shared pixels of every dirty window.
     pub fn import_dirty<R, B>(&mut self, renderer: &mut R, server: &mut WindowServer<B>)
     where
-        R: ImportMem<TextureId = T>,
+        R: Uploads<T>,
         B: Backings,
+        T: Texture,
     {
         self.prune(server);
         let dirty: Vec<WindowKey> = server.dirty_windows().map(Window::key).collect();
@@ -282,22 +321,33 @@ impl<T> SceneRenderer<T> {
             };
             // GLES import_memory has no stride argument.
             let data = bitmap.packed();
+            let rows = win.dirty_rows();
             let started = Instant::now();
-            match renderer.import_memory(&data, Fourcc::Argb8888, buffer_size(size), false) {
-                Ok(tex) => {
+            // The texture has the frame of the last upload, and the rows are what changed since.
+            let old = self.textures.get(&key);
+            let old = old.filter(|tex| tex.size() == buffer_size(size) && rows != Rows::all(size));
+            let uploaded = match old {
+                Some(tex) => renderer.upload_rows(tex, &data, size, rows).map(|()| None),
+                None => renderer.upload(&data, size).map(Some),
+            };
+            match uploaded {
+                Ok(new) => {
                     tracing::debug!(
                         pid = %key.0,
                         wid = %key.1,
                         width = size.width,
                         height = size.height,
                         upload_us = started.elapsed().as_micros() as u64,
+                        rows = rows.count,
                         "texture upload"
                     );
-                    self.textures.insert(key, tex);
+                    if let Some(tex) = new {
+                        self.textures.insert(key, tex);
+                    }
                     server.mark_presented(key);
                 }
                 Err(e) => {
-                    tracing::warn!("import_memory failed pid={} wid={}: {e:?}", key.0, key.1);
+                    tracing::warn!(pid = %key.0, wid = %key.1, error = ?e, "texture upload failed");
                 }
             }
         }
@@ -437,7 +487,14 @@ pub fn draw<F: Frame, B: Backings>(
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+
+    use sugarplum_models::{Stride, WindowBox};
+    use sugarplum_skylight_protocol::formats::region::Region;
+    use sugarplum_skylight_protocol::window::ShapeWindow;
+
     use super::*;
+    use crate::ipc::tests::{Drawing, FRAME, Harness, Pipe, create_window};
 
     const DESKTOP: DesktopSize = DesktopSize::new(1280, 800);
 
@@ -746,5 +803,209 @@ mod tests {
         for standard in [1.0, 0.75, 0.0, -2.0, f64::NAN, f64::INFINITY] {
             assert_eq!(backing_scale(standard), DisplayScale::new(1), "{standard}");
         }
+    }
+
+    #[derive(Debug)]
+    struct FakeTexture {
+        size: PixelSize,
+        pixels: RefCell<Vec<u8>>,
+    }
+
+    impl Texture for FakeTexture {
+        fn width(&self) -> u32 {
+            self.size.width
+        }
+
+        fn height(&self) -> u32 {
+            self.size.height
+        }
+
+        fn format(&self) -> Option<Fourcc> {
+            Some(Fourcc::Argb8888)
+        }
+    }
+
+    /// Keeps textures as a GPU does, and what was uploaded: the rows, or `None` for a new texture.
+    #[derive(Default)]
+    struct FakeGpu {
+        uploads: Vec<Option<Rows>>,
+        fails: bool,
+    }
+
+    impl FakeGpu {
+        fn record(&mut self, rows: Option<Rows>) -> Result<(), &'static str> {
+            if self.fails {
+                return Err("no memory");
+            }
+            self.uploads.push(rows);
+            Ok(())
+        }
+    }
+
+    impl Uploads<FakeTexture> for FakeGpu {
+        type Error = &'static str;
+
+        fn upload(&mut self, pixels: &[u8], size: PixelSize) -> Result<FakeTexture, &'static str> {
+            self.record(None)?;
+            Ok(FakeTexture {
+                size,
+                pixels: RefCell::new(pixels.to_vec()),
+            })
+        }
+
+        fn upload_rows(
+            &mut self,
+            texture: &FakeTexture,
+            pixels: &[u8],
+            size: PixelSize,
+            rows: Rows,
+        ) -> Result<(), &'static str> {
+            assert_eq!(texture.size, size);
+            self.record(Some(rows))?;
+            let range = rows.bytes(Stride::packed(size.width));
+            texture.pixels.borrow_mut()[range.clone()].copy_from_slice(&pixels[range]);
+            Ok(())
+        }
+    }
+
+    /// The server with a window of an app, and a renderer that draws it.
+    struct Screen {
+        harness: Harness,
+        app: Pipe,
+        presenter: Pipe,
+        window: WindowKey,
+        gpu: FakeGpu,
+        scene: SceneRenderer<FakeTexture>,
+    }
+
+    impl Screen {
+        /// The window's first frame is on screen, all of it ones.
+        fn new() -> (Self, Drawing) {
+            let mut harness = Harness::new();
+            let (_, app) = harness.app(10);
+            let window = create_window(&mut harness, &app, 10);
+            let mut screen = Self {
+                presenter: harness.presenter(10),
+                harness,
+                app,
+                window,
+                gpu: FakeGpu::default(),
+                scene: SceneRenderer::default(),
+            };
+            let drawing = screen.buffers(FRAME);
+            screen.present(&drawing, 0, Rows::all(FRAME), 1);
+            assert_eq!(screen.uploaded(), [None]);
+            (screen, drawing)
+        }
+
+        fn buffers(&mut self, size: PixelSize) -> Drawing {
+            self.harness.buffers(&self.presenter, self.window, size)
+        }
+
+        fn resize(&mut self, size: PixelSize) {
+            let end = euclid::point2(size.width as i32, size.height as i32);
+            let request = ShapeWindow {
+                wid: self.window.1,
+                shape: Region::from_box(WindowBox::new(euclid::point2(0, 0), end)).cast_unit(),
+                mode: 1,
+                flag: false,
+            };
+            self.harness.ask(&self.app, 10, &request);
+            assert_eq!(
+                self.harness
+                    .server
+                    .window(self.window)
+                    .unwrap()
+                    .backing_size(),
+                PixelSize::default()
+            );
+        }
+
+        /// Write a byte to rows of a buffer, and present them.
+        fn present(&mut self, drawing: &Drawing, buffer: usize, rows: Rows, byte: u8) {
+            drawing.fill(buffer, rows, byte);
+            self.presenter.write_in(&drawing.flush(buffer, 1, rows));
+            assert!(self.harness.poll());
+        }
+
+        /// Draw the window. Returns what was uploaded for it.
+        fn uploaded(&mut self) -> Vec<Option<Rows>> {
+            self.scene
+                .import_dirty(&mut self.gpu, &mut self.harness.server);
+            std::mem::take(&mut self.gpu.uploads)
+        }
+
+        /// The texture has to show what the server has of the window: these bytes in its first rows.
+        fn shows(&self, first_rows: &[u8]) {
+            let pixels = self.harness.server.backings().pixels(self.window).unwrap();
+            let texture = &self.scene.textures[&self.window];
+            assert!(*texture.pixels.borrow() == pixels, "the texture is stale");
+            let row = Stride::packed(texture.size.width).bytes();
+            let firsts = pixels.iter().step_by(row).take(first_rows.len());
+            assert!(firsts.eq(first_rows));
+        }
+    }
+
+    const fn rows(first: u32, count: u32) -> Rows {
+        Rows { first, count }
+    }
+
+    #[test]
+    fn only_the_rows_that_changed_are_uploaded() {
+        let (mut screen, drawing) = Screen::new();
+        assert!(screen.uploaded().is_empty(), "nothing changed");
+        screen.present(&drawing, 1, rows(1, 1), 2);
+        screen.present(&drawing, 0, rows(3, 1), 3);
+        assert_eq!(screen.uploaded(), [Some(rows(1, 3))]);
+        screen.shows(&[1, 2, 1, 3, 1]);
+    }
+
+    #[test]
+    fn a_window_of_a_new_size_gets_a_new_texture() {
+        let (mut screen, _) = Screen::new();
+        for size in [PixelSize::new(100, 60), PixelSize::new(40, 60)] {
+            screen.resize(size);
+            assert!(screen.uploaded().is_empty(), "there is no frame yet");
+            let drawing = screen.buffers(size);
+            screen.present(&drawing, 0, rows(0, 1), 5);
+            assert_eq!(screen.uploaded(), [None]);
+            screen.shows(&[5, 0]);
+        }
+    }
+
+    #[test]
+    fn a_window_that_was_forgotten_in_between_is_uploaded_whole_although_its_texture_fits() {
+        let (mut screen, _) = Screen::new();
+        screen.resize(PixelSize::new(50, 50));
+        screen.resize(FRAME);
+        // The new buffers are empty but for a row, and the app says so little.
+        let drawing = screen.buffers(FRAME);
+        screen.present(&drawing, 0, rows(1, 1), 2);
+        assert_eq!(screen.uploaded(), [None]);
+        screen.shows(&[0, 2, 0]);
+    }
+
+    #[test]
+    fn the_rows_of_a_failed_upload_go_with_the_next_one() {
+        let (mut screen, drawing) = Screen::new();
+        screen.present(&drawing, 1, rows(0, 1), 2);
+        screen.gpu.fails = true;
+        assert!(screen.uploaded().is_empty());
+        screen.gpu.fails = false;
+        screen.present(&drawing, 0, rows(4, 1), 3);
+        assert_eq!(screen.uploaded(), [Some(rows(0, 5))]);
+        screen.shows(&[2, 1, 1, 1, 3, 1]);
+
+        // A new size whose first upload fails is not drawn into the old texture either.
+        let size = PixelSize::new(100, 60);
+        screen.resize(size);
+        let drawing = screen.buffers(size);
+        screen.present(&drawing, 0, Rows::all(size), 4);
+        screen.gpu.fails = true;
+        assert!(screen.uploaded().is_empty());
+        screen.gpu.fails = false;
+        screen.present(&drawing, 1, rows(1, 1), 5);
+        assert_eq!(screen.uploaded(), [None]);
+        screen.shows(&[4, 5, 4]);
     }
 }

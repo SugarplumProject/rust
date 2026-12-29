@@ -9,8 +9,8 @@ use sugarplum_models::display::BYTES_PER_PIXEL;
 use sugarplum_models::display::backing_size;
 use sugarplum_models::{
     Bitmap, BufferGeneration, ConnectionId, Desktop, DesktopBox, DesktopOffset, DesktopRect,
-    DesktopSize, HostTime, Pid, PixelMap, PixelOffset, PixelScale, PixelSize, PortHandle, Stride,
-    TransformPlacement, WindowId, WindowLevel, WindowLocal, WindowTags,
+    DesktopSize, HostTime, Pid, PixelMap, PixelOffset, PixelScale, PixelSize, PortHandle, Rows,
+    Stride, TransformPlacement, WindowId, WindowLevel, WindowLocal, WindowTags,
 };
 
 use crate::scene::surfaces::{Surface, Surfaces};
@@ -43,7 +43,8 @@ pub struct Window {
     pub(super) resolution: PixelScale,
     pub(crate) tags: WindowTags,
     pub(crate) title: String,
-    pub(crate) dirty: bool,
+    /// The rows that changed since the renderer last had the frame.
+    pub(crate) dirty: Rows,
     /// Set after the renderer's first successful texture import.
     pub(crate) presented: bool,
     /// A status item the bar has no room for: it is neither drawn nor hit.
@@ -121,7 +122,7 @@ impl Window {
             resolution: PixelScale::new(1.0),
             tags: WindowTags::default(),
             title: String::new(),
-            dirty: false,
+            dirty: Rows::NONE,
             presented: false,
             status_hidden: false,
             fade_on_order_out: false,
@@ -334,12 +335,22 @@ impl Window {
         self.ordered
     }
 
-    /// Take a new frame of `size` pixels, `stride` bytes a row. It is drawn from the next redraw on while the window is
-    /// ordered in.
-    pub(crate) const fn take_frame(&mut self, size: PixelSize, stride: Stride) {
+    /// The rows that changed since [`WindowServer::mark_presented`](crate::WindowServer::mark_presented): all of them if the
+    /// frame has another size than the one before.
+    pub const fn dirty_rows(&self) -> Rows {
+        self.dirty
+    }
+
+    /// Take a new frame of `size` pixels, `stride` bytes a row, in which `rows` changed. It is drawn from the next redraw on
+    /// while the window is ordered in.
+    pub(crate) fn take_frame(&mut self, size: PixelSize, stride: Stride, rows: Rows) {
+        self.dirty = if self.backing_size == size {
+            self.dirty.union(rows)
+        } else {
+            Rows::all(size)
+        };
         self.backing_size = size;
         self.stride = stride;
-        self.dirty = true;
     }
 
     pub(crate) fn is_dock(&self) -> bool {

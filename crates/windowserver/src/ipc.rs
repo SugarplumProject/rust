@@ -11,7 +11,8 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 
 use rustix::event::epoll::{self, CreateFlags, EventData, EventFlags};
-use sugarplum_ipc::{MessageDecoder, ServerMessage, encode};
+use rustix::event::{EventfdFlags, eventfd};
+use sugarplum_ipc::{ClientMessage, MessageDecoder, ServerMessage, encode, send_with_descriptors};
 use sugarplum_models::{ConnectionId, PortHandle};
 use sugarplum_windowserver_base::{Backings, Delivery, Outgoing, WindowServer};
 
@@ -20,13 +21,35 @@ use crate::peer;
 /// The most messages a client may leave unread before it is disconnected.
 const QUEUE_LIMIT: usize = 256;
 
+/// What the server does for one client before the others and the event loop have their turn, in bytes of window contents that
+/// it copies. The message that uses it up is still handled, and the rest waits for the next turn. That only delays an app, but
+/// an honest one does not notice: the budget is enough for eight windows of 2560x1600 pixels that change whole at once.
+const TURN_BUDGET: usize = 128 * 1024 * 1024;
+
+/// What each message takes from [`TURN_BUDGET`] besides the bytes it has the server copy, because none is free. So a turn has
+/// at most 1024 messages.
+const MESSAGE_COST: usize = 128 * 1024;
+
+const _: () = assert!(8 * (2560 * 1600 * 4 + MESSAGE_COST) <= TURN_BUDGET);
+
+/// How many bytes are read from one client in a turn, give or take one read. The rest stays in the socket.
+const TURN_READ: usize = 1024 * 1024;
+
 /// A client's byte stream. Reads and writes must not block.
 pub trait Transport: Read + Write {
     /// Stop the stream, so that the next read reports its end.
     fn close(&mut self);
+    /// Write the start of a message as [`Write::write`] does, and pass the message's descriptors along with it. If it takes any
+    /// byte, it has taken the descriptors, and if it fails, neither.
+    fn write_with(&mut self, bytes: &[u8], descriptors: &[OwnedFd]) -> io::Result<usize>;
 }
 
+/// Reading takes bytes only: the kernel closes the descriptors that a client sends with them.
 impl Transport for UnixStream {
+    fn write_with(&mut self, bytes: &[u8], descriptors: &[OwnedFd]) -> io::Result<usize> {
+        send_with_descriptors(self, bytes, descriptors)
+    }
+
     fn close(&mut self) {
         let _ = self.shutdown(Shutdown::Both);
     }
@@ -60,20 +83,79 @@ impl MemoryPart {
 
 struct Unsent {
     bytes: Vec<u8>,
+    /// What goes with the first byte. Empty once that is written: the server keeps no descriptor of a client's memory.
+    descriptors: Vec<OwnedFd>,
     writes: Option<MemoryPart>,
 }
 
 struct Client<T> {
     stream: T,
     decoder: MessageDecoder,
+    /// The messages that were read and not handled yet.
+    received: VecDeque<ClientMessage>,
     outgoing: VecDeque<Unsent>,
     written: usize,
     /// Whether the event loop also waits for the stream to take more bytes.
     watching_write: bool,
+    /// The client left too much unread. Nothing it sent is handled any more, and the next poll disconnects it.
+    closed: bool,
 }
 
 impl<T: Transport> Client<T> {
-    fn queue(&mut self, message: &ServerMessage) {
+    /// Read messages until there is no more or it is enough for this turn. Returns whether the client stays connected.
+    fn receive(&mut self, id: ConnectionId) -> bool {
+        let mut buffer = [0u8; 4096];
+        let mut read = 0;
+        while read < TURN_READ {
+            match self.stream.read(&mut buffer) {
+                Ok(0) => return false,
+                Ok(n) => {
+                    read += n;
+                    self.decoder.push(&buffer[..n]);
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                Err(e) => {
+                    tracing::debug!(error = %e, "client read closed");
+                    return false;
+                }
+            }
+            loop {
+                match self.decoder.next_message() {
+                    Ok(Some(message)) => self.received.push_back(message),
+                    Ok(None) => break,
+                    Err(error) => {
+                        tracing::warn!(client = id.0, %error, "closing client");
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    /// The next message to handle.
+    fn next_message(&mut self) -> Option<ClientMessage> {
+        if self.closed {
+            return None;
+        }
+        self.received.pop_front()
+    }
+
+    /// The answer to a request for buffers of a client that has not even read the ones it got. Each unsent message keeps the
+    /// memory of its buffers, whether the server still needs them or not. An honest client asks again.
+    fn refuse_buffers(&self, message: &ClientMessage) -> Option<ServerMessage> {
+        let &ClientMessage::RequestBuffers { wid, size } = message else {
+            return None;
+        };
+        let mut unsent = self.outgoing.iter();
+        let waiting = unsent.any(|unsent| !unsent.descriptors.is_empty());
+        waiting.then_some(ServerMessage::BuffersRefused { wid, size })
+    }
+
+    fn queue(&mut self, message: &ServerMessage, descriptors: Vec<OwnedFd>) {
+        if self.closed {
+            return;
+        }
         let writes = MemoryPart::written_by(message);
         let mut bytes = Vec::new();
         encode(message, &mut bytes);
@@ -86,18 +168,33 @@ impl<T: Transport> Client<T> {
             return;
         }
         if self.outgoing.len() >= QUEUE_LIMIT {
+            self.closed = true;
+            // The event loop hears of it, and polls.
             self.stream.close();
             return;
         }
-        self.outgoing.push_back(Unsent { bytes, writes });
+        self.outgoing.push_back(Unsent {
+            bytes,
+            descriptors,
+            writes,
+        });
     }
 
     /// Write as much of the queue as the stream takes.
     fn flush(&mut self) -> io::Result<()> {
-        while let Some(Unsent { bytes, .. }) = self.outgoing.front() {
-            match self.stream.write(&bytes[self.written..]) {
+        while let Some(Unsent {
+            bytes, descriptors, ..
+        }) = self.outgoing.front_mut()
+        {
+            let written = if descriptors.is_empty() {
+                self.stream.write(&bytes[self.written..])
+            } else {
+                self.stream.write_with(bytes, descriptors)
+            };
+            match written {
                 Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
                 Ok(n) => {
+                    descriptors.clear();
                     self.written += n;
                     if self.written == bytes.len() {
                         self.outgoing.pop_front();
@@ -133,9 +230,11 @@ impl<T: Transport> Clients<T> {
             Client {
                 stream,
                 decoder: MessageDecoder::default(),
+                received: VecDeque::new(),
                 outgoing: VecDeque::new(),
                 written: 0,
                 watching_write: false,
+                closed: false,
             },
         );
         tracing::info!("client connected (total={})", self.map.len());
@@ -154,8 +253,11 @@ impl<T: Transport> Clients<T> {
                 | ServerMessage::MachReply { .. }
                 | ServerMessage::Screenshot(_)
                 | ServerMessage::WindowList(_)
+                | ServerMessage::WindowBuffers { .. }
+                | ServerMessage::BuffersRefused { .. }
+                | ServerMessage::BufferReleased { .. }
         );
-        client.queue(&delivery.message);
+        client.queue(&delivery.message, delivery.descriptors);
         if reply {
             // A failed write shows up again on the next poll, which disconnects.
             let _ = client.flush();
@@ -177,39 +279,17 @@ impl<T: Transport> Clients<T> {
         }
     }
 
-    /// Write what is queued, read what has arrived and let `server` handle it.
-    /// The returned effects have no deliveries left in them.
+    /// Write what is queued, read what has arrived and let `server` handle it. If a client sent more than it handles in a turn,
+    /// the rest waits, in order, for the next call ([`Clients::has_unhandled`]). The returned effects have no deliveries left
+    /// in them.
     pub fn poll<B: Backings>(&mut self, server: &mut WindowServer<B>) -> Outgoing {
-        let mut messages = Vec::new();
         let mut closed = Vec::new();
-        let mut buffer = [0u8; 4096];
         for (&id, client) in &mut self.map {
-            let mut disconnected = client.flush().is_err();
-            while !disconnected {
-                match client.stream.read(&mut buffer) {
-                    Ok(0) => disconnected = true,
-                    Ok(n) => {
-                        client.decoder.push(&buffer[..n]);
-                        loop {
-                            match client.decoder.next_message() {
-                                Ok(Some(message)) => messages.push((id, message)),
-                                Ok(None) => break,
-                                Err(error) => {
-                                    tracing::warn!(client = id.0, %error, "closing client");
-                                    disconnected = true;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
-                    Err(e) => {
-                        tracing::debug!("client read closed: {e}");
-                        disconnected = true;
-                    }
-                }
-            }
-            if disconnected {
+            // A client that is behind is not read from, so that what it has the server keep stays bounded.
+            let behind = !client.received.is_empty();
+            let connected =
+                !client.closed && client.flush().is_ok() && (behind || client.receive(id));
+            if !connected {
                 closed.push(id);
             }
         }
@@ -223,13 +303,53 @@ impl<T: Transport> Clients<T> {
             let effects = server.disconnect(id);
             self.apply(effects, &mut result);
         }
-        for (id, message) in messages {
-            if self.map.contains_key(&id) {
-                let effects = server.handle(id, message);
-                self.apply(effects, &mut result);
-            }
+        let clients = self.map.iter();
+        let waiting: Vec<_> = clients
+            .filter(|(_, client)| !client.received.is_empty())
+            .map(|(&id, _)| id)
+            .collect();
+        for id in waiting {
+            self.handle(id, server, &mut result);
         }
         result
+    }
+
+    /// Whether a client sent more than the last [`Clients::poll`] handled. The next one has to come although nothing arrives.
+    pub fn has_unhandled(&self) -> bool {
+        self.map.values().any(|client| !client.received.is_empty())
+    }
+
+    /// Handle what a client sent, as far as its turn goes.
+    fn handle<B: Backings>(
+        &mut self,
+        id: ConnectionId,
+        server: &mut WindowServer<B>,
+        result: &mut Outgoing,
+    ) {
+        let mut used = 0;
+        while used < TURN_BUDGET {
+            let Some(client) = self.map.get_mut(&id) else {
+                return;
+            };
+            let Some(message) = client.next_message() else {
+                return;
+            };
+            let effects = client.refuse_buffers(&message).map_or_else(
+                || server.handle(id, message),
+                |refusal| {
+                    tracing::debug!(client = id.0, "window buffers refused: the last are unread");
+                    let mut effects = Outgoing::default();
+                    effects.deliveries.push(Delivery {
+                        to: id,
+                        message: refusal,
+                        descriptors: Vec::new(),
+                    });
+                    effects
+                },
+            );
+            used += MESSAGE_COST + effects.copied;
+            self.apply(effects, result);
+        }
     }
 
     /// Deliver an event's messages and add the rest of its effects to `result`.
@@ -249,6 +369,9 @@ pub struct IpcServer {
     listener: UnixListener,
     socket_path: PathBuf,
     poller: OwnedFd,
+    /// An event count that is not zero while a client sent more than the last poll handled. It ends the wait of the event loop,
+    /// which knows only what is left in the sockets.
+    unhandled: OwnedFd,
     /// False after a failed accept, until [`IpcServer::resume_accepting`].
     accepting: bool,
     pub clients: Clients<UnixStream>,
@@ -273,11 +396,14 @@ impl IpcServer {
         fs::set_permissions(socket_path, fs::Permissions::from_mode(0o666))?;
         let poller = epoll::create(CreateFlags::CLOEXEC)?;
         watch_input(&poller, &listener)?;
+        let unhandled = eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?;
+        watch_input(&poller, &unhandled)?;
         tracing::info!("listening on unix socket {}", socket_path.display());
         Ok(Self {
             listener,
             socket_path: socket_path.to_path_buf(),
             poller,
+            unhandled,
             accepting: true,
             clients: Clients::default(),
         })
@@ -315,7 +441,15 @@ impl IpcServer {
                 }
             }
         }
-        self.clients.poll(server)
+        // This makes the count zero. It fails if it is.
+        let _ = rustix::io::read(&self.unhandled, &mut [0u8; 8]);
+        let effects = self.clients.poll(server);
+        if self.clients.has_unhandled()
+            && let Err(e) = rustix::io::write(&self.unhandled, &1u64.to_ne_bytes())
+        {
+            tracing::warn!(error = %e, "could not ask for another poll");
+        }
+        effects
     }
 
     /// Watch the listener again after a failed accept.
@@ -346,16 +480,16 @@ impl Drop for IpcServer {
 
 /// The transport, over in-memory streams.
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
-    use sugarplum_ipc::ClientMessage;
+    use sugarplum_ipc::{BUFFERS_PER_WINDOW, ServerStream};
     use sugarplum_models::{
-        BackingType, BufferGeneration, DesktopPoint, DesktopSize, DisplayScale, FrameNumber,
-        HostTime, OrderMode, OrderPlace, Pid, PixelSize, PortKind, ScreenshotError,
-        ScreenshotFlags, Seq, Stride, WindowBox, WindowId, WindowTags,
+        BackingType, BufferGeneration, BufferId, DesktopPoint, DesktopSize, DisplayScale,
+        FrameNumber, HostTime, OrderMode, OrderPlace, Pid, PixelSize, PortKind, Rows,
+        ScreenshotError, ScreenshotFlags, Seq, Stride, WindowBox, WindowId, WindowTags,
     };
     use sugarplum_skylight_protocol::formats::region::Region;
     use sugarplum_skylight_protocol::handshake::{
@@ -426,11 +560,13 @@ mod tests {
         /// How many more bytes writes accept.
         room: usize,
         closed: bool,
+        /// After how many bytes descriptors were passed.
+        passed: Vec<(usize, Vec<OwnedFd>)>,
     }
 
     /// One end of a connection, shared with the test playing the client.
     #[derive(Clone, Default)]
-    struct Pipe(Rc<RefCell<Buffers>>);
+    pub(crate) struct Pipe(Rc<RefCell<Buffers>>);
 
     impl Read for Pipe {
         fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
@@ -466,10 +602,18 @@ mod tests {
         fn close(&mut self) {
             self.0.borrow_mut().closed = true;
         }
+
+        fn write_with(&mut self, bytes: &[u8], descriptors: &[OwnedFd]) -> io::Result<usize> {
+            let at = self.0.borrow().outgoing.len();
+            let written = self.write(bytes)?;
+            let passed = descriptors.iter().map(|one| one.try_clone().unwrap());
+            self.0.borrow_mut().passed.push((at, passed.collect()));
+            Ok(written)
+        }
     }
 
     impl Pipe {
-        fn write_in(&self, bytes: &[u8]) {
+        pub(crate) fn write_in(&self, bytes: &[u8]) {
             self.0.borrow_mut().incoming.extend(bytes);
         }
 
@@ -514,13 +658,14 @@ mod tests {
         }
     }
 
-    struct Harness {
-        server: WindowServer<Mappings>,
+    /// The server and its clients on pipes.
+    pub(crate) struct Harness {
+        pub(crate) server: WindowServer<Mappings>,
         clients: Clients<Pipe>,
     }
 
     impl Harness {
-        fn new() -> Self {
+        pub(crate) fn new() -> Self {
             let config = Config {
                 desktop: DesktopSize::new(1280, 800),
                 scale: DisplayScale::default(),
@@ -547,7 +692,7 @@ mod tests {
         }
 
         /// The connection of an app.
-        fn app(&mut self, pid: u32) -> (ConnectionId, Pipe) {
+        pub(crate) fn app(&mut self, pid: u32) -> (ConnectionId, Pipe) {
             let (id, pipe) = self.connect();
             pipe.write_in(&new_connection_port(pid, 1));
             self.poll();
@@ -571,7 +716,7 @@ mod tests {
         }
 
         /// Serve the pipes, and report whether the screen changed.
-        fn poll(&mut self) -> bool {
+        pub(crate) fn poll(&mut self) -> bool {
             self.clients.poll(&mut self.server).redraw
         }
 
@@ -585,44 +730,126 @@ mod tests {
             self.input(Input::Motion(DesktopPoint::new(x, 50)));
         }
 
-        /// Give an app a window that is on screen and has a frame.
-        fn window(&mut self, app: &Pipe, pid: u32) -> WindowKey {
-            let bounds = WindowBox::new(euclid::point2(0, 0), euclid::point2(100, 100));
-            let create = CreateWindow {
-                backing: BackingType::Buffered,
-                shape: Region::from_box(bounds).cast_unit(),
-                flags: 0,
-                tags: WindowTags::default(),
-                extra: 0,
-            };
-            app.write_in(&mach_request(
-                pid,
-                2,
-                PortKind::Connection,
-                &create.encode(),
-            ));
-            self.poll();
-            let created = app.mach_replies().remove(0).1;
-            let body = Message::parse(&created).unwrap().body;
-            let wid = WindowId(u32::from_le_bytes(body[8..12].try_into().unwrap()));
-            let order = OrderWindow {
-                wid,
-                mode: OrderMode::Place(OrderPlace::Above),
-                relative: WindowId::NONE,
-            };
-            app.write_in(&mach_request(pid, 0, PortKind::Connection, &order.encode()));
-            self.poll();
+        /// A connection that presents a process's frames.
+        pub(crate) fn presenter(&mut self, pid: u32) -> Pipe {
             let (_, presenter) = self.connect_from(Some(Pid(pid)));
             presenter.write_in(&encoded(&ClientMessage::Present { pid: Pid(pid) }));
-            presenter.write_in(&encoded(&frame(wid)));
             self.poll();
-            let key = (Pid(pid), wid);
+            presenter.received();
+            presenter
+        }
+
+        /// Get a window shared buffers.
+        pub(crate) fn buffers(
+            &mut self,
+            presenter: &Pipe,
+            window: WindowKey,
+            size: PixelSize,
+        ) -> Drawing {
+            presenter.write_in(&encoded(&request(window, size)));
+            self.poll();
+            let received = presenter.received();
+            let Some(&ServerMessage::WindowBuffers { buffers, .. }) = received.last() else {
+                panic!("no buffers: {received:?}");
+            };
+            let (_, files) = presenter.0.borrow_mut().passed.pop().unwrap();
+            Drawing {
+                window,
+                size,
+                buffers,
+                files,
+            }
+        }
+
+        /// Have an app ask for something that is not answered.
+        pub(crate) fn ask(&mut self, app: &Pipe, pid: u32, request: &impl RequestMessage) {
+            app.write_in(&mach_request(
+                pid,
+                0,
+                PortKind::Connection,
+                &request.encode(),
+            ));
+            self.poll();
+        }
+
+        /// Give an app a window that is on screen and has a frame.
+        fn window(&mut self, app: &Pipe, pid: u32) -> WindowKey {
+            let key = create_window(self, app, pid);
+            let (_, presenter) = self.connect_from(Some(Pid(pid)));
+            presenter.write_in(&encoded(&ClientMessage::Present { pid: Pid(pid) }));
+            presenter.write_in(&encoded(&frame(key.1)));
+            self.poll();
             self.server.mark_presented(key);
             // Whatever that queued goes out on the next poll.
             self.poll();
             app.received();
             key
         }
+    }
+
+    /// The shared buffers of a window, as its app has them.
+    pub(crate) struct Drawing {
+        window: WindowKey,
+        size: PixelSize,
+        buffers: [BufferId; BUFFERS_PER_WINDOW],
+        files: Vec<OwnedFd>,
+    }
+
+    impl Drawing {
+        /// Fill rows of a buffer with one byte.
+        pub(crate) fn fill(&self, buffer: usize, rows: Rows, byte: u8) {
+            let range = rows.bytes(Stride::packed(self.size.width));
+            let bytes = vec![byte; range.len()];
+            let written = rustix::io::pwrite(&self.files[buffer], &bytes, range.start as u64);
+            assert_eq!(written, Ok(bytes.len()));
+        }
+
+        /// The message that presents rows of a buffer.
+        pub(crate) fn flush(&self, buffer: usize, frame: u32, rows: Rows) -> Vec<u8> {
+            encoded(&ClientMessage::FlushBuffer {
+                wid: self.window.1,
+                buffer: self.buffers[buffer],
+                frame: FrameNumber(frame),
+                rows,
+            })
+        }
+    }
+
+    const fn request((_, wid): WindowKey, size: PixelSize) -> ClientMessage {
+        ClientMessage::RequestBuffers { wid, size }
+    }
+
+    /// The size of the frames of a window that [`create_window`] made.
+    pub(crate) const FRAME: PixelSize = PixelSize::new(100, 100);
+
+    /// A window of an app, 100 by 100 and ordered in.
+    pub(crate) fn create_window(harness: &mut Harness, app: &Pipe, pid: u32) -> WindowKey {
+        let bounds = WindowBox::new(euclid::point2(0, 0), euclid::point2(100, 100));
+        let create = CreateWindow {
+            backing: BackingType::Buffered,
+            shape: Region::from_box(bounds).cast_unit(),
+            flags: 0,
+            tags: WindowTags::default(),
+            extra: 0,
+        };
+        app.write_in(&mach_request(
+            pid,
+            2,
+            PortKind::Connection,
+            &create.encode(),
+        ));
+        harness.poll();
+        let created = app.mach_replies().remove(0).1;
+        let body = Message::parse(&created).unwrap().body;
+        let wid = WindowId(u32::from_le_bytes(body[8..12].try_into().unwrap()));
+        let order = OrderWindow {
+            wid,
+            mode: OrderMode::Place(OrderPlace::Above),
+            relative: WindowId::NONE,
+        };
+        app.write_in(&mach_request(pid, 0, PortKind::Connection, &order.encode()));
+        harness.poll();
+        (Pid(pid), wid)
     }
 
     /// A presenter's frame.
@@ -691,6 +918,121 @@ mod tests {
         assert!(harness.poll());
         assert!(harness.server.window(key).is_none());
         assert!(!harness.clients.map.contains_key(&id));
+    }
+
+    /// A client whose presenter gives every frame of a window of its app back.
+    fn drawing_app() -> (Harness, Pipe, Drawing) {
+        let mut harness = Harness::new();
+        let (_, app) = harness.app(10);
+        let window = create_window(&mut harness, &app, 10);
+        let presenter = harness.presenter(10);
+        let drawing = harness.buffers(&presenter, window, FRAME);
+        (harness, presenter, drawing)
+    }
+
+    #[test]
+    fn a_client_that_sends_much_has_its_turn_and_then_the_others_have_theirs() {
+        /// The numbers of the frames that a presenter was answered for.
+        fn answered(presenter: &Pipe) -> Vec<u32> {
+            let received = presenter.received().into_iter();
+            received
+                .map(|message| match message {
+                    ServerMessage::BufferReleased { frame, .. } => frame.0,
+                    other => panic!("{other:?}"),
+                })
+                .collect()
+        }
+
+        let (mut harness, presenter, drawing) = drawing_app();
+        let (_, other) = harness.connect();
+        let all: Vec<u32> = (1..=2000).collect();
+        for &frame in &all {
+            presenter.write_in(&drawing.flush(0, frame, Rows::all(FRAME)));
+        }
+        other.write_in(&bad_screenshot());
+        harness.poll();
+        // What a frame has the server copy counts, and the frame that uses the budget up is still taken.
+        let in_a_turn = TURN_BUDGET.div_ceil(MESSAGE_COST + 40_000);
+        let mut frames = answered(&presenter);
+        assert_eq!(frames.len(), in_a_turn);
+        assert_eq!(other.received().len(), 1);
+        // The rest needs no more input, and is handled in order. The others are not held up by it.
+        let mut polls = 1;
+        while harness.clients.has_unhandled() {
+            other.write_in(&bad_screenshot());
+            harness.poll();
+            polls += 1;
+            assert_eq!(other.received().len(), 1);
+            frames.extend(answered(&presenter));
+        }
+        assert_eq!(frames, all);
+        assert_eq!(polls, all.len().div_ceil(in_a_turn));
+    }
+
+    #[test]
+    fn a_client_that_is_behind_is_not_read_from() {
+        let mut harness = Harness::new();
+        let (_, pipe) = harness.connect();
+        let message = get_session_port(10, 0);
+        pipe.write_in(&message.repeat(3 * TURN_READ / message.len()));
+        let left = || pipe.0.borrow().incoming.len();
+        let before = left();
+        harness.poll();
+        let read = before - left();
+        assert!((TURN_READ..TURN_READ + 4096).contains(&read), "{read}");
+        assert!(harness.clients.has_unhandled());
+        harness.poll();
+        assert_eq!(before - left(), read);
+        // It is once that is handled.
+        while harness.clients.has_unhandled() {
+            harness.poll();
+        }
+        harness.poll();
+        assert!(before - left() > read);
+    }
+
+    #[test]
+    fn nothing_is_handled_of_a_client_after_it_left_too_much_unread() {
+        let (mut harness, presenter, drawing) = drawing_app();
+        let dirty = |harness: &Harness| harness.server.window(drawing.window).unwrap().dirty_rows();
+        presenter.write_in(&drawing.flush(0, 1, Rows::all(FRAME)));
+        harness.poll();
+        harness.server.mark_presented(drawing.window);
+        presenter.set_room(0);
+        let row = |first| Rows { first, count: 1 };
+        // The answer to the last of these is one too many.
+        for frame in 0..=QUEUE_LIMIT as u32 {
+            presenter.write_in(&drawing.flush(0, frame, row(0)));
+        }
+        presenter.write_in(&drawing.flush(0, 1000, row(50)));
+        harness.poll();
+        assert_eq!(dirty(&harness), row(0));
+        let clients = harness.clients.map.len();
+        harness.poll();
+        assert_eq!(harness.clients.map.len(), clients - 1);
+        assert_eq!(dirty(&harness), row(0));
+        assert!(!harness.clients.has_unhandled());
+    }
+
+    #[test]
+    fn a_client_gets_no_more_buffers_before_it_took_the_last_ones() {
+        let (mut harness, presenter, Drawing { window, .. }) = drawing_app();
+        presenter.set_room(0);
+        for _ in 0..3 {
+            presenter.write_in(&encoded(&request(window, FRAME)));
+        }
+        harness.poll();
+        presenter.set_room(usize::MAX);
+        harness.poll();
+        let received = presenter.received();
+        let refused = ServerMessage::BuffersRefused {
+            wid: window.1,
+            size: FRAME,
+        };
+        assert!(matches!(received[0], ServerMessage::WindowBuffers { .. }));
+        assert_eq!(received[1..], [refused.clone(), refused]);
+        // They are taken now.
+        let _ = harness.buffers(&presenter, window, FRAME);
     }
 
     #[test]
@@ -850,11 +1192,7 @@ mod tests {
 
     #[test]
     fn the_socket_accepts_and_answers() {
-        // In `/tmp` whatever `TMPDIR` is: a socket's path is limited to about 100 bytes, and `TMPDIR` can be long.
-        let path = PathBuf::from(format!(
-            "/tmp/sugarplum-ipc-test-{}.sock",
-            std::process::id()
-        ));
+        let path = socket_path("answers");
         let mut ipc = IpcServer::bind(&path).expect("bind");
         let mut harness = Harness::new();
         let poller = ipc.readiness_fd().unwrap();
@@ -889,5 +1227,166 @@ mod tests {
         }
         drop(ipc);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn the_event_loop_wakes_for_what_a_turn_left() {
+        let (mut harness, mut ipc, mut client) = on_a_socket("turns");
+        let poller = ipc.readiness_fd().unwrap();
+        let ready = || {
+            let mut fds = [PollFd::new(&poller, PollFlags::IN)];
+            poll(&mut fds, Some(&Timespec::default())).unwrap() == 1
+        };
+        // One message more than there are in a turn, and only the last has an answer.
+        let mut messages = get_session_port(10, 0).repeat(TURN_BUDGET / MESSAGE_COST);
+        messages.extend(get_session_port(10, 9));
+        client.write_all(&messages).unwrap();
+        client.set_nonblocking(true).unwrap();
+        let mut answer = [0; 4096];
+        let _ = ipc.poll(&mut harness.server);
+        let nothing = client.read(&mut answer).unwrap_err();
+        assert_eq!(nothing.kind(), io::ErrorKind::WouldBlock);
+        assert!(ready(), "the last message waits, and nothing more comes");
+        let _ = ipc.poll(&mut harness.server);
+        assert!(client.read(&mut answer).unwrap() > 0);
+        assert!(!ready());
+    }
+
+    /// A message with descriptors, and the other ends of them: they read their end once every copy is closed.
+    fn with_descriptors() -> (Delivery, [io::PipeReader; 2]) {
+        let [(first, a), (second, b)] = [(); 2].map(|()| io::pipe().unwrap());
+        let message = ServerMessage::WindowBuffers {
+            wid: WindowId(100),
+            size: PixelSize::new(1, 1),
+            stride: Stride(4),
+            buffers: [BufferId(1), BufferId(2)],
+        };
+        let delivery = Delivery {
+            to: ConnectionId(0),
+            message,
+            descriptors: vec![a.into(), b.into()],
+        };
+        (delivery, [first, second])
+    }
+
+    #[test]
+    fn descriptors_go_once_with_the_first_byte_of_their_message_and_are_closed_then() {
+        let whole = {
+            let mut bytes = Vec::new();
+            encode(&with_descriptors().0.message, &mut bytes);
+            bytes.len()
+        };
+        // However much the stream takes at first, and also if it is nothing.
+        for room in 0..=whole {
+            let mut harness = Harness::new();
+            let (id, pipe) = harness.connect();
+            pipe.write_in(&get_session_port(10, 1));
+            harness.poll();
+            let before = pipe.0.borrow().outgoing.len();
+            pipe.set_room(room);
+            let (delivery, ends) = with_descriptors();
+            harness.clients.deliver(Delivery { to: id, ..delivery });
+            assert_eq!(pipe.0.borrow().passed.len(), usize::from(room > 0));
+            pipe.set_room(usize::MAX);
+            pipe.write_in(&get_session_port(10, 2));
+            harness.poll();
+
+            let passed = std::mem::take(&mut pipe.0.borrow_mut().passed);
+            let [(at, descriptors)] = &passed[..] else {
+                panic!("{} times with room for {room}", passed.len());
+            };
+            assert_eq!((*at, descriptors.len()), (before, 2));
+            let received = pipe.received();
+            let buffers = |message: &ServerMessage| message.descriptors() == 2;
+            assert_eq!(received.iter().filter(|one| buffers(one)).count(), 1);
+            assert_eq!(received.len(), 3);
+            // Only the client's are left.
+            drop(passed);
+            for mut end in ends {
+                assert_eq!(end.read(&mut [0]).unwrap(), 0);
+            }
+        }
+    }
+
+    /// A path in `/tmp` whatever `TMPDIR` is: a socket's path is limited to about 100 bytes, and `TMPDIR` can be long.
+    fn socket_path(name: &str) -> PathBuf {
+        let pid = std::process::id();
+        PathBuf::from(format!("/tmp/sugarplum-ipc-{name}-{pid}.sock"))
+    }
+
+    /// The server on a socket of its own, and a client of this process, connected but not accepted yet.
+    fn on_a_socket(name: &str) -> (Harness, IpcServer, UnixStream) {
+        let path = socket_path(name);
+        let ipc = IpcServer::bind(&path).expect("bind");
+        let client = UnixStream::connect(&path).unwrap();
+        (Harness::new(), ipc, client)
+    }
+
+    #[test]
+    fn the_server_takes_no_descriptors_from_a_client() {
+        let (mut harness, mut ipc, client) = on_a_socket("takes-none");
+        let (Delivery { descriptors, .. }, ends) = with_descriptors();
+        let sent = send_with_descriptors(&client, &get_session_port(10, 9), &descriptors).unwrap();
+        assert_eq!(sent, get_session_port(10, 9).len());
+        drop(descriptors);
+        let _ = ipc.poll(&mut harness.server);
+        // The message counts, and the descriptors that came with it are closed.
+        let mut answer = [0; 4096];
+        let len = (&client).read(&mut answer).unwrap();
+        assert!(matches!(
+            decoded(&answer[..len])[..],
+            [ServerMessage::MachReply { token: Seq(9), .. }]
+        ));
+        for mut end in ends {
+            assert_eq!(end.read(&mut [0]).unwrap(), 0, "the server has it open");
+        }
+        assert_eq!(ipc.clients.map.len(), 1);
+    }
+
+    #[test]
+    fn what_an_app_draws_into_its_buffers_becomes_its_windows_pixels() {
+        let (mut harness, mut ipc, mut client) = on_a_socket("buffers");
+        client.set_nonblocking(true).unwrap();
+        let own = std::process::id();
+        let (_, app) = harness.app(own);
+        let key = create_window(&mut harness, &app, own);
+        let size = PixelSize::new(100, 100);
+        let mut stream = ServerStream::default();
+        let mut ask = |harness: &mut Harness, message: &ClientMessage| {
+            client.write_all(&encoded(message)).unwrap();
+            let redraw = ipc.poll(&mut harness.server).redraw;
+            // The answer is there at once, without another flush.
+            stream.receive(&client).unwrap();
+            let answer = stream.next_message().unwrap().unwrap();
+            assert!(stream.next_message().unwrap().is_none());
+            (answer, redraw)
+        };
+        let _ = ask(&mut harness, &ClientMessage::Present { pid: Pid(own) });
+        let (answer, _) = ask(&mut harness, &request(key, size));
+        let ServerMessage::WindowBuffers { buffers, .. } = answer.message else {
+            panic!("{answer:?}");
+        };
+        let files = answer.buffers.unwrap();
+        for (number, (file, buffer)) in (1..).zip(files.iter().zip(buffers)) {
+            assert_eq!(rustix::io::pwrite(file, &[number; 40_000], 0), Ok(40_000));
+            let frame = FrameNumber(number.into());
+            let flush = ClientMessage::FlushBuffer {
+                wid: key.1,
+                buffer,
+                frame,
+                rows: Rows::all(size),
+            };
+            let (answer, redraw) = ask(&mut harness, &flush);
+            let released = ServerMessage::BufferReleased {
+                wid: key.1,
+                buffer,
+                frame,
+                taken: true,
+            };
+            assert_eq!(answer.message, released);
+            assert!(redraw && answer.buffers.is_none());
+            let pixels = harness.server.backings().pixels(key).unwrap();
+            assert_eq!(pixels, [number; 40_000]);
+        }
     }
 }

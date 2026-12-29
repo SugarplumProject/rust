@@ -229,7 +229,7 @@ impl Scene {
 #[cfg(test)]
 mod tests {
     use sugarplum_models::{
-        DisplayScale, GroupOrdering, OrderPlace, RefreshRate, Stride, WindowLevel,
+        DisplayScale, GroupOrdering, OrderPlace, RefreshRate, Rows, Stride, WindowLevel,
     };
 
     use super::*;
@@ -243,7 +243,7 @@ mod tests {
         let key = (PID, wid.expect("created"));
         assert!(scene.order(key, OrderPlace::Above, WindowId::NONE));
         let win = scene.get_mut(key).expect("a window");
-        win.take_frame(PixelSize::new(50, 40), Stride::packed(50));
+        win.take_frame(PixelSize::new(50, 40), Stride::packed(50), Rows::NONE);
         win.presented = true;
         key
     }
@@ -355,7 +355,7 @@ mod tests {
         let mut scene = Scene::default();
         let key = shown(&mut scene, OWNER);
         let win = scene.get_mut(key).unwrap();
-        win.take_frame(PixelSize::new(100, 80), Stride::packed(100));
+        win.take_frame(PixelSize::new(100, 80), Stride::packed(100), Rows::NONE);
         let kept = SizeChange {
             frame_dropped: false,
             pixels,

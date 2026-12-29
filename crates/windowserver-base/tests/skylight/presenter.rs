@@ -97,6 +97,22 @@ struct FilesState {
 }
 
 impl Backings for Files {
+    fn make_buffer(
+        &mut self,
+        _: sugarplum_models::BufferId,
+        _: usize,
+    ) -> std::io::Result<std::os::fd::OwnedFd> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+    fn drop_buffer(&mut self, _: sugarplum_models::BufferId) {}
+    fn copy_rows(
+        &mut self,
+        _: WindowKey,
+        _: sugarplum_models::PixelSize,
+        _: sugarplum_models::BufferId,
+        _: sugarplum_models::Rows,
+    ) {
+    }
     fn map(&mut self, key: WindowKey) {
         let mut state = self.0.borrow_mut();
         let path = sugarplum_paths::backing(key.0, key.1).into_path_buf();
