@@ -1,8 +1,8 @@
 //! Which app is in front, and which window has the keyboard.
 
 use sugarplum_models::{
-    ConnectionId, FrontOptions, HostTime, MouseButton, OrderPlace, Pid, ProcessSerialNumber,
-    WindowId, WindowLevel, WindowTags,
+    ConnectionId, FrontOptions, HostTime, MouseButton, OrderPlace, Pid, PortKind,
+    ProcessSerialNumber, WindowId, WindowLevel, WindowTags,
 };
 use sugarplum_skylight_protocol::fields::WideBool;
 use sugarplum_skylight_protocol::window::DoDeferredOrdering;
@@ -11,7 +11,7 @@ use sugarplum_windowserver_base::{Input, Window, WindowKey};
 use crate::support::{
     Client, Event, Outcome, Server, activations, add_window, add_window_quietly, at, connect,
     events_to, highlight_x, inputs, key_event, left, menu_bars, move_pointer, order, rect, release,
-    request_front, send, server, set_menu_bar, set_tags, two_apps,
+    request_front, send, send_bytes, server, set_menu_bar, set_tags, two_apps,
 };
 
 #[test]
@@ -229,6 +229,36 @@ fn only_the_all_windows_option_raises_the_targets_windows() {
     // Already active: raising alone still counts as a change on screen.
     let _ = order(&mut server, b_window, OrderPlace::Front);
     assert!(request_front(&mut server, b, a.pid, FrontOptions::ALL_WINDOWS).redraw);
+}
+
+/// `_SLPSSetFrontProcessWithOptions` writes the window at 40 and the options at 44, and Dock sends no window and 0x100.
+#[test]
+fn the_options_are_the_last_word_of_a_front_request() {
+    /// A request for the process with the number 0x100a, which is that of the pid 10.
+    #[rustfmt::skip]
+    const DOCK: [u8; 48] = [
+        0x12, 0x11, 0, 0, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x86, 0x72, 0, 0,
+        0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0x0a, 0x10, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0,
+    ];
+    #[rustfmt::skip]
+    const OTHER_WAY_ROUND: [u8; 48] = [
+        0x12, 0x11, 0, 0, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x86, 0x72, 0, 0,
+        0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0x0a, 0x10, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0,
+    ];
+    let shown_after = |request: &[u8]| {
+        let (mut server, a, b, a_window, b_window) = two_apps();
+        let bounds = rect(0, 400, 100, 100);
+        let a_second = add_window(&mut server, a, "A2", WindowLevel::Normal, bounds);
+        let _ = order(&mut server, b_window, OrderPlace::Front);
+        let _ = send_bytes(&mut server, b, PortKind::Connection, request);
+        assert_eq!(server.active_pid(), Some(a.pid));
+        let shown: Vec<_> = server.visible_windows().map(Window::key).collect();
+        (shown, [a_window, a_second, b_window])
+    };
+    let (shown, [a_window, a_second, b_window]) = shown_after(&DOCK);
+    assert_eq!(shown, [b_window, a_window, a_second]);
+    let (shown, before) = shown_after(&OTHER_WAY_ROUND);
+    assert_eq!(shown, before);
 }
 
 #[test]

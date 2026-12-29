@@ -1061,8 +1061,8 @@ dock = { split = true }
 options = { type = "EventCaptureOptions" }
 
 [routines.SetFrontProcess.request]
-unknown_40 = { name = "options", type = "Word" }
-window = { name = "window", type = "WindowId" }
+unknown_40 = { name = "window", type = "WindowId", doc = "It is the window, as `_SLPSSetFrontProcessWithOptions` writes it." }
+window = { name = "options", type = "Word", doc = "It is the options, as `_SLPSSetFrontProcessWithOptions` writes them. Dock sends 0x100." }
 
 [routines.SetGestureEventSubmask.request]
 mask = { type = "GestureMask" }

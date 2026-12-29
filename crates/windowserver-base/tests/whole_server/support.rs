@@ -281,8 +281,18 @@ pub(crate) fn send_on(
     port: PortKind,
     request: &impl RequestMessage,
 ) -> Outcome {
+    send_bytes(server, client, port, &request.encode())
+}
+
+/// Send the bytes of a request of an app.
+pub(crate) fn send_bytes(
+    server: &mut Server,
+    client: Client,
+    port: PortKind,
+    request: &[u8],
+) -> Outcome {
     let (id, pid) = (client.id, client.pid.0);
-    let fx = client::send(&mut server.inner, id, pid, 1, port, &request.encode());
+    let fx = client::send(&mut server.inner, id, pid, 1, port, request);
     server.outcome(fx)
 }
 

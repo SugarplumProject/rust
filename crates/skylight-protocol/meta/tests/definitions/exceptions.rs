@@ -189,8 +189,8 @@ pub const EXCEPTIONS: &[Exception] = &[
             ours: "u32",
             theirs: "i32",
         },
-        names: &["SetFrontProcess.request.window"],
-        reason: "the server sign-extends it, and `WindowId` has no sign; no recorded one is negative, so the bytes are the same",
+        names: &["SetFrontProcess.request.options"],
+        reason: "the definition takes the options for the window, which has a sign; the bytes are the same",
     },
     Exception {
         what: What::ReplyBytes(&[37..40]),
