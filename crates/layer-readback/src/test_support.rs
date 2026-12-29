@@ -245,7 +245,7 @@ impl Compositor {
         loop {
             match read_message(&mut self.stream).unwrap() {
                 ClientMessage::RequestBuffers { wid, size } if wid == self.wid => return size,
-                ClientMessage::FlushBuffer { buffer, .. }
+                ClientMessage::Flush { buffer, .. }
                     if self.buffers.iter().all(|(id, _)| *id != buffer) => {}
                 other => panic!("{other:?}"),
             }
@@ -255,7 +255,7 @@ impl Compositor {
     /// The next message has to announce a frame.
     pub fn announced(&mut self) -> Announced {
         match read_message(&mut self.stream).unwrap() {
-            ClientMessage::FlushBuffer {
+            ClientMessage::Flush {
                 wid,
                 buffer,
                 frame,

@@ -26,9 +26,9 @@ pub use geometry::{
     PixelSize, Stride, WindowBox, WindowLocal, WindowPoint, WindowSize, window_to_desktop,
 };
 pub use id::{
-    BufferGeneration, BufferId, ColorSpaceId, ConnectionId, ContextId, DisplayChangedSeed,
-    DisplayId, DisplayUuid, EventNumber, FrameNumber, Gid, MessageId, Pid, PortHandle, PortName,
-    ReturnCode, Seq, SessionId, SpaceId, SpaceUuid, StructuralRegionId, SurfaceId, SymbolicHotKey,
+    BufferId, ColorSpaceId, ConnectionId, ContextId, DisplayChangedSeed, DisplayId, DisplayUuid,
+    EventNumber, FrameNumber, Gid, MessageId, Pid, PortHandle, PortName, ReturnCode, Seq,
+    SessionId, SpaceId, SpaceUuid, StructuralRegionId, SurfaceId, SymbolicHotKey,
     TransformPlacement, UpdateSeed, WindowId,
 };
 pub use input::{

@@ -5,8 +5,7 @@ use std::os::fd::OwnedFd;
 use sugarplum_ipc::{BUFFERS_PER_WINDOW, ServerMessage};
 use sugarplum_models::display::backing_size;
 use sugarplum_models::{
-    BufferGeneration, BufferId, ConnectionId, DisplayConfig, FrameNumber, PixelScale, PixelSize,
-    Rows, Stride,
+    BufferId, ConnectionId, DisplayConfig, FrameNumber, PixelScale, PixelSize, Rows, Stride,
 };
 
 use crate::shared_buffers::BufferPair;
@@ -19,62 +18,7 @@ fn expected_frame(win: &Window, display: DisplayConfig) -> Option<PixelSize> {
     (!win.rect().size.is_empty() && !size.is_empty()).then_some(size)
 }
 
-/// One line for each frame that a window took from its presenter. The harness reads it.
-fn log_frame(win: &Window, frame: FrameNumber) {
-    let (pid, wid) = win.key();
-    tracing::info!(
-        pid = pid.0,
-        wid = wid.0,
-        pos = %format_args!("({},{})", win.rect().origin.x, win.rect().origin.y),
-        size = %format_args!("{}x{}", win.rect().size.width, win.rect().size.height),
-        backing = %format_args!("{}x{}", win.backing_size.width, win.backing_size.height),
-        stride = %win.stride,
-        seq = frame.0,
-        "window flushed"
-    );
-}
-
 impl<B: Backings> WindowServer<B> {
-    /// Take a frame an app drew into its buffer file: `size` pixels, with `stride` bytes per row or packed for 0. The file is
-    /// another one than before if its `generation` is another. `frame` is the app's own number, for the log. Returns whether
-    /// the screen changed: nothing does if the frame does not fit the window as it is now.
-    pub(crate) fn flush_window(
-        &mut self,
-        key: WindowKey,
-        size: PixelSize,
-        stride: Stride,
-        generation: BufferGeneration,
-        frame: FrameNumber,
-    ) -> bool {
-        let display = self.display();
-        let Some(win) = self.scene.get_mut(key) else {
-            return false;
-        };
-        // Geometry comes from create, move and shape requests. A
-        // frame produced before a resize or resolution switch cannot
-        // replace the backing with the wrong dimensions.
-        if expected_frame(win, display) != Some(size) {
-            return false;
-        }
-        let min_stride = Stride::packed(size.width);
-        let max_stride = sugarplum_models::display::max_stride(size.width);
-        let effective_stride = if stride.0 > 0 { stride } else { min_stride };
-        if effective_stride > max_stride {
-            return false;
-        }
-        if effective_stride < min_stride {
-            return false;
-        }
-        if win.backing_size != size || win.generation != generation {
-            self.backings.unmap(key);
-        }
-        win.generation = generation;
-        win.take_frame(size, effective_stride, Rows::all(size));
-        self.backings.map(key);
-        log_frame(win, frame);
-        true
-    }
-
     /// Make shared buffers for frames of `size` pixels of a window, in place of those it has. Returns them with their
     /// descriptors, or `None`, which changes nothing, if frames of the window have another size now, if its process may not
     /// have as much shared memory, or if the system does not give any.
@@ -150,7 +94,7 @@ impl<B: Backings> WindowServer<B> {
     /// then take the lost frame for the one on screen.
     pub(crate) fn drop_contents(&mut self, key: WindowKey, fx: &mut Outgoing) {
         let had_frame = self.backings.pixels(key).is_some();
-        self.backings.unmap(key);
+        self.backings.forget(key);
         let expected = self
             .scene
             .get(key)
@@ -186,6 +130,21 @@ impl<B: Backings> WindowServer<B> {
         rows: Rows,
         fx: &mut Outgoing,
     ) -> Option<bool> {
+        /// One line for each frame that a window took from its presenter. The harness reads it.
+        fn log_frame(win: &Window, frame: FrameNumber) {
+            let (pid, wid) = win.key();
+            tracing::info!(
+                pid = pid.0,
+                wid = wid.0,
+                pos = %format_args!("({},{})", win.rect().origin.x, win.rect().origin.y),
+                size = %format_args!("{}x{}", win.rect().size.width, win.rect().size.height),
+                backing = %format_args!("{}x{}", win.backing_size.width, win.backing_size.height),
+                stride = %win.stride(),
+                seq = frame.0,
+                "window flushed"
+            );
+        }
+
         let size = self.shared_buffers.frame_size(key, buffer)?;
         let display = self.display();
         let win = self.scene.get_mut(key)?;
@@ -209,7 +168,7 @@ impl<B: Backings> WindowServer<B> {
         let rows = if has_previous { rows } else { Rows::all(size) };
         self.backings.copy_rows(key, size, buffer, rows);
         fx.copied += rows.bytes(Stride::packed(size.width)).len();
-        win.take_frame(size, Stride::packed(size.width), rows);
+        win.take_frame(size, rows);
         log_frame(win, frame);
         self.client_backing_presented(key);
         Some(true)
@@ -232,7 +191,7 @@ impl<B: Backings> WindowServer<B> {
             first: first_row,
             count: u32::try_from(rows.len() / stride.bytes().max(1)).unwrap_or(u32::MAX),
         };
-        win.take_frame(size, stride, stored);
+        win.take_frame(size, stored);
         self.backings.store(key, size, first_row, rows);
         true
     }

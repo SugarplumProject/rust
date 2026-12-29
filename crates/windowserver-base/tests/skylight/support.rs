@@ -2,9 +2,8 @@
 
 use sugarplum_ipc::ClientMessage;
 use sugarplum_models::{
-    BackingType, BufferGeneration, ConnectionId, ContextId, DesktopSize, FrameNumber, MessageId,
-    OrderMode, OrderPlace, Pid, PortKind, Stride, StructuralRegionId, StructuralRegionType,
-    WindowId, WindowTags,
+    BackingType, ConnectionId, ContextId, DesktopSize, MessageId, OrderMode, OrderPlace, Pid,
+    PixelSize, PortKind, StructuralRegionId, StructuralRegionType, WindowId, WindowTags,
 };
 use sugarplum_skylight_protocol::connection::AddStructuralRegionOfType;
 use sugarplum_skylight_protocol::connection::event_stream::{NotificationRecord, StreamRecord};
@@ -12,58 +11,26 @@ use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::session::SessionUser;
 use sugarplum_skylight_protocol::window::{OrderWindow, TerminateWindow};
-use sugarplum_windowserver_base::{Backings, Config, Outgoing, WindowKey, WindowServer};
+use sugarplum_windowserver_base::{Config, Outgoing, WindowServer};
 
 use crate::client::new_connection;
 pub(crate) use crate::client::{ask, fetch, reply, retcode, send, woken, word};
+pub(crate) use crate::shared_memory::{SharedMemory, present_frame};
 
-/// Backings with no pixels, that note which windows were unmapped and which discarded (a window's file goes with it).
-#[derive(Clone, Default)]
-pub(crate) struct NoPixels(
-    pub(crate) std::rc::Rc<std::cell::RefCell<Vec<(&'static str, WindowKey)>>>,
-);
-
-impl Backings for NoPixels {
-    fn make_buffer(
-        &mut self,
-        _: sugarplum_models::BufferId,
-        _: usize,
-    ) -> std::io::Result<std::os::fd::OwnedFd> {
-        Err(std::io::ErrorKind::Unsupported.into())
-    }
-    fn drop_buffer(&mut self, _: sugarplum_models::BufferId) {}
-    fn copy_rows(
-        &mut self,
-        _: WindowKey,
-        _: sugarplum_models::PixelSize,
-        _: sugarplum_models::BufferId,
-        _: sugarplum_models::Rows,
-    ) {
-    }
-    fn map(&mut self, _: WindowKey) {}
-    fn unmap(&mut self, key: WindowKey) {
-        self.0.borrow_mut().push(("unmap", key));
-    }
-    fn discard(&mut self, key: WindowKey) {
-        self.0.borrow_mut().push(("discard", key));
-    }
-    fn store(&mut self, _: WindowKey, _: sugarplum_models::PixelSize, _: u32, _: &[u8]) {}
-
-    fn pixels(&self, _: WindowKey) -> Option<&[u8]> {
-        None
-    }
-}
-
-pub(crate) fn server() -> WindowServer<NoPixels> {
+pub(crate) fn server() -> WindowServer<SharedMemory> {
     let config = Config {
         desktop: DesktopSize::new(1280, 800),
         scale: sugarplum_models::DisplayScale::new(1),
         hotkeys: false,
     };
-    WindowServer::new(config, SessionUser::default(), NoPixels::default())
+    WindowServer::new(config, SessionUser::default(), SharedMemory::default())
 }
 
-pub(crate) fn connect(server: &mut WindowServer<NoPixels>, pid: u32, bundle: &str) -> ConnectionId {
+pub(crate) fn connect(
+    server: &mut WindowServer<SharedMemory>,
+    pid: u32,
+    bundle: &str,
+) -> ConnectionId {
     let client = server.connect(Some(Pid(pid))).unwrap();
     let fx = send(
         server,
@@ -85,7 +52,7 @@ pub(crate) fn connect(server: &mut WindowServer<NoPixels>, pid: u32, bundle: &st
 
 /// A client with one window.
 pub(crate) fn client_with_window(
-    server: &mut WindowServer<NoPixels>,
+    server: &mut WindowServer<SharedMemory>,
     pid: u32,
 ) -> (ConnectionId, WindowId) {
     let client = connect(server, pid, "com.apple.calculator");
@@ -94,7 +61,7 @@ pub(crate) fn client_with_window(
 
 /// A new window of a client.
 pub(crate) fn client_window(
-    server: &mut WindowServer<NoPixels>,
+    server: &mut WindowServer<SharedMemory>,
     client: ConnectionId,
     pid: u32,
 ) -> WindowId {
@@ -118,32 +85,26 @@ pub(crate) fn client_window(
 }
 
 /// A socket that presents for `pid`, and what the server did with its hello.
-pub(crate) fn presenter(server: &mut WindowServer<NoPixels>, pid: u32) -> ConnectionId {
+pub(crate) fn presenter(server: &mut WindowServer<SharedMemory>, pid: u32) -> ConnectionId {
     let socket = server.connect(Some(Pid(pid))).unwrap();
     let _ = server.handle(socket, ClientMessage::Present { pid: Pid(pid) });
     socket
 }
 
-pub(crate) fn flush<B: Backings>(
-    server: &mut WindowServer<B>,
+/// Present a transparent frame.
+pub(crate) fn flush(
+    server: &mut WindowServer<SharedMemory>,
     from: ConnectionId,
     wid: WindowId,
     width: u32,
     height: u32,
 ) {
-    let message = ClientMessage::Flush {
-        wid,
-        size: sugarplum_models::PixelSize::new(width, height),
-        stride: Stride(width * 4),
-        generation: BufferGeneration(1),
-        frame: FrameNumber(1),
-    };
-    let _ = server.handle(from, message);
+    let _ = present_frame(server, from, wid, PixelSize::new(width, height), &[]);
 }
 
 /// Release a window, without asking for the reply.
 pub(crate) fn release(
-    server: &mut WindowServer<NoPixels>,
+    server: &mut WindowServer<SharedMemory>,
     client: ConnectionId,
     pid: u32,
     wid: WindowId,
@@ -154,7 +115,7 @@ pub(crate) fn release(
 
 /// Order a window with no other to place it against, without asking for the reply.
 pub(crate) fn order(
-    server: &mut WindowServer<NoPixels>,
+    server: &mut WindowServer<SharedMemory>,
     client: ConnectionId,
     pid: u32,
     wid: WindowId,
@@ -187,7 +148,7 @@ pub(crate) fn window_region(
 
 /// A client of `pid` with a window shaped to `width` x `height`.
 pub(crate) fn shaped_client(
-    server: &mut WindowServer<NoPixels>,
+    server: &mut WindowServer<SharedMemory>,
     pid: u32,
     width: i32,
     height: i32,
@@ -198,7 +159,7 @@ pub(crate) fn shaped_client(
 }
 
 pub(crate) fn shape_window(
-    server: &mut WindowServer<NoPixels>,
+    server: &mut WindowServer<SharedMemory>,
     client: ConnectionId,
     pid: u32,
     wid: WindowId,
@@ -255,7 +216,7 @@ pub(crate) fn recorded(fixture: &str) -> Vec<Recorded> {
 
 /// The notifications that a connection finds in its event stream.
 pub(crate) fn notifications(
-    server: &mut WindowServer<NoPixels>,
+    server: &mut WindowServer<SharedMemory>,
     client: ConnectionId,
     pid: u32,
 ) -> Vec<NotificationRecord> {
@@ -268,7 +229,7 @@ pub(crate) fn notifications(
 }
 
 pub(crate) fn status(
-    server: &mut WindowServer<NoPixels>,
+    server: &mut WindowServer<SharedMemory>,
     client: ConnectionId,
     pid: u32,
     request: &impl RequestMessage,
@@ -301,7 +262,7 @@ pub(crate) fn region_of_bands(
 
 /// Reserve so many structural region ids.
 pub(crate) fn reserve(
-    server: &mut WindowServer<NoPixels>,
+    server: &mut WindowServer<SharedMemory>,
     client: ConnectionId,
     pid: u32,
     count: u32,
@@ -335,7 +296,7 @@ pub(crate) const fn region(
 
 /// Register an application of the process with this number.
 pub(crate) fn register_application(
-    server: &mut WindowServer<NoPixels>,
+    server: &mut WindowServer<SharedMemory>,
     client: ConnectionId,
     pid: u32,
     psn: sugarplum_models::ProcessSerialNumber,

@@ -2,8 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 use sugarplum_models::{
-    BufferGeneration, BufferId, DisplayConfig, FrameNumber, MemoryAccess, PixelSize, PortHandle,
-    ProcessSerialNumber, ScreenshotError, Seq, Stride, WindowId,
+    BufferId, DisplayConfig, FrameNumber, MemoryAccess, PixelSize, PortHandle, ProcessSerialNumber,
+    ScreenshotError, Seq, Stride, WindowId,
 };
 
 /// How many shared buffers a window has: the app draws the next frame into one while the server may still read the other.
@@ -94,19 +94,10 @@ pub enum ServerMessage {
         /// Names the answer.
         token: Seq,
     },
-    /// The server took a presenter's frame (`ClientMessage::Flush` on a presenter connection) for a window. With
-    /// [`ServerMessage::WindowGone`] and the answer to its `Present`, all that a presenter is ever sent.
-    FrameAccepted {
-        /// The window.
-        wid: WindowId,
-        /// The buffer generation of the frame.
-        generation: BufferGeneration,
-        /// The presenter's frame counter.
-        frame: FrameNumber,
-    },
     /// The shared buffers for a window, in answer to a [`ClientMessage::RequestBuffers`](crate::ClientMessage::RequestBuffers).
-    /// The message comes with one descriptor for each buffer, in the same order ([`send_with_descriptors`](crate::send_with_descriptors)): memory
-    /// of `size.height * stride` bytes, all zero, that can be neither shrunk nor grown.
+    /// The message comes with one descriptor for each buffer, in the same order
+    /// ([`send_with_descriptors`](crate::send_with_descriptors)): memory of `size.height * stride` bytes, all zero, that can be
+    /// neither shrunk nor grown.
     ///
     /// The pair takes the place of the one the window had. The server has dropped that one already, so the presenter does too,
     /// also what it has presented in it and was not told of: the server does not have those frames for sure.
@@ -133,7 +124,7 @@ pub enum ServerMessage {
         size: PixelSize,
     },
     /// The server does not read a buffer any more, so the presenter may write to it again. Answers one
-    /// [`ClientMessage::FlushBuffer`](crate::ClientMessage::FlushBuffer).
+    /// [`ClientMessage::Flush`](crate::ClientMessage::Flush).
     BufferReleased {
         /// The window.
         wid: WindowId,
@@ -155,7 +146,7 @@ pub enum ServerMessage {
         buffers: [BufferId; BUFFERS_PER_WINDOW],
     },
     /// A window of a presenter's process does not exist in the server: it was released, or the Mach connection that owned
-    /// it went away, or the presenter flushed a window the server never had. The presenter, which cannot see the window
+    /// it went away, or the presenter named a window the server never had. The presenter, which cannot see the window
     /// go (that happens over Mach, inside Apple's SkyLight), drops everything it keeps for `wid` and stops sending it.
     WindowGone {
         /// The window.

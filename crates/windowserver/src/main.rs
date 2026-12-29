@@ -4,7 +4,7 @@
 
 #![allow(
     unsafe_code,
-    reason = "mapping and reading a client's pixels and making Smithay's EGL display and renderer are unsafe calls"
+    reason = "mapping and reading the shared buffers and making Smithay's EGL display and renderer are unsafe calls"
 )]
 
 mod compositor;

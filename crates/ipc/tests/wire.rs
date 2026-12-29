@@ -9,9 +9,9 @@ use sugarplum_ipc::{
     ClientMessage, DecodeError, MAX_MESSAGE_LEN, MessageDecoder, ServerMessage, encode,
 };
 use sugarplum_models::{
-    BufferGeneration, BufferId, DesktopSize, DisplayConfig, DisplayScale, FrameNumber,
-    MemoryAccess, MessageId, Pid, PixelSize, PortHandle, PortKind, ProcessSerialNumber,
-    RefreshRate, ReturnCode, Rows, ScreenshotError, ScreenshotFlags, Seq, Stride, WindowId,
+    BufferId, DesktopSize, DisplayConfig, DisplayScale, FrameNumber, MemoryAccess, MessageId, Pid,
+    PixelSize, PortHandle, PortKind, ProcessSerialNumber, RefreshRate, ReturnCode, Rows,
+    ScreenshotError, ScreenshotFlags, Seq, Stride, WindowId,
 };
 
 const LARGEST: u32 = u32::MAX;
@@ -62,18 +62,11 @@ fn client_messages_round_trip() {
     let bytes: Vec<u8> = (0..=255).collect();
     round_trip(&[
         ClientMessage::Present { pid: Pid(258) },
-        ClientMessage::Flush {
-            wid: WindowId(100),
-            size: PixelSize::new(16, 32),
-            stride: Stride(0),
-            generation: BufferGeneration(LARGEST),
-            frame: FrameNumber(3),
-        },
         ClientMessage::RequestBuffers {
             wid: WindowId(100),
             size: PixelSize::new(2560, 1600),
         },
-        ClientMessage::FlushBuffer {
+        ClientMessage::Flush {
             wid: WindowId(100),
             buffer: BufferId(u64::MAX),
             frame: FrameNumber(LARGEST),
@@ -161,11 +154,6 @@ fn server_messages_round_trip() {
             },
             token: Seq(4),
         },
-        ServerMessage::FrameAccepted {
-            wid: WindowId(100),
-            generation: BufferGeneration(2),
-            frame: FrameNumber(LARGEST),
-        },
         ServerMessage::WindowBuffers {
             wid: WindowId(100),
             size: PixelSize::new(2560, 1600),
@@ -202,24 +190,27 @@ fn a_message_is_its_length_and_its_bytes_after_what_was_there() {
 }
 
 #[test]
-fn a_frame_and_its_acknowledgement_have_these_bytes() {
+fn a_frame_and_its_answer_have_these_bytes() {
     let frame = ClientMessage::Flush {
         wid: WindowId(300),
-        size: PixelSize::new(16, 32),
-        stride: Stride(64),
-        generation: BufferGeneration(LARGEST),
-        frame: FrameNumber(3),
+        buffer: BufferId(5),
+        frame: FrameNumber(LARGEST),
+        rows: Rows {
+            first: 2,
+            count: 129,
+        },
     };
-    let body = [1, 0xac, 2, 16, 32, 64, 0xff, 0xff, 0xff, 0xff, 0x0f, 3];
+    let body = [2, 0xac, 2, 5, 0xff, 0xff, 0xff, 0xff, 0x0f, 2, 0x81, 1];
     assert_eq!(encoded(&frame), framed(&body));
 
-    let accepted = ServerMessage::FrameAccepted {
+    let released = ServerMessage::BufferReleased {
         wid: WindowId(300),
-        generation: BufferGeneration(2),
-        frame: FrameNumber(LARGEST),
+        buffer: BufferId(5),
+        frame: FrameNumber(3),
+        taken: true,
     };
-    let body = [10, 0xac, 2, 2, 0xff, 0xff, 0xff, 0xff, 0x0f];
-    assert_eq!(encoded(&accepted), framed(&body));
+    let body = [12, 0xac, 2, 5, 3, 1];
+    assert_eq!(encoded(&released), framed(&body));
 }
 
 #[test]
@@ -274,10 +265,10 @@ fn bytes_that_are_no_message_are_refused() {
     }
     // A variant that does not exist, and a port kind that does not.
     refused(&[200]);
-    refused(&[4, 1, 0, 9, 0, 0]);
+    refused(&[3, 1, 0, 9, 0, 0]);
     // A payload whose length says more than there is, and a name that is not text.
-    refused(&[4, 1, 0, 1, 0, 200, 1, 1]);
-    refused(&[8, 1, 0xff]);
+    refused(&[3, 1, 0, 1, 0, 200, 1, 1]);
+    refused(&[7, 1, 0xff]);
 
     let longer = framed(&[body, &[0, 0]].concat());
     assert_eq!(

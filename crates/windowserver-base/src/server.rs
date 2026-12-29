@@ -171,9 +171,7 @@ impl<B: Backings> WindowServer<B> {
                     tools::request_screenshot(client, name, flags)
                 }
                 ClientMessage::WindowList { name } => self.request_window_list(client, name),
-                ClientMessage::Flush { wid, .. }
-                | ClientMessage::FlushBuffer { wid, .. }
-                | ClientMessage::RequestBuffers { wid, .. } => {
+                ClientMessage::Flush { wid, .. } | ClientMessage::RequestBuffers { wid, .. } => {
                     peer_warn!(
                         self,
                         client,

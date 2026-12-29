@@ -191,7 +191,7 @@ impl Flush {
     /// The message to send.
     #[must_use]
     pub const fn message(&self) -> ClientMessage {
-        ClientMessage::FlushBuffer {
+        ClientMessage::Flush {
             wid: self.wid,
             buffer: self.buffer,
             frame: self.frame,
@@ -522,7 +522,7 @@ mod tests {
 
         fn announce(&mut self, flush: &Flush) -> Rows {
             let message = flush.message();
-            let ClientMessage::FlushBuffer { buffer, rows, .. } = message else {
+            let ClientMessage::Flush { buffer, rows, .. } = message else {
                 panic!("{message:?}");
             };
             let contents = self.contents(buffer);
@@ -545,7 +545,7 @@ mod tests {
         /// Answer the oldest frame, having taken it or not.
         fn answer(&mut self, taken: bool) -> Released {
             let (message, announced) = self.unread.remove(0);
-            let ClientMessage::FlushBuffer {
+            let ClientMessage::Flush {
                 wid,
                 buffer,
                 frame,
@@ -584,7 +584,7 @@ mod tests {
             let mut buffers = WindowBuffers::new(SIZE);
             buffers.follow(LINK);
             Self {
-                drawing: Pixels::private(Rows::all(SIZE).bytes(Stride::packed(SIZE.width)).end),
+                drawing: Pixels::new(Rows::all(SIZE).bytes(Stride::packed(SIZE.width)).end),
                 buffers,
                 frame: FrameNumber(0),
                 now: Instant::now(),
@@ -596,9 +596,7 @@ mod tests {
         }
 
         fn drawn(&self) -> Vec<u8> {
-            let mut bytes = Vec::new();
-            self.drawing.write_to(&mut bytes).unwrap();
-            bytes
+            self.drawing.to_vec()
         }
 
         /// Show the drawing. `None` if there is nothing new, or no buffer for it.

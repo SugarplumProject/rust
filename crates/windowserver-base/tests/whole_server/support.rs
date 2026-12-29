@@ -8,12 +8,12 @@ use euclid::Box2D;
 use rustc_hash::FxHashMap;
 use sugarplum_ipc::{BUFFERS_PER_WINDOW, ClientMessage, ServerMessage};
 use sugarplum_models::{
-    BackingType, BufferGeneration, BufferId, ConnectionId, DesktopLength, DesktopPoint,
-    DesktopRect, DesktopSize, DisplayChangedSeed, DisplayId, DisplayScale, EvdevCode, EventFlags,
-    EventMask, EventType, FrameNumber, FrontOptions, GroupOrdering, HostTime, MenuBarRecord,
-    MenuBarRect, MenuBarTitle, Modifiers, MouseButton, MouseButtons, OrderMode, OrderPlace, Pid,
-    PixelScale, PixelSize, PortKind, ProcessSerialNumber, SpaceId, StatusItemRegistration, Stride,
-    WindowId, WindowLevel, WindowPoint, WindowTags, XkbKeycode,
+    BackingType, BufferId, ConnectionId, DesktopLength, DesktopPoint, DesktopRect, DesktopSize,
+    DisplayChangedSeed, DisplayId, DisplayScale, EvdevCode, EventFlags, EventMask, EventType,
+    FrontOptions, GroupOrdering, HostTime, MenuBarRecord, MenuBarRect, MenuBarTitle, Modifiers,
+    MouseButton, MouseButtons, OrderMode, OrderPlace, Pid, PixelScale, PixelSize, PortKind,
+    ProcessSerialNumber, SpaceId, StatusItemRegistration, WindowId, WindowLevel, WindowPoint,
+    WindowTags, XkbKeycode,
 };
 use sugarplum_skylight_protocol::connection::SetBackgroundEventMaskAndShape;
 use sugarplum_skylight_protocol::connection::event_stream::{
@@ -39,7 +39,7 @@ use sugarplum_windowserver_base::{
 };
 
 use crate::client;
-use crate::shared_memory::SharedMemory;
+use crate::shared_memory::{SharedMemory, present_frame};
 
 /// A time that only matters by its order among a test's others: `nanos` nanoseconds on the host's clock.
 pub(crate) const fn at(nanos: u64) -> HostTime {
@@ -482,35 +482,20 @@ pub(crate) fn open_presenter(server: &mut Server, pid: Pid) {
     server.presenters.insert(pid, presenter);
 }
 
-/// Present a new frame. Returns whether the screen changed.
+/// Present a new frame, which is transparent. Returns whether the screen changed.
 pub(crate) fn flush(server: &mut Server, window: WindowKey, width: u32, height: u32) -> bool {
-    flush_frame(
-        server,
-        window,
-        PixelSize::new(width, height),
-        Stride(0),
-        BufferGeneration(1),
-        FrameNumber(1),
-    )
+    flush_pixels(server, window, PixelSize::new(width, height), &[])
 }
 
-pub(crate) fn flush_frame(
+/// Present a new frame of which these are the first pixels. Returns whether the screen changed.
+pub(crate) fn flush_pixels(
     server: &mut Server,
     (pid, wid): WindowKey,
     size: PixelSize,
-    stride: Stride,
-    generation: BufferGeneration,
-    frame: FrameNumber,
+    pixels: &[u8],
 ) -> bool {
-    let message = ClientMessage::Flush {
-        wid,
-        size,
-        stride,
-        generation,
-        frame,
-    };
     let presenter = server.presenters[&pid];
-    server.inner.handle(presenter, message).redraw
+    present_frame(&mut server.inner, presenter, wid, size, pixels).redraw
 }
 
 pub(crate) fn register_item(

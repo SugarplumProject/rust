@@ -1,29 +1,22 @@
 //! Window pixel storage: a private drawing buffer ([`Pixels`]), and the memory shared with WindowServer that its frames are
 //! copied to ([`SharedPixels`]).
 
-use memmap2::{MmapMut, MmapOptions, MmapRaw};
+use memmap2::{MmapOptions, MmapRaw};
 use std::cell::UnsafeCell;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::hash::Hasher;
-use std::io::{self, Write};
+use std::io;
 use std::ops::Range;
 use std::os::fd::OwnedFd;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use sugarplum_models::{Rows, Stride};
 
-static FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
-
-/// Pixels that CoreGraphics draws into a private heap buffer while the
-/// compositor reads the shared mapping. [`Pixels::publish`] copies one to the other.
+/// Pixels that CoreGraphics draws into, in memory of this process. [`SharedPixels::copy_from`] copies them to WindowServer's.
 ///
 /// Reads and writes of the pixels are synchronized by the caller: the render
 /// path and the bitmap context's AppKit owner. No pixel reference escapes.
 pub struct Pixels {
     _draw: Box<[UnsafeCell<u32>]>,
-    shared: Option<UnsafeCell<MmapMut>>,
     address: *mut u8,
     bytes: usize,
 }
@@ -34,59 +27,16 @@ unsafe impl Send for Pixels {}
 unsafe impl Sync for Pixels {}
 
 impl Pixels {
-    fn draw_buffer(bytes: usize) -> (Box<[UnsafeCell<u32>]>, *mut u8) {
-        let draw: Box<[_]> = (0..bytes.div_ceil(4))
-            .map(|_| UnsafeCell::new(0u32))
-            .collect();
-        let address = draw.as_ptr().cast_mut().cast();
-        (draw, address)
-    }
-
-    /// Zeroed pixels of `bytes` length, rounded up to whole 32-bit words, with
-    /// no shared mapping.
-    pub fn private(bytes: usize) -> Self {
+    /// Zeroed pixels of `bytes` length, rounded up to whole 32-bit words.
+    pub fn new(bytes: usize) -> Self {
         let bytes = bytes.next_multiple_of(4);
-        let (draw, address) = Self::draw_buffer(bytes);
+        let draw: Box<[_]> = (0..bytes / 4).map(|_| UnsafeCell::new(0u32)).collect();
+        let address = draw.as_ptr().cast_mut().cast();
         Self {
             _draw: draw,
-            shared: None,
             address,
             bytes,
         }
-    }
-
-    /// Like [`Pixels::private`], also mapping a new world-writable file at `path`.
-    ///
-    /// Every call makes a new inode, so older mappings stay valid until their
-    /// graphics contexts and the compositor release them.
-    ///
-    /// # Errors
-    /// If the file cannot be created, sized, mapped or renamed into place.
-    pub fn shared(path: &Path, bytes: usize) -> io::Result<Self> {
-        let bytes = bytes.next_multiple_of(4);
-        let sequence = FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let staging = path.with_extension(format!("shm.{sequence}.tmp"));
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create_new(true)
-            .mode(0o666)
-            .open(&staging)?;
-        let result = (|| {
-            file.set_permissions(std::fs::Permissions::from_mode(0o666))?;
-            file.set_len(bytes as u64)?;
-            // SAFETY: the file was just created by this process under a unique
-            // name, and nothing truncates it while it is mapped.
-            let mapping = unsafe { MmapOptions::new().len(bytes).map_mut(&file) }?;
-            std::fs::rename(&staging, path)?;
-            let mut pixels = Self::private(bytes);
-            pixels.shared = Some(UnsafeCell::new(mapping));
-            Ok(pixels)
-        })();
-        if result.is_err() {
-            let _ = std::fs::remove_file(staging);
-        }
-        result
     }
 
     /// The length of the drawing buffer in bytes.
@@ -103,7 +53,7 @@ impl Pixels {
         self.address
     }
 
-    /// Zero the drawing buffer. The shared mapping is unchanged.
+    /// Zero the drawing buffer.
     pub const fn clear(&self) {
         // SAFETY: the buffer is `bytes` long, and the caller's render lock
         // prevents overlapping work on it.
@@ -138,19 +88,6 @@ impl Pixels {
         (0..self.bytes / 4).all(|i| self.word(i) == 0)
     }
 
-    /// Whether the drawing buffer differs from the shared mapping, which holds
-    /// the last published pixels. Without a mapping it always does.
-    pub fn differs_from_published(&self) -> bool {
-        let Some(mapping) = &self.shared else {
-            return true;
-        };
-        // SAFETY: only `publish` writes the mapping, and the caller's render
-        // lock keeps it from running during this read.
-        let map = unsafe { &*mapping.get() };
-        let length = self.bytes.min(map.len());
-        self.drawn()[..length] != map[..length]
-    }
-
     /// Feed the drawing buffer to `hasher`, to tell one frame from the next without keeping it.
     pub fn hash_drawn(&self, hasher: &mut impl Hasher) {
         hasher.write(self.drawn());
@@ -162,29 +99,11 @@ impl Pixels {
         unsafe { std::slice::from_raw_parts(self.address, self.bytes) }
     }
 
-    /// Copy the drawing buffer to the shared mapping and flush it. Does nothing
-    /// without a mapping.
-    ///
-    /// # Errors
-    /// If the mapping cannot be flushed. The pixels are copied anyway.
-    pub fn publish(&self) -> io::Result<()> {
-        let Some(mapping) = &self.shared else {
-            return Ok(());
-        };
-        // SAFETY: only `publish` touches the mapping, and the caller's render
-        // lock serializes publishes.
-        let map = unsafe { &mut *mapping.get() };
-        let length = self.bytes.min(map.len());
-        map[..length].copy_from_slice(&self.drawn()[..length]);
-        map.flush()
-    }
-
-    /// Write the drawing buffer to `target`, for debug dumps.
-    ///
-    /// # Errors
-    /// Whatever `target` returns.
-    pub fn write_to(&self, target: &mut impl Write) -> io::Result<()> {
-        target.write_all(self.drawn())
+    /// A copy of what is drawn, for tests.
+    #[cfg(any(test, feature = "link-frameworks"))]
+    #[doc(hidden)]
+    pub fn to_vec(&self) -> Vec<u8> {
+        self.drawn().to_vec()
     }
 }
 
@@ -271,13 +190,15 @@ impl SharedPixels {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::MetadataExt;
+    use std::fs::OpenOptions;
+    use std::sync::atomic::{AtomicU64, Ordering};
 
     /// A file of `bytes` zeros that has no name, and the memory in it.
     fn shared(bytes: usize) -> (File, SharedPixels) {
         static NUMBER: AtomicU64 = AtomicU64::new(0);
         let number = NUMBER.fetch_add(1, Ordering::Relaxed);
-        let path = scratch(&format!("shared-{number}"));
+        let name = format!("sugarplum-shared-{}-{number}", std::process::id());
+        let path = std::env::temp_dir().join(name);
         let mut options = OpenOptions::new();
         let options = options.read(true).write(true).create_new(true);
         let file = options.open(&path).expect("a file");
@@ -296,7 +217,7 @@ mod tests {
 
     #[test]
     fn only_the_range_is_copied_to_shared_memory() {
-        let pixels = Pixels::private(16);
+        let pixels = Pixels::new(16);
         fill(&pixels, 7);
         let (file, mut shared) = shared(16);
         shared.copy_from(&pixels, 4..12);
@@ -311,12 +232,12 @@ mod tests {
     #[should_panic(expected = "is not in the 16 bytes")]
     fn a_range_outside_the_frame_is_never_copied() {
         let (_file, mut shared) = shared(16);
-        shared.copy_from(&Pixels::private(16), 12..20);
+        shared.copy_from(&Pixels::new(16), 12..20);
     }
 
     #[test]
     fn the_changed_rows_are_those_from_the_first_to_the_last_that_differ() {
-        let pixels = Pixels::private(40);
+        let pixels = Pixels::new(40);
         let (_file, mut shared) = shared(40);
         let stride = Stride(8);
         let changed = |shared: &SharedPixels| {
@@ -352,63 +273,16 @@ mod tests {
         unsafe { pixels.address().write_bytes(byte, pixels.len()) };
     }
 
-    fn contents(pixels: &Pixels) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        pixels.write_to(&mut bytes).expect("copy");
-        bytes
-    }
-
-    fn scratch(name: &str) -> std::path::PathBuf {
-        std::env::temp_dir().join(format!("sugarplum-{name}-test-{}.shm", std::process::id()))
-    }
-
     #[test]
-    fn resizing_replaces_the_file_and_keeps_the_old_mapping() {
-        let path = scratch("backing");
-        let old = Pixels::shared(&path, 64).expect("first backing");
-        fill(&old, 0x11);
-        let old_inode = std::fs::metadata(&path).expect("first file").ino();
-
-        let new = Pixels::shared(&path, 16).expect("second backing");
-        let metadata = std::fs::metadata(&path).expect("second file");
-        std::fs::remove_file(&path).expect("remove test backing");
-
-        assert_ne!(metadata.ino(), old_inode);
-        assert_eq!(metadata.len(), 16);
-        // A context still drawing at the old size must not fault or see the
-        // new file's contents.
-        assert_eq!(contents(&old), vec![0x11; 64]);
-        assert!(new.is_blank());
-    }
-
-    #[test]
-    fn clear_does_not_overwrite_published_shared_backing() {
-        let path = scratch("clear");
-        let pixels = Pixels::shared(&path, 64).expect("shared backing");
+    fn a_cleared_drawing_is_blank_and_what_was_copied_stays() {
+        let pixels = Pixels::new(16);
+        let (file, mut shared) = shared(16);
+        assert!(pixels.is_blank());
         fill(&pixels, 0x22);
-        pixels.publish().expect("publish");
-        assert_eq!(std::fs::read(&path).expect("published"), vec![0x22; 64]);
-
+        shared.copy_from(&pixels, 0..16);
+        assert!(!pixels.is_blank());
         pixels.clear();
         assert!(pixels.is_blank());
-        assert_eq!(std::fs::read(&path).expect("after clear"), vec![0x22; 64]);
-        std::fs::remove_file(&path).expect("remove test backing");
-    }
-
-    #[test]
-    fn a_frame_differs_until_it_is_published() {
-        assert!(Pixels::private(12).differs_from_published());
-
-        let path = scratch("differs");
-        let pixels = Pixels::shared(&path, 12).expect("shared backing");
-        assert!(!pixels.differs_from_published());
-        // SAFETY: byte 8 is inside the 12-byte buffer.
-        let last = unsafe { pixels.address().add(8) };
-        // SAFETY: the pointer is valid and unshared.
-        unsafe { last.write(1) };
-        assert!(pixels.differs_from_published());
-        pixels.publish().expect("publish");
-        assert!(!pixels.differs_from_published());
-        std::fs::remove_file(&path).expect("remove test backing");
+        assert_eq!(read(&file), [0x22; 16]);
     }
 }

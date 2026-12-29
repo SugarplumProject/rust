@@ -55,8 +55,7 @@ pub type PixelSize = euclid::Size2D<u32, Pixel>;
 /// A length in desktop points.
 pub type DesktopLength = euclid::Length<i32, Desktop>;
 
-/// Bytes from the start of one row of a pixel buffer to the start of the next (`bytesPerRow`). At least the row's pixels,
-/// and at most the row rounded up to [`crate::display::ROW_ALIGNMENT`]. Zero means "tightly packed" in a `Flush`.
+/// Bytes from the start of one row of a pixel buffer to the start of the next (`bytesPerRow`). At least the row's pixels.
 #[derive(
     Clone,
     Copy,

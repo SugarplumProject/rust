@@ -12,8 +12,8 @@ use sugarplum_windowserver_base::WindowServer;
 use tracing::Level;
 
 use crate::support::{
-    NoPixels, client_with_window, connect, region, region_of_bands, register_application, reply,
-    reserve, retcode, send, server, window_region, word,
+    SharedMemory, client_with_window, connect, region, region_of_bands, register_application,
+    reply, reserve, retcode, send, server, window_region, word,
 };
 
 #[test]
@@ -22,7 +22,7 @@ fn the_stubs_errors_reach_the_client_as_the_replies_the_stub_sends() {
     let mut server = server();
     let client = connect(&mut server, 830, "com.apple.calculator");
     let mut token = 1;
-    let mut ask = |server: &mut WindowServer<NoPixels>, request: Vec<u8>| {
+    let mut ask = |server: &mut WindowServer<SharedMemory>, request: Vec<u8>| {
         token += 1;
         reply(&send(
             server,

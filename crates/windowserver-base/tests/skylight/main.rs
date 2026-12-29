@@ -12,6 +12,8 @@ mod presenter;
 mod replay;
 mod request;
 mod session;
+#[path = "../support/shared_memory.rs"]
+mod shared_memory;
 mod spaces;
 mod status_bar;
 mod support;

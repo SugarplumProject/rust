@@ -202,7 +202,7 @@ mod tests {
 
     #[test]
     fn a_buffer_may_be_longer_than_the_frame() {
-        // A mapping is as long as its file. What follows the frame is not part of it.
+        // What follows the frame is not part of it.
         let bitmap = Bitmap::new(&PADDED, SIZE, Stride(4)).unwrap();
         assert!(matches!(bitmap.packed(), Cow::Borrowed(bytes) if bytes == &PADDED[..8]));
         assert_eq!(bitmap.row(2), None);

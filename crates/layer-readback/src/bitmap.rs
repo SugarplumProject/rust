@@ -61,7 +61,7 @@ impl Bitmap {
         let scale = sanitize_scale(scale);
         let size = Self::dimensions(size, scale);
         let (width, height) = (size.width as usize, size.height as usize);
-        let pixels = Arc::new(Pixels::private(width * height * BYTES_PER_PIXEL as usize));
+        let pixels = Arc::new(Pixels::new(width * height * BYTES_PER_PIXEL as usize));
         let context = Context::bitmap(&pixels, width, height)?;
         context.set_base_scale(scale);
         Some(Self {
@@ -106,9 +106,7 @@ impl Bitmap {
     /// The bytes of what is drawn.
     #[cfg(test)]
     pub(crate) fn drawn(&self) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        self.pixels.write_to(&mut bytes).unwrap();
-        bytes
+        self.pixels.to_vec()
     }
 
     /// Clear the bitmap and draw the layer tree of `context`, the context of window `id`, if there is one and it has a tree.

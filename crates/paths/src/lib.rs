@@ -12,14 +12,12 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use sugarplum_env as vars;
-use sugarplum_models::{Pid, WindowId};
+use sugarplum_models::Pid;
 
 /// The host's root directory as seen from inside a Darling prefix.
 pub const DARLING_HOST_ROOT: &str = "/Volumes/SystemRoot";
 
 const RUNTIME_DIR: &str = "/tmp/sugarplum";
-const SURFACES: &str = "surfaces";
-const DUMPS: &str = "dumps";
 const LOGS: &str = "logs";
 
 /// A path as Linux names it.
@@ -84,26 +82,14 @@ pub fn runtime_dir() -> HostPath {
     HostPath(PathBuf::from(RUNTIME_DIR))
 }
 
-fn in_runtime_dir(dir: &str, name: String) -> HostPath {
-    HostPath(runtime_dir().0.join(dir).join(name))
+fn in_logs(name: impl AsRef<Path>) -> HostPath {
+    HostPath(runtime_dir().0.join(LOGS).join(name))
 }
 
 /// The WindowServer socket.
 #[must_use]
 pub fn socket() -> HostPath {
     HostPath(runtime_dir().0.join("windowserver.sock"))
-}
-
-/// The shared memory file holding a window's pixels.
-#[must_use]
-pub fn backing(pid: Pid, wid: WindowId) -> HostPath {
-    in_runtime_dir(SURFACES, format!("{pid}-{wid}.shm"))
-}
-
-/// The debug dump of a window's pixels.
-#[must_use]
-pub fn dump(wid: WindowId) -> HostPath {
-    in_runtime_dir(DUMPS, format!("{wid}.bgra"))
 }
 
 /// The socket the layer readback library presents on: `SUGARPLUM_LAYER_READBACK_SOCKET`, else [`socket`] as Darling names it.
@@ -116,7 +102,7 @@ pub fn layer_readback_socket() -> DarlingPath {
 #[must_use]
 pub fn layer_readback_log(pid: Pid) -> DarlingPath {
     vars::layer_readback::log_file().map_or_else(
-        || in_runtime_dir(LOGS, format!("layer-readback-{pid}.log")).to_darling(),
+        || in_logs(format!("layer-readback-{pid}.log")).to_darling(),
         DarlingPath,
     )
 }
@@ -131,10 +117,7 @@ pub fn relay_socket() -> DarlingPath {
 /// directory as Darling names it.
 #[must_use]
 pub fn relay_log() -> DarlingPath {
-    vars::mach_relay::log_file().map_or_else(
-        || in_runtime_dir(LOGS, "mach-relay.log".into()).to_darling(),
-        DarlingPath,
-    )
+    vars::mach_relay::log_file().map_or_else(|| in_logs("mach-relay.log").to_darling(), DarlingPath)
 }
 
 /// WindowServer's log file: `SUGARPLUM_WINDOWSERVER_LOG_FILE`, else `windowserver.log`
@@ -143,17 +126,12 @@ pub fn relay_log() -> DarlingPath {
 pub fn windowserver_log(state_dir: Option<&Path>) -> HostPath {
     const NAME: &str = "windowserver.log";
     vars::windowserver::log_file().map_or_else(
-        || {
-            state_dir.map_or_else(
-                || in_runtime_dir(LOGS, NAME.into()),
-                |dir| HostPath(dir.join(NAME)),
-            )
-        },
+        || state_dir.map_or_else(|| in_logs(NAME), |dir| HostPath(dir.join(NAME))),
         HostPath,
     )
 }
 
-/// Create the runtime directory and its subdirectories under `root`, which is
+/// Create the runtime directory and its directory for logs under `root`, which is
 /// [`runtime_dir`] as the caller sees it. They are world-writable and sticky,
 /// because the compositor and the apps may run as different users.
 ///
@@ -163,8 +141,7 @@ pub fn windowserver_log(state_dir: Option<&Path>) -> HostPath {
 /// process created it and cannot set its mode.
 pub fn create_runtime_dirs(root: impl AsRef<Path>) -> io::Result<()> {
     let root = root.as_ref();
-    let subdirs = [SURFACES, DUMPS, LOGS].map(|name| root.join(name));
-    for dir in std::iter::once(root).chain(subdirs.iter().map(PathBuf::as_path)) {
+    for dir in [root, &root.join(LOGS)] {
         let created = match fs::create_dir(dir) {
             Ok(()) => true,
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => false,
@@ -189,14 +166,6 @@ mod tests {
         assert_eq!(
             socket().to_darling().as_ref(),
             Path::new("/Volumes/SystemRoot/tmp/sugarplum/windowserver.sock")
-        );
-        assert_eq!(
-            backing(Pid(258), WindowId(100)).to_darling().as_ref(),
-            Path::new("/Volumes/SystemRoot/tmp/sugarplum/surfaces/258-100.shm")
-        );
-        assert_eq!(
-            dump(WindowId(100)).as_ref(),
-            Path::new("/tmp/sugarplum/dumps/100.bgra")
         );
     }
 
@@ -266,7 +235,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("sugarplum-paths-{}", std::process::id()));
         create_runtime_dirs(&root).unwrap();
         create_runtime_dirs(&root).unwrap();
-        for dir in [root.clone(), root.join("surfaces"), root.join("logs")] {
+        for dir in [root.clone(), root.join("logs")] {
             let mode = fs::metadata(dir).unwrap().permissions().mode();
             assert_eq!(mode & 0o7777, 0o1777);
         }

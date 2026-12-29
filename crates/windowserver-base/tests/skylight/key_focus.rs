@@ -17,7 +17,7 @@ use sugarplum_skylight_protocol::session::{
 };
 use sugarplum_windowserver_base::{Input, WindowServer, limits};
 
-use crate::support::{NoPixels, ask, connect, fetch, retcode, server, status, word};
+use crate::support::{SharedMemory, ask, connect, fetch, retcode, server, status, word};
 
 /// The event the front app, pid 1337, got in `goal27-mig-status-items` when Control Center, pid 1432, took the keys with the
 /// options `0x80`.
@@ -38,7 +38,7 @@ struct App {
 
 /// A client with an application, which asked for these notifications.
 fn app(
-    server: &mut WindowServer<NoPixels>,
+    server: &mut WindowServer<SharedMemory>,
     pid: u32,
     low: u32,
     wants: &[ProcessNotification],
@@ -70,7 +70,7 @@ fn app(
 fn front_and_extra(
     front_wants: &[ProcessNotification],
     extra_wants: &[ProcessNotification],
-) -> (WindowServer<NoPixels>, App, App) {
+) -> (WindowServer<SharedMemory>, App, App) {
     let mut server = server();
     let front = app(&mut server, 1337, 0x5_0050, front_wants);
     let extra = app(&mut server, 1432, 0x5_5055, extra_wants);
@@ -79,7 +79,7 @@ fn front_and_extra(
     (server, front, extra)
 }
 
-fn activate(server: &mut WindowServer<NoPixels>, app: &App) {
+fn activate(server: &mut WindowServer<SharedMemory>, app: &App) {
     let request = SetFrontProcess {
         psn: app.psn,
         options: Word(0),
@@ -89,7 +89,7 @@ fn activate(server: &mut WindowServer<NoPixels>, app: &App) {
 }
 
 fn steal(
-    server: &mut WindowServer<NoPixels>,
+    server: &mut WindowServer<SharedMemory>,
     app: &App,
     options: KeyFocusOptions,
 ) -> Result<KeyFocusId, ReturnCode> {
@@ -101,12 +101,12 @@ fn steal(
     }
 }
 
-fn release(server: &mut WindowServer<NoPixels>, app: &App, id: KeyFocusId) -> ReturnCode {
+fn release(server: &mut WindowServer<SharedMemory>, app: &App, id: KeyFocusId) -> ReturnCode {
     let request = ReleaseKeyFocusWithID { id };
     ReturnCode(status(server, app.client, app.pid, &request))
 }
 
-fn events(server: &mut WindowServer<NoPixels>, app: &App) -> Vec<EventRecord> {
+fn events(server: &mut WindowServer<SharedMemory>, app: &App) -> Vec<EventRecord> {
     let records = fetch(server, app.client, app.pid).into_iter();
     let events = records.filter_map(|record| record.as_event().cloned());
     events.collect()
@@ -114,7 +114,7 @@ fn events(server: &mut WindowServer<NoPixels>, app: &App) -> Vec<EventRecord> {
 
 /// The process notifications an app finds: the kind, the value, and the serial number and pid of their subject.
 fn told(
-    server: &mut WindowServer<NoPixels>,
+    server: &mut WindowServer<SharedMemory>,
     app: &App,
 ) -> Vec<(ProcessNotification, u32, u32, u32)> {
     let int = |event: &EventRecord, id| event.get_int(id).unwrap();
@@ -133,7 +133,7 @@ fn told(
 }
 
 /// The low serial number and the flag that `GetKeyFocusProcess` answers.
-fn focused(server: &mut WindowServer<NoPixels>, app: &App) -> (u32, u32) {
+fn focused(server: &mut WindowServer<SharedMemory>, app: &App) -> (u32, u32) {
     let answer = ask(server, app.client, app.pid, 5, &GetKeyFocusProcess.encode());
     (word(&answer, 16), word(&answer, 20))
 }
@@ -222,7 +222,7 @@ fn only_an_app_that_asked_for_a_kind_is_told_of_it() {
 #[test]
 fn keys_go_to_the_taker_until_another_app_comes_to_the_front() {
     let (mut server, front, extra) = front_and_extra(&[RETURNED], &[DISPLACED]);
-    let types = |server: &mut WindowServer<NoPixels>| {
+    let types = |server: &mut WindowServer<SharedMemory>| {
         for down in [true, false] {
             let code = EvdevCode::from_key(KeyCode::KEY_A).xkb();
             let _ = server.input(Input::Key { code, down }, HostTime::from_nanos(1_000));

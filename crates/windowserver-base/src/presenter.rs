@@ -48,7 +48,7 @@ impl<B: Backings> WindowServer<B> {
         message: ClientMessage,
     ) -> Outgoing {
         let mut fx = Outgoing::default();
-        if let ClientMessage::RequestBuffers { wid, .. } | ClientMessage::FlushBuffer { wid, .. } =
+        if let ClientMessage::RequestBuffers { wid, .. } | ClientMessage::Flush { wid, .. } =
             message
             && self.window((presenting, wid)).is_none()
         {
@@ -77,7 +77,7 @@ impl<B: Backings> WindowServer<B> {
             }
             return fx;
         }
-        if let ClientMessage::FlushBuffer {
+        if let ClientMessage::Flush {
             wid,
             buffer,
             frame,
@@ -102,52 +102,6 @@ impl<B: Backings> WindowServer<B> {
                 taken,
             };
             fx.send(client, released);
-            return fx;
-        }
-        if let ClientMessage::Flush {
-            wid,
-            size,
-            stride,
-            generation,
-            frame,
-        } = message
-        {
-            let key = (presenting, wid);
-            if self.window(key).is_none() {
-                // Answered, not ignored: the presenter cannot see a window go, and without the answer it would send the same
-                // frame for ever.
-                tracing::debug!(
-                    pid = presenting.0,
-                    wid = wid.0,
-                    "presenter flushed an unknown window"
-                );
-                fx.send(client, ServerMessage::WindowGone { wid });
-                return fx;
-            }
-            tracing::debug!(
-                pid = presenting.0,
-                wid = wid.0,
-                width = size.width,
-                height = size.height,
-                stride = %stride,
-                generation = generation.0,
-                frame = frame.0,
-                buffer = %sugarplum_paths::backing(presenting, wid).into_path_buf().display(),
-                "presenter frame for a window of its process"
-            );
-            if self.flush_window(key, size, stride, generation, frame) {
-                fx.redraw = true;
-                self.client_backing_presented(key);
-                // The presenter can stop sending it.
-                let accepted = ServerMessage::FrameAccepted {
-                    wid,
-                    generation,
-                    frame,
-                };
-                fx.send(client, accepted);
-            } else {
-                tracing::debug!(pid = presenting.0, "presenter frame refused");
-            }
             return fx;
         }
         peer_warn!(

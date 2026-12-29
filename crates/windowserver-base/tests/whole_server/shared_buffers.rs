@@ -52,7 +52,7 @@ fn buffers(server: &mut Server, window: WindowKey, size: PixelSize) -> [BufferId
 /// Present what is in a buffer. Returns whether the server took it, or `None` if it did not answer.
 fn present(server: &mut Server, window: WindowKey, buffer: BufferId, rows: Rows) -> Option<bool> {
     let frame = FrameNumber(7);
-    let message = ClientMessage::FlushBuffer {
+    let message = ClientMessage::Flush {
         wid: window.1,
         buffer,
         frame,
@@ -172,7 +172,7 @@ fn a_frame_in_a_buffer_that_is_not_the_windows_own_changes_nothing() {
         );
     }
     // Nor does its own buffer draw another process's window: that window is unknown to it.
-    let message = ClientMessage::FlushBuffer {
+    let message = ClientMessage::Flush {
         wid: foreign.1,
         buffer: own,
         frame: FrameNumber(1),

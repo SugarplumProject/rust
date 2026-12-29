@@ -576,7 +576,7 @@ mod tests {
 
     #[test]
     fn layers_accept_a_bitmap_context() {
-        let pixels = Arc::new(Pixels::private(4 * 4 * 3));
+        let pixels = Arc::new(Pixels::new(4 * 4 * 3));
         let context = coregraphics::Context::bitmap(&pixels, 4, 3).expect("bitmap context");
         objc2::rc::autoreleasepool(|_| {
             Layer(CALayer::layer()).render_in(&context, true);
@@ -593,7 +593,7 @@ mod tests {
                 let _: () = msg_send![&child, setShadowOpacity: 0.25f32];
             }
             root.addSublayer(&child);
-            let pixels = Arc::new(Pixels::private(4 * 4 * 3));
+            let pixels = Arc::new(Pixels::new(4 * 4 * 3));
             let context = coregraphics::Context::bitmap(&pixels, 4, 3).expect("bitmap context");
             Layer(root).render_in(&context, false);
             // SAFETY: `child` is a live `CALayer`.
@@ -816,7 +816,7 @@ mod tests {
             };
             // Two pixels for each point.
             let (width, height) = (80, 60);
-            let pixels = Arc::new(Pixels::private(width * height * 4));
+            let pixels = Arc::new(Pixels::new(width * height * 4));
             let context = coregraphics::Context::bitmap(&pixels, width, height).expect("bitmap");
             let rect = |x, y, width, height| Rect {
                 origin: Point { x, y },
@@ -824,8 +824,7 @@ mod tests {
             };
             let read = || {
                 context.flush();
-                let mut bytes = Vec::new();
-                pixels.write_to(&mut bytes).expect("pixels");
+                let bytes = pixels.to_vec();
                 move |x: usize, y: usize| -> [u8; 4] { bytes.as_chunks().0[y * width + x] }
             };
             context.scale(sugarplum_models::PixelScale::new(2.0));
@@ -962,12 +961,11 @@ mod tests {
             layer.setBackgroundColor(Some(&white));
             let layer = Layer(layer);
 
-            let unscaled = Arc::new(Pixels::private(8 * 8 * 4));
+            let unscaled = Arc::new(Pixels::new(8 * 8 * 4));
             let ctx1 = coregraphics::Context::bitmap(&unscaled, 8, 8).expect("unscaled");
             layer.render_in(&ctx1, true);
             ctx1.flush();
-            let mut bytes = Vec::new();
-            unscaled.write_to(&mut bytes).expect("unscaled bytes");
+            let bytes = unscaled.to_vec();
             assert_eq!(
                 bytes
                     .as_chunks::<4>()
@@ -978,13 +976,12 @@ mod tests {
                 16
             );
 
-            let scaled = Arc::new(Pixels::private(8 * 8 * 4));
+            let scaled = Arc::new(Pixels::new(8 * 8 * 4));
             let ctx2 = coregraphics::Context::bitmap(&scaled, 8, 8).expect("scaled");
             ctx2.scale(sugarplum_models::PixelScale::new(2.0));
             layer.render_in(&ctx2, true);
             ctx2.flush();
-            bytes.clear();
-            scaled.write_to(&mut bytes).expect("scaled bytes");
+            let bytes = scaled.to_vec();
             assert_eq!(
                 bytes
                     .as_chunks::<4>()

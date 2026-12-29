@@ -12,7 +12,6 @@ use sugarplum_models::{
     Desktop, DesktopPoint, DesktopRect, DesktopSize, DesktopVector, DisplayScale, MenuBarRect,
     PixelSize, Rows,
 };
-use sugarplum_paths as paths;
 use sugarplum_windowserver_base::{Backings, Window, WindowKey, WindowServer};
 
 use crate::cursor;
@@ -301,8 +300,7 @@ impl<T> SceneRenderer<T> {
                 tracing::debug!(
                     pid = %key.0,
                     wid = %key.1,
-                    "dirty window not imported: its backing is not mapped ({})",
-                    paths::backing(key.0, key.1).into_path_buf().display()
+                    "dirty window not imported: there is no copy of its pixels"
                 );
                 continue;
             };
@@ -311,11 +309,11 @@ impl<T> SceneRenderer<T> {
                 tracing::debug!(
                     pid = %key.0,
                     wid = %key.1,
-                    file_bytes = pixels.len(),
+                    bytes = pixels.len(),
                     width = size.width,
                     height = size.height,
                     stride = %win.stride(),
-                    "dirty window not imported: the backing is shorter than the frame"
+                    "dirty window not imported: the copy of its pixels is shorter than the frame"
                 );
                 continue;
             };

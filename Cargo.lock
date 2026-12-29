@@ -2127,7 +2127,6 @@ dependencies = [
  "sugarplum-ipc",
  "sugarplum-keyboard",
  "sugarplum-models",
- "sugarplum-paths",
  "sugarplum-skylight-protocol",
  "sugarplum-sys",
  "thiserror 2.0.24",

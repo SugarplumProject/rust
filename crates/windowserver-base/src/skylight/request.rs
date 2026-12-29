@@ -213,8 +213,7 @@ pub(crate) mod tests {
             _: sugarplum_models::Rows,
         ) {
         }
-        fn map(&mut self, _: WindowKey) {}
-        fn unmap(&mut self, _: WindowKey) {}
+        fn forget(&mut self, _: WindowKey) {}
         fn store(&mut self, _: WindowKey, _: sugarplum_models::PixelSize, _: u32, _: &[u8]) {}
         fn pixels(&self, _: WindowKey) -> Option<&[u8]> {
             None

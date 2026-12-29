@@ -7,19 +7,18 @@ use std::io;
 use std::os::fd::OwnedFd;
 
 use rustc_hash::FxHashMap;
-use sugarplum_models::{BufferId, PixelSize, Rows, Stride};
-use sugarplum_windowserver_base::{Backings, WindowKey};
+use sugarplum_ipc::{ClientMessage, ServerMessage};
+use sugarplum_models::{BufferId, ConnectionId, FrameNumber, PixelSize, Rows, Stride, WindowId};
+use sugarplum_windowserver_base::{Backings, Outgoing, WindowKey, WindowServer};
 
 /// Shared buffers and window pixels as the compositor keeps them. A row outside a buffer or a frame panics, because the
 /// compositor relies on the server for the check.
 #[derive(Default)]
 pub(crate) struct SharedMemory {
     buffers: RefCell<BTreeMap<BufferId, Vec<u8>>>,
-    pixels: FxHashMap<WindowKey, Vec<u8>>,
+    pixels: FxHashMap<WindowKey, (PixelSize, Vec<u8>)>,
     /// How many more buffers the system has memory for. `None` is any number.
     pub(crate) left: Cell<Option<usize>>,
-    /// A window's next frame in its own file, which the server maps on the flush.
-    pub(crate) staged: RefCell<FxHashMap<WindowKey, Vec<u8>>>,
 }
 
 impl SharedMemory {
@@ -31,9 +30,56 @@ impl SharedMemory {
     }
 
     /// The buffers that the server has, oldest first.
+    #[allow(
+        dead_code,
+        reason = "not each test binary that includes this counts the buffers"
+    )]
     pub(crate) fn buffers(&self) -> Vec<BufferId> {
         self.buffers.borrow().keys().copied().collect()
     }
+
+    /// The copy of a window's `size` pixels, transparent if there was none of that size.
+    fn owned(&mut self, key: WindowKey, size: PixelSize) -> &mut [u8] {
+        let blank = || (size, vec![0; frame_bytes(size)]);
+        let owned = self.pixels.entry(key).or_insert_with(blank);
+        if owned.0 != size {
+            *owned = blank();
+        }
+        &mut owned.1
+    }
+}
+
+fn frame_bytes(size: PixelSize) -> usize {
+    Rows::all(size).bytes(Stride::packed(size.width)).len()
+}
+
+/// Draw a window as a presenter does that has no buffers for it yet: ask for them, write the frame's first `pixels` to one,
+/// the rest of which is transparent, and present it. Returns what the server did with the frame, or with the request if it
+/// gave no buffers.
+pub(crate) fn present_frame(
+    server: &mut WindowServer<SharedMemory>,
+    presenter: ConnectionId,
+    wid: WindowId,
+    size: PixelSize,
+    pixels: &[u8],
+) -> Outgoing {
+    let fx = server.handle(presenter, ClientMessage::RequestBuffers { wid, size });
+    let mut answers = fx.deliveries.iter();
+    let given = answers.find_map(|sent| match sent.message {
+        ServerMessage::WindowBuffers { buffers, .. } => Some(buffers[0]),
+        _ => None,
+    });
+    let Some(buffer) = given else {
+        return fx;
+    };
+    server.backings().write(buffer, 0, pixels);
+    let message = ClientMessage::Flush {
+        wid,
+        buffer,
+        frame: FrameNumber(1),
+        rows: Rows::all(size),
+    };
+    server.handle(presenter, message)
 }
 
 impl Backings for SharedMemory {
@@ -53,29 +99,21 @@ impl Backings for SharedMemory {
     }
 
     fn copy_rows(&mut self, key: WindowKey, size: PixelSize, buffer: BufferId, rows: Rows) {
-        let stride = Stride::packed(size.width);
-        let frame = Rows::all(size).bytes(stride).len();
-        let pixels = self.pixels.entry(key).or_default();
-        if pixels.len() != frame {
-            *pixels = vec![0; frame];
-        }
-        let rows = rows.bytes(stride);
-        pixels[rows.clone()].copy_from_slice(&self.buffers.get_mut()[&buffer][rows]);
+        let rows = rows.bytes(Stride::packed(size.width));
+        let source = self.buffers.get_mut()[&buffer][rows.clone()].to_vec();
+        self.owned(key, size)[rows].copy_from_slice(&source);
     }
 
-    fn map(&mut self, key: WindowKey) {
-        if let Some(pixels) = self.staged.get_mut().remove(&key) {
-            self.pixels.insert(key, pixels);
-        }
-    }
-
-    fn unmap(&mut self, key: WindowKey) {
+    fn forget(&mut self, key: WindowKey) {
         self.pixels.remove(&key);
     }
 
-    fn store(&mut self, _: WindowKey, _: PixelSize, _: u32, _: &[u8]) {}
+    fn store(&mut self, key: WindowKey, size: PixelSize, first_row: u32, rows: &[u8]) {
+        let at = Stride::packed(size.width).bytes() * first_row as usize;
+        self.owned(key, size)[at..at + rows.len()].copy_from_slice(rows);
+    }
 
     fn pixels(&self, key: WindowKey) -> Option<&[u8]> {
-        self.pixels.get(&key).map(Vec::as_slice)
+        self.pixels.get(&key).map(|(_, bytes)| bytes.as_slice())
     }
 }

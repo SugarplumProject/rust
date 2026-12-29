@@ -2,28 +2,11 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::geometry::{DesktopSize, PixelScale, PixelSize, Stride};
+use crate::geometry::{DesktopSize, PixelScale, PixelSize};
 use crate::id::newtype;
 
 /// Bytes in one window pixel.
 pub const BYTES_PER_PIXEL: u32 = 4;
-
-/// The largest row alignment, in bytes, a frame may be padded to: a bound chosen above the largest padding in the existing
-/// tests (a 20 pixel row padded to 96 bytes), not a measured CoreGraphics value. A stride may be the row's bytes rounded up
-/// to it, and no more.
-pub const ROW_ALIGNMENT: u32 = 64;
-
-/// The largest stride a frame of `width` pixels may declare: its row of pixels rounded up to [`ROW_ALIGNMENT`].
-#[must_use]
-pub const fn max_stride(width: u32) -> Stride {
-    Stride(
-        width
-            .saturating_mul(BYTES_PER_PIXEL)
-            .saturating_add(ROW_ALIGNMENT - 1)
-            / ROW_ALIGNMENT
-            * ROW_ALIGNMENT,
-    )
-}
 
 /// Maximum pixel width or height of one window backing buffer.
 pub const MAX_BACKING_SIDE: u32 = 8192;
@@ -201,6 +184,7 @@ impl DockReason {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::geometry::Stride;
 
     #[test]
     fn display_config_defaults_and_pixel_dimensions() {
@@ -233,15 +217,10 @@ mod tests {
     }
 
     #[test]
-    fn a_stride_is_the_row_in_bytes_and_at_most_the_row_padded_to_the_alignment() {
+    fn a_packed_stride_is_the_row_in_bytes() {
         assert_eq!(Stride::packed(100), Stride(400));
         assert_eq!(Stride::packed(100).bytes(), 400);
         assert_eq!(Stride::packed(u32::MAX), Stride(u32::MAX));
-        // 100 pixels are 400 bytes, which rounds up to 448 (7 x 64); an exact multiple stays.
-        assert_eq!(max_stride(100), Stride(448));
-        assert_eq!(max_stride(16), Stride(64));
-        assert_eq!(max_stride(0), Stride(0));
-        assert_eq!(max_stride(u32::MAX).0 % ROW_ALIGNMENT, 0);
     }
 
     #[test]

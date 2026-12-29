@@ -25,11 +25,11 @@ use sugarplum_windowserver_base::{Input, SurfaceContent, WindowServer};
 
 use crate::replay::{KnownDifference, Replies};
 use crate::support::{
-    NoPixels, ask, client_with_window, connect, fetch, flush, notifications, presenter, recorded,
-    reply, retcode, send, server, shaped_client, status, woken, word,
+    SharedMemory, ask, client_with_window, connect, fetch, flush, notifications, presenter,
+    recorded, reply, retcode, send, server, shaped_client, status, woken, word,
 };
 
-type Server = WindowServer<NoPixels>;
+type Server = WindowServer<SharedMemory>;
 
 /// Dock's process in the recording, which its `CreateApplication` names.
 const DOCK: u32 = 1225;

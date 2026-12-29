@@ -487,9 +487,9 @@ pub(crate) mod tests {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     use sugarplum_ipc::{BUFFERS_PER_WINDOW, ServerStream};
     use sugarplum_models::{
-        BackingType, BufferGeneration, BufferId, DesktopPoint, DesktopSize, DisplayScale,
-        FrameNumber, HostTime, OrderMode, OrderPlace, Pid, PixelSize, PortKind, Rows,
-        ScreenshotError, ScreenshotFlags, Seq, Stride, WindowBox, WindowId, WindowTags,
+        BackingType, BufferId, DesktopPoint, DesktopSize, DisplayScale, FrameNumber, HostTime,
+        OrderMode, OrderPlace, Pid, PixelSize, PortKind, Rows, ScreenshotError, ScreenshotFlags,
+        Seq, Stride, WindowBox, WindowId, WindowTags,
     };
     use sugarplum_skylight_protocol::formats::region::Region;
     use sugarplum_skylight_protocol::handshake::{
@@ -775,9 +775,9 @@ pub(crate) mod tests {
         /// Give an app a window that is on screen and has a frame.
         fn window(&mut self, app: &Pipe, pid: u32) -> WindowKey {
             let key = create_window(self, app, pid);
-            let (_, presenter) = self.connect_from(Some(Pid(pid)));
-            presenter.write_in(&encoded(&ClientMessage::Present { pid: Pid(pid) }));
-            presenter.write_in(&encoded(&frame(key.1)));
+            let presenter = self.presenter(pid);
+            let drawing = self.buffers(&presenter, key, FRAME);
+            presenter.write_in(&drawing.flush(0, 1, Rows::all(FRAME)));
             self.poll();
             self.server.mark_presented(key);
             // Whatever that queued goes out on the next poll.
@@ -806,7 +806,7 @@ pub(crate) mod tests {
 
         /// The message that presents rows of a buffer.
         pub(crate) fn flush(&self, buffer: usize, frame: u32, rows: Rows) -> Vec<u8> {
-            encoded(&ClientMessage::FlushBuffer {
+            encoded(&ClientMessage::Flush {
                 wid: self.window.1,
                 buffer: self.buffers[buffer],
                 frame: FrameNumber(frame),
@@ -852,14 +852,13 @@ pub(crate) mod tests {
         (Pid(pid), wid)
     }
 
-    /// A presenter's frame.
-    const fn frame(wid: WindowId) -> ClientMessage {
+    /// A presenter's frame, all of which changed.
+    const fn frame(wid: WindowId, buffer: BufferId) -> ClientMessage {
         ClientMessage::Flush {
             wid,
-            size: PixelSize::new(100, 100),
-            stride: Stride(0),
-            generation: BufferGeneration(1),
+            buffer,
             frame: FrameNumber(1),
+            rows: Rows::all(FRAME),
         }
     }
 
@@ -1161,7 +1160,7 @@ pub(crate) mod tests {
         let (id, presenter) = harness.connect_from(Some(Pid(60)));
         let both = [
             encoded(&ClientMessage::Present { pid: Pid(60) }),
-            encoded(&frame(WindowId(100))),
+            encoded(&frame(WindowId(100), BufferId(1))),
         ];
         presenter.write_in(&both.concat());
         harness.poll();
@@ -1370,7 +1369,7 @@ pub(crate) mod tests {
         for (number, (file, buffer)) in (1..).zip(files.iter().zip(buffers)) {
             assert_eq!(rustix::io::pwrite(file, &[number; 40_000], 0), Ok(40_000));
             let frame = FrameNumber(number.into());
-            let flush = ClientMessage::FlushBuffer {
+            let flush = ClientMessage::Flush {
                 wid: key.1,
                 buffer,
                 frame,

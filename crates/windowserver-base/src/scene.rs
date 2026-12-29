@@ -56,7 +56,7 @@ impl Default for Scene {
 /// What a change of a window's size or resolution did to its pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct SizeChange {
-    /// The frame it may have no longer fits and is forgotten: the caller unmaps its pixels. [`Scene::resize`] sets this for
+    /// The frame it may have no longer fits and is forgotten: the caller drops its pixels. [`Scene::resize`] sets this for
     /// every new size, also of a window without a frame, and `WindowServer::resize_window` lays out the status items by it.
     pub frame_dropped: bool,
     /// Its size in pixels, if that is another one now.
@@ -229,7 +229,7 @@ impl Scene {
 #[cfg(test)]
 mod tests {
     use sugarplum_models::{
-        DisplayScale, GroupOrdering, OrderPlace, RefreshRate, Rows, Stride, WindowLevel,
+        DisplayScale, GroupOrdering, OrderPlace, RefreshRate, Rows, WindowLevel,
     };
 
     use super::*;
@@ -243,7 +243,7 @@ mod tests {
         let key = (PID, wid.expect("created"));
         assert!(scene.order(key, OrderPlace::Above, WindowId::NONE));
         let win = scene.get_mut(key).expect("a window");
-        win.take_frame(PixelSize::new(50, 40), Stride::packed(50), Rows::NONE);
+        win.take_frame(PixelSize::new(50, 40), Rows::NONE);
         win.presented = true;
         key
     }
@@ -355,7 +355,7 @@ mod tests {
         let mut scene = Scene::default();
         let key = shown(&mut scene, OWNER);
         let win = scene.get_mut(key).unwrap();
-        win.take_frame(PixelSize::new(100, 80), Stride::packed(100), Rows::NONE);
+        win.take_frame(PixelSize::new(100, 80), Rows::NONE);
         let kept = SizeChange {
             frame_dropped: false,
             pixels,

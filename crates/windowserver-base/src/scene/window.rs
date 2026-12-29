@@ -8,9 +8,9 @@ use euclid::{Point2D, Rect, Transform2D};
 use sugarplum_models::display::BYTES_PER_PIXEL;
 use sugarplum_models::display::backing_size;
 use sugarplum_models::{
-    Bitmap, BufferGeneration, ConnectionId, Desktop, DesktopBox, DesktopOffset, DesktopRect,
-    DesktopSize, HostTime, Pid, PixelMap, PixelOffset, PixelScale, PixelSize, PortHandle, Rows,
-    Stride, TransformPlacement, WindowId, WindowLevel, WindowLocal, WindowTags,
+    Bitmap, ConnectionId, Desktop, DesktopBox, DesktopOffset, DesktopRect, DesktopSize, HostTime,
+    Pid, PixelMap, PixelOffset, PixelScale, PixelSize, PortHandle, Rows, Stride,
+    TransformPlacement, WindowId, WindowLevel, WindowLocal, WindowTags,
 };
 
 use crate::scene::surfaces::{Surface, Surfaces};
@@ -33,8 +33,6 @@ pub struct Window {
     pub(super) owner: ConnectionId,
     pub(super) rect: DesktopRect,
     pub(crate) backing_size: PixelSize,
-    pub(crate) generation: BufferGeneration,
-    pub(crate) stride: Stride,
     /// Written only by `Scene::change_level`, which keeps the stack sorted by it.
     pub(super) level: WindowLevel,
     /// Whether the window is ordered in, and so on screen once it has a frame.
@@ -114,8 +112,6 @@ impl Window {
             owner: ConnectionId::default(),
             rect: DesktopRect::default(),
             backing_size: PixelSize::default(),
-            generation: BufferGeneration::default(),
-            stride: Stride(0),
             level: WindowLevel::default(),
             ordered: false,
             opaque: true,
@@ -309,20 +305,20 @@ impl Window {
         self.surfaces.as_slice()
     }
 
-    /// Size of the latest flushed backing buffer, in pixels.
+    /// Size of the latest frame, in pixels.
     pub const fn backing_size(&self) -> PixelSize {
         self.backing_size
     }
 
-    /// Bytes per row of its pixels.
+    /// Bytes per row of its pixels, which are packed.
     pub const fn stride(&self) -> Stride {
-        self.stride
+        Stride::packed(self.backing_size.width)
     }
 
     /// The latest frame in `pixels`, what [`Backings::pixels`](crate::Backings::pixels) has for the window. `None` if it
     /// has no frame or `pixels` does not hold all of it.
     pub fn bitmap<'a>(&self, pixels: &'a [u8]) -> Option<Bitmap<'a>> {
-        Bitmap::new(pixels, self.backing_size, self.stride)
+        Bitmap::new(pixels, self.backing_size, self.stride())
     }
 
     /// Whether the window has an alpha channel: its pixels' alpha counts.
@@ -341,16 +337,15 @@ impl Window {
         self.dirty
     }
 
-    /// Take a new frame of `size` pixels, `stride` bytes a row, in which `rows` changed. It is drawn from the next redraw on
-    /// while the window is ordered in.
-    pub(crate) fn take_frame(&mut self, size: PixelSize, stride: Stride, rows: Rows) {
+    /// Take a new frame of `size` pixels, in which `rows` changed. It is drawn from the next redraw on while the window is
+    /// ordered in.
+    pub(crate) fn take_frame(&mut self, size: PixelSize, rows: Rows) {
         self.dirty = if self.backing_size == size {
             self.dirty.union(rows)
         } else {
             Rows::all(size)
         };
         self.backing_size = size;
-        self.stride = stride;
     }
 
     pub(crate) fn is_dock(&self) -> bool {
