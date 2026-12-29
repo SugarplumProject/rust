@@ -120,6 +120,20 @@ pub fn relay_log() -> DarlingPath {
     vars::mach_relay::log_file().map_or_else(|| in_logs("mach-relay.log").to_darling(), DarlingPath)
 }
 
+/// The socket the render server presents on: `SUGARPLUM_RENDER_SERVER_SOCKET`, else [`socket`] as Darling names it.
+#[must_use]
+pub fn render_server_socket() -> DarlingPath {
+    vars::render_server::socket().map_or_else(|| socket().to_darling(), DarlingPath)
+}
+
+/// The render server's log file: `SUGARPLUM_RENDER_SERVER_LOG_FILE`, else `logs/render-server.log` in the runtime
+/// directory as Darling names it.
+#[must_use]
+pub fn render_server_log() -> DarlingPath {
+    vars::render_server::log_file()
+        .map_or_else(|| in_logs("render-server.log").to_darling(), DarlingPath)
+}
+
 /// WindowServer's log file: `SUGARPLUM_WINDOWSERVER_LOG_FILE`, else `windowserver.log`
 /// in `state_dir`, else in the runtime directory when there is no state directory.
 #[must_use]
@@ -196,6 +210,25 @@ mod tests {
         vars::with_vars(&set, || {
             assert_eq!(relay_socket().as_ref(), Path::new("/x/s"));
             assert_eq!(relay_log().as_ref(), Path::new("/x/l"));
+        });
+    }
+
+    #[test]
+    fn render_server_defaults_and_overrides() {
+        vars::with_vars(&[], || {
+            assert_eq!(render_server_socket(), socket().to_darling());
+            assert_eq!(
+                render_server_log().as_ref(),
+                Path::new("/Volumes/SystemRoot/tmp/sugarplum/logs/render-server.log")
+            );
+        });
+        let set = [
+            (vars::render_server::SOCKET, "/x/s"),
+            (vars::render_server::LOG_FILE, "/x/l"),
+        ];
+        vars::with_vars(&set, || {
+            assert_eq!(render_server_socket().as_ref(), Path::new("/x/s"));
+            assert_eq!(render_server_log().as_ref(), Path::new("/x/l"));
         });
     }
 

@@ -443,6 +443,23 @@ impl WindowBuffers {
         !self.blank && (self.waits || self.pair.as_ref().is_none_or(missing))
     }
 
+    /// Whether there is a buffer to give a drawing in.
+    #[must_use]
+    pub fn free(&self) -> bool {
+        self.pair.as_ref().is_some_and(|pair| !pair.free.is_empty())
+    }
+
+    /// When to [ask](Self::ask) again, or to look again whether a frame is [owed](Self::owes), if the compositor says nothing
+    /// until then. `None` if that changes nothing.
+    #[must_use]
+    pub fn look_again(&self) -> Option<Instant> {
+        let at = match &self.pair {
+            None => self.asked.map(|at| at + RESEND_AFTER),
+            Some(pair) => pair.repair.filter(|_| !pair.free.is_empty()),
+        };
+        at.filter(|_| !self.blank)
+    }
+
     /// Compare a drawing with the newest frame. A frame that waited is forgotten: the drawing took its place.
     pub fn compare(&mut self, drawing: &Pixels, now: Instant) -> Difference {
         self.waits = false;

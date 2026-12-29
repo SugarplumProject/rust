@@ -9,6 +9,7 @@ members = [
     "crates/models",
     "crates/paths",
     "crates/presenter",
+    "crates/render-server",
     "crates/skylight-protocol/backing",
     "crates/skylight-protocol/base",
     "crates/skylight-protocol/connection",
@@ -45,6 +46,7 @@ sugarplum-mach-relay = { path = "crates/mach-relay" }
 sugarplum-models = { path = "crates/models" }
 sugarplum-paths = { path = "crates/paths" }
 sugarplum-presenter = { path = "crates/presenter" }
+sugarplum-render-server = { path = "crates/render-server" }
 sugarplum-skylight-protocol = { path = "crates/skylight-protocol/meta" }
 sugarplum-skylight-protocol-backing = { path = "crates/skylight-protocol/backing" }
 sugarplum-skylight-protocol-base = { path = "crates/skylight-protocol/base" }

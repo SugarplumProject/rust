@@ -16,7 +16,7 @@ set -Eeuo pipefail
 usage() { sed -n '3s/^# //p' "$0" >&2; exit 2; }
 die() { echo "build-docs: $*" >&2; exit 1; }
 
-mac_only=(sugarplum-layer-readback sugarplum-mach-relay sugarplum-sys)
+mac_only=(sugarplum-layer-readback sugarplum-mach-relay sugarplum-presenter sugarplum-render-server sugarplum-sys)
 
 # Empties DIR, or makes it. The mark tells its earlier output from a directory given by mistake.
 fresh() { # DIR

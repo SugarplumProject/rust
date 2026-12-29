@@ -1959,6 +1959,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "sugarplum-render-server"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "rustc-hash",
+ "sugarplum-ipc",
+ "sugarplum-logging",
+ "sugarplum-models",
+ "sugarplum-paths",
+ "sugarplum-presenter",
+ "sugarplum-sys",
+ "tracing",
+]
+
+[[package]]
 name = "sugarplum-skylight-protocol"
 version = "0.1.0"
 dependencies = [

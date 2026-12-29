@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build the Mach-O files of our Rust code into OUT: libsugarplum-layer-readback.dylib (crates/layer-readback), which is
-# inserted into the apps, and sugarplum-mach-relay (crates/mach-relay), a launchd job inside Darling. It checks their
-# symbols, their libraries and that they have no chained fixups, which Darling's dyld cannot load.
+# inserted into the apps, and sugarplum-mach-relay (crates/mach-relay) and sugarplum-render-server (crates/render-server),
+# launchd jobs inside Darling. It checks their symbols, their libraries and that they have no chained fixups, which Darling's
+# dyld cannot load.
 set -Eeuo pipefail
 
 [[ $# -eq 1 && -n $1 ]] || { echo "Usage: $0 OUT" >&2; exit 2; }
@@ -11,7 +12,8 @@ out=$(cd "$1" && pwd)
 readback_dir="$project_root/crates/layer-readback"
 readback_out="$out/libsugarplum-layer-readback.dylib"
 relay_out="$out/sugarplum-mach-relay"
-rm -f "$readback_out" "$relay_out"
+render_server_out="$out/sugarplum-render-server"
+rm -f "$readback_out" "$relay_out" "$render_server_out"
 
 clt_bin=/Library/Developer/CommandLineTools/usr/bin
 sdk_dir=/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
@@ -81,8 +83,12 @@ tuples=$("$clt_bin/otool" -l "$readback_out" | awk '/sectname __interpose/{f=1} 
 rust_build -p sugarplum-mach-relay --bin sugarplum-mach-relay -- -C link-arg=-Wl,-no_fixup_chains
 install -m 0755 "$rust_target/x86_64-apple-darwin/release/sugarplum-mach-relay" "$relay_out"
 
+# The render server. It finds Apple's calls when it starts, so a library that it only has bindings for is not linked.
+rust_build -p sugarplum-render-server --bin sugarplum-render-server -- -C link-arg=-Wl,-no_fixup_chains -C link-arg=-Wl,-dead_strip_dylibs
+install -m 0755 "$rust_target/x86_64-apple-darwin/release/sugarplum-render-server" "$render_server_out"
+
 echo "=== Verification: load commands ==="
-for bin in "$readback_out" "$relay_out"; do
+for bin in "$readback_out" "$relay_out" "$render_server_out"; do
     echo "--- $bin ---"
     "$clt_bin/otool" -L "$bin"
     load_commands=$("$clt_bin/otool" -l "$bin")
