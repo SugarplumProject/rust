@@ -1,0 +1,19 @@
+/// Sets things.
+routine SetThings = 2 on session, connection -> #[binary] none {
+    request {
+        #[recorded] list: Memory<[ThingId]>,
+        #[recorded] more: Memory<[ThingId]>,
+        #[recorded] pair: Pair,
+        /// Which.
+        #[recorded, max = 128] key: str,
+        /// Number of `list`.
+        #[recorded] count: CountOf<list>,
+        #[recorded] more_count: CountOf<more>,
+        #[recorded, unknown] _: [f32; 2],
+    }
+
+    errors {
+        /// There are none.
+        #[recorded] 1002,
+    }
+}

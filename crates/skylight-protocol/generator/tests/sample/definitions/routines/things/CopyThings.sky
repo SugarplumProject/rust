@@ -1,0 +1,8 @@
+/// Lists things.
+routine CopyThings = 4 on connection {
+    reply {
+        /// The things.
+        #[recorded] all: Memory<[ThingId]>,
+        #[recorded] count: CountOf<all>,
+    }
+}

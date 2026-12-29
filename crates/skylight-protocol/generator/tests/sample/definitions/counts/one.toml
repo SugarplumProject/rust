@@ -1,0 +1,20 @@
+[GetThing]
+samples = 7
+refused = { 1000 = 2 }
+
+[GetThing.request]
+thing = { values = [[5, 6], [0, 1]] }
+
+[SetThings]
+samples = 7
+sizes = [92, 88]
+
+[SetThings.request]
+count = { values = [[2, 7]] }
+unknown_92 = { distinct = 9 }
+
+[PlaceTHING]
+samples = 4
+
+[PlaceTHING.request]
+frame = { values = [[[1, 2, 3], 4]] }

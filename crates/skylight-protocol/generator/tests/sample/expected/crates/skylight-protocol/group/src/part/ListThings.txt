@@ -1,0 +1,24 @@
+`ListThings` (7): lists [`PlaceThing`](crate::PlaceThing)'s things.
+
+- **Client:** `SLSListThings`.
+- **Request:** 24 bytes, to the connection port.
+- **Reply:** [`ListThingsReply`](crate::ListThingsReply).
+- **Samples:** none, because nobody has counted them.
+
+# Examples
+
+Two things, recorded in `one-1`.
+
+- Reply: `items` = `[5, 6]`.
+
+```text
+request  00120000 18000000 00000000 00000000 00000000 07000000
+reply    00120000 30000000 00000000 00000000 00000000 6b000000 00000000 01000000
+         00000000 02000000 05000000 06000000
+```
+
+A long list, made up. The entry in the book has its bytes.
+
+- Reply: `items` = `[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, …]`.
+
+In the book: [ListThings](https://sugarplumproject.github.io/macos-internals/reference/page.html#listthings).

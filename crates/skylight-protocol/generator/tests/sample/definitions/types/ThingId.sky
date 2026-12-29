@@ -1,0 +1,19 @@
+/// Names a thing.
+#[recorded, apple = "CGThing", source = header, found_in = "Thing.h"]
+id ThingId: u32 {
+    #[binary]
+    lifetime {
+        made_by: "[GetThing].",
+        ends_with: "The end.",
+    }
+
+    rules {
+        /// It is asked for.
+        #[header]
+        server must keep { "keep it" }
+    }
+
+    unknowns {
+        "Its color.",
+    }
+}

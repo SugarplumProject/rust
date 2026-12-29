@@ -1,0 +1,12 @@
+/// Asks for a thing.
+routine HasThing = 3 on connection {
+    reply {
+        /// 1 if it is.
+        #[inferred] there: u8,
+    }
+
+    errors {
+        /// There is none.
+        #[recorded] 1000,
+    }
+}

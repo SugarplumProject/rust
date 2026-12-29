@@ -1,0 +1,8 @@
+/// What is on.
+#[recorded, apple = "Mode", source = community, found_in = "Mode.h"]
+flags Mode: u32 {
+    /// On.
+    #[recorded, apple = "kOn"] ON = 1 << 1,
+    /// Off.
+    #[tested, unknown] _ = 1 << 2,
+}

@@ -1,0 +1,43 @@
+What is on. *(recorded)*
+
+- **Apple's name:** `Mode` in a header from the community, Mode.h.
+- **On the wire:** a `u32`.
+
+A mode is two words.
+
+- **Sent by:** both sides.
+
+# A mode
+
+Two words.
+
+- `word`: a word. *(recorded)* At 0, a `u32` (big-endian). Seen: 3.
+- `rest`: the rest. *(recorded)* At 4, repeated: see “Each bit”. Often none.
+
+# Each bit
+
+- `bit`: the bit. *(recorded)* Bits 0 to 3.
+  - 1: On. *(run)*
+
+# Example
+
+One mode, recorded in `one-1`.
+
+- Bytes: `00000003`.
+- Values: `word` = `3`.
+
+# What Big Sur does
+
+- It is short. *(recorded)*
+
+# Bits
+
+- Bit 1, `ON` (`kOn`): on. *(recorded)*
+- Bit 2: not understood: Off. *(run)*
+
+# Used by
+
+[`GetThing`](crate::GetThing) and [`PlaceThing`](crate::PlaceThing).
+
+In the book: [Mode](https://sugarplumproject.github.io/macos-internals/reference/types.html#mode) and
+[Mode](https://sugarplumproject.github.io/macos-internals/reference/formats/modes.html#mode).

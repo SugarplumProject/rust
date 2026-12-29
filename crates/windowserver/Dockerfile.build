@@ -1,12 +1,12 @@
 # The image that cross-compiles the compositor for x86_64 Debian 13 (scripts/build-windowserver.sh).
 FROM debian:13
 
-# A native compiler and Python for build scripts, the cross compiler, and the target's headers: Wayland and EGL, and for the DRM
+# A native compiler for build scripts, the cross compiler, and the target's headers: Wayland and EGL, and for the DRM
 # backend seat sessions, libinput, GBM and udev.
 RUN dpkg --add-architecture amd64 \
     && apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        ca-certificates curl file gcc libc6-dev pkg-config python3 crossbuild-essential-amd64 \
+        ca-certificates curl file gcc libc6-dev pkg-config crossbuild-essential-amd64 \
         libwayland-dev:amd64 libxkbcommon-dev:amd64 libegl-dev:amd64 \
         libseat-dev:amd64 libinput-dev:amd64 libgbm-dev:amd64 libudev-dev:amd64 \
     && rm -rf /var/lib/apt/lists/*

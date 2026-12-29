@@ -36,6 +36,8 @@ sugarplum-env.workspace = true
 color.workspace = true
 euclid.workspace = true
 rustc-hash.workspace = true
-serde.workspace = true
-serde_json.workspace = true
+skylight-idl.workspace = true
 zerocopy.workspace = true
+
+[build-dependencies]
+sugarplum-skylight-protocol-generator.workspace = true

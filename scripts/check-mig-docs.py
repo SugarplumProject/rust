@@ -4,22 +4,26 @@ docs/RUST_STYLE.md sets ("Documentation of Requests and Replies").
 
 Run in the development shell: python3 scripts/check-mig-docs.py [--staged | --self-test]
 Covers `request!`, `reply!` and the types that implement RequestMessage or ReplyMessage by hand. The **Reply:** of a
-request must agree with the reply type it declares. scripts/generate-protocol.py writes most of these docs: those of the
-declarations in a `generated.rs`, and texts that an `include_str!` of a `generated/NAME.txt` puts on the types that are written by
-hand. They are checked in the same way. No such file is in the repository: this runs the generator, as a build does, and
-`just show-generated` writes the files for a reader.
-With --staged it reads the files as they are in Git's index, which is what a commit would have, and runs the generator from
-there. Prints each violation as FILE:LINE and exits nonzero if there is one. It only reports; it does not rewrite the docs.
+request must agree with the reply type it declares. The generator (crates/skylight-protocol/generator) writes most of these docs:
+those of the declarations in a `generated.rs`, and texts that an `include_str!` of a `generated/NAME.txt` puts on the types that
+are written by hand. They are checked in the same way. No such file is in the repository: this runs the generator, as a build
+does, and `just show-generated` writes the files for a reader.
+With --staged it reads the files as they are in Git's index, which is what a commit would have, and builds the generator from
+there, in target/staged. Its target directory is target/staged-build and not the one of the checkout, because Cargo takes the two
+generators for the same package, and would run the one that was built last. Prints each violation as
+FILE:LINE and exits nonzero if there is one. It only reports; it does not rewrite the docs.
 """
 
+import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 SOURCE = "crates/skylight-protocol/*/src/**/*"
-GENERATOR = "scripts/generate-protocol.py"
+GENERATOR = "sugarplum-skylight-protocol-generator"
 SKIPPED = ("macros.rs", "tests.rs")  # The macros' own examples and patterns, and the tests.
 # The labels in their order, and whether each is required.
 REQUEST_LABELS = {"Client": False, "Request": True, "Reply": True, "Samples": True}
@@ -209,20 +213,39 @@ def check(files):
     return [f"{path}:{line}: {message}" for path, line, message in sorted(violations)], len(found)
 
 
-def read(root):
-    """The files (path -> text) of the repository in `root`, and those that its generator writes."""
+def read(root, target):
+    """The files (path -> text) of the repository in `root`, and those that its generator writes, which is built in `target`."""
     with tempfile.TemporaryDirectory() as folder:
-        done = subprocess.run([sys.executable, "-B", root / GENERATOR, "--all", folder], stderr=subprocess.PIPE, text=True)
+        command = ["cargo", "run", "--quiet", "--locked", "--package", GENERATOR, "--target-dir", target, "--", "--all", folder]
+        done = subprocess.run(command, cwd=root, stderr=subprocess.PIPE, text=True)
         if done.returncode:
             sys.exit(done.stderr.strip())
         return {str(path.relative_to(base)): path.read_text() for base in (root, Path(folder)) for path in sorted(base.glob(SOURCE)) if path.suffix in (".rs", ".txt")}
 
 
-def read_staged(root):
+def update(folder, wanted):
+    """Make `folder` the same as `wanted`. A file that is the same already keeps its age, so that Cargo sees no change."""
+
+    def files(base):
+        return {path.relative_to(base) for path in base.rglob("*") if path.is_file()} if base.exists() else set()
+
+    there = files(wanted)
+    for path in files(folder) - there:
+        (folder / path).unlink()
+    for path in there:
+        old, new = folder / path, wanted / path
+        if not old.is_file() or old.read_bytes() != new.read_bytes():
+            old.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(new, old)
+
+
+def read_staged(root, target):
     """The same for what is in Git's index."""
+    staged = target / "staged"
     with tempfile.TemporaryDirectory() as folder:
         subprocess.run(["git", "-C", root, "checkout-index", "--all", f"--prefix={folder}/"], check=True)
-        return read(Path(folder))
+        update(staged, Path(folder))
+    return read(staged, target / "staged-build")
 
 
 SAMPLE_TABLE = 'Routine { id: MessageId(1), name: "GetPIDOf" }, Routine { id: MessageId(2), name: "Flush" },'
@@ -355,6 +378,17 @@ impl RequestMessage for Flush {
         assert any(message in line for line in found), (new, found)
     found, _ = check({path: text for path, text in files.items() if not path.endswith(".txt")})
     assert found, "a text that is not there"
+
+    with tempfile.TemporaryDirectory() as folder:
+        old, new = Path(folder, "old"), Path(folder, "new")
+        for base, texts in ((old, {"a/same": "1", "a/changed": "2", "gone": "3"}), (new, {"a/same": "1", "a/changed": "4", "b/new": "5"})):
+            for path, text in texts.items():
+                (base / path).parent.mkdir(parents=True, exist_ok=True)
+                (base / path).write_text(text)
+        os.utime(old / "a/same", (1, 1))
+        update(old, new)
+        assert {path.relative_to(old).as_posix(): path.read_text() for path in old.rglob("*") if path.is_file()} == {"a/same": "1", "a/changed": "4", "b/new": "5"}
+        assert (old / "a/same").stat().st_mtime == 1, "a file that did not change is new"
     print("self-test ok", file=sys.stderr)
 
 
@@ -364,7 +398,8 @@ def main():
     if sys.argv[1:] not in ([], ["--staged"]):
         sys.exit(__doc__)
     root = Path(__file__).resolve().parent.parent
-    violations, count = check(read_staged(root) if sys.argv[1:] else read(root))
+    target = Path(os.environ.get("CARGO_TARGET_DIR") or root / "target").absolute()
+    violations, count = check((read_staged if sys.argv[1:] else read)(root, target))
     for violation in violations:
         print(violation)
     print(f"{count} requests and replies, {len(violations)} violations", file=sys.stderr)

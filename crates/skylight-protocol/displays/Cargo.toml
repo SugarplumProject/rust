@@ -18,3 +18,6 @@ euclid.workspace = true
 num_enum.workspace = true
 thiserror.workspace = true
 zerocopy.workspace = true
+
+[build-dependencies]
+sugarplum-skylight-protocol-generator.workspace = true

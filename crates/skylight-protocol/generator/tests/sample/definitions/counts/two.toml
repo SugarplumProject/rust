@@ -1,0 +1,12 @@
+[GetThing]
+samples = 1
+refused = { 1000 = 1 }
+
+[SetThings]
+samples = 1
+
+[SetThings.request]
+unknown_92 = { distinct = 8, not_saved = 1 }
+
+[HasThing]
+samples = 0

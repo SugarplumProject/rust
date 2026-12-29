@@ -1,0 +1,9 @@
+/// Whether it is on.
+#[recorded, hex]
+enum State: u32 {
+    /// On.
+    #[recorded] ON = 1,
+    /// Off.
+    #[recorded] OFF = 2,
+    #[recorded, unknown] _ = 30,
+}

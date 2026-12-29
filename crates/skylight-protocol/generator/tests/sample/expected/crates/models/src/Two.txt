@@ -1,0 +1,14 @@
+Two numbers. *(recorded)*
+
+- **On the wire:** 8 bytes.
+
+# Fields
+
+- `high`: the high. *(recorded)* At 0, a `u32`.
+- `low`: the low. *(recorded)* At 4, a `u32`.
+
+# Used by
+
+`SetThings`.
+
+In the book: [Pair](https://sugarplumproject.github.io/macos-internals/reference/types.html#pair).

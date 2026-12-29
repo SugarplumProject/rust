@@ -1,0 +1,7 @@
+/// Where a thing is.
+#[recorded, apple = "Frame", source = binary, found_in = "in SkyLight"]
+struct Frame {
+    #[recorded] left: i32,
+    #[recorded] mode: Mode,
+    #[recorded] size: u32,
+}
