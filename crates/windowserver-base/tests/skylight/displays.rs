@@ -6,7 +6,7 @@ use sugarplum_skylight_protocol::displays::{
     CopyDisplayInfoDictionary, DisplayGetPresetCount, DisplayIsThermallyLimited,
     ServiceForDisplayNumber,
 };
-use sugarplum_skylight_protocol::formats::plist::{Dictionary, Plist, Value};
+use sugarplum_skylight_protocol::formats::plist::{Dictionary, PropertyList, Value};
 use sugarplum_skylight_protocol::menu_bar::InterruptMenuBarReveal;
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
@@ -112,7 +112,7 @@ fn the_displays_info_agrees_with_what_the_server_says_of_it_elsewhere() {
     ]
     .into_iter()
     .collect();
-    assert_eq!(Plist::from(info).read(), Some(Value::from(expected)));
+    assert_eq!(PropertyList::from(info).read(), Some(Value::from(expected)));
     let unknown = CopyDisplayInfoDictionary { display: NONE };
     assert_eq!(status(&mut server, client, 1200, &unknown), 1001);
 }

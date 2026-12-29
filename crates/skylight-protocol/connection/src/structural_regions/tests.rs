@@ -1,4 +1,6 @@
-use sugarplum_models::{ContextId, StructuralRegionId, StructuralRegionType, WindowBox, WindowId};
+use sugarplum_models::{
+    LayerContextId, StructuralRegionId, StructuralRegionType, WindowBox, WindowId,
+};
 use sugarplum_skylight_protocol_base::formats::region::Region;
 use sugarplum_skylight_protocol_base::message::Message;
 use sugarplum_skylight_protocol_base::routine::RequestMessage;
@@ -32,7 +34,7 @@ fn a_region_names_the_region_or_the_layer_context_it_is_in() {
         kind: StructuralRegionType::TRACKING,
         window: WindowId(0x64),
         parent: StructuralRegionId(0x2_0000_0001),
-        layer_context: ContextId(0x75ec_ef90),
+        layer_context: LayerContextId(0x75ec_ef90),
         shape,
         y_points_up: false,
         region: StructuralRegionId(0x3325),

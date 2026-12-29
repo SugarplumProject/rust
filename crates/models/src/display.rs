@@ -155,7 +155,7 @@ impl DockReason {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::geometry::Stride;
+    use crate::geometry::RowBytes;
 
     #[test]
     fn display_config_defaults_and_pixel_dimensions() {
@@ -189,9 +189,9 @@ mod tests {
 
     #[test]
     fn a_packed_stride_is_the_row_in_bytes() {
-        assert_eq!(Stride::packed(100), Stride(400));
-        assert_eq!(Stride::packed(100).bytes(), 400);
-        assert_eq!(Stride::packed(u32::MAX), Stride(u32::MAX));
+        assert_eq!(RowBytes::packed(100), RowBytes(400));
+        assert_eq!(RowBytes::packed(100).bytes(), 400);
+        assert_eq!(RowBytes::packed(u32::MAX), RowBytes(u32::MAX));
     }
 
     #[test]

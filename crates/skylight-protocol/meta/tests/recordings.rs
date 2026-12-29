@@ -15,9 +15,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rustc_hash::FxHashMap;
-use sugarplum_models::{MessageId, PortKind, SymbolicHotKey, WindowId};
+use sugarplum_models::{HotKeyId, MessageId, PortKind, WindowId};
 use sugarplum_skylight_protocol::backing::BackingCall;
-use sugarplum_skylight_protocol::connection::{ConnectionCall, HotKeyId};
+use sugarplum_skylight_protocol::connection::{ConnectionCall, HotKeyNumber};
 use sugarplum_skylight_protocol::formats::region::{Region, Unestablished};
 use sugarplum_skylight_protocol::request::{Call, decode};
 use sugarplum_skylight_protocol::routine::routine_by_id;
@@ -245,9 +245,9 @@ struct Maxima {
     connection_properties: BTreeMap<(String, String), BTreeSet<String>>,
     regions_by_window: BTreeMap<(String, String, WindowId), BTreeSet<String>>,
     structural: BTreeMap<(String, String), BTreeSet<u64>>,
-    hot_keys: BTreeMap<(String, String), BTreeSet<SymbolicHotKey>>,
+    hot_keys: BTreeMap<(String, String), BTreeSet<HotKeyId>>,
     /// Every number a connection gave a hot key of its own, removed ones too.
-    own_hot_keys: BTreeMap<(String, String), BTreeSet<HotKeyId>>,
+    own_hot_keys: BTreeMap<(String, String), BTreeSet<HotKeyNumber>>,
     transaction_operations: usize,
     service_requests: BTreeMap<(String, u32, u32), usize>,
     max_reserve: u32,

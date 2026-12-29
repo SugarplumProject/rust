@@ -6,7 +6,7 @@ mod requests;
 pub use replies::*;
 pub use requests::*;
 
-include!(concat!(env!("OUT_DIR"), "/generated/SnappingEdges.rs"));
+include!(concat!(env!("OUT_DIR"), "/generated/SnapEdges.rs"));
 
 #[cfg(test)]
 mod tests;

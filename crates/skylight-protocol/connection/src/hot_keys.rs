@@ -105,9 +105,9 @@ impl Words for KeyEquivalent {
     }
 }
 
-include!(concat!(env!("OUT_DIR"), "/generated/HotKeyId.rs"));
+include!(concat!(env!("OUT_DIR"), "/generated/HotKeyNumber.rs"));
 
-wire!(newtype u64: HotKeyId);
+wire!(newtype u64: HotKeyNumber);
 
 include!(concat!(env!("OUT_DIR"), "/generated/HotKeyOptions.rs"));
 

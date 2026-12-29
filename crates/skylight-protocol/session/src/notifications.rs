@@ -8,15 +8,15 @@ use sugarplum_skylight_protocol_base::{newtype, wire};
 pub use replies::*;
 pub use requests::*;
 
-include!(concat!(env!("OUT_DIR"), "/generated/NotifyKind.rs"));
+include!(concat!(env!("OUT_DIR"), "/generated/NotificationKind.rs"));
 
-wire!(newtype Field: NotifyKind);
+wire!(newtype Field: NotificationKind);
 
 include!(concat!(env!("OUT_DIR"), "/generated/InterestOperation.rs"));
 
 wire!(newtype Field: InterestOperation);
 
-impl NotifyKind {
+impl NotificationKind {
     /// Dock's `newo`, once at each launch, by the four bytes it carries. What it says is not understood.
     pub const DOCK_STARTED: Self = Self(1200);
     /// The Dock's rectangle changed: the payload is the body of a

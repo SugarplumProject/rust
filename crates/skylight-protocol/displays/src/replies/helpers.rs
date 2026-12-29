@@ -1,7 +1,7 @@
 //! The property list that describes a display.
 
 use sugarplum_models::{DisplayId, DisplayUuid, PixelSize};
-use sugarplum_skylight_protocol_base::formats::plist::{Dictionary, Plist, Value};
+use sugarplum_skylight_protocol_base::formats::plist::{Dictionary, PropertyList, Value};
 
 use crate::display_state::{ModelNumber, VendorNumber};
 
@@ -17,7 +17,7 @@ pub fn display_info_dictionary(
     pixel_size: PixelSize,
     vendor: VendorNumber,
     model: ModelNumber,
-) -> Plist {
+) -> PropertyList {
     let entries: Dictionary = [
         ("kCGDisplayID", Value::from(display.0)),
         ("kCGDisplayUUID", Value::from(uuid.to_string())),
@@ -30,5 +30,5 @@ pub fn display_info_dictionary(
     ]
     .into_iter()
     .collect();
-    Plist::write(&Value::from(entries))
+    PropertyList::write(&Value::from(entries))
 }

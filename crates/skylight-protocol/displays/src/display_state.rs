@@ -24,7 +24,7 @@ use std::fmt;
 use bitflags::bitflags;
 use sugarplum_models::{
     ColorSpaceId, Desktop, DesktopSize, DisplayChangedSeed, DisplayId, DisplayUuid, Pixel,
-    PixelSize, Stride,
+    PixelSize, RowBytes,
 };
 use sugarplum_skylight_protocol_base::{newtype, wire};
 
@@ -341,7 +341,7 @@ pub struct DisplayMode {
     /// Its size in points.
     pub size: DesktopSize,
     /// The length of a row of pixels.
-    pub stride: Stride,
+    pub stride: RowBytes,
     /// Its dots per inch.
     pub dpi: DotsPerInch,
     /// Its pixels per point.
@@ -412,7 +412,7 @@ mod tests {
                 refresh: ModeRefreshRate(75.0),
                 pixel_size: PixelSize::new(1280, 800),
                 size: DesktopSize::new(1280, 800),
-                stride: Stride(5120),
+                stride: RowBytes(5120),
                 dpi: DotsPerInch {
                     horizontal: 72,
                     vertical: 72
@@ -440,7 +440,7 @@ mod tests {
             refresh: ModeRefreshRate(59.94),
             pixel_size: PixelSize::new(5, 6),
             size: DesktopSize::new(7, 8),
-            stride: Stride(9),
+            stride: RowBytes(9),
             dpi: DotsPerInch {
                 horizontal: 10,
                 vertical: 11,

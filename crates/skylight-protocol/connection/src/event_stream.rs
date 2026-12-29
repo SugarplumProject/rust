@@ -16,7 +16,7 @@ pub mod shapes;
 
 use sugarplum_models::{DesktopSize, EventType, WindowId};
 use sugarplum_skylight_protocol_base::newtype;
-use sugarplum_skylight_protocol_session::{NotifyKind, ProcessNotificationMask};
+use sugarplum_skylight_protocol_session::{NotificationKind, ProcessNotificationMask};
 
 /// The record kinds of a stream.
 const KIND_EVENT: u32 = 0;
@@ -260,7 +260,7 @@ impl EventRecord {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NotificationRecord {
     /// Its type, which the definition calls `type`. That is a keyword in Rust.
-    pub kind: NotifyKind,
+    pub kind: NotificationKind,
     /// Its number, counted across the session: a notification has the same one for every connection.
     pub sequence: u32,
     /// What is after the number and a word that is 0 in every sample, by type: empty for 1507 and 1508.
@@ -273,9 +273,9 @@ impl NotificationRecord {
     pub fn status_item(window: WindowId, shown: bool, sequence: u32) -> Self {
         Self {
             kind: if shown {
-                NotifyKind::STATUS_ITEM_SHOWN
+                NotificationKind::STATUS_ITEM_SHOWN
             } else {
-                NotifyKind::STATUS_ITEM_HIDDEN
+                NotificationKind::STATUS_ITEM_HIDDEN
             },
             sequence,
             rest: window.0.to_le_bytes().to_vec(),
@@ -290,7 +290,7 @@ impl NotificationRecord {
             return Err(StreamError::NotificationWord { at, word: zero });
         }
         Ok(Self {
-            kind: NotifyKind(kind),
+            kind: NotificationKind(kind),
             sequence,
             rest: body[12..].to_vec(),
         })
@@ -779,7 +779,7 @@ mod tests {
     fn a_notification_keeps_its_type_number_and_payload() {
         for (kind, rest) in [(1508, vec![]), (912, vec![0x44, 0, 0, 0])] {
             let record = StreamRecord::Notification(NotificationRecord {
-                kind: NotifyKind(kind),
+                kind: NotificationKind(kind),
                 sequence: 0x86,
                 rest,
             });
@@ -804,7 +804,7 @@ mod tests {
         // A header cut short, at the start and after a whole record.
         assert_eq!(decode(&[0, 0, 0]), Err(StreamError::ShortHeader { at: 0 }));
         let whole = StreamRecord::Notification(NotificationRecord {
-            kind: NotifyKind(1),
+            kind: NotificationKind(1),
             sequence: 0,
             rest: vec![],
         })

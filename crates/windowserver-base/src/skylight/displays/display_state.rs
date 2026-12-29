@@ -4,7 +4,7 @@
 //! one display with one mode, which have the identity, the flags and the values that nobody understands of the Big Sur reference VM's
 //! screen, and the size, scale and refresh rate of the session.
 
-use sugarplum_models::{ColorSpaceId, DisplayConfig, DisplayId, DisplayUuid, Stride};
+use sugarplum_models::{ColorSpaceId, DisplayConfig, DisplayId, DisplayUuid, RowBytes};
 use sugarplum_skylight_protocol::displays::display_state::{
     ConfigurationOrigin, DisplayFlags, DisplayMappingSeed, DisplayMode, DisplayRecord, DisplayRect,
     DisplaySeeds, DisplaySerialNumber, DisplaySystemState, DisplayUnit, DotsPerInch, IoModeFlags,
@@ -79,7 +79,7 @@ pub(crate) fn system_state(config: DisplayConfig, seeds: DisplaySeeds) -> Displa
             refresh: ModeRefreshRate(config.refresh.0 as f32),
             pixel_size,
             size: config.size,
-            stride: Stride::packed(pixel_size.width),
+            stride: RowBytes::packed(pixel_size.width),
             dpi: DotsPerInch {
                 horizontal: dpi,
                 vertical: dpi,
@@ -185,7 +185,7 @@ mod tests {
                     refresh: ModeRefreshRate(60.0),
                     pixel_size,
                     size: DesktopSize::new(1280, 800),
-                    stride: Stride(stride),
+                    stride: RowBytes(stride),
                     dpi: DotsPerInch {
                         horizontal: dpi,
                         vertical: dpi

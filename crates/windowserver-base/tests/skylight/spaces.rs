@@ -1,7 +1,7 @@
 //! The routines about Spaces.
 
 use sugarplum_models::{DisplayUuid, PortKind, SpaceId, SpaceMask, SpaceType, WindowId};
-use sugarplum_skylight_protocol::formats::plist::{Dictionary, Plist, Value};
+use sugarplum_skylight_protocol::formats::plist::{Dictionary, PropertyList, Value};
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::replies::ArrayReply;
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
@@ -62,7 +62,7 @@ fn the_spaces_are_answered_from_the_spaces_model() {
     // A Space of the connection's own that holds the window too: only a mask that names such Spaces has both ids.
     let create = SpaceCreate {
         options: SpaceCreateOptions::CONNECTION,
-        attributes: Plist::write(&Value::Dictionary(Dictionary::default())),
+        attributes: PropertyList::write(&Value::Dictionary(Dictionary::default())),
     };
     let made = ask(&mut server, client, 1200, 33, &create.encode());
     let second = SpaceId(word(&made, 12).into());
@@ -109,7 +109,7 @@ fn the_managed_display_shows_the_user_space_and_can_switch_to_no_other() {
     let client = connect(&mut server, 1200, "com.apple.dock");
     let create = SpaceCreate {
         options: SpaceCreateOptions::CONNECTION,
-        attributes: Plist::write(&Value::Dictionary(Dictionary::default())),
+        attributes: PropertyList::write(&Value::Dictionary(Dictionary::default())),
     };
     assert_eq!(status(&mut server, client, 1200, &create), 0);
     let user = ManagedSpace {

@@ -77,7 +77,7 @@ fn the_dock_sets_and_broadcasts_its_rectangle_as_recorded() {
         Ok(set)
     );
     let post = PostBroadcastNotification {
-        kind: NotifyKind::DOCK_RECT,
+        kind: NotificationKind::DOCK_RECT,
         payload: rect.clone(),
     };
     let bytes = [

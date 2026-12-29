@@ -39,7 +39,7 @@ newtype! {
     /// It is the one of the Linux host.
     Pid(u32)
 }
-include!(concat!(env!("OUT_DIR"), "/generated/Gid.rs"));
+include!(concat!(env!("OUT_DIR"), "/generated/GroupId.rs"));
 include!(concat!(env!("OUT_DIR"), "/generated/EventNumber.rs"));
 include!(concat!(env!("OUT_DIR"), "/generated/WindowId.rs"));
 include!(concat!(env!("OUT_DIR"), "/generated/TransformPlacement.rs"));
@@ -61,13 +61,13 @@ include!(concat!(env!("OUT_DIR"), "/generated/DisplayChangedSeed.rs"));
 include!(concat!(env!("OUT_DIR"), "/generated/UpdateSeed.rs"));
 include!(concat!(env!("OUT_DIR"), "/generated/StructuralRegionId.rs"));
 include!(concat!(env!("OUT_DIR"), "/generated/ColorSpaceId.rs"));
-include!(concat!(env!("OUT_DIR"), "/generated/SymbolicHotKey.rs"));
+include!(concat!(env!("OUT_DIR"), "/generated/HotKeyId.rs"));
 include!(concat!(env!("OUT_DIR"), "/generated/SpaceId.rs"));
 newtype! {
     /// A login session's id (`kCGSSessionIDKey`).
     SessionId(u32)
 }
-include!(concat!(env!("OUT_DIR"), "/generated/ContextId.rs"));
+include!(concat!(env!("OUT_DIR"), "/generated/LayerContextId.rs"));
 
 impl SessionId {
     /// The one session this server has, the console session. 257 is the id of the console session on the Big Sur reference

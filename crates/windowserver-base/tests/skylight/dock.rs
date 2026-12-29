@@ -8,12 +8,12 @@ use sugarplum_models::{
     MessageId, OrderMode, Pid, ProcessSerialNumber, SpaceId, SpaceMask, WindowId, WindowLevel,
 };
 use sugarplum_skylight_protocol::connection::event_stream::{NotificationRecord, StreamRecord};
-use sugarplum_skylight_protocol::formats::plist::{Dictionary, Plist, Value};
+use sugarplum_skylight_protocol::formats::plist::{Dictionary, PropertyList, Value};
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::session::{
     CreateApplication, DockFrame, GetDockRectWithReason, GetDockRectWithReasonReply,
-    InterestOperation, NotifyKind, PostBroadcastNotification, ProcessNotificationMask,
+    InterestOperation, NotificationKind, PostBroadcastNotification, ProcessNotificationMask,
     SetConnectionNotifyInterests, SetDockRectWithReason, SetProcessNotifyInterests,
     SetUniversalOwner,
 };
@@ -254,18 +254,18 @@ fn a_broadcast_reaches_every_connection_and_wakes_those_that_want_it() {
         connect(&mut server, 62, "com.apple.notificationcenterui"),
     );
     let interests = |kinds: &[u32]| SetConnectionNotifyInterests {
-        kinds: kinds.iter().copied().map(NotifyKind).collect(),
+        kinds: kinds.iter().copied().map(NotificationKind).collect(),
     };
     assert_eq!(status(&mut server, other, 61, &interests(&[904])), 0);
     assert_eq!(status(&mut server, second, 62, &interests(&[904])), 0);
     let of_process = SetProcessNotifyInterests {
         operation: InterestOperation::REPLACE,
-        kinds: vec![NotifyKind::DOCK_RECT],
+        kinds: vec![NotificationKind::DOCK_RECT],
     };
     assert_eq!(status(&mut server, first, 62, &of_process), 0);
 
     let post = PostBroadcastNotification {
-        kind: NotifyKind::DOCK_RECT,
+        kind: NotificationKind::DOCK_RECT,
         payload: vec![7; 24],
     };
     let send_post = |server: &mut Server, client, pid| {
@@ -278,7 +278,7 @@ fn a_broadcast_reaches_every_connection_and_wakes_those_that_want_it() {
     assert!(woken(&refused).is_empty());
     assert_eq!(status(&mut server, dock, DOCK, &SetUniversalOwner), 0);
     let not_for_clients = PostBroadcastNotification {
-        kind: NotifyKind(904),
+        kind: NotificationKind(904),
         payload: Vec::new(),
     };
     assert_eq!(status(&mut server, dock, DOCK, &not_for_clients), 1000);
@@ -354,7 +354,7 @@ fn a_connections_spaces_are_bounded_and_its_own() {
     let finder = connect(&mut server, FINDER, "com.apple.finder");
     let create = |options| SpaceCreate {
         options,
-        attributes: Plist::write(&Value::Dictionary(Dictionary::from_iter([(
+        attributes: PropertyList::write(&Value::Dictionary(Dictionary::from_iter([(
             "uuid",
             Value::from("dock"),
         )]))),

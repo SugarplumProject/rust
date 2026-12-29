@@ -17,7 +17,7 @@
 //!   `20G1443.tsv` of the `skylight-protocol` repository), which port kind serves which subsystem, and the generic size and
 //!   shape check every stub makes.
 //! - [`formats`]: the data formats that messages of several groups carry:
-//!   - [`formats::plist`]: [`Plist`](formats::plist::Plist), the bytes of a binary property list, read and written by the
+//!   - [`formats::plist`]: [`PropertyList`](formats::plist::PropertyList), the bytes of a binary property list, read and written by the
 //!     `plist` crate within a size limit.
 //!   - [`formats::region`]: the serialized region format and a typed [`Region`](formats::region::Region).
 

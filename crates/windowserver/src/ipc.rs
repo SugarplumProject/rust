@@ -488,7 +488,7 @@ pub(crate) mod tests {
     use sugarplum_ipc::{BUFFERS_PER_WINDOW, ServerStream};
     use sugarplum_models::{
         BackingType, BufferId, DesktopPoint, DesktopSize, DisplayScale, FrameNumber, HostTime,
-        OrderMode, Pid, PixelSize, PortKind, Rows, ScreenshotError, ScreenshotFlags, Seq, Stride,
+        OrderMode, Pid, PixelSize, PortKind, RowBytes, Rows, ScreenshotError, ScreenshotFlags, Seq,
         WindowBox, WindowId, WindowTags,
     };
     use sugarplum_skylight_protocol::formats::region::Region;
@@ -800,7 +800,7 @@ pub(crate) mod tests {
     impl Drawing {
         /// Fill rows of a buffer with one byte.
         pub(crate) fn fill(&self, buffer: usize, rows: Rows, byte: u8) {
-            let range = rows.bytes(Stride::packed(self.size.width));
+            let range = rows.bytes(RowBytes::packed(self.size.width));
             let bytes = vec![byte; range.len()];
             let written = rustix::io::pwrite(&self.files[buffer], &bytes, range.start as u64);
             assert_eq!(written, Ok(bytes.len()));
@@ -1265,7 +1265,7 @@ pub(crate) mod tests {
         let message = ServerMessage::WindowBuffers {
             wid: WindowId(100),
             size: PixelSize::new(1, 1),
-            stride: Stride(4),
+            stride: RowBytes(4),
             buffers: [BufferId(1), BufferId(2)],
         };
         let delivery = Delivery {

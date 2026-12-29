@@ -26,7 +26,7 @@ mod structural_regions;
 mod updates;
 
 use derive_more::{AsRef, From};
-use sugarplum_skylight_protocol_base::formats::plist::{Plist, Value};
+use sugarplum_skylight_protocol_base::formats::plist::{PropertyList, Value};
 
 pub use color_spaces::*;
 pub use cursors::*;
@@ -41,9 +41,9 @@ pub use updates::*;
 
 /// What a trackpad with pressure sensing does: a property list, or no bytes for no configuration.
 #[derive(Clone, Debug, PartialEq, Eq, From, AsRef)]
-#[from(Plist, Vec<u8>)]
+#[from(PropertyList, Vec<u8>)]
 #[as_ref([u8])]
-pub struct PressureConfiguration(Plist);
+pub struct PressureConfiguration(PropertyList);
 
 impl PressureConfiguration {
     /// How many bytes it has.

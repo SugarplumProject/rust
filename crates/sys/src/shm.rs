@@ -9,7 +9,7 @@ use std::io;
 use std::ops::Range;
 use std::os::fd::OwnedFd;
 
-use sugarplum_models::{Rows, Stride};
+use sugarplum_models::{RowBytes, Rows};
 
 /// Pixels that CoreGraphics draws into, in memory of this process. [`SharedPixels::copy_from`] copies them to WindowServer's.
 ///
@@ -163,7 +163,7 @@ impl SharedPixels {
     ///
     /// # Panics
     /// If the drawing buffer has another size.
-    pub fn changed_rows(&self, drawn: &Pixels, stride: Stride) -> Rows {
+    pub fn changed_rows(&self, drawn: &Pixels, stride: RowBytes) -> Rows {
         assert_eq!(self.memory.len(), drawn.len(), "a frame of another size");
         let differs = |first: &u32| {
             let row = Rows {
@@ -239,7 +239,7 @@ mod tests {
     fn the_changed_rows_are_those_from_the_first_to_the_last_that_differ() {
         let pixels = Pixels::new(40);
         let (_file, mut shared) = shared(40);
-        let stride = Stride(8);
+        let stride = RowBytes(8);
         let changed = |shared: &SharedPixels| {
             let rows = shared.changed_rows(&pixels, stride);
             (rows.first, rows.count)

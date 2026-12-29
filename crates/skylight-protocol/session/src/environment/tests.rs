@@ -1,5 +1,5 @@
 use sugarplum_models::{MessageId, PortHandle};
-use sugarplum_skylight_protocol_base::formats::plist::Plist;
+use sugarplum_skylight_protocol_base::formats::plist::PropertyList;
 use sugarplum_skylight_protocol_base::message::Message;
 use sugarplum_skylight_protocol_base::replies::ArrayReply;
 use sugarplum_skylight_protocol_base::routine::ReplyMessage;
@@ -36,7 +36,7 @@ fn the_death_watch_and_array_replies_have_the_recorded_shape() {
     ours[28..32].copy_from_slice(&recorded[28..32]);
     assert_eq!(ours, recorded);
     // An array reply with no bytes: one out-of-line descriptor of size 0, the NDR record and a zero length.
-    let reply = ArrayReply::<GetDevices>::new(Plist::default());
+    let reply = ArrayReply::<GetDevices>::new(PropertyList::default());
     let payload = ReplyMessage::encode(&reply);
     let message = Message::parse(&payload).unwrap();
     assert_eq!(message.descriptors.len(), 1);
@@ -52,9 +52,9 @@ fn the_recorded_devices_are_a_plist() {
 
 #[test]
 fn a_constant_equals_the_same_bytes_from_a_vec() {
-    const DEVICES: Plist = RECORDED_DEVICES;
-    assert_eq!(DEVICES, Plist::from(DEVICES.as_bytes().to_vec()));
-    assert_eq!(Plist::from_static(b""), Plist::default());
+    const DEVICES: PropertyList = RECORDED_DEVICES;
+    assert_eq!(DEVICES, PropertyList::from(DEVICES.as_bytes().to_vec()));
+    assert_eq!(PropertyList::from_static(b""), PropertyList::default());
 }
 
 #[test]
@@ -62,7 +62,7 @@ fn a_recorded_plist_cut_short_anywhere_is_refused_without_panicking() {
     let devices = RECORDED_DEVICES;
     let plist = devices.as_bytes();
     for length in 0..plist.len() {
-        let cut = Plist::from(plist[..length].to_vec());
+        let cut = PropertyList::from(plist[..length].to_vec());
         assert_eq!(cut.read(), None, "{length} bytes");
     }
 }

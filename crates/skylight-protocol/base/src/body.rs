@@ -25,7 +25,7 @@
 //! | [`List`] | [`Vec`] of [`Words`] | a count, then the values |
 //! | [`InlineBytes`] | [`Vec<u8>`] | counted bytes, padded to four |
 //! | [`InlineRegion`] | [`Region`] | counted bytes, padded to four |
-//! | [`OutOfLine`] | [`Vec<u8>`] and types made from it, such as [`Plist`](crate::formats::plist::Plist), [`Region`], `window::PropertyValue` | a count, whose bytes are out of line |
+//! | [`OutOfLine`] | [`Vec<u8>`] and types made from it, such as [`PropertyList`](crate::formats::plist::PropertyList), [`Region`], `window::PropertyValue` | a count, whose bytes are out of line |
 //! | [`OutOfLineList`] | [`Vec`] of [`Field`] | a count, whose words are out of line |
 //!
 //! # Descriptors
@@ -53,11 +53,11 @@ use std::fmt;
 
 use euclid::{Point2D, Rect, Size2D, Transform2D};
 use sugarplum_models::{
-    AppearanceTheme, ColorSpaceId, ConnectionId, ContextId, DesktopRect, DisplayChangedSeed,
-    DisplayId, DisplayUuid, DockOrientation, DockReason, EventFlags, EventMask, EventNumber,
-    FrontOptions, GroupOrdering, HostTime, KeyFocusId, KeyFocusOptions, OrderMode, Pid, PixelScale,
-    PortHandle, ProcessSerialNumber, SpaceId, SpaceMask, SpaceType, Stride, StructuralRegionId,
-    StructuralRegionType, SurfaceId, SymbolicHotKey, TransformPlacement, UpdateSeed,
+    AppearanceTheme, ColorSpaceId, ConnectionId, DesktopRect, DisplayChangedSeed, DisplayId,
+    DisplayUuid, DockOrientation, DockReason, EventFlags, EventMask, EventNumber, FrontOptions,
+    GroupOrdering, HostTime, HotKeyId, KeyFocusId, KeyFocusOptions, LayerContextId, OrderMode, Pid,
+    PixelScale, PortHandle, ProcessSerialNumber, RowBytes, SpaceId, SpaceMask, SpaceType,
+    StructuralRegionId, StructuralRegionType, SurfaceId, TransformPlacement, UpdateSeed,
     VirtualKeycode, WindowId, WindowLevel, WindowRole, WindowTags,
 };
 use zerocopy::FromBytes;
@@ -337,12 +337,12 @@ wire!(newtype Field:
     KeyFocusId,
     UpdateSeed,
     ColorSpaceId,
-    ContextId,
+    LayerContextId,
     SurfaceId,
     OrderMode,
     StructuralRegionType,
-    SymbolicHotKey,
-    Stride,
+    HotKeyId,
+    RowBytes,
     TransformPlacement,
     WindowId,
     WindowLevel,

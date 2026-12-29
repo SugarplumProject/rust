@@ -14,7 +14,7 @@ use sugarplum_ipc::{
     BUFFERS_PER_WINDOW, DecodeError, Received, ServerMessage, ServerStream, encode,
     send_with_descriptors,
 };
-use sugarplum_models::{BufferId, PixelSize, Stride, WindowId};
+use sugarplum_models::{BufferId, PixelSize, RowBytes, WindowId};
 
 const fn plain(wid: u32) -> ServerMessage {
     ServerMessage::WindowGone { wid: WindowId(wid) }
@@ -24,7 +24,7 @@ const fn buffers(wid: u32) -> ServerMessage {
     ServerMessage::WindowBuffers {
         wid: WindowId(wid),
         size: PixelSize::new(464, 642),
-        stride: Stride(464 * 4),
+        stride: RowBytes(464 * 4),
         buffers: [BufferId(1), BufferId(2)],
     }
 }

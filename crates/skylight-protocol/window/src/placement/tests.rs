@@ -118,7 +118,7 @@ fn snapping_rectangles_are_asked_for_and_answered_as_recorded() {
 
     let snap = |rect| SnappingRect {
         rect,
-        edges: SnappingEdges::all(),
+        edges: SnapEdges::all(),
     };
     let calculator = snap(DesktopRect::new(840, 60, 232, 321));
     let dock = snap(DesktopRect::new(43, 730, 1193, 70));
@@ -150,7 +150,7 @@ fn a_snapping_reply_counts_what_it_has_no_room_for() {
     let rects = vec![
         SnappingRect {
             rect: DesktopRect::new(0, 0, 10, 10),
-            edges: SnappingEdges::all(),
+            edges: SnapEdges::all(),
         };
         GetWindowSnappingRects2Reply::MAX_RECTANGLES + 1
     ];

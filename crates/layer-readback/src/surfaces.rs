@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use euclid::{Rect, point2, size2};
 use sugarplum_models::{
-    ConnectionId, ContextId, OrderMode, OrderPlace, SurfaceId, WindowId, WindowLocal,
+    ConnectionId, LayerContextId, OrderMode, OrderPlace, SurfaceId, WindowId, WindowLocal,
 };
 use sugarplum_sys::darwin;
 use sugarplum_sys::quartzcore::CaContext;
@@ -73,8 +73,8 @@ pub(crate) fn surface_moved(wid: u32, sid: u32, bounds: darwin::Rect) {
 pub(crate) fn surface_bound(wid: u32, sid: u32, kind: i32, id: u32) {
     changed(|library| {
         let bound = (kind == LAYER_CONTEXT && id != 0).then(|| Bound {
-            id: ContextId(id),
-            context: CaContext::find(ContextId(id)),
+            id: LayerContextId(id),
+            context: CaContext::find(LayerContextId(id)),
         });
         let found = bound.as_ref().is_some_and(|bound| bound.context.is_some());
         tracing::info!(wid, sid, kind, id, found, "bound surface");

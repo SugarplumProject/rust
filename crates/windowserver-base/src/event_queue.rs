@@ -915,7 +915,7 @@ impl<B: Backings> WindowServer<B> {
 mod tests {
     use sugarplum_models::{Modifiers, MouseButtons};
     use sugarplum_skylight_protocol::connection::event_stream::shapes;
-    use sugarplum_skylight_protocol::session::NotifyKind;
+    use sugarplum_skylight_protocol::session::NotificationKind;
 
     use super::*;
     use crate::ScrollPhase;
@@ -1030,7 +1030,7 @@ mod tests {
     /// A notification that has its `tag` as its number.
     fn notification(tag: u32, payload: usize) -> Queued {
         Queued::Notification(NotificationRecord {
-            kind: NotifyKind::DOCK_RECT,
+            kind: NotificationKind::DOCK_RECT,
             sequence: tag,
             rest: vec![0; payload],
         })

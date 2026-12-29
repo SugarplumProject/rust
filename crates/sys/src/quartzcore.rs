@@ -6,7 +6,7 @@ use objc2::{Message, msg_send, sel};
 use objc2_core_graphics::CGColor;
 use objc2_foundation::{NSArray, NSString};
 use objc2_quartz_core::{CALayer, CATransaction};
-use sugarplum_models::{ContextId, LayerRect};
+use sugarplum_models::{LayerContextId, LayerRect};
 
 use crate::coregraphics::{self, RoundedRect};
 use crate::darwin::{Point, Raw, Rect, Size};
@@ -30,7 +30,7 @@ impl CaContext {
     }
 
     /// The live context of this process with this `contextId`, among `+[CAContext allContexts]`.
-    pub fn find(context_id: ContextId) -> Option<Self> {
+    pub fn find(context_id: LayerContextId) -> Option<Self> {
         let class = AnyClass::get(c"CAContext")?;
         objc2::rc::autoreleasepool(|_| {
             // SAFETY: `allContexts` returns an NSArray of CAContext.

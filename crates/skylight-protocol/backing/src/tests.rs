@@ -1,4 +1,4 @@
-use sugarplum_models::{PortHandle, Stride};
+use sugarplum_models::{PortHandle, RowBytes};
 use sugarplum_skylight_protocol_base::routine::ReplyMessage;
 
 use super::*;
@@ -15,7 +15,7 @@ fn whole_replies_send_the_port_with_move_send() {
         let port = GetWindowBackingPortReply {
             pixels: PortHandle(2),
             size: 0x4_0000_0003,
-            row_bytes: Stride(5),
+            row_bytes: RowBytes(5),
             has_alpha,
         };
         #[rustfmt::skip]

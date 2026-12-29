@@ -1,6 +1,6 @@
 //! What the replies of the routines about the displays are made of.
 
-use sugarplum_skylight_protocol_base::formats::plist::Plist;
+use sugarplum_skylight_protocol_base::formats::plist::PropertyList;
 use sugarplum_skylight_protocol_base::replies::{ArrayRoutine, WordsRoutine};
 
 use crate::{
@@ -10,7 +10,7 @@ use crate::{
 
 // The count is the byte length: 3036 in the one reply.
 impl ArrayRoutine for CopyDisplayInfoDictionary {
-    type Array = Plist;
+    type Array = PropertyList;
     const BYTES_PER_COUNT: usize = 1;
 }
 

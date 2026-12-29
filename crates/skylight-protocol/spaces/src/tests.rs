@@ -3,7 +3,7 @@ use sugarplum_models::{
     WindowTags,
 };
 use sugarplum_skylight_protocol_base::body::Text;
-use sugarplum_skylight_protocol_base::formats::plist::{Dictionary, Plist, Value};
+use sugarplum_skylight_protocol_base::formats::plist::{Dictionary, PropertyList, Value};
 use sugarplum_skylight_protocol_base::formats::region::Region;
 use sugarplum_skylight_protocol_base::message::Message;
 use sugarplum_skylight_protocol_base::replies::ArrayReply;
@@ -145,9 +145,9 @@ fn a_spaces_shape_is_asked_for_and_answered_as_recorded() {
 }
 
 /// The attributes of a [`SpaceCreate`].
-fn attributes(entries: &[(&str, Value)]) -> Plist {
+fn attributes(entries: &[(&str, Value)]) -> PropertyList {
     let entries = entries.iter().map(|(key, value)| (*key, value.clone()));
-    Plist::write(&Value::Dictionary(Dictionary::from_iter(entries)))
+    PropertyList::write(&Value::Dictionary(Dictionary::from_iter(entries)))
 }
 
 #[test]
@@ -195,8 +195,8 @@ fn docks_space_is_made_from_its_attributes() {
 
     // Attributes that are no dictionary, or have other types, count as none.
     for wrong in [
-        Plist::default(),
-        Plist::write(&Value::Array(vec![])),
+        PropertyList::default(),
+        PropertyList::write(&Value::Array(vec![])),
         attributes(&[("type", "3".into()), ("uuid", 1.into()), ("pid", 1.into())]),
     ] {
         let want = NewSpace {
@@ -244,7 +244,7 @@ fn the_managed_display_and_its_spaces_are_the_recorded_plists() {
     let ours = managed_displays(DisplayUuid::MAIN, user, &[user]);
     assert_eq!(
         ours.read().unwrap(),
-        Plist::from(DISPLAYS.concat()).read().unwrap()
+        PropertyList::from(DISPLAYS.concat()).read().unwrap()
     );
     // Another Space has its UUID as text.
     let uuid = SpaceUuid::random();
@@ -272,7 +272,7 @@ fn switching_on_activation_is_a_boolean_of_the_preferences() {
     let key = "WorkspaceSwitchOnAppActivation";
     assert_eq!(switches(attributes(&[(key, true.into())])), Some(true));
     assert_eq!(switches(attributes(&[(key, 1.into())])), None);
-    assert_eq!(switches(Plist::default()), None);
+    assert_eq!(switches(PropertyList::default()), None);
 }
 
 #[test]

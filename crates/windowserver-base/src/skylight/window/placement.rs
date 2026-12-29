@@ -6,7 +6,7 @@ use sugarplum_skylight_protocol::window::{
     CopyManagedDisplayForWindowReply, GetWindowMovementGroup, GetWindowSnappingRects2,
     GetWindowSnappingRects2Reply, GetWindowTransform, MoveWindowOnMatchingDisplayChangedSeed,
     MovementGroupReply, PackagesSetWindowConstraints, RemoveWindowFromWindowMovementGroup,
-    SetWindowOriginRelativeToWindow, SetWindowTransform, SnappingEdges, SnappingRect,
+    SetWindowOriginRelativeToWindow, SetWindowTransform, SnapEdges, SnappingRect,
 };
 
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
@@ -22,7 +22,7 @@ impl Handler for GetWindowSnappingRects2 {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let snap = |rect| SnappingRect {
             rect,
-            edges: SnappingEdges::all(),
+            edges: SnapEdges::all(),
         };
         let rects = cx.server.snapping_rects(self.window);
         let rects = rects.into_iter().flatten().map(snap).collect();

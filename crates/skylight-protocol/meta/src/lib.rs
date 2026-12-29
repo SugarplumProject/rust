@@ -35,7 +35,7 @@
 //! - [`surface`]: the routines of a window's surfaces, the layers of a window that show something of their own.
 //! - [`backing`]: the routines of a window's backing (the memory a client draws into, and what it flushes).
 //! - [`formats`]: the data formats that messages of several of these groups carry:
-//!   - [`formats::plist`]: [`Plist`](formats::plist::Plist), the bytes of a binary property list, read and written by the
+//!   - [`formats::plist`]: [`PropertyList`](formats::plist::PropertyList), the bytes of a binary property list, read and written by the
 //!     `plist` crate within a size limit.
 //!   - [`formats::region`]: the serialized region format and a typed [`Region`](formats::region::Region).
 //! - [`request`]: [`request::decode`], which validates a request and returns it typed.

@@ -8,7 +8,7 @@ mod impls;
 use euclid::Transform2D;
 use sugarplum_models::{Desktop, DesktopRect, WindowId, WindowLocal};
 
-use super::SnappingEdges;
+use super::SnapEdges;
 
 pub use generated::*;
 
@@ -40,7 +40,7 @@ pub struct SnappingRect {
     /// The rectangle: a window's, or the Dock's.
     pub rect: DesktopRect,
     /// Its edges: all four in every sample. The server leaves out those of a partly covered window that something covers.
-    pub edges: SnappingEdges,
+    pub edges: SnapEdges,
 }
 
 #[doc = include_str!(concat!(env!("OUT_DIR"), "/placement/generated/GetWindowSnappingRects2Reply.txt"))]

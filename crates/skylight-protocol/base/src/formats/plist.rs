@@ -1,9 +1,9 @@
 //! Binary property lists (`bplist00`), read and written by the `plist` crate.
 //!
-//! Apps send these in window and connection properties and as serialized color spaces, so [`Plist::read`] treats its bytes as
+//! Apps send these in window and connection properties and as serialized color spaces, so [`PropertyList::read`] treats its bytes as
 //! hostile. The crate checks offsets and lengths, refuses an object that contains itself and stops at 128 levels of
 //! nesting, but it decodes an object again for every reference to it, so a few kilobytes can stand for more values than
-//! fit in memory. [`Plist::read`] therefore works out what a plist decodes to before the crate sees it, and refuses one that is
+//! fit in memory. [`PropertyList::read`] therefore works out what a plist decodes to before the crate sees it, and refuses one that is
 //! too big.
 
 use std::borrow::Cow;
@@ -18,15 +18,15 @@ const DECODED_BUDGET: usize = 4 << 20;
 /// How deep the `plist` crate lets arrays and dictionaries nest.
 const MAX_DEPTH: usize = 128;
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/Plist.txt"))]
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/PropertyList.txt"))]
 /// The bytes are kept as they are on the wire. Several messages send an empty list for no value.
 ///
 /// The bytes are not checked before [`read`](Self::read): the server looks at a request's other fields and at the size
 /// first, and sends a list back exactly as it came, whether it can be read or not. Two are equal if their bytes are.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Plist(Cow<'static, [u8]>);
+pub struct PropertyList(Cow<'static, [u8]>);
 
-impl Plist {
+impl PropertyList {
     /// A property list in the program's own data, which cloning does not copy.
     #[must_use]
     pub const fn from_static(bytes: &'static [u8]) -> Self {
@@ -80,7 +80,7 @@ impl Plist {
     }
 }
 
-impl From<Vec<u8>> for Plist {
+impl From<Vec<u8>> for PropertyList {
     fn from(bytes: Vec<u8>) -> Self {
         Self(Cow::Owned(bytes))
     }
@@ -88,7 +88,7 @@ impl From<Vec<u8>> for Plist {
 
 /// For [`ArrayRoutine::Array`](crate::replies::ArrayRoutine::Array) and [`OutOfLine`](crate::body::OutOfLine), which take a
 /// property list or plain bytes.
-impl AsRef<[u8]> for Plist {
+impl AsRef<[u8]> for PropertyList {
     fn as_ref(&self) -> &[u8] {
         self.as_bytes()
     }
@@ -227,14 +227,14 @@ mod tests {
 
     use super::*;
 
-    /// [`Plist::read`] of bytes the tests craft or change.
+    /// [`PropertyList::read`] of bytes the tests craft or change.
     fn read(bytes: &[u8]) -> Option<Value> {
-        Plist::from(bytes.to_vec()).read()
+        PropertyList::from(bytes.to_vec()).read()
     }
 
-    /// The bytes of [`Plist::write`].
+    /// The bytes of [`PropertyList::write`].
     fn write(value: &Value) -> Vec<u8> {
-        Plist::write(value).as_bytes().to_vec()
+        PropertyList::write(value).as_bytes().to_vec()
     }
 
     /// An object of `kind` (the high half of its marker) with a count and its content.

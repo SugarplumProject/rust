@@ -525,7 +525,7 @@ mod tests {
     use std::sync::mpsc;
 
     use euclid::size2;
-    use sugarplum_models::{ContextId, OrderPlace, PixelSize, Rows, SurfaceId};
+    use sugarplum_models::{LayerContextId, OrderPlace, PixelSize, Rows, SurfaceId};
 
     use super::*;
     use crate::IDLE_TICK;
@@ -593,7 +593,7 @@ mod tests {
         fn with_surface() -> Self {
             let app = Self::new(SIDE - 6);
             let sid = SurfaceId(1);
-            let id = ContextId(1);
+            let id = LayerContextId(1);
             let context = Some(app.context.clone());
             let mut state = app.library.state();
             let table = &mut state.table;

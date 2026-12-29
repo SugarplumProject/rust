@@ -16,7 +16,7 @@ use sugarplum_skylight_protocol::menu_bar::{MenuBar, MenuBarAttributes, SetMenuB
 use sugarplum_skylight_protocol::replies::ArrayReply;
 use sugarplum_skylight_protocol::routine::{Reply, ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::session::{
-    NotifyKind, SetConnectionNotifyInterests, SetFrontProcess,
+    NotificationKind, SetConnectionNotifyInterests, SetFrontProcess,
 };
 use sugarplum_skylight_protocol::status_bar::{
     CopySystemStatusBarMetrics, PreferredPositionReply, SystemStatusBarGetWindowPreferredPosition,
@@ -139,8 +139,8 @@ fn told(server: &mut Server, client: ConnectionId, pid: u32) -> Vec<Told> {
             StreamRecord::Notification(notification) => {
                 let wid = WindowId(u32::from_le_bytes(notification.rest.try_into().unwrap()));
                 match notification.kind {
-                    NotifyKind::STATUS_ITEM_SHOWN => Told::Shown(wid),
-                    NotifyKind::STATUS_ITEM_HIDDEN => Told::Hidden(wid),
+                    NotificationKind::STATUS_ITEM_SHOWN => Told::Shown(wid),
+                    NotificationKind::STATUS_ITEM_HIDDEN => Told::Hidden(wid),
                     kind => panic!("notification {}", kind.0),
                 }
             }
@@ -293,7 +293,7 @@ fn an_app_hears_when_its_item_is_hidden_and_when_it_is_back() {
 
     // An app that asked for other notifications finds this one, but is not woken for it.
     let interests = |kinds: &[u32]| SetConnectionNotifyInterests {
-        kinds: kinds.iter().copied().map(NotifyKind).collect(),
+        kinds: kinds.iter().copied().map(NotificationKind).collect(),
     };
     assert_eq!(
         status(&mut server, client, SYSTEM_UI, &interests(&[904])),
@@ -302,7 +302,7 @@ fn an_app_hears_when_its_item_is_hidden_and_when_it_is_back() {
     let _ = bar(&mut server, front, 1280, false);
     assert_eq!(told(&mut server, client, SYSTEM_UI).len(), 2);
     assert!(woken(&bar(&mut server, front, 0, false)).is_empty());
-    let wanted = NotifyKind::STATUS_ITEM_HIDDEN.0;
+    let wanted = NotificationKind::STATUS_ITEM_HIDDEN.0;
     assert_eq!(
         status(&mut server, client, SYSTEM_UI, &interests(&[904, wanted])),
         0

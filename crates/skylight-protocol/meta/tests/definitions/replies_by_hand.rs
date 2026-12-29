@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use euclid::{Length, Transform2D, point2, rect};
 use sugarplum_models::{
-    ConnectionId, DesktopRect, DockOrientation, DockReason, EventFlags, PixelScale, ReturnCode,
-    SymbolicHotKey, VirtualKeycode, WindowId,
+    ConnectionId, DesktopRect, DockOrientation, DockReason, EventFlags, HotKeyId, PixelScale,
+    ReturnCode, VirtualKeycode, WindowId,
 };
 use sugarplum_skylight_protocol::connection::{
     GetCursorScaleReply, GetSymbolicHotKeyRepresentationReply,
@@ -24,7 +24,7 @@ use sugarplum_skylight_protocol::spaces::SpaceCopyNameReply;
 use sugarplum_skylight_protocol::status_bar::PreferredPositionReply;
 use sugarplum_skylight_protocol::window::{
     FindWindowReply, FoundWindow, GetWindowListWithTagsReply, GetWindowSnappingRects2Reply,
-    MovementGroupReply, OrderingGroupReply, ResolutionReply, ShapeBoundsReply, SnappingEdges,
+    MovementGroupReply, OrderingGroupReply, ResolutionReply, ShapeBoundsReply, SnapEdges,
     SnappingRect, WindowTransformReply,
 };
 
@@ -72,7 +72,7 @@ const REPLIES: &[(&str, Encode)] = &[
     ("GetSessionPort.port", || GetSessionPortReply.encode()),
     ("GetSymbolicHotKeyRepresentation.control", || {
         GetSymbolicHotKeyRepresentationReply {
-            hot_key: SymbolicHotKey(0xa4),
+            hot_key: HotKeyId(0xa4),
             representation: HotKeyRepresentation {
                 trigger: HotKeyTrigger::Modifiers {
                     up: EventFlags::from_bits_retain(0xfffb_ffff),
@@ -134,7 +134,7 @@ const REPLIES: &[(&str, Encode)] = &[
     ("GetWindowSnappingRects2.two", || {
         let snapping = |rect| SnappingRect {
             rect,
-            edges: SnappingEdges::all(),
+            edges: SnapEdges::all(),
         };
         GetWindowSnappingRects2Reply {
             rects: vec![

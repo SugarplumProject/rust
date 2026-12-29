@@ -2,7 +2,7 @@
 
 use sugarplum_skylight_protocol_base::body::Field;
 use sugarplum_skylight_protocol_base::fields::NO_PREFERRED_POSITION;
-use sugarplum_skylight_protocol_base::formats::plist::Plist;
+use sugarplum_skylight_protocol_base::formats::plist::PropertyList;
 use sugarplum_skylight_protocol_base::replies::{ArrayRoutine, WordsReply, WordsRoutine};
 use sugarplum_skylight_protocol_base::routine::ReplyMessage;
 
@@ -26,6 +26,6 @@ impl ReplyMessage for PreferredPositionReply {
 
 // The count is the byte length: 226 in 11 of 11 replies.
 impl ArrayRoutine for CopySystemStatusBarMetrics {
-    type Array = Plist;
+    type Array = PropertyList;
     const BYTES_PER_COUNT: usize = 1;
 }

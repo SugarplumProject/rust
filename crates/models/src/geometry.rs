@@ -57,9 +57,9 @@ pub type PixelSize = euclid::Size2D<u32, Pixel>;
 /// A length in desktop points.
 pub type DesktopLength = euclid::Length<i32, Desktop>;
 
-include!(concat!(env!("OUT_DIR"), "/generated/Stride.rs"));
+include!(concat!(env!("OUT_DIR"), "/generated/RowBytes.rs"));
 
-impl Stride {
+impl RowBytes {
     /// The stride of a row `width` pixels wide with nothing after it.
     #[must_use]
     pub const fn packed(width: u32) -> Self {

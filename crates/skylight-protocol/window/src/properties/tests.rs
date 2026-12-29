@@ -6,7 +6,7 @@ use zerocopy::little_endian::U32;
 use super::*;
 
 /// A one-object binary plist built by hand around `object`, independent of the writer.
-fn one_object(object: &[u8]) -> Plist {
+fn one_object(object: &[u8]) -> PropertyList {
     let mut plist = b"bplist00".to_vec();
     plist.extend_from_slice(object);
     let table = plist.len() as u64;
@@ -43,8 +43,8 @@ fn plist_values_decode_booleans_reals_and_both_string_kinds() {
     assert_eq!(object(&unsigned), PropertyValue::Real(2f64.powi(63)));
     // Not a plist, or an object that is not decoded: kept as bytes.
     assert_eq!(
-        PropertyValue::from_plist(Plist::from_static(b"nope")),
-        PropertyValue::Other(Plist::from_static(b"nope"))
+        PropertyValue::from_plist(PropertyList::from_static(b"nope")),
+        PropertyValue::Other(PropertyList::from_static(b"nope"))
     );
     assert!(matches!(object(&[0xa0]), PropertyValue::Other(_)));
 }

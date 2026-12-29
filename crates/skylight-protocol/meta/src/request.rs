@@ -90,8 +90,8 @@ pub fn decode(port: PortKind, frame_id: MessageId, payload: &[u8]) -> Result<Cal
 #[cfg(test)]
 mod tests {
     use sugarplum_models::{
-        ColorSpaceId, ConnectionId, EventFlags, Pid, PortHandle, ProcessSerialNumber, Stride,
-        SymbolicHotKey, VirtualKeycode, WindowId, WindowTags,
+        ColorSpaceId, ConnectionId, EventFlags, HotKeyId, Pid, PortHandle, ProcessSerialNumber,
+        RowBytes, VirtualKeycode, WindowId, WindowTags,
     };
 
     use super::*;
@@ -347,7 +347,7 @@ mod tests {
             call,
             Call::Connection(ConnectionCall::IsSymbolicHotKeyEnabled(
                 IsSymbolicHotKeyEnabled {
-                    hot_key: SymbolicHotKey(0xa4)
+                    hot_key: HotKeyId(0xa4)
                 }
             ))
         );
@@ -360,7 +360,7 @@ mod tests {
         );
         // `goal27-mig-paired-3`, the whole request: hot key 0x9c off.
         let request = SetSymbolicHotKeyEnabled {
-            hot_key: SymbolicHotKey(0x9c),
+            hot_key: HotKeyId(0x9c),
             enabled: WideBool(false),
         };
         let mut payload = MessageBuilder::request(MessageId(29814)).ndr().build();
@@ -447,13 +447,13 @@ mod tests {
             call,
             Call::Connection(ConnectionCall::GetSymbolicHotKeyRepresentation(
                 GetSymbolicHotKeyRepresentation {
-                    hot_key: SymbolicHotKey(0xa4)
+                    hot_key: HotKeyId(0xa4)
                 }
             ))
         );
         let encoded = |trigger, flags| {
             ReplyMessage::encode(&GetSymbolicHotKeyRepresentationReply {
-                hot_key: SymbolicHotKey(0xa4),
+                hot_key: HotKeyId(0xa4),
                 representation: HotKeyRepresentation { trigger, flags },
             })
         };
@@ -546,7 +546,7 @@ mod tests {
         let pixels = ReplyMessage::encode(&GetWindowBackingPortReply {
             pixels: PortHandle(0x1_ba23),
             size: 0x1_e000,
-            row_bytes: Stride(0x1400),
+            row_bytes: RowBytes(0x1400),
             has_alpha: true,
         });
         // The recording's three bytes after the last one are stack garbage; ours are zero.

@@ -1,6 +1,6 @@
 use sugarplum_models::{ConnectionId, EventMask, WindowId, WindowPoint};
 use sugarplum_skylight_protocol_base::body::BodyReader;
-use sugarplum_skylight_protocol_base::formats::plist::Plist;
+use sugarplum_skylight_protocol_base::formats::plist::PropertyList;
 use sugarplum_skylight_protocol_base::message::Message;
 use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
 use zerocopy::little_endian::U32;
@@ -50,7 +50,7 @@ fn routing_records_hold_the_values_of_the_recorded_ones() {
         point: WindowPoint::new(522, 346),
     };
     let ours = routing_records(&found).read().unwrap();
-    assert_eq!(Some(&ours), Plist::from(recorded).read().as_ref());
+    assert_eq!(Some(&ours), PropertyList::from(recorded).read().as_ref());
     // The coordinates are reals, as recorded, which the comparison above tells from integers.
     let records = ours.as_dictionary().unwrap()["Routing Records"].as_array();
     let location = &records.unwrap()[0].as_dictionary().unwrap()["Location"];

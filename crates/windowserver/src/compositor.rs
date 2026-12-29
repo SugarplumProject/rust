@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use calloop::generic::Generic;
 use calloop::{InsertError, Interest, Mode};
 use rustc_hash::FxHashMap;
-use sugarplum_models::{BufferId, HostTime, PixelSize, Rows, ScreenshotError, Stride};
+use sugarplum_models::{BufferId, HostTime, PixelSize, RowBytes, Rows, ScreenshotError};
 use sugarplum_windowserver_base::{
     Backings, Input, Outgoing, ScreenshotRequest, ScrollReport, Scroller, WindowKey,
     WindowListRequest, WindowServer,
@@ -51,7 +51,7 @@ impl Mappings {
     ) -> &mut [u8] {
         let blank = || Pixels {
             size,
-            bytes: vec![0; Rows::all(size).bytes(Stride::packed(size.width)).len()],
+            bytes: vec![0; Rows::all(size).bytes(RowBytes::packed(size.width)).len()],
         };
         let pixels = windows.entry(key).or_insert_with(blank);
         if pixels.size != size {
@@ -74,7 +74,7 @@ impl Backings for Mappings {
 
     fn copy_rows(&mut self, key: WindowKey, size: PixelSize, buffer: BufferId, rows: Rows) {
         let started = Instant::now();
-        let range = rows.bytes(Stride::packed(size.width));
+        let range = rows.bytes(RowBytes::packed(size.width));
         let at = range.start;
         let target = Self::owned(&mut self.windows, key, size).get_mut(range);
         let copied = match (self.buffers.get(&buffer), target) {
@@ -102,7 +102,7 @@ impl Backings for Mappings {
 
     fn store(&mut self, key: WindowKey, size: PixelSize, first_row: u32, rows: &[u8]) {
         let bytes = Self::owned(&mut self.windows, key, size);
-        let at = Stride::packed(size.width).bytes() * first_row as usize;
+        let at = RowBytes::packed(size.width).bytes() * first_row as usize;
         match bytes.get_mut(at..at + rows.len()) {
             Some(target) => target.copy_from_slice(rows),
             None => tracing::debug!(

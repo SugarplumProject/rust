@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use rustc_hash::FxHashSet;
 use sugarplum_models::{ConnectionId, MessageId, Pid, ProcessSerialNumber};
 use sugarplum_skylight_protocol::connection::{EventCaptureOptions, ServiceRequestId};
-use sugarplum_skylight_protocol::session::{InterestOperation, NotifyKind};
+use sugarplum_skylight_protocol::session::{InterestOperation, NotificationKind};
 use sugarplum_skylight_protocol::transaction::Opcode;
 
 use crate::limits::MAX_SERVICE_REQUESTS_PER_TARGET;
@@ -136,7 +136,7 @@ impl Connections {
         &mut self,
         pid: Pid,
         operation: InterestOperation,
-        kinds: &[NotifyKind],
+        kinds: &[NotificationKind],
     ) -> bool {
         self.by_id
             .values_mut()
@@ -165,7 +165,7 @@ impl Connections {
 
     /// Whether a connection of process `pid` is to be woken for a notification of a kind: it named the kind itself, a
     /// connection of the process did so for all of them, or neither ever named any.
-    pub fn wakes_for(&self, id: ConnectionId, pid: Pid, kind: NotifyKind) -> bool {
+    pub fn wakes_for(&self, id: ConnectionId, pid: Pid, kind: NotificationKind) -> bool {
         let own = self.app(id).map(AppConnection::connection_interests);
         let of_process = self
             .apps()

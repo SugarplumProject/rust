@@ -5,7 +5,7 @@ mod generated {
 }
 mod impls;
 
-use sugarplum_models::SymbolicHotKey;
+use sugarplum_models::HotKeyId;
 
 use super::{HotKeyRepresentation, KeyEquivalent};
 
@@ -15,7 +15,7 @@ pub use generated::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GetSymbolicHotKeyRepresentationReply {
     /// The hot key asked about.
-    pub hot_key: SymbolicHotKey,
+    pub hot_key: HotKeyId,
     /// Its representation.
     pub representation: HotKeyRepresentation,
 }

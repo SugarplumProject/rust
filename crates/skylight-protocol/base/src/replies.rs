@@ -129,7 +129,7 @@ impl<R: WordsRoutine, const N: usize> ReplyMessage for WordsReply<R, N> {
 /// A routine whose reply is an out-of-line array and a count ([`ArrayReply`]). Big Sur counts bytes in some of
 /// these replies and elements in others, so each routine states its own unit.
 pub trait ArrayRoutine: RequestMessage {
-    /// What the array is: a [`Plist`](crate::formats::plist::Plist), a type over one, or `Vec<u8>` for any other format,
+    /// What the array is: a [`PropertyList`](crate::formats::plist::PropertyList), a type over one, or `Vec<u8>` for any other format,
     /// encoded.
     type Array: AsRef<[u8]> + From<Vec<u8>>;
     /// How many bytes of the array one unit of the reply's count stands for: 1 where the count is the byte length, the size

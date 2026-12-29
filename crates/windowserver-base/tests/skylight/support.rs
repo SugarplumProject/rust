@@ -2,7 +2,7 @@
 
 use sugarplum_ipc::ClientMessage;
 use sugarplum_models::{
-    BackingType, ConnectionId, ContextId, DesktopSize, MessageId, OrderPlace, Pid, PixelSize,
+    BackingType, ConnectionId, DesktopSize, LayerContextId, MessageId, OrderPlace, Pid, PixelSize,
     PortKind, StructuralRegionId, StructuralRegionType, WindowId, WindowTags,
 };
 use sugarplum_skylight_protocol::connection::AddStructuralRegionOfType;
@@ -299,7 +299,7 @@ pub(crate) const fn region(
         window,
         shape,
         parent: StructuralRegionId::NONE,
-        layer_context: ContextId::NONE,
+        layer_context: LayerContextId::NONE,
         y_points_up: false,
         region: StructuralRegionId(id),
     }

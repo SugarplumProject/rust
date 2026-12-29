@@ -2,7 +2,8 @@
 
 use euclid::{Rect, point2, size2};
 use sugarplum_models::{
-    BackingType, ConnectionId, ContextId, OrderMode, PixelScale, SurfaceId, WindowId, WindowTags,
+    BackingType, ConnectionId, LayerContextId, OrderMode, PixelScale, SurfaceId, WindowId,
+    WindowTags,
 };
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::surface::{
@@ -71,7 +72,7 @@ fn a_surface_is_kept_on_its_window_until_the_window_goes() {
         BindSurface {
             window: wid,
             surface: first,
-            content: Asked::LayerContext(ContextId(77)),
+            content: Asked::LayerContext(LayerContextId(77)),
             unknown_44: 0,
         }
         .encode(),
@@ -94,7 +95,7 @@ fn a_surface_is_kept_on_its_window_until_the_window_goes() {
     assert_eq!((top.bounds, top.state.opaque), (bounds, true));
     assert_eq!(
         top.state.content,
-        SurfaceContent::LayerContext(ContextId(77))
+        SurfaceContent::LayerContext(LayerContextId(77))
     );
     assert!(top.is_ordered_in() && !below.is_ordered_in());
     // The window list for debugging has them.
@@ -145,8 +146,11 @@ fn a_surface_request_is_refused_as_on_big_sur() {
         .encode()
     };
     for (request, status) in [
-        (bind(surface, Asked::LayerContext(ContextId(7))), 0),
-        (bind(SurfaceId(99), Asked::LayerContext(ContextId(7))), 1001),
+        (bind(surface, Asked::LayerContext(LayerContextId(7))), 0),
+        (
+            bind(SurfaceId(99), Asked::LayerContext(LayerContextId(7))),
+            1001,
+        ),
         (bind(surface, Asked::Window(WindowId(999))), 1001),
         (bind(surface, other(Asked::REFUSED)), 1001),
         (bind(surface, other(5)), 0),
@@ -156,7 +160,7 @@ fn a_surface_request_is_refused_as_on_big_sur() {
     let window = server.find_window(wid).unwrap();
     assert_eq!(
         window.surfaces()[0].state.content,
-        SurfaceContent::LayerContext(ContextId(7)),
+        SurfaceContent::LayerContext(LayerContextId(7)),
         "the requests after the first changed nothing"
     );
     for _ in 1..sugarplum_windowserver_base::limits::MAX_SURFACES_PER_WINDOW {

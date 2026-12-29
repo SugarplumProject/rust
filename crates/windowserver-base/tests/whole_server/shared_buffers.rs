@@ -1,7 +1,7 @@
 //! The shared buffers of the windows: who gets which, what the server copies out of them and when, and when they go.
 
 use sugarplum_ipc::{ClientMessage, ServerMessage};
-use sugarplum_models::{BufferId, FrameNumber, PixelSize, Rows, Stride, WindowId, WindowLevel};
+use sugarplum_models::{BufferId, FrameNumber, PixelSize, RowBytes, Rows, WindowId, WindowLevel};
 use sugarplum_windowserver_base::limits::MAX_CONTENT_BYTES_PER_PROCESS;
 use sugarplum_windowserver_base::{Backings, WindowKey};
 
@@ -41,7 +41,7 @@ fn buffers(server: &mut Server, window: WindowKey, size: PixelSize) -> [BufferId
         } => {
             assert_eq!(
                 (wid, of, stride),
-                (window.1, size, Stride::packed(size.width))
+                (window.1, size, RowBytes::packed(size.width))
             );
             buffers
         }
@@ -81,7 +81,7 @@ fn present(server: &mut Server, window: WindowKey, buffer: BufferId, rows: Rows)
 
 /// A frame with this byte everywhere.
 fn fill(server: &Server, buffer: BufferId, size: PixelSize, byte: u8) {
-    let bytes = vec![byte; Rows::all(size).bytes(Stride::packed(size.width)).len()];
+    let bytes = vec![byte; Rows::all(size).bytes(RowBytes::packed(size.width)).len()];
     server.backings().write(buffer, 0, &bytes);
 }
 
@@ -370,7 +370,7 @@ fn window_with_buffers(server: &mut Server, app: Client, size: PixelSize) -> Opt
 
 /// The bytes of this many frames.
 fn frames(count: usize, size: PixelSize) -> usize {
-    count * Rows::all(size).bytes(Stride::packed(size.width)).len()
+    count * Rows::all(size).bytes(RowBytes::packed(size.width)).len()
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! How the hand-written replies about the events of a window are encoded, and what the routines' replies are made of.
 
 use sugarplum_models::{ConnectionId, ReturnCode, WindowId, WindowPoint};
-use sugarplum_skylight_protocol_base::formats::plist::Plist;
+use sugarplum_skylight_protocol_base::formats::plist::PropertyList;
 use sugarplum_skylight_protocol_base::message::MessageBuilder;
 use sugarplum_skylight_protocol_base::replies::ArrayRoutine;
 use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
@@ -30,6 +30,6 @@ impl ReplyMessage for FindWindowReply {
 
 // The count is the byte length: 165 in the recorded replies.
 impl ArrayRoutine for WindowRoutingRecordsForScreenLocation {
-    type Array = Plist;
+    type Array = PropertyList;
     const BYTES_PER_COUNT: usize = 1;
 }

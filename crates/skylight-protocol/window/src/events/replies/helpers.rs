@@ -1,6 +1,6 @@
 //! The property list of the routing records.
 
-use sugarplum_skylight_protocol_base::formats::plist::{Dictionary, Plist, Value};
+use sugarplum_skylight_protocol_base::formats::plist::{Dictionary, PropertyList, Value};
 
 use super::FoundWindow;
 
@@ -9,7 +9,7 @@ use super::FoundWindow;
 /// before that one for the parts of a window that another process draws, which no recording has; `Context ID` is 0 for the
 /// owner's.
 #[must_use]
-pub fn routing_records(found: &FoundWindow) -> Plist {
+pub fn routing_records(found: &FoundWindow) -> PropertyList {
     let dictionary = |entries: Vec<(&str, Value)>| -> Value {
         Value::from(entries.into_iter().collect::<Dictionary>())
     };
@@ -22,7 +22,7 @@ pub fn routing_records(found: &FoundWindow) -> Plist {
         ("Context ID", Value::from(0_u32)),
         ("Connection ID", Value::from(found.owner.0)),
     ]);
-    Plist::write(&dictionary(vec![
+    PropertyList::write(&dictionary(vec![
         ("Routing Records", Value::from(vec![owner])),
         ("WindowID", Value::from(found.window.0)),
     ]))

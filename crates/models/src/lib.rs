@@ -23,12 +23,12 @@ pub use display::{DisplayConfig, DisplayScale, DockOrientation, DockReason, Refr
 pub use geometry::{
     Desktop, DesktopBox, DesktopBox32, DesktopLength, DesktopOffset, DesktopPoint, DesktopRect,
     DesktopSize, DesktopVector, LayerLocal, LayerRect, Pixel, PixelMap, PixelOffset, PixelScale,
-    PixelSize, Stride, WindowBox, WindowLocal, WindowPoint, WindowSize, window_to_desktop,
+    PixelSize, RowBytes, WindowBox, WindowLocal, WindowPoint, WindowSize, window_to_desktop,
 };
 pub use id::{
-    BufferId, ColorSpaceId, ConnectionId, ContextId, DisplayChangedSeed, DisplayId, DisplayUuid,
-    EventNumber, FrameNumber, Gid, MessageId, Pid, PortHandle, PortName, ReturnCode, Seq,
-    SessionId, SpaceId, SpaceUuid, StructuralRegionId, SurfaceId, SymbolicHotKey,
+    BufferId, ColorSpaceId, ConnectionId, DisplayChangedSeed, DisplayId, DisplayUuid, EventNumber,
+    FrameNumber, GroupId, HotKeyId, LayerContextId, MessageId, Pid, PortHandle, PortName,
+    ReturnCode, Seq, SessionId, SpaceId, SpaceUuid, StructuralRegionId, SurfaceId,
     TransformPlacement, UpdateSeed, WindowId,
 };
 pub use input::{

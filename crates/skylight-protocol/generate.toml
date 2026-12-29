@@ -404,11 +404,10 @@ Region = "formats/data"
 [use]
 euclid = ["Point2D", "Rect", "Size2D", "Transform2D"]
 sugarplum_models = [
-    "BackingType",
     "AppearanceTheme",
+    "BackingType",
     "ColorSpaceId",
     "ConnectionId",
-    "ContextId",
     "Desktop",
     "DisplayChangedSeed",
     "DisplayId",
@@ -420,12 +419,14 @@ sugarplum_models = [
     "EventNumber",
     "EventType",
     "FrontOptions",
-    "Gid",
+    "GroupId",
     "GroupOrdering",
     "HostTime",
+    "HotKeyId",
     "KeyFocusId",
     "KeyFocusOptions",
     "KeyboardType",
+    "LayerContextId",
     "MenuBarLocal",
     "OrderMode",
     "Pid",
@@ -433,14 +434,13 @@ sugarplum_models = [
     "PixelScale",
     "PortName",
     "ProcessSerialNumber",
+    "RowBytes",
     "SpaceId",
     "SpaceMask",
     "SpaceType",
-    "Stride",
     "StructuralRegionId",
     "StructuralRegionType",
     "SurfaceId",
-    "SymbolicHotKey",
     "TransformPlacement",
     "UpdateSeed",
     "VirtualKeycode",
@@ -461,14 +461,14 @@ sugarplum_models = [
     "Text",
 ]
 "sugarplum_skylight_protocol_base::fields" = ["DisplayIdentifier", "WideBool"]
-"sugarplum_skylight_protocol_base::formats::plist" = ["Plist"]
+"sugarplum_skylight_protocol_base::formats::plist" = ["PropertyList"]
 "sugarplum_skylight_protocol_base::formats::region" = ["Region"]
 "sugarplum_skylight_protocol_base::replies" = ["ArrayReply", "WordsReply"]
 sugarplum_skylight_protocol_connection = [
     "CursorSeed",
     "EventCaptureOptions",
-    "HotKeyId",
     "HotKeyMode",
+    "HotKeyNumber",
     "HotKeyOptions",
     "KeyEquivalent",
     "PressureConfiguration",
@@ -490,12 +490,12 @@ sugarplum_skylight_protocol_session = [
     "EventTapPriority",
     "GestureMask",
     "InterestOperation",
-    "NotifyKind",
+    "NotificationKind",
     "ProcessNotificationMask",
     "UnresponsiveFlags",
 ]
 sugarplum_skylight_protocol_spaces = ["SpaceCreateOptions", "WindowListOptions"]
-sugarplum_skylight_protocol_window = ["FadeTime", "PropertyValue", "SnappingEdges", "WindowRight"]
+sugarplum_skylight_protocol_window = ["FadeTime", "PropertyValue", "SnapEdges", "WindowRight"]
 
 # The Rust type for a type of the definitions, if it is not one of the same name in `use`. `{number}` is the number that a field
 # gives with the type, or its usual one, and `{unit}` is what `units` has for the unit there. `Bool<u8>` is `bool`, because the
@@ -505,23 +505,15 @@ AuditSessionId = "{number}"
 Bytes = "{number}"
 DebugOptions = "{number}"
 Fraction = "{number}"
-GroupId = "Gid"
-HotKeyId = "SymbolicHotKey"
-HotKeyNumber = "HotKeyId"
-KeyCode = "VirtualKeycode"
-LayerContextId = "ContextId"
-NotificationKind = "NotifyKind"
+KeyCode = "VirtualKeycode" # `KeyCode` is a key of Linux, in the crate `evdev`.
 PixelsPerPoint = "PixelScale"
 Point = "Point2D<{number}, {unit}>"
-PropertyList = "Plist"
 Rect = "Rect<{number}, {unit}>"
 Region = "Region<{unit}>"
-RowBytes = "Stride"
 Seconds = "FadeTime"
 SharingState = "{number}"
 ShowHideOperation = "{number}"
 Size = "Size2D<{number}, {unit}>"
-SnapEdges = "SnappingEdges"
 SpaceManagementMode = "{number}"
 Transform = "Transform2D<{number}, {unit}, {unit}>"
 TransformOptions = "{number}"
@@ -553,7 +545,7 @@ text = "InlineText<{max}>"
 
 # The types that are not `Copy` or not `Eq`. A request derives what all of its fields have.
 [not]
-Copy = ["DisplayIdentifier", "Plist", "PressureConfiguration", "PropertyValue", "Region", "SerializedColorSpace", "Text", "Vec"]
+Copy = ["DisplayIdentifier", "PressureConfiguration", "PropertyList", "PropertyValue", "Region", "SerializedColorSpace", "Text", "Vec"]
 Eq = ["DockFrame", "FadeTime", "PixelScale", "PropertyValue", "f32", "f64"]
 
 # The ids, quantities, enums and flags of the definitions are written by the generator, unless `by_hand` says why one is not. `doc` is what
@@ -580,7 +572,7 @@ UpdateSeed = { doc = "What issues it is not understood; the ones Calculator sent
 Event = "EventRecord"
 EventStream = "StreamRecord"
 Notification = "NotificationRecord"
-PropertyList = "Plist"
+PropertyList = "PropertyList"
 Region = "Region"
 
 # --- Events ---
@@ -796,7 +788,7 @@ id = { doc = "Our server chooses a number of its own, which is no port's name." 
 tap = { doc = "It is the relay's handle, which is only valid until the request is answered." }
 
 [routines.PostBroadcastNotification]
-doc = "[`NotifyKind::BROADCASTS`](crate::NotifyKind::BROADCASTS) has these kinds."
+doc = "[`NotificationKind::BROADCASTS`](crate::NotificationKind::BROADCASTS) has these kinds."
 
 [routines.RegisterColorSpace.request]
 # Our type is what the server keeps of a color space.

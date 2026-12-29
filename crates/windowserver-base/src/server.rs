@@ -592,7 +592,7 @@ impl<B: Backings> WindowServer<B> {
 mod tests {
     use euclid::{Rect, point2, size2};
     use sugarplum_models::{
-        ContextId, DesktopRect, DockOrientation, DockReason, EventMask, PortHandle,
+        DesktopRect, DockOrientation, DockReason, EventMask, LayerContextId, PortHandle,
         ProcessSerialNumber, StructuralRegionId, StructuralRegionType,
     };
     use sugarplum_skylight_protocol::connection::SpecialKey;
@@ -641,7 +641,7 @@ mod tests {
             owner: client,
             wid: WindowId::NONE,
             parent: StructuralRegionId::NONE,
-            layer_context: ContextId(0x9),
+            layer_context: LayerContextId(0x9),
             kind: StructuralRegionType::TRACKING,
             shape: Region::default(),
             event_mask: EventMask::empty(),

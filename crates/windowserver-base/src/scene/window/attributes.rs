@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use euclid::Size2D;
 use sugarplum_models::{ColorSpaceId, Desktop, EventMask, WindowLocal};
 use sugarplum_skylight_protocol::body::Text;
-use sugarplum_skylight_protocol::formats::plist::Plist;
+use sugarplum_skylight_protocol::formats::plist::PropertyList;
 use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::window::PropertyValue;
 
@@ -29,7 +29,7 @@ pub struct WindowAttributes {
     /// `SetWindowShadowParametersWithStretch`: seven words, as sent.
     pub shadow_parameters: [u32; 7],
     /// `WindowSetShadowProperties`, as sent.
-    pub shadow_properties: Plist,
+    pub shadow_properties: PropertyList,
     /// `WindowSetActiveShadowLegacy`.
     pub active_shadow: bool,
     /// `SetWindowHasKeyAppearance`.
@@ -81,7 +81,7 @@ impl Default for WindowAttributes {
             occlusion_notifications: false,
             properties: BTreeMap::new(),
             shadow_parameters: [0; 7],
-            shadow_properties: Plist::default(),
+            shadow_properties: PropertyList::default(),
             active_shadow: false,
             key_appearance: false,
             main_appearance: false,

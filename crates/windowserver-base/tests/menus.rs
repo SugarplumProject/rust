@@ -12,21 +12,21 @@ use rustc_hash::FxHashMap;
 use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, DisplayId,
-    DisplayScale, DisplayUuid, EventFlags, FrontOptions, HostTime, MessageId, OrderMode, Pid,
-    PixelSize, PortHandle, PortKind, ProcessSerialNumber, Seq, SpaceId, SymbolicHotKey,
-    TransformPlacement, VirtualKeycode, WindowBox, WindowId, WindowLevel, WindowRole, WindowTags,
+    DisplayScale, DisplayUuid, EventFlags, FrontOptions, HostTime, HotKeyId, MessageId, OrderMode,
+    Pid, PixelSize, PortHandle, PortKind, ProcessSerialNumber, Seq, SpaceId, TransformPlacement,
+    VirtualKeycode, WindowBox, WindowId, WindowLevel, WindowRole, WindowTags,
 };
 use sugarplum_skylight_protocol::body::Text;
 use sugarplum_skylight_protocol::connection::{
     ConnectionSetSpinning, ForceWaitCursorActive, GetSymbolicHotKeyRepresentation,
-    GetSymbolicHotKeyValue, GetSymbolicHotKeyValuesAndStates, HotKeyId, HotKeyOptions,
+    GetSymbolicHotKeyValue, GetSymbolicHotKeyValuesAndStates, HotKeyNumber, HotKeyOptions,
     IsSymbolicHotKeyEnabled, KeyEquivalent, ObscureCursor, RemoveHotKey, SetHotKey,
     SetPressureConfigurationOverride, SetSymbolicHotKeyEnabled, ShowCursor,
 };
 use sugarplum_skylight_protocol::displays::AcceleratorForDisplayNumber;
 use sugarplum_skylight_protocol::displays::display_state::DisplayUnit;
 use sugarplum_skylight_protocol::fields::{DisplayIdentifier, WideBool};
-use sugarplum_skylight_protocol::formats::plist::{Plist, Value};
+use sugarplum_skylight_protocol::formats::plist::{PropertyList, Value};
 use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::handshake::NewConnectionPort;
 use sugarplum_skylight_protocol::menu_bar::{
@@ -730,7 +730,7 @@ fn a_point_is_answered_with_the_window_and_connection_that_get_its_events() {
             message.body[8..12],
             (message.blob.len() as u32).to_le_bytes()
         );
-        let plist = Plist::from(message.blob.to_vec()).read().unwrap();
+        let plist = PropertyList::from(message.blob.to_vec()).read().unwrap();
         let plist = plist.as_dictionary().unwrap();
         let [record] = &plist["Routing Records"].as_array().unwrap()[..] else {
             panic!("expected one record in {plist:?}")
@@ -928,7 +928,7 @@ fn symbolic_hot_keys_have_the_recorded_defaults() {
     let mut server = server();
     let app = connect(&mut server, 100);
     let mut value = |hot_key| {
-        let hot_key = SymbolicHotKey(hot_key);
+        let hot_key = HotKeyId(hot_key);
         ask(&mut server, app, &GetSymbolicHotKeyValue { hot_key })
     };
     assert_eq!(value(0x32), [0, 0x20, 0x31, 0x14_0000]);
@@ -941,7 +941,7 @@ fn symbolic_hot_keys_have_the_recorded_defaults() {
         0x07, 0x0d, 0x09, 0x0b, 0x0a, 0x1b, 0x33, 0x34, 0x61, 0x62, 0x3c, 0x3d, 0x5f, 0x60, 0xa4,
     ];
     let mut values = |ids: &[u32]| {
-        let hot_keys = ids.iter().copied().map(SymbolicHotKey).collect();
+        let hot_keys = ids.iter().copied().map(HotKeyId).collect();
         let request = GetSymbolicHotKeyValuesAndStates { hot_keys };
         ask(&mut server, app, &request)
     };
@@ -971,7 +971,7 @@ fn symbolic_hot_keys_have_the_recorded_defaults() {
     assert_eq!(values(&[0x07, 0xbe]), [1001]);
     assert_eq!(values(&[0x07, 0xbd]), [1000]);
     let representation = GetSymbolicHotKeyRepresentation {
-        hot_key: SymbolicHotKey(0x32),
+        hot_key: HotKeyId(0x32),
     };
     assert_eq!(
         ask(&mut server, app, &representation)[..5],
@@ -985,13 +985,13 @@ fn a_symbolic_hot_key_that_is_turned_off_is_off_for_every_client() {
     let app = connect(&mut server, 100);
     let other = connect(&mut server, 200);
     let set = |server: &mut Server, client, hot_key, enabled| {
-        let hot_key = SymbolicHotKey(hot_key);
+        let hot_key = HotKeyId(hot_key);
         let enabled = WideBool(enabled);
         let request = SetSymbolicHotKeyEnabled { hot_key, enabled };
         ask(server, client, &request)
     };
     let get = |server: &mut Server, client, hot_key| {
-        let hot_key = SymbolicHotKey(hot_key);
+        let hot_key = HotKeyId(hot_key);
         ask(server, client, &IsSymbolicHotKeyEnabled { hot_key })
     };
     assert_eq!(get(&mut server, other, 0x9c), [0, 1]);
@@ -1006,7 +1006,7 @@ fn a_symbolic_hot_key_that_is_turned_off_is_off_for_every_client() {
     assert_eq!(set(&mut server, other, 0x9c, true), [0]);
     assert_eq!(get(&mut server, other, 0x9c), [0, 1]);
     assert_eq!(set(&mut server, other, 0x0d, false), [0]);
-    let hot_keys = [0x07, 0x0d].map(SymbolicHotKey).to_vec();
+    let hot_keys = [0x07, 0x0d].map(HotKeyId).to_vec();
     let values = ask(
         &mut server,
         other,
@@ -1059,7 +1059,7 @@ fn an_apps_own_hot_keys_are_kept_by_its_number_for_them() {
     let app = connect(&mut server, 100);
     let other = connect(&mut server, 200);
     let set = |id, modifiers| SetHotKey {
-        number: HotKeyId(id),
+        number: HotKeyNumber(id),
         key: KeyEquivalent {
             character: KeyEquivalent::ANY_CHARACTER,
             key_code: VirtualKeycode(0x76),
@@ -1079,7 +1079,7 @@ fn an_apps_own_hot_keys_are_kept_by_its_number_for_them() {
     };
     let remove = |id| {
         RemoveHotKey {
-            number: HotKeyId(id),
+            number: HotKeyNumber(id),
         }
         .encode()
     };

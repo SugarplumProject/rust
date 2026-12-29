@@ -1,6 +1,6 @@
 //! How a Space's name is encoded, and what the routines' replies are made of.
 
-use sugarplum_skylight_protocol_base::formats::plist::Plist;
+use sugarplum_skylight_protocol_base::formats::plist::PropertyList;
 use sugarplum_skylight_protocol_base::message::MessageBuilder;
 use sugarplum_skylight_protocol_base::replies::ArrayRoutine;
 use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
@@ -25,7 +25,7 @@ impl ArrayRoutine for SpaceCopyManagedShape {
 
 // The count is the byte length: 214 in 3 of 3 replies.
 impl ArrayRoutine for CopyManagedDisplaySpaces {
-    type Array = Plist;
+    type Array = PropertyList;
     const BYTES_PER_COUNT: usize = 1;
 }
 

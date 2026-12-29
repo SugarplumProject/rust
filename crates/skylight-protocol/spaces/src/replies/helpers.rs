@@ -1,7 +1,7 @@
 //! The property lists of the replies about Spaces.
 
 use sugarplum_models::DisplayUuid;
-use sugarplum_skylight_protocol_base::formats::plist::{Dictionary, Plist, Value};
+use sugarplum_skylight_protocol_base::formats::plist::{Dictionary, PropertyList, Value};
 
 use crate::replies::ManagedSpace;
 
@@ -13,7 +13,7 @@ pub fn managed_displays(
     display: DisplayUuid,
     current: ManagedSpace,
     spaces: &[ManagedSpace],
-) -> Plist {
+) -> PropertyList {
     let dictionary = |entries: Vec<(&str, Value)>| -> Value {
         Value::from(entries.into_iter().collect::<Dictionary>())
     };
@@ -36,5 +36,5 @@ pub fn managed_displays(
         ),
         ("Display Identifier", Value::from(display.to_string())),
     ]);
-    Plist::write(&Value::from(vec![display]))
+    PropertyList::write(&Value::from(vec![display]))
 }

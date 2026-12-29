@@ -3,7 +3,7 @@
 
 use euclid::Rect;
 use sugarplum_models::{
-    ContextId, DisplayId, OrderPlace, PixelScale, SurfaceId, WindowId, WindowLocal,
+    DisplayId, LayerContextId, OrderPlace, PixelScale, SurfaceId, WindowId, WindowLocal,
 };
 
 use crate::WindowKey;
@@ -52,7 +52,7 @@ pub enum SurfaceContent {
     /// A display.
     Display(DisplayId),
     /// The layers of a CoreAnimation context.
-    LayerContext(ContextId),
+    LayerContext(LayerContextId),
 }
 
 impl Scene {

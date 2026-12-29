@@ -1,7 +1,7 @@
 //! How the bounds of the menu bar are encoded, and what the routines' replies are made of.
 
 use sugarplum_skylight_protocol_base::body::double_rect;
-use sugarplum_skylight_protocol_base::formats::plist::Plist;
+use sugarplum_skylight_protocol_base::formats::plist::PropertyList;
 use sugarplum_skylight_protocol_base::message::MessageBuilder;
 use sugarplum_skylight_protocol_base::replies::ArrayRoutine;
 use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
@@ -12,7 +12,7 @@ use crate::{CopyActiveMenuBarDisplayIdentifier, GetRevealedMenuBarBounds};
 
 // The count is the byte length: 80 in the recorded reply.
 impl ArrayRoutine for CopyActiveMenuBarDisplayIdentifier {
-    type Array = Plist;
+    type Array = PropertyList;
     const BYTES_PER_COUNT: usize = 1;
 }
 

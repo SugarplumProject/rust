@@ -11,8 +11,8 @@ use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_models::{
     BackingType, ColorSpaceId, ConnectionId, DesktopLength, DesktopPoint, DesktopSize,
     DisplayChangedSeed, DisplayId, DisplayScale, EvdevCode, EventNumber, EventType, FrontOptions,
-    HostTime, MemoryAccess, MenuBarRect, MenuBarTitle, OrderPlace, Pid, PixelScale, PixelSize,
-    PortHandle, PortKind, ProcessSerialNumber, Seq, SpaceId, Stride, SymbolicHotKey, WindowBox,
+    HostTime, HotKeyId, MemoryAccess, MenuBarRect, MenuBarTitle, OrderPlace, Pid, PixelScale,
+    PixelSize, PortHandle, PortKind, ProcessSerialNumber, RowBytes, Seq, SpaceId, WindowBox,
     WindowId, WindowLevel, WindowLocal, WindowTags,
 };
 use sugarplum_skylight_protocol::backing::{
@@ -24,7 +24,7 @@ use sugarplum_skylight_protocol::connection::{
     IsSymbolicHotKeyEnabled, RegisterColorSpace, recorded_color_space,
 };
 use sugarplum_skylight_protocol::fields::WideBool;
-use sugarplum_skylight_protocol::formats::plist::{Plist, Value};
+use sugarplum_skylight_protocol::formats::plist::{PropertyList, Value};
 use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::handshake::NewConnectionPort;
 use sugarplum_skylight_protocol::menu_bar::{MenuBar, MenuBarAttributes, SetMenuBars};
@@ -439,7 +439,7 @@ fn a_backing_goes_from_the_request_for_it_to_a_published_frame() {
     let win = server.window(key).unwrap();
     assert_eq!(
         (win.backing_size(), win.stride(), win.is_ordered_in()),
-        (PixelSize::new(10, 4), Stride(40), false),
+        (PixelSize::new(10, 4), RowBytes(40), false),
         "stored, and off screen until ordered in"
     );
     assert_eq!(server.dirty_windows().count(), 1);
@@ -824,7 +824,7 @@ fn symbolic_hot_keys_up_to_0xbd_are_enabled_on_the_session_port_with_or_without_
                 &mut server,
                 client,
                 &IsSymbolicHotKeyEnabled {
-                    hot_key: SymbolicHotKey(hot_key),
+                    hot_key: HotKeyId(hot_key),
                 },
             );
             assert_eq!(value(&answered), enabled, "{hot_key:#x}");
@@ -968,7 +968,7 @@ fn a_symbolic_hot_keys_representation_is_its_default_on_the_session_port_with_or
     for client in [connected, control] {
         let mut asked = |hot_key| {
             let request = GetSymbolicHotKeyRepresentation {
-                hot_key: SymbolicHotKey(hot_key),
+                hot_key: HotKeyId(hot_key),
             };
             words(&ask(&mut server, client, &request))
         };
@@ -1129,17 +1129,20 @@ fn a_registered_color_space_can_be_copied_by_any_client() {
         0x7ba0_6ee3,
         "a recorded one keeps its identifier"
     );
-    let plist = Plist::write(&Value::Data(vec![5; 100]));
+    let plist = PropertyList::write(&Value::Data(vec![5; 100]));
     let id = value(&register(&mut server, first, plist.clone().into()));
     assert!(![0, 0x7ba0_6ee3, 0xdf7d_28d9].contains(&id));
     assert_eq!(
         value(&register(&mut server, control, plist.clone().into())),
         id
     );
-    let other = Plist::write(&Value::Data(vec![6; 100]));
+    let other = PropertyList::write(&Value::Data(vec![6; 100]));
     assert_ne!(value(&register(&mut server, second, other.into())), id);
     // An empty or unreadable payload.
-    for bad in [Plist::default(), Plist::from_static(b"bplist00 nothing")] {
+    for bad in [
+        PropertyList::default(),
+        PropertyList::from_static(b"bplist00 nothing"),
+    ] {
         assert_eq!(status(&register(&mut server, first, bad.into())), 1000);
     }
     // Another client copies what the first registered, byte for byte.
@@ -1160,22 +1163,22 @@ fn a_registered_color_space_can_be_copied_by_any_client() {
 fn the_color_space_registry_is_bounded_in_count_and_bytes() {
     let mut server = server_at(1);
     let client = connect(&mut server, 100);
-    let register = |server: &mut Server, plist: Plist| {
+    let register = |server: &mut Server, plist: PropertyList| {
         let color_space = plist.into();
         ask(server, client, &RegisterColorSpace { plist: color_space })
     };
     // Over the byte bound, alone.
-    let huge = Plist::write(&Value::Data(vec![0; MAX_COLOR_SPACE_BYTES]));
+    let huge = PropertyList::write(&Value::Data(vec![0; MAX_COLOR_SPACE_BYTES]));
     assert_eq!(status(&register(&mut server, huge)), 1000);
-    let large = Plist::write(&Value::Data(vec![1; MAX_COLOR_SPACE_BYTES / 2]));
+    let large = PropertyList::write(&Value::Data(vec![1; MAX_COLOR_SPACE_BYTES / 2]));
     assert_ne!(value(&register(&mut server, large.clone())), 0);
-    let second = Plist::write(&Value::Data(vec![2; MAX_COLOR_SPACE_BYTES / 2]));
+    let second = PropertyList::write(&Value::Data(vec![2; MAX_COLOR_SPACE_BYTES / 2]));
     assert_eq!(status(&register(&mut server, second)), 1000, "together");
 
     let mut server = server_at(1);
     let client = connect(&mut server, 100);
     let register = |server: &mut Server, number: usize| {
-        let color_space = Plist::write(&Value::from(number as i64)).into();
+        let color_space = PropertyList::write(&Value::from(number as i64)).into();
         ask(server, client, &RegisterColorSpace { plist: color_space })
     };
     for number in 0..MAX_COLOR_SPACES {

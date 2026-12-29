@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use sugarplum_models::{
-    ConnectionId, ContextId, EventMask, StructuralRegionId, StructuralRegionType, WindowId,
+    ConnectionId, EventMask, LayerContextId, StructuralRegionId, StructuralRegionType, WindowId,
     WindowLocal,
 };
 use sugarplum_skylight_protocol::formats::region::Region;
@@ -22,7 +22,7 @@ pub struct StructuralRegion {
     /// The region it goes inside, 0 for none. It is not followed: that one may be gone.
     pub parent: StructuralRegionId,
     /// The layer context it belongs to, 0 for none.
-    pub layer_context: ContextId,
+    pub layer_context: LayerContextId,
     /// What it is for. No region of a type that does not exist is added.
     pub kind: StructuralRegionType,
     /// The shape in window coordinates.
@@ -205,7 +205,7 @@ mod tests {
             owner,
             wid,
             parent: StructuralRegionId::NONE,
-            layer_context: ContextId::NONE,
+            layer_context: LayerContextId::NONE,
             kind: StructuralRegionType::TRACKING,
             shape: Region::default(),
             event_mask: EventMask::empty(),

@@ -13,7 +13,7 @@ mod generated {
 mod replies;
 mod requests;
 
-use sugarplum_models::{ContextId, DisplayId, WindowId};
+use sugarplum_models::{DisplayId, LayerContextId, WindowId};
 
 pub use generated::*;
 pub use replies::*;
@@ -27,7 +27,7 @@ pub enum SurfaceContent {
     /// Kind 2: a display.
     Display(DisplayId),
     /// Kind 4: a `CAContext`, the only one in the samples.
-    LayerContext(ContextId),
+    LayerContext(LayerContextId),
     /// Any other kind, with the id as sent: [`NOTHING`](Self::NOTHING), [`REFUSED`](Self::REFUSED), or one that the server
     /// takes and that changes nothing.
     Other {
@@ -53,7 +53,7 @@ impl SurfaceContent {
         match kind {
             Self::WINDOW => Self::Window(WindowId(id)),
             Self::DISPLAY => Self::Display(DisplayId(id)),
-            Self::LAYER_CONTEXT => Self::LayerContext(ContextId(id)),
+            Self::LAYER_CONTEXT => Self::LayerContext(LayerContextId(id)),
             _ => Self::Other { kind, id },
         }
     }

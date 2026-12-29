@@ -2,7 +2,7 @@
 
 use sugarplum_ipc::ClientMessage;
 use sugarplum_models::{
-    BackingType, ConnectionId, ContextId, FrontOptions, MessageId, Pid, PortKind,
+    BackingType, ConnectionId, FrontOptions, LayerContextId, MessageId, Pid, PortKind,
     ProcessSerialNumber, StructuralRegionId, StructuralRegionType, WindowId, WindowTags,
 };
 use sugarplum_skylight_protocol::formats::region::Region;
@@ -255,7 +255,7 @@ fn a_refused_structural_region_warns_once_and_says_which_check_it_failed() {
             parent: StructuralRegionId(parent),
             ..region(id, wid, small())
         };
-        let context = ContextId(9);
+        let context = LayerContextId(9);
         add(AddStructuralRegionOfType {
             kind: StructuralRegionType(2),
             ..inside(4200, 0)

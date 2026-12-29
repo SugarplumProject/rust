@@ -487,7 +487,7 @@ pub fn draw<F: Frame, B: Backings>(
 mod tests {
     use std::cell::RefCell;
 
-    use sugarplum_models::{Stride, WindowBox};
+    use sugarplum_models::{RowBytes, WindowBox};
     use sugarplum_skylight_protocol::formats::region::Region;
     use sugarplum_skylight_protocol::window::ShapeWindow;
 
@@ -860,7 +860,7 @@ mod tests {
         ) -> Result<(), &'static str> {
             assert_eq!(texture.size, size);
             self.record(Some(rows))?;
-            let range = rows.bytes(Stride::packed(size.width));
+            let range = rows.bytes(RowBytes::packed(size.width));
             texture.pixels.borrow_mut()[range.clone()].copy_from_slice(&pixels[range]);
             Ok(())
         }
@@ -938,7 +938,7 @@ mod tests {
             let pixels = self.harness.server.backings().pixels(self.window).unwrap();
             let texture = &self.scene.textures[&self.window];
             assert!(*texture.pixels.borrow() == pixels, "the texture is stale");
-            let row = Stride::packed(texture.size.width).bytes();
+            let row = RowBytes::packed(texture.size.width).bytes();
             let firsts = pixels.iter().step_by(row).take(first_rows.len());
             assert!(firsts.eq(first_rows));
         }

@@ -1,7 +1,7 @@
 //! What the replies about the status bar are built with.
 
 use sugarplum_models::{AppearanceTheme, DisplayUuid};
-use sugarplum_skylight_protocol_base::formats::plist::{Dictionary, Plist, Value};
+use sugarplum_skylight_protocol_base::formats::plist::{Dictionary, PropertyList, Value};
 
 /// The reply plist of [`CopySystemStatusBarMetrics`](crate::CopySystemStatusBarMetrics) for one display, which is
 /// the active one: the appearances its status items are to be drawn for, and the one that is shown now.
@@ -10,7 +10,7 @@ pub fn status_bar_metrics(
     display: DisplayUuid,
     appearances: &[AppearanceTheme],
     current: AppearanceTheme,
-) -> Plist {
+) -> PropertyList {
     let dictionary = |entries: Vec<(&str, Value)>| -> Value {
         Value::from(entries.into_iter().collect::<Dictionary>())
     };
@@ -23,7 +23,7 @@ pub fn status_bar_metrics(
         ("appearances", Value::from(appearances)),
         ("identifier", Value::from(display.to_string())),
     ]);
-    Plist::write(&dictionary(vec![
+    PropertyList::write(&dictionary(vec![
         ("activeDisplayIdentifier", Value::from(display.to_string())),
         ("displays", Value::from(vec![shown])),
     ]))

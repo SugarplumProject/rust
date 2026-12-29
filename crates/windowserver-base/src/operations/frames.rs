@@ -5,7 +5,7 @@ use std::os::fd::OwnedFd;
 use sugarplum_ipc::{BUFFERS_PER_WINDOW, ServerMessage};
 use sugarplum_models::display::backing_size;
 use sugarplum_models::{
-    BufferId, ConnectionId, DisplayConfig, FrameNumber, PixelScale, PixelSize, Rows, Stride,
+    BufferId, ConnectionId, DisplayConfig, FrameNumber, PixelScale, PixelSize, RowBytes, Rows,
 };
 
 use crate::shared_buffers::BufferPair;
@@ -167,7 +167,7 @@ impl<B: Backings> WindowServer<B> {
         let has_previous = win.backing_size == size && win.client_backing.presented;
         let rows = if has_previous { rows } else { Rows::all(size) };
         self.backings.copy_rows(key, size, buffer, rows);
-        fx.copied += rows.bytes(Stride::packed(size.width)).len();
+        fx.copied += rows.bytes(RowBytes::packed(size.width)).len();
         win.take_frame(size, rows);
         log_frame(win, frame);
         self.client_backing_presented(key);
@@ -186,7 +186,7 @@ impl<B: Backings> WindowServer<B> {
         let Some(win) = self.scene.get_mut(key) else {
             return false;
         };
-        let stride = Stride::packed(size.width);
+        let stride = RowBytes::packed(size.width);
         let stored = Rows {
             first: first_row,
             count: u32::try_from(rows.len() / stride.bytes().max(1)).unwrap_or(u32::MAX),

@@ -3,7 +3,7 @@
 
 use rustc_hash::FxHashMap;
 use sugarplum_ipc::BUFFERS_PER_WINDOW;
-use sugarplum_models::{BufferId, Pid, PixelSize, Rows, Stride};
+use sugarplum_models::{BufferId, Pid, PixelSize, RowBytes, Rows};
 
 use crate::WindowKey;
 use crate::limits::MAX_CONTENT_BYTES_PER_PROCESS;
@@ -27,7 +27,7 @@ impl BufferPair {
 
 /// The bytes of a frame in packed rows.
 const fn frame_bytes(size: PixelSize) -> usize {
-    Rows::all(size).bytes(Stride::packed(size.width)).end
+    Rows::all(size).bytes(RowBytes::packed(size.width)).end
 }
 
 /// The pairs of all windows.

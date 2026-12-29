@@ -9,7 +9,7 @@ use sugarplum_models::display::BYTES_PER_PIXEL;
 use sugarplum_models::display::backing_size;
 use sugarplum_models::{
     Bitmap, ConnectionId, Desktop, DesktopBox, DesktopOffset, DesktopRect, DesktopSize, HostTime,
-    Pid, PixelMap, PixelOffset, PixelScale, PixelSize, PortHandle, Rows, Stride,
+    Pid, PixelMap, PixelOffset, PixelScale, PixelSize, PortHandle, RowBytes, Rows,
     TransformPlacement, WindowId, WindowLevel, WindowLocal, WindowTags,
 };
 
@@ -311,8 +311,8 @@ impl Window {
     }
 
     /// Bytes per row of its pixels, which are packed.
-    pub const fn stride(&self) -> Stride {
-        Stride::packed(self.backing_size.width)
+    pub const fn stride(&self) -> RowBytes {
+        RowBytes::packed(self.backing_size.width)
     }
 
     /// The latest frame in `pixels`, what [`Backings::pixels`](crate::Backings::pixels) has for the window. `None` if it

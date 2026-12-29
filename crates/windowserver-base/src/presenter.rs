@@ -2,7 +2,7 @@
 //! (`ClientMessage::Present`).
 
 use sugarplum_ipc::{ClientMessage, ServerMessage};
-use sugarplum_models::{ConnectionId, Pid, Stride};
+use sugarplum_models::{ConnectionId, Pid, RowBytes};
 
 use crate::{Backings, Delivery, Outgoing, WindowServer};
 
@@ -68,7 +68,7 @@ impl<B: Backings> WindowServer<B> {
                     message: ServerMessage::WindowBuffers {
                         wid,
                         size,
-                        stride: Stride::packed(size.width),
+                        stride: RowBytes::packed(size.width),
                         buffers: pair.ids,
                     },
                     descriptors: descriptors.into(),

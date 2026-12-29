@@ -1,9 +1,9 @@
 use sugarplum_models::{
-    ColorSpaceId, ConnectionId, EventMask, ProcessSerialNumber, StructuralRegionId, SymbolicHotKey,
+    ColorSpaceId, ConnectionId, EventMask, HotKeyId, ProcessSerialNumber, StructuralRegionId,
     WindowId,
 };
 use sugarplum_skylight_protocol_base::fields::WideBool;
-use sugarplum_skylight_protocol_base::formats::plist::{Dictionary, Plist, Value};
+use sugarplum_skylight_protocol_base::formats::plist::{Dictionary, PropertyList, Value};
 use sugarplum_skylight_protocol_base::message::Message;
 use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol_session::RECORDED_DEVICES;
@@ -42,7 +42,7 @@ fn obscuring_the_cursor_and_spinning_are_one_word_each() {
 
 #[test]
 fn a_pressure_configuration_has_a_version_and_behaviors_with_ids() {
-    let valid = |plist: Plist| PressureConfiguration::from(plist).is_valid();
+    let valid = |plist: PropertyList| PressureConfiguration::from(plist).is_valid();
     let dictionary = |entries: &[(&str, Value)]| {
         let entries = entries.iter().map(|(key, value)| (*key, value.clone()));
         Value::Dictionary(Dictionary::from_iter(entries))
@@ -55,9 +55,9 @@ fn a_pressure_configuration_has_a_version_and_behaviors_with_ids() {
         configuration(1.into(), Value::Array(vec![behavior.clone()])),
         configuration(1.into(), Value::Array(Vec::new())),
     ] {
-        assert!(valid(Plist::write(&taken)), "{taken:?}");
+        assert!(valid(PropertyList::write(&taken)), "{taken:?}");
     }
-    assert!(valid(Plist::default()), "none");
+    assert!(valid(PropertyList::default()), "none");
     let nameless = dictionary(&[("BehaviorID", "4".into())]);
     for refused in [
         configuration(2.into(), Value::Array(vec![behavior.clone()])),
@@ -68,7 +68,7 @@ fn a_pressure_configuration_has_a_version_and_behaviors_with_ids() {
         dictionary(&[("Behaviors", Value::Array(vec![behavior]))]),
         Value::Array(Vec::new()),
     ] {
-        assert!(!valid(Plist::write(&refused)), "{refused:?}");
+        assert!(!valid(PropertyList::write(&refused)), "{refused:?}");
     }
     assert!(!valid(vec![1, 2, 3].into()));
 }
@@ -176,7 +176,7 @@ fn a_flag_is_the_part_of_its_word_that_the_stub_reads() {
         register: WideBool(false),
     };
     let enable = SetSymbolicHotKeyEnabled {
-        hot_key: SymbolicHotKey(1),
+        hot_key: HotKeyId(1),
         enabled: WideBool(false),
     };
     let disable = DisableUpdateForConnection {

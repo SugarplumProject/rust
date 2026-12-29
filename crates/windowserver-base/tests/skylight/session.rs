@@ -1,7 +1,7 @@
 //! The session-level routines.
 
 use sugarplum_models::{
-    ConnectionId, DesktopSize, FrontOptions, Gid, Pid, PortKind, ProcessSerialNumber, WindowId,
+    ConnectionId, DesktopSize, FrontOptions, GroupId, Pid, PortKind, ProcessSerialNumber, WindowId,
 };
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
@@ -14,7 +14,7 @@ use crate::support::{
 
 #[test]
 fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() {
-    use sugarplum_skylight_protocol::formats::plist::{Plist, Value};
+    use sugarplum_skylight_protocol::formats::plist::{PropertyList, Value};
     use sugarplum_skylight_protocol::session::CopySessionClientDictionary;
     let server = |long_name: &str| {
         let config = Config {
@@ -23,7 +23,7 @@ fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() 
             hotkeys: false,
         };
         let user = SessionUser {
-            gid: Gid(20),
+            gid: GroupId(20),
             short_name: "tester".into(),
             long_name: long_name.into(),
         };
@@ -50,7 +50,7 @@ fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() 
             u32::from_le_bytes(message.body[8..12].try_into().unwrap()) as usize,
             plist.len()
         );
-        let plist = Plist::from(plist.to_vec());
+        let plist = PropertyList::from(plist.to_vec());
         plist.read().unwrap().into_dictionary().unwrap()
     };
     let entries = ask(&mut server("Test User"));
@@ -353,7 +353,7 @@ fn the_displays_may_be_enabled_again_and_again() {
 
 #[test]
 fn a_connections_interests_change_by_one_kind_at_a_time() {
-    use sugarplum_skylight_protocol::session::{NotifyKind, SetConnectionNotifyInterests};
+    use sugarplum_skylight_protocol::session::{NotificationKind, SetConnectionNotifyInterests};
     let mut server = server();
     let client = connect(&mut server, 50, "com.apple.dock");
     // The list that is sent, the status, and what is kept then.
@@ -371,7 +371,7 @@ fn a_connections_interests_change_by_one_kind_at_a_time() {
     ];
     for (sent, answered, kept) in steps {
         let request = SetConnectionNotifyInterests {
-            kinds: sent.iter().copied().map(NotifyKind).collect(),
+            kinds: sent.iter().copied().map(NotificationKind).collect(),
         };
         assert_eq!(
             status(&mut server, client, 50, &request),
@@ -382,7 +382,7 @@ fn a_connections_interests_change_by_one_kind_at_a_time() {
             .app_connection(client)
             .unwrap()
             .connection_interests();
-        let kept: Vec<_> = kept.iter().copied().map(NotifyKind).collect();
+        let kept: Vec<_> = kept.iter().copied().map(NotificationKind).collect();
         assert_eq!(interests, kept, "{sent:?}");
     }
 }
@@ -390,10 +390,15 @@ fn a_connections_interests_change_by_one_kind_at_a_time() {
 #[test]
 fn a_processs_interests_change_on_all_its_connections_as_the_operation_says() {
     use sugarplum_skylight_protocol::session::{
-        InterestOperation, NotifyKind, SetProcessNotifyInterests,
+        InterestOperation, NotificationKind, SetProcessNotifyInterests,
     };
     type Change = InterestOperation;
-    let kinds = |list: &[u32]| list.iter().copied().map(NotifyKind).collect::<Vec<_>>();
+    let kinds = |list: &[u32]| {
+        list.iter()
+            .copied()
+            .map(NotificationKind)
+            .collect::<Vec<_>>()
+    };
     let mut server = server();
     let first = connect(&mut server, 50, "com.apple.dock");
     let second = connect(&mut server, 50, "com.apple.dock");

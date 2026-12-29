@@ -4,17 +4,17 @@
 //! The status is not a property of the reason: Apple's server has different ones for the same cause in different routines.
 
 use sugarplum_models::{
-    ColorSpaceId, ConnectionId, DesktopPoint, DisplayId, KeyFocusId, OrderMode, Pid, PortKind,
-    ProcessSerialNumber, ReturnCode, SpaceId, SpaceType, StructuralRegionId, StructuralRegionType,
-    SurfaceId, SymbolicHotKey, WindowId,
+    ColorSpaceId, ConnectionId, DesktopPoint, DisplayId, HotKeyId, KeyFocusId, OrderMode, Pid,
+    PortKind, ProcessSerialNumber, ReturnCode, SpaceId, SpaceType, StructuralRegionId,
+    StructuralRegionType, SurfaceId, WindowId,
 };
 use sugarplum_skylight_protocol::body::Text;
-use sugarplum_skylight_protocol::connection::{HotKeyId, SpecialKey};
+use sugarplum_skylight_protocol::connection::{HotKeyNumber, SpecialKey};
 use sugarplum_skylight_protocol::displays::display_state::DisplayUnit;
 use sugarplum_skylight_protocol::fields::DisplayIdentifier;
 use sugarplum_skylight_protocol::request::Rejection;
 use sugarplum_skylight_protocol::session::{
-    EventTapId, EventTapLocation, InterestOperation, NotifyKind,
+    EventTapId, EventTapLocation, InterestOperation, NotificationKind,
 };
 use sugarplum_skylight_protocol::spaces::SpaceCreateOptions;
 use sugarplum_skylight_protocol::window::WindowRight;
@@ -77,9 +77,9 @@ pub(super) enum Reason {
     #[error("another connection is the universal owner")]
     UniversalOwnerTaken,
     #[error("a broadcast of kind {} from a connection that is not the universal owner", .0.0)]
-    NotUniversalOwner(NotifyKind),
+    NotUniversalOwner(NotificationKind),
     #[error("a broadcast of kind {}, which is not for clients", .0.0)]
-    NotABroadcast(NotifyKind),
+    NotABroadcast(NotificationKind),
 
     // Limits.
     #[error("over the limit of {0}")]
@@ -165,15 +165,15 @@ pub(super) enum Reason {
 
     // Keys and events.
     #[error("there is no symbolic hot key {0}")]
-    NoSymbolicHotKey(SymbolicHotKey),
+    NoSymbolicHotKey(HotKeyId),
     #[error("this server has no default for symbolic hot key {0}")]
-    HotKeyWithoutDefault(SymbolicHotKey),
+    HotKeyWithoutDefault(HotKeyId),
     #[error("symbolic hot key {0} is not pressed with a key")]
-    HotKeyWithoutKey(SymbolicHotKey),
+    HotKeyWithoutKey(HotKeyId),
     #[error("the connection has no hot key {}", .0.0)]
-    NoHotKey(HotKeyId),
+    NoHotKey(HotKeyNumber),
     #[error("hot key {} has modifiers that no hot key can have", .0.0)]
-    HotKeyModifiers(HotKeyId),
+    HotKeyModifiers(HotKeyNumber),
     #[error("there is no special key {}", .0.0)]
     NoSpecialKey(SpecialKey),
     #[error("process {psn} has not registered for special key {}", .key.0)]

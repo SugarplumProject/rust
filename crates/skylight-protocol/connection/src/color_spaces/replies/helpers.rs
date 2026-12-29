@@ -1,7 +1,7 @@
 //! The recorded color spaces.
 
 use sugarplum_models::ColorSpaceId;
-use sugarplum_skylight_protocol_base::formats::plist::Plist;
+use sugarplum_skylight_protocol_base::formats::plist::PropertyList;
 
 use crate::color_spaces::SerializedColorSpace;
 
@@ -11,10 +11,10 @@ use crate::color_spaces::SerializedColorSpace;
 pub const fn recorded_color_space(id: ColorSpaceId) -> Option<SerializedColorSpace> {
     let plist = match id.0 {
         0x7ba0_6ee3 => {
-            Plist::from_static(include_bytes!("../../recorded/color-space-7ba06ee3.plist"))
+            PropertyList::from_static(include_bytes!("../../recorded/color-space-7ba06ee3.plist"))
         }
         0xdf7d_28d9 => {
-            Plist::from_static(include_bytes!("../../recorded/color-space-df7d28d9.plist"))
+            PropertyList::from_static(include_bytes!("../../recorded/color-space-df7d28d9.plist"))
         }
         _ => return None,
     };

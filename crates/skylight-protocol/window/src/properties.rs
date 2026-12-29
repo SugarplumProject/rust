@@ -4,7 +4,7 @@ mod replies;
 mod requests;
 
 use sugarplum_skylight_protocol_base::body::{BodyReader, Codec, OutOfLine};
-use sugarplum_skylight_protocol_base::formats::plist::{Plist, Value};
+use sugarplum_skylight_protocol_base::formats::plist::{PropertyList, Value};
 use sugarplum_skylight_protocol_base::layout::Shape;
 use sugarplum_skylight_protocol_base::message::{MessageBuilder, MigError};
 
@@ -21,14 +21,14 @@ pub enum PropertyValue {
     /// A string.
     String(String),
     /// Anything else, as sent.
-    Other(Plist),
+    Other(PropertyList),
 }
 
 impl PropertyValue {
     /// The value of a property list. A root object that is a boolean, an integer, a real or a string is decoded (an integer
-    /// becomes a number); any other object, and a list that does not [read](Plist::read), is [`PropertyValue::Other`].
+    /// becomes a number); any other object, and a list that does not [read](PropertyList::read), is [`PropertyValue::Other`].
     #[must_use]
-    pub fn from_plist(plist: Plist) -> Self {
+    pub fn from_plist(plist: PropertyList) -> Self {
         match plist.read() {
             Some(Value::Boolean(flag)) => Self::Bool(flag),
             // `FadeDuration` arrives as an integer when it is whole; it is a number all the same.
@@ -45,23 +45,23 @@ impl PropertyValue {
 
     /// The value as a property list (`Other` as the one it holds).
     #[must_use]
-    pub fn to_plist(&self) -> Plist {
+    pub fn to_plist(&self) -> PropertyList {
         match self {
             Self::Other(plist) => plist.clone(),
-            Self::Bool(flag) => Plist::write(&Value::Boolean(*flag)),
-            Self::String(text) => Plist::write(&Value::String(text.clone())),
-            Self::Real(real) => Plist::write(&Value::Real(*real)),
+            Self::Bool(flag) => PropertyList::write(&Value::Boolean(*flag)),
+            Self::String(text) => PropertyList::write(&Value::String(text.clone())),
+            Self::Real(real) => PropertyList::write(&Value::Real(*real)),
         }
     }
 }
 
 impl Codec<PropertyValue> for OutOfLine {
-    const SHAPE: Shape = <Self as Codec<Plist>>::SHAPE;
+    const SHAPE: Shape = <Self as Codec<PropertyList>>::SHAPE;
     fn read(body: &mut BodyReader<'_>) -> Result<PropertyValue, MigError> {
-        <Self as Codec<Plist>>::read(body).map(PropertyValue::from_plist)
+        <Self as Codec<PropertyList>>::read(body).map(PropertyValue::from_plist)
     }
     fn write(value: &PropertyValue, message: MessageBuilder) -> MessageBuilder {
-        <Self as Codec<Plist>>::write(&value.to_plist(), message)
+        <Self as Codec<PropertyList>>::write(&value.to_plist(), message)
     }
 }
 

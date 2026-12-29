@@ -28,7 +28,7 @@ use clap::{Parser, ValueEnum};
 use directories::ProjectDirs;
 use ipc::IpcServer;
 use sugarplum_env as env;
-use sugarplum_models::{DesktopSize, DisplayScale, Gid};
+use sugarplum_models::{DesktopSize, DisplayScale, GroupId};
 use sugarplum_paths as paths;
 use sugarplum_windowserver_base::Config;
 use tools::Tool;
@@ -144,7 +144,7 @@ fn session_user() -> sugarplum_skylight_protocol::session::SessionUser {
             let fields: Vec<&str> = line.split(':').collect();
             (fields.len() >= 5 && fields[2].parse() == Ok(uid)).then(|| {
                 sugarplum_skylight_protocol::session::SessionUser {
-                    gid: Gid(fields[3].parse().unwrap_or(owner.gid())),
+                    gid: GroupId(fields[3].parse().unwrap_or(owner.gid())),
                     short_name: fields[0].to_owned(),
                     long_name: fields[4].split(',').next().unwrap_or_default().to_owned(),
                 }
@@ -152,7 +152,7 @@ fn session_user() -> sugarplum_skylight_protocol::session::SessionUser {
         })
         .next()
         .unwrap_or(sugarplum_skylight_protocol::session::SessionUser {
-            gid: Gid(owner.gid()),
+            gid: GroupId(owner.gid()),
             ..Default::default()
         })
 }

@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 use euclid::Rect;
 use sugarplum_models::{
-    ConnectionId, ContextId, FrameNumber, OrderPlace, SurfaceId, Surfaces, WindowId, WindowLocal,
+    ConnectionId, FrameNumber, LayerContextId, OrderPlace, SurfaceId, Surfaces, WindowId,
+    WindowLocal,
 };
 
 use crate::{ACTIVE_FOR, ACTIVE_TICK, IDLE_TICK};
@@ -16,7 +17,7 @@ use crate::{ACTIVE_FOR, ACTIVE_TICK, IDLE_TICK};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bound<C> {
     /// Its `contextId`.
-    pub id: ContextId,
+    pub id: LayerContextId,
     /// The context, once it was found.
     pub context: Option<C>,
 }
@@ -213,7 +214,7 @@ impl<C: Clone, B: Clone> Table<C, B> {
         &mut self,
         wid: WindowId,
         sid: SurfaceId,
-        id: ContextId,
+        id: LayerContextId,
         context: C,
     ) -> Option<C> {
         match self.surface(wid, sid) {
@@ -236,7 +237,7 @@ impl<C: Clone, B: Clone> Table<C, B> {
     }
 
     /// The surfaces whose context was not found yet.
-    pub fn unresolved(&self) -> Vec<(WindowId, SurfaceId, ContextId)> {
+    pub fn unresolved(&self) -> Vec<(WindowId, SurfaceId, LayerContextId)> {
         self.windows
             .iter()
             .flat_map(|(&wid, window)| {
@@ -521,7 +522,7 @@ mod tests {
 
     /// Add a surface that shows the context `context`, with this number and side, on top of the others.
     fn show(table: &mut TestTable, sid: u32, side: i32, context: Option<&'static str>) {
-        let (sid, id) = (SurfaceId(sid), ContextId(sid));
+        let (sid, id) = (SurfaceId(sid), LayerContextId(sid));
         table.add_surface(CID, WID, sid, Instant::now());
         table.set_surface_bounds(WID, sid, bounds(side));
         table.bind_surface(WID, sid, Some(Bound { id, context }));
@@ -565,17 +566,17 @@ mod tests {
     fn a_context_that_is_found_later_is_drawn_from_then_on() {
         let mut table = TestTable::default();
         show(&mut table, 1, 10, None);
-        assert_eq!(table.unresolved(), [(WID, SurfaceId(1), ContextId(1))]);
+        assert_eq!(table.unresolved(), [(WID, SurfaceId(1), LayerContextId(1))]);
         assert!(table.shows_surfaces() && table.surface_work()[0].surfaces.is_empty());
         let mut resolve =
-            |id, context| table.resolve_surface(WID, SurfaceId(1), ContextId(id), context);
+            |id, context| table.resolve_surface(WID, SurfaceId(1), LayerContextId(id), context);
         // The surface was bound to another context in the meantime.
         assert_eq!(resolve(2, "other"), Some("other"));
         assert_eq!(resolve(1, "found"), None);
         assert!(table.unresolved().is_empty());
         assert_eq!(table.surface_work()[0].surfaces, [(bounds(10), "found")]);
         assert_eq!(table.remove_surface(WID, SurfaceId(1)), Some("found"));
-        let late = table.resolve_surface(WID, SurfaceId(1), ContextId(1), "late");
+        let late = table.resolve_surface(WID, SurfaceId(1), LayerContextId(1), "late");
         assert_eq!(late, Some("late"));
     }
 

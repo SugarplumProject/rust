@@ -235,7 +235,7 @@ fn the_interest_lists_decode_from_the_recording() {
     else {
         panic!("wrong routine");
     };
-    assert_eq!(list.kinds, [0x388, 0x38b, 0x38a].map(NotifyKind));
+    assert_eq!(list.kinds, [0x388, 0x38b, 0x38a].map(NotificationKind));
     let Call::SetProcessNotifyInterests(list) =
         call(PortKind::Connection, &recorded::SET_PROCESS_INTERESTS)
     else {
@@ -245,7 +245,7 @@ fn the_interest_lists_decode_from_the_recording() {
         (list.operation, list.kinds.len()),
         (InterestOperation::REPLACE, 18)
     );
-    assert_eq!(list.kinds[..3], [0xc8, 0x67, 0x66].map(NotifyKind));
+    assert_eq!(list.kinds[..3], [0xc8, 0x67, 0x66].map(NotificationKind));
     // The recorded reply of the connection list is a bare status.
     let (ours, recorded) = same_as(
         &success::<SetConnectionNotifyInterests>(),

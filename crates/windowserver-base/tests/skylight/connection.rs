@@ -3,8 +3,8 @@
 use euclid::{point2, size2};
 use sugarplum_ipc::ServerMessage;
 use sugarplum_models::{
-    ConnectionId, ContextId, Pid, PortHandle, PortKind, StructuralRegionId, StructuralRegionType,
-    SymbolicHotKey, UpdateSeed, WindowBox, WindowId,
+    ConnectionId, HotKeyId, LayerContextId, Pid, PortHandle, PortKind, StructuralRegionId,
+    StructuralRegionType, UpdateSeed, WindowBox, WindowId,
 };
 use sugarplum_skylight_protocol::body::Text;
 use sugarplum_skylight_protocol::connection::{
@@ -54,7 +54,7 @@ fn structural_regions_need_a_reserved_id_and_the_senders_window_and_die_with_the
     // An id inside the range, on the sender's window, and in a layer context without a window: kept.
     add_region(&mut server, client, 1700, window, first);
     let in_context = AddStructuralRegionOfType {
-        layer_context: ContextId(0x75ec_ef90),
+        layer_context: LayerContextId(0x75ec_ef90),
         ..region(first + 1, WindowId::NONE, window_region(10, 10))
     };
     tell(&mut server, client, 1700, &in_context.encode());
@@ -88,7 +88,7 @@ fn structural_regions_need_a_reserved_id_and_the_senders_window_and_die_with_the
 #[test]
 fn a_tracking_regions_pressure_configuration_is_checked_and_always_answered() {
     use sugarplum_skylight_protocol::connection::TrackingRegionSetForceConfig;
-    use sugarplum_skylight_protocol::formats::plist::{Dictionary, Plist, Value};
+    use sugarplum_skylight_protocol::formats::plist::{Dictionary, PropertyList, Value};
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 1750);
     let (other, _) = client_with_window(&mut server, 1751);
@@ -99,11 +99,11 @@ fn a_tracking_regions_pressure_configuration_is_checked_and_always_answered() {
     let sibling = connect(&mut server, 1750, "com.apple.calculator");
 
     let behavior = Dictionary::from_iter([("BehaviorID", 4)]);
-    let configuration = Plist::write(&Value::Dictionary(Dictionary::from_iter([
+    let configuration = PropertyList::write(&Value::Dictionary(Dictionary::from_iter([
         ("Version", Value::from(1)),
         ("Behaviors", Value::Array(vec![behavior.into()])),
     ])));
-    let set = |server: &mut _, client, pid, id, configuration: &Plist| {
+    let set = |server: &mut _, client, pid, id, configuration: &PropertyList| {
         let request = TrackingRegionSetForceConfig {
             region: sugarplum_models::StructuralRegionId(id),
             configuration: configuration.clone().into(),
@@ -114,7 +114,10 @@ fn a_tracking_regions_pressure_configuration_is_checked_and_always_answered() {
         assert_eq!(answer[20..24], 29702i32.to_le_bytes());
         retcode(&answer)
     };
-    let (none, unreadable) = (Plist::default(), Plist::from_static(b"not a plist"));
+    let (none, unreadable) = (
+        PropertyList::default(),
+        PropertyList::from_static(b"not a plist"),
+    );
     let before: Vec<_> = server
         .structural_regions()
         .map(|(id, region)| (id, region.clone()))
@@ -180,7 +183,7 @@ fn reserved_ranges_and_regions_are_bounded() {
 #[test]
 fn connection_state_is_bounded_and_keyed() {
     use sugarplum_skylight_protocol::connection::{
-        GetConnectionProperty, HotKeyId, SetConnectionProperty, SetKeyTranslationTable,
+        GetConnectionProperty, HotKeyNumber, SetConnectionProperty, SetKeyTranslationTable,
         SetSymbolicHotKeyWithOption,
     };
     use sugarplum_windowserver_base::limits::{MAX_CONNECTION_PROPERTIES, MAX_KEY_TABLE_BYTES};
@@ -189,8 +192,8 @@ fn connection_state_is_bounded_and_keyed() {
     // Hot keys are kept by hot key id: the same id three times is one entry holding the last option.
     for option in 0..3 {
         let hot = SetSymbolicHotKeyWithOption {
-            number: HotKeyId(2),
-            hot_key: SymbolicHotKey(0xa3),
+            number: HotKeyNumber(2),
+            hot_key: HotKeyId(0xa3),
             option,
         };
         assert_eq!(
@@ -207,10 +210,10 @@ fn connection_state_is_bounded_and_keyed() {
     let held = server.app_connection(client).unwrap();
     assert_eq!(held.hot_keys.len(), 1);
     assert_eq!(
-        held.hot_keys[&SymbolicHotKey(0xa3)],
+        held.hot_keys[&HotKeyId(0xa3)],
         SetSymbolicHotKeyWithOption {
-            number: HotKeyId(2),
-            hot_key: SymbolicHotKey(0xa3),
+            number: HotKeyNumber(2),
+            hot_key: HotKeyId(0xa3),
             option: 2,
         }
     );
@@ -752,7 +755,7 @@ fn a_structural_region_is_refused_with_big_surs_statuses_in_its_order() {
         ..on(wid)
     };
     let in_context = |wid| AddStructuralRegionOfType {
-        layer_context: ContextId(9),
+        layer_context: LayerContextId(9),
         ..on(wid)
     };
     let none = WindowId(0xffff);

@@ -10,8 +10,8 @@ use sugarplum_ipc::{
 };
 use sugarplum_models::{
     BufferId, DesktopSize, DisplayConfig, DisplayScale, FrameNumber, MemoryAccess, MessageId, Pid,
-    PixelSize, PortHandle, PortKind, ProcessSerialNumber, RefreshRate, ReturnCode, Rows,
-    ScreenshotError, ScreenshotFlags, Seq, Stride, WindowId,
+    PixelSize, PortHandle, PortKind, ProcessSerialNumber, RefreshRate, ReturnCode, RowBytes, Rows,
+    ScreenshotError, ScreenshotFlags, Seq, WindowId,
 };
 
 const LARGEST: u32 = u32::MAX;
@@ -157,7 +157,7 @@ fn server_messages_round_trip() {
         ServerMessage::WindowBuffers {
             wid: WindowId(100),
             size: PixelSize::new(2560, 1600),
-            stride: Stride(10240),
+            stride: RowBytes(10240),
             buffers: [BufferId(7), BufferId(u64::MAX)],
         },
         ServerMessage::BuffersRefused {

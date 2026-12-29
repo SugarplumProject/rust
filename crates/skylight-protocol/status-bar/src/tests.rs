@@ -1,6 +1,6 @@
 use euclid::Length;
 use sugarplum_models::{AppearanceTheme, DisplayUuid};
-use sugarplum_skylight_protocol_base::formats::plist::Plist;
+use sugarplum_skylight_protocol_base::formats::plist::PropertyList;
 use sugarplum_skylight_protocol_base::message::Message;
 use sugarplum_skylight_protocol_base::replies::ArrayReply;
 use sugarplum_skylight_protocol_base::routine::ReplyMessage;
@@ -52,7 +52,7 @@ fn the_metrics_say_what_the_recorded_ones_do() {
     // The two writers put the objects in another order.
     let value = ours.read();
     assert!(value.is_some());
-    assert_eq!(value, Plist::from(recorded).read());
+    assert_eq!(value, PropertyList::from(recorded).read());
 
     let reply = ReplyMessage::encode(&ArrayReply::<CopySystemStatusBarMetrics>::new(ours.clone()));
     let message = Message::parse(&reply).unwrap();
