@@ -4,7 +4,7 @@
 //! sends layer trees to `com.apple.CARenderServer`, which this project does not provide. Two SkyLight calls are taken
 //! over on the client side, `SLSCreateLayerContext` and `SLSSetWindowLayerContext`, and the
 //! layers are drawn with `renderInContext:` into a bitmap of this process. What changed is copied to memory that the
-//! compositor shares with it, and announced on a **presenter** connection ([`buffers`]). Nothing else of SkyLight is replaced:
+//! compositor shares with it, and announced on a **presenter** connection ([`sugarplum_presenter`]). Nothing else of SkyLight is replaced:
 //! the connection, windows, ordering and events stay Apple's, over Mach.
 //!
 //! [`create_layer_context`] and [`set_window_layer_context`] have the ABIs of the two replaced symbols. Six more calls are
@@ -38,10 +38,10 @@
 //!   of its layers, which cost more than everything else, and once with them when it stops.
 //!
 //! The main queue never waits for the compositor. A **writer thread** (started off the main queue, by a dispatch
-//! block) owns the socket: it connects, reconnects (at most once per [`presenter::RECONNECT_INTERVAL`]), sends what the two
+//! block) owns the socket: it connects, reconnects (at most once per [`RECONNECT_INTERVAL`](sugarplum_presenter::presenter::RECONNECT_INTERVAL)), sends what the two
 //! schedules queued and writes nothing else; one **reader thread** per connection takes what the compositor says (the
 //! display, new buffers, which it maps, released and dropped ones,
-//! [`WindowGone`](sugarplum_ipc::ServerMessage::WindowGone)). The main queue only locks short critical sections, and only it
+//! `WindowGone`). The main queue only locks short critical sections, and only it
 //! reads or writes the shared memory.
 //!
 //! A window that has something to show and no buffer to put it in does not wait for its schedule, which can be a second away:
@@ -73,16 +73,11 @@
 #![cfg(target_os = "macos")]
 
 mod bitmap;
-pub mod buffers;
-pub mod outbox;
 mod pacing;
 pub mod present;
-pub mod presenter;
 mod readback;
 mod surfaces;
 pub mod table;
-#[cfg(test)]
-mod test_support;
 
 use std::time::Duration;
 

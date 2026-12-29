@@ -32,7 +32,7 @@ use sugarplum_ipc::{BUFFERS_PER_WINDOW, ClientMessage, ServerMessage};
 use sugarplum_models::{BufferId, FrameNumber, PixelSize, Rows, Stride, WindowId};
 use sugarplum_sys::shm::{Pixels, SharedPixels};
 
-use crate::present::RESEND_AFTER;
+use crate::RESEND_AFTER;
 
 /// One connection to the compositor. A buffer is only good on the one it came on, and another one can have the same ids.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

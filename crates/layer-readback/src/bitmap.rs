@@ -9,12 +9,11 @@ use euclid::Rect;
 use rustc_hash::FxHasher;
 use sugarplum_models::display::{BYTES_PER_PIXEL, MAX_BACKING_SIDE};
 use sugarplum_models::{DesktopSize, FrameNumber, PixelScale, PixelSize, WindowId, WindowLocal};
+use sugarplum_presenter::buffers::{Changes, Difference, Flush, WindowBuffers};
 use sugarplum_sys::coregraphics::Context;
 use sugarplum_sys::darwin;
 use sugarplum_sys::quartzcore::{CaContext, Layer, Underlay};
 use sugarplum_sys::shm::Pixels;
-
-use crate::buffers::{Changes, Difference, Flush, WindowBuffers};
 
 /// How much of a layer tree to draw.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

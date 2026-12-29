@@ -153,7 +153,7 @@ impl Presenter {
             let writer = Arc::clone(&presenter);
             let scope = dispatch.clone();
             let spawned = thread::Builder::new()
-                .name("sugarplum-readback-writer".into())
+                .name("sugarplum-presenter-writer".into())
                 .spawn(move || {
                     tracing::dispatcher::with_default(&dispatch, || writer.run());
                 });
@@ -296,7 +296,7 @@ impl Presenter {
         let presenter = Arc::clone(self);
         let dispatch = tracing::dispatcher::get_default(Clone::clone);
         let reader = thread::Builder::new()
-            .name("sugarplum-readback-reader".into())
+            .name("sugarplum-presenter-reader".into())
             .spawn(move || {
                 let _alive = Alive(&presenter.readers);
                 tracing::dispatcher::with_default(&dispatch, || presenter.read(reading, &closed));
@@ -495,12 +495,10 @@ mod tests {
     use std::os::unix::net::UnixListener;
     use std::sync::mpsc;
 
-    use euclid::Size2D;
-    use sugarplum_models::{BufferId, FrameNumber, PixelScale, PixelSize, Rows};
+    use sugarplum_models::{BufferId, FrameNumber, PixelSize, Rows};
     use tracing::field::{Field, Visit};
 
     use super::*;
-    use crate::present::plan;
     use crate::test_support::{
         Announced, Compositor, Fake, hello, read_message, say, say_display, scratch_dir, turn,
     };
@@ -586,16 +584,8 @@ mod tests {
         let mut compositor = fake.accept();
         assert_eq!(read_message(&mut compositor).unwrap(), hello());
 
-        // Before the display reply there is no plan, and a message handed over anyway stays queued.
+        // Before the display reply nothing is known of it, and a message handed over anyway stays queued.
         assert_eq!(running.presenter.attached(), None);
-        assert_eq!(
-            plan(
-                display(&running),
-                Size2D::new(232.0, 321.0),
-                PixelScale::new(1.0)
-            ),
-            None
-        );
         running.presenter.submit(request(1, 100));
         compositor
             .set_read_timeout(Some(Duration::from_millis(400)))
@@ -609,17 +599,10 @@ mod tests {
             "a message was sent before the display reply"
         );
 
-        // The compositor says its display, whose scale is 2: the buffer follows the scale the compositor will expect, and
-        // the queued message goes out.
+        // The compositor says its display, whose scale is 2, and the queued message goes out.
         say_display(&mut compositor, 2);
         assert!(wait_for(|| running.presenter.attached().is_some()));
-        let planned = plan(
-            display(&running),
-            Size2D::new(232.0, 321.0),
-            PixelScale::new(1.0),
-        )
-        .unwrap();
-        assert_eq!(planned.pixels, PixelSize::new(464, 642));
+        assert_eq!(display(&running).unwrap().scale_factor(), 2);
         compositor
             .set_read_timeout(Some(Duration::from_secs(3)))
             .unwrap();

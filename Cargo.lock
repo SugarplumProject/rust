@@ -1889,11 +1889,10 @@ version = "0.1.0"
 dependencies = [
  "euclid",
  "rustc-hash",
- "rustix 1.1.7",
- "sugarplum-ipc",
  "sugarplum-logging",
  "sugarplum-models",
  "sugarplum-paths",
+ "sugarplum-presenter",
  "sugarplum-sys",
  "tracing",
 ]
@@ -1946,6 +1945,17 @@ version = "0.1.0"
 dependencies = [
  "sugarplum-env",
  "sugarplum-models",
+]
+
+[[package]]
+name = "sugarplum-presenter"
+version = "0.1.0"
+dependencies = [
+ "rustix 1.1.7",
+ "sugarplum-ipc",
+ "sugarplum-models",
+ "sugarplum-sys",
+ "tracing",
 ]
 
 [[package]]

@@ -1,14 +1,8 @@
 //! What the library decides about a frame before it draws it: the size.
 
-use std::time::Duration;
-
 use euclid::Size2D;
 use sugarplum_models::display::backing_size;
 use sugarplum_models::{Desktop, DesktopSize, DisplayConfig, PixelScale, PixelSize};
-
-/// How long to wait before the compositor is asked again for buffers that it refused or did not answer for, and before a
-/// window is presented whole again after a frame that was not taken.
-pub const RESEND_AFTER: Duration = Duration::from_millis(250);
 
 /// The buffer of a window: its scale, the window's size in points and the size in pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]

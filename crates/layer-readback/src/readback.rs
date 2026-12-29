@@ -11,16 +11,16 @@ use std::time::{Duration, Instant};
 use euclid::Size2D;
 use sugarplum_models::{ConnectionId, Desktop, Pid, PixelScale, WindowId};
 use sugarplum_paths as paths;
+use sugarplum_presenter::buffers::{Changes, Difference};
+use sugarplum_presenter::outbox::Outgoing;
+use sugarplum_presenter::presenter::{Attached, Presenter};
 use sugarplum_sys::quartzcore::{CaContext, Layer};
 use sugarplum_sys::{darwin, skylight};
 
 use crate::FAILURE;
 use crate::bitmap::{Bitmap, Detail};
-use crate::buffers::{Changes, Difference};
-use crate::outbox::Outgoing;
 use crate::pacing::Pacing;
 use crate::present::{Plan, plan};
-use crate::presenter::{Attached, Presenter};
 use crate::table::Table;
 
 thread_local! {
@@ -526,12 +526,12 @@ mod tests {
 
     use euclid::size2;
     use sugarplum_models::{ContextId, OrderPlace, PixelSize, Rows, SurfaceId};
+    use sugarplum_presenter::RESEND_AFTER;
+    use sugarplum_presenter::test_support::{Compositor, Fake, turn};
 
     use super::*;
     use crate::IDLE_TICK;
-    use crate::present::RESEND_AFTER;
     use crate::table::Bound;
-    use crate::test_support::{Compositor, Fake, turn};
 
     const CID: ConnectionId = ConnectionId(5);
     const WID: WindowId = WindowId(7);

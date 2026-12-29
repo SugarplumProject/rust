@@ -9,13 +9,13 @@ use std::time::{Duration, Instant};
 
 use euclid::{Rect, point2, size2};
 use sugarplum_models::{ConnectionId, ContextId, OrderPlace, SurfaceId, WindowId, WindowLocal};
+use sugarplum_presenter::buffers::Difference;
+use sugarplum_presenter::presenter::Attached;
 use sugarplum_sys::darwin;
 use sugarplum_sys::quartzcore::CaContext;
 
 use crate::bitmap::{Bitmap, Detail};
-use crate::buffers::Difference;
 use crate::present::plan;
-use crate::presenter::Attached;
 use crate::readback::{Library, Rendering, library, started};
 use crate::table::{Bound, Compared, SurfaceWork};
 
