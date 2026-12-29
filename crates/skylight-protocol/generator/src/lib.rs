@@ -18,7 +18,14 @@
 #![forbid(unsafe_code)]
 #![allow(dead_code, reason = "the next commits use it")]
 
+mod context;
+mod describe;
+mod fields;
+mod links;
+mod messages;
 mod model;
+mod names;
 mod problem;
 mod settings;
 mod text;
+mod wire;
