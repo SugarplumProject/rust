@@ -1,16 +1,13 @@
-//! What the library decides about a frame, apart from drawing it: the buffer's size, and whether to send it again.
+//! What the library decides about a frame before it draws it: the size.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use euclid::Size2D;
-use sugarplum_ipc::ClientMessage;
 use sugarplum_models::display::backing_size;
-use sugarplum_models::{
-    BufferGeneration, Desktop, DesktopSize, DisplayConfig, FrameNumber, PixelScale, PixelSize,
-    Stride, WindowId,
-};
+use sugarplum_models::{Desktop, DesktopSize, DisplayConfig, PixelScale, PixelSize};
 
-/// How long a frame the compositor has not acknowledged waits before it is sent again.
+/// How long to wait before the compositor is asked again for buffers that it refused or did not answer for, and before a
+/// window is presented whole again after a frame that was not taken.
 pub const RESEND_AFTER: Duration = Duration::from_millis(250);
 
 /// The buffer of a window: its scale, the window's size in points and the size in pixels.
@@ -61,44 +58,6 @@ pub fn plan(
         logical,
         pixels: backing_size(logical, scale),
     })
-}
-
-/// A frame of a window, as sent in a `Flush`.
-#[derive(Clone, Copy, Debug)]
-pub struct Sent {
-    /// The window.
-    pub wid: WindowId,
-    /// The frame's pixel size.
-    pub size: PixelSize,
-    /// Bytes per row.
-    pub stride: Stride,
-    /// The buffer generation.
-    pub generation: BufferGeneration,
-    /// The frame counter.
-    pub frame: FrameNumber,
-    /// When it was sent.
-    pub at: Instant,
-}
-
-impl Sent {
-    /// The `Flush` for this frame.
-    #[must_use]
-    pub const fn message(&self) -> ClientMessage {
-        ClientMessage::Flush {
-            wid: self.wid,
-            size: self.size,
-            stride: self.stride,
-            generation: self.generation,
-            frame: self.frame,
-        }
-    }
-
-    /// Whether the frame should be sent again at `now`: the compositor has not taken it (or a later one of the same
-    /// buffer), which `acknowledged` says, and [`RESEND_AFTER`] has passed since it was last sent.
-    #[must_use]
-    pub fn due(&self, acknowledged: bool, now: Instant) -> bool {
-        !acknowledged && now.duration_since(self.at) >= RESEND_AFTER
-    }
 }
 
 #[cfg(test)]

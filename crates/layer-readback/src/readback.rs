@@ -3,21 +3,25 @@
 
 use std::cell::Cell;
 use std::ffi::c_void;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
-use sugarplum_models::{ConnectionId, DisplayConfig, Pid, WindowId};
+use euclid::Size2D;
+use sugarplum_models::{ConnectionId, Desktop, Pid, PixelScale, WindowId};
 use sugarplum_paths as paths;
 use sugarplum_sys::quartzcore::{CaContext, Layer};
 use sugarplum_sys::{darwin, skylight};
 
 use crate::FAILURE;
 use crate::bitmap::{Bitmap, Detail};
+use crate::buffers::{Changes, Difference};
+use crate::outbox::Outgoing;
 use crate::pacing::Pacing;
-use crate::present::{Plan, Sent, plan};
-use crate::presenter::Presenter;
-use crate::table::{Drawn, Table};
+use crate::present::{Plan, plan};
+use crate::presenter::{Attached, Presenter};
+use crate::table::Table;
 
 thread_local! {
     /// Set while this thread draws a layer tree, so a call back into SkyLight does not draw again.
@@ -36,6 +40,9 @@ pub(crate) struct State {
     pub(crate) pacing: Pacing,
 }
 
+/// The size in points and the resolution of a window, or `None` if they are not known.
+pub(crate) type Geometry = fn(ConnectionId, WindowId) -> Option<(Size2D<f64, Desktop>, PixelScale)>;
+
 /// Everything the C entry points share, which carry no context pointer of their own: the process has one.
 pub(crate) struct Library {
     /// The library's log. The library runs inside another app's process and must leave its subscriber alone, so
@@ -46,6 +53,8 @@ pub(crate) struct Library {
     next_context: AtomicU32,
     /// Set once the run-loop observer that paces the surface pass is installed.
     pub(crate) observing: OnceLock<()>,
+    /// Where the geometry of a window with surfaces comes from: SkyLight, except in tests.
+    pub(crate) geometry: Geometry,
 }
 
 static LIBRARY: OnceLock<Library> = OnceLock::new();
@@ -59,16 +68,33 @@ pub(crate) fn library() -> &'static Library {
     LIBRARY.get_or_init(|| {
         // Before the log opens, which would create the directory without the shared mode.
         let _ = paths::create_runtime_dirs(paths::runtime_dir().to_darling());
-        Library {
-            dispatch: sugarplum_logging::dispatch(
-                paths::layer_readback_log(Pid::current()).as_ref(),
-            ),
-            state: Mutex::default(),
-            presenter: Presenter::new(paths::layer_readback_socket().into_path_buf()),
-            next_context: AtomicU32::new(1),
-            observing: OnceLock::new(),
-        }
+        Library::new(
+            sugarplum_logging::dispatch(paths::layer_readback_log(Pid::current()).as_ref()),
+            paths::layer_readback_socket().into_path_buf(),
+            // At once, but not here, on the presenter's reader thread.
+            || library().main_after(Duration::ZERO, Library::take_news),
+            skylight_geometry,
+        )
     })
+}
+
+/// What SkyLight knows of a window.
+fn skylight_geometry(
+    cid: ConnectionId,
+    wid: WindowId,
+) -> Option<(Size2D<f64, Desktop>, PixelScale)> {
+    let bounds = match skylight::window_bounds(cid, wid) {
+        Ok(bounds) => bounds,
+        Err(error) => {
+            tracing::debug!(wid = wid.0, %error, "no bounds of a window with surfaces");
+            return None;
+        }
+    };
+    let resolution = skylight::window_resolution(cid, wid).unwrap_or_else(|error| {
+        tracing::debug!(wid = wid.0, %error, "no resolution of a window with surfaces");
+        PixelScale::new(1.0)
+    });
+    Some((bounds.size, resolution))
 }
 
 /// Says that this thread draws a layer tree, until it is dropped.
@@ -88,6 +114,24 @@ impl Drop for Rendering {
 }
 
 impl Library {
+    /// A library that presents on the socket at `path`. `wake` is called on another thread when there is
+    /// [news](Self::take_news) for the main thread.
+    fn new(
+        dispatch: tracing::Dispatch,
+        path: PathBuf,
+        wake: impl Fn() + Send + Sync + 'static,
+        geometry: Geometry,
+    ) -> Self {
+        Self {
+            dispatch,
+            state: Mutex::default(),
+            presenter: Presenter::new(path, wake),
+            next_context: AtomicU32::new(1),
+            observing: OnceLock::new(),
+            geometry,
+        }
+    }
+
     pub(crate) fn state(&self) -> MutexGuard<'_, State> {
         self.state
             .lock()
@@ -102,14 +146,18 @@ impl Library {
     pub(crate) fn ensure_ticking(&'static self) {
         let start = self.state().table.start_tick();
         if start {
-            self.tick_later(Duration::ZERO);
+            self.main_after(Duration::ZERO, Self::tick);
         }
     }
 
-    /// Run the next tick on the main queue after `delay`.
-    fn tick_later(&'static self, delay: Duration) {
+    /// Run something on the main queue after `delay`.
+    pub(crate) fn main_after(
+        &'static self,
+        delay: Duration,
+        run: impl FnOnce(&'static Self) + Send + 'static,
+    ) {
         darwin::main_after(
-            move || self.with_logging(|| darwin::autorelease_pool(|| self.tick())),
+            move || self.with_logging(|| darwin::autorelease_pool(|| run(self))),
             delay,
         );
     }
@@ -126,22 +174,79 @@ impl Library {
     }
 
     /// The windows the compositor says are gone since the last call. The caller removes them from the table.
-    pub(crate) fn take_gone(&self) -> Vec<WindowId> {
+    fn take_gone(&self) -> Vec<WindowId> {
         let gone = self.presenter.take_gone();
         if !gone.is_empty() {
             tracing::debug!(windows = ?gone, "windows the compositor says are gone");
         }
-        // The compositor removes a gone window's buffer file, but a tick that ran before the news could have made it
-        // again for a new buffer. Window IDs are not reused, so the file is this window's alone.
-        for &wid in &gone {
-            let path = paths::backing(Pid::current(), wid).to_darling();
-            if let Err(error) = std::fs::remove_file(&path)
-                && error.kind() != std::io::ErrorKind::NotFound
-            {
-                tracing::debug!(wid = wid.0, %error, "gone window's buffer not removed");
+        gone
+    }
+
+    /// Remove the windows that the compositor says are gone from the table.
+    pub(crate) fn forget_gone(&self) {
+        let gone = self.take_gone();
+        let removed = self.state().table.remove(&gone);
+        // Released here, after the lock: deallocating a `CAContext` may call back into SkyLight.
+        drop(removed);
+    }
+
+    /// Take what the compositor said about the windows and their buffers, and draw the windows that waited for it at once:
+    /// their next tick or pass can be a second away. They are drawn anew, because what is in the bitmap may not be the newest
+    /// any more.
+    fn take_news(&'static self) {
+        // Windows that are gone go here too: the next tick or pass can be far away, or never come.
+        self.forget_gone();
+        let news = self.presenter.take_news();
+        let now = Instant::now();
+        // The windows that may have lost their pair.
+        let mut unsure = Vec::new();
+        for pair in news.pairs {
+            let wid = pair.wid();
+            let counted = self.state().table.count_pair(wid);
+            if let Some((bitmap, generation)) = counted {
+                bitmap.buffers().arrive(pair, generation);
+                unsure.push((wid, bitmap));
             }
         }
-        gone
+        for released in news.released {
+            let bitmap = self.state().table.bitmap(released.wid());
+            if let Some(bitmap) = bitmap {
+                bitmap.buffers().release(&released, now);
+            }
+        }
+        for dropped in news.dropped {
+            let wid = dropped.wid();
+            tracing::debug!(
+                wid = wid.0,
+                "the compositor dropped the buffers of a window"
+            );
+            let bitmap = self.state().table.bitmap(wid);
+            if let Some(bitmap) = bitmap {
+                bitmap.buffers().drop_pair(&dropped);
+                unsure.push((wid, bitmap));
+            }
+        }
+        // Only now, because a pair can have been replaced since. The window is drawn when the new one comes.
+        for (wid, bitmap) in unsure {
+            self.ask_for_buffers(wid, &bitmap);
+        }
+        // On a new connection every window has to be presented again.
+        let waited = |bitmap: Option<&Bitmap>| {
+            news.attached || bitmap.is_some_and(|bitmap| bitmap.buffers().owes(now))
+        };
+        let (work, surfaces) = {
+            let state = self.state();
+            let work = state.table.tick_work(waited);
+            (work, state.table.any_with_surfaces(waited))
+        };
+        let attached = self.presenter.attached();
+        for (id, context, bitmap) in work {
+            self.render(id, &context, bitmap, attached);
+        }
+        if surfaces {
+            self.state().pacing.begin_now(now);
+            self.surface_pass();
+        }
     }
 
     /// Read every window without surfaces back, then schedule the next tick if any such window is left.
@@ -154,22 +259,21 @@ impl Library {
             // No window is left for the tick: `ensure_ticking` starts it again.
             return;
         }
-        let display = self.presenter.display();
-        for (id, context, buffer) in begin.work {
-            self.render(id, &context, buffer, display);
+        let attached = self.presenter.attached();
+        for (id, context, bitmap) in begin.work {
+            self.render(id, &context, bitmap, attached);
         }
         let delay = self.state().table.next_delay(Instant::now());
-        self.tick_later(delay);
+        self.main_after(delay, Self::tick);
     }
 
-    /// Draw one window's layer tree into its buffer and, if it changed, publish it and hand the frame to the writer; hand
-    /// it a frame the compositor has not taken again.
+    /// Draw one window's layer tree into its bitmap and show it if it changed.
     fn render(
         &self,
         id: WindowId,
         context: &CaContext,
-        buffer: Option<Bitmap>,
-        display: Option<DisplayConfig>,
+        bitmap: Option<Bitmap>,
+        attached: Option<Attached>,
     ) {
         /// Log one line for each layer of a window's tree, each before its sublayers.
         fn log_layer_tree(id: WindowId, root: &Layer) {
@@ -214,7 +318,10 @@ impl Library {
         // (the layer's `contentsScale`, which AppKit sets from the window) and the display's, and a frame of any other
         // size is refused.
         // The root layer's own space is the window's: its size is the window's size in desktop points.
-        let Some(plan) = plan(display, bounds.size.cast_unit(), contents_scale) else {
+        let display = attached.map(|attached| attached.display);
+        let Some((attached, plan)) =
+            attached.zip(plan(display, bounds.size.cast_unit(), contents_scale))
+        else {
             self.outcome(
                 id,
                 if display.is_none() {
@@ -225,94 +332,87 @@ impl Library {
             );
             return;
         };
-        let Some((bitmap, replaced)) = buffer_for(id, plan, buffer, display) else {
+        let Some((bitmap, replaced)) = self.bitmap_for(id, plan, bitmap, attached) else {
             return;
         };
         bitmap.render(Some(context), &[], Detail::Full, id);
         if replaced && tracing::enabled!(tracing::Level::TRACE) {
             log_layer_tree(id, &layer);
         }
-        let changed = replaced || bitmap.changed();
-        let published = changed && bitmap.publish(id);
-        if changed && !published {
-            self.outcome(id, "rendered, blank: nothing to publish");
-        }
-        if self.submit(id, &bitmap, replaced, published) {
-            self.outcome(
-                id,
-                match (published, replaced) {
-                    (true, true) => "rendered, new buffer, changed",
-                    (true, false) => "rendered, changed",
-                    (false, _) => {
-                        "rendered, unchanged, but the last frame is not acknowledged: sent again"
-                    }
-                },
-            );
-        } else if !changed {
-            self.outcome(id, "rendered, unchanged");
-        }
+        let what = match bitmap.compare() {
+            Difference::None => "rendered, unchanged",
+            Difference::Blank => "rendered, blank: nothing to publish",
+            Difference::Changed(changes) => match (self.show(id, &bitmap, changes), replaced) {
+                (true, true) => "rendered, new buffer, changed",
+                (true, false) => "rendered, changed",
+                (false, _) => "rendered, changed, waits for a shared buffer",
+            },
+        };
+        self.outcome(id, what);
     }
 
-    /// Record what was drawn of a window, in a buffer that is new if it `replaced` the old one, and hand the frame to the
-    /// writer: a new one if the pixels were `published`, or the last one if the compositor has not taken it. Returns
-    /// whether there was one to send.
-    pub(crate) fn submit(
+    /// The bitmap to draw a window in: `bitmap` if it is what `plan` says, or a new one, which the second value says. `None`
+    /// if none could be made. Asks for its shared buffers if there are none, before the drawing, so that they can come
+    /// meanwhile.
+    pub(crate) fn bitmap_for(
         &self,
         id: WindowId,
-        bitmap: &Bitmap,
-        replaced: bool,
-        published: bool,
-    ) -> bool {
-        let drawn = Drawn {
-            new_buffer: replaced.then(|| bitmap.clone()),
-            changed: published,
-            size: bitmap.size,
-            stride: bitmap.stride(),
+        plan: Plan,
+        bitmap: Option<Bitmap>,
+        Attached { link, display }: Attached,
+    ) -> Option<(Bitmap, bool)> {
+        let kept = bitmap.filter(|bitmap| bitmap.matches(plan.logical, plan.scale));
+        let replaced = kept.is_none();
+        let Some(bitmap) = kept.or_else(|| Bitmap::new(plan.logical, plan.scale)) else {
+            tracing::debug!(wid = id.0, "no bitmap context for the window");
+            return None;
         };
-        let frame = self
-            .state()
-            .table
-            .record(id, drawn, Instant::now(), |sent| self.is_accepted(sent));
-        frame.map(|frame| self.presenter.submit(frame)).is_some()
+        if replaced {
+            let display_scale = display.scale_factor();
+            tracing::debug!(
+                wid = id.0,
+                logical = ?plan.logical,
+                display_scale,
+                scale = plan.scale.get(),
+                width = plan.pixels.width,
+                height = plan.pixels.height,
+                bitmap_width = bitmap.size.width,
+                bitmap_height = bitmap.size.height,
+                "new buffer"
+            );
+            let mut state = self.state();
+            state.table.set_bitmap(id, bitmap.clone(), Instant::now());
+        }
+        bitmap.buffers().follow(link);
+        self.ask_for_buffers(id, &bitmap);
+        Some((bitmap, replaced))
     }
 
-    /// Whether the compositor has taken a frame.
-    pub(crate) fn is_accepted(&self, sent: &Sent) -> bool {
-        self.presenter
-            .is_accepted(sent.wid, sent.generation, sent.frame)
+    /// Ask the compositor for a window's shared buffers, if it is time to.
+    fn ask_for_buffers(&self, wid: WindowId, bitmap: &Bitmap) {
+        let link = bitmap.buffers().ask(Instant::now());
+        if let Some(link) = link {
+            let size = bitmap.size;
+            self.presenter.submit(Outgoing::Request { link, wid, size });
+        }
     }
-}
 
-/// The buffer to draw a window in: `buffer` if it is what `plan` says, or a new one, which the second value says. `None` if
-/// none could be made.
-pub(crate) fn buffer_for(
-    id: WindowId,
-    plan: Plan,
-    buffer: Option<Bitmap>,
-    display: Option<DisplayConfig>,
-) -> Option<(Bitmap, bool)> {
-    if let Some(bitmap) = buffer
-        && bitmap.matches(plan.logical, plan.scale)
-    {
-        return Some((bitmap, false));
+    /// Bring what was drawn of a window, and compared, to the screen. Returns whether it is on its way: if not, the window
+    /// waits for a buffer, and [`Library::take_news`] draws it again when there is one.
+    pub(crate) fn show(&self, id: WindowId, bitmap: &Bitmap, changes: Changes) -> bool {
+        // Not in the condition below, which would keep the state locked.
+        let frame = self.state().table.next_frame(id);
+        let Some(frame) = frame else {
+            return false;
+        };
+        let Some(flush) = bitmap.present(changes, frame) else {
+            self.ask_for_buffers(id, bitmap);
+            return false;
+        };
+        self.presenter.submit(Outgoing::Flush(flush));
+        self.state().table.count_frame(id, Instant::now());
+        true
     }
-    let Some(bitmap) = Bitmap::new(plan.logical, plan.scale, id) else {
-        tracing::debug!(wid = id.0, "no bitmap context for the window");
-        return None;
-    };
-    let display_scale = display.map(DisplayConfig::scale_factor);
-    tracing::debug!(
-        wid = id.0,
-        logical = ?plan.logical,
-        display_scale,
-        scale = plan.scale.get(),
-        width = plan.pixels.width,
-        height = plan.pixels.height,
-        bitmap_width = bitmap.size.width,
-        bitmap_height = bitmap.size.height,
-        "new buffer"
-    );
-    Some((bitmap, true))
 }
 
 /// `SLSCreateLayerContext`: with null out pointers (QuartzCore's probe) fail, so QuartzCore keeps its context local;
@@ -422,7 +522,452 @@ fn set_window_context(
 #[cfg(test)]
 #[allow(unsafe_code, reason = "the tests call the two unsafe functions above")]
 mod tests {
+    use std::sync::mpsc;
+
+    use euclid::size2;
+    use sugarplum_models::{ContextId, OrderPlace, PixelSize, Rows, SurfaceId};
+
     use super::*;
+    use crate::IDLE_TICK;
+    use crate::present::RESEND_AFTER;
+    use crate::table::Bound;
+    use crate::test_support::{Compositor, Fake, turn};
+
+    const CID: ConnectionId = ConnectionId(5);
+    const WID: WindowId = WindowId(7);
+    /// The windows are squares of this side, on a display with scale 1.
+    const SIDE: u32 = 20;
+    const SIZE: PixelSize = PixelSize::new(SIDE, SIDE);
+
+    /// An app with one window, whose main thread is the test. The main queue does not run in a test, so nothing is drawn but
+    /// by a call here: a window that is not drawn again stays as it is, however long the test waits.
+    struct App {
+        library: &'static Library,
+        wakes: mpsc::Receiver<()>,
+        context: CaContext,
+        fake: Fake,
+    }
+
+    thread_local! {
+        /// The side in points and the resolution of the window with a surface, as SkyLight has them.
+        static SHAPE: Cell<(u32, f64)> = const { Cell::new((SIDE, 1.0)) };
+    }
+
+    impl App {
+        /// An app whose window shows a square of this side.
+        fn new(side: u32) -> Self {
+            let fake = Fake::new();
+            let (wake, wakes) = mpsc::channel();
+            let geometry: Geometry = |_, _| {
+                let (side, resolution) = SHAPE.get();
+                let side = f64::from(side);
+                Some((size2(side, side), PixelScale::new(resolution)))
+            };
+            let library: &'static Library = Box::leak(Box::new(Library::new(
+                tracing::Dispatch::none(),
+                fake.path(),
+                move || {
+                    let _ = wake.send(());
+                },
+                geometry,
+            )));
+            library.presenter.ensure_running(tracing::Dispatch::none());
+            SHAPE.set((SIDE, 1.0));
+            Self {
+                library,
+                wakes,
+                context: CaContext::shadowed_square(f64::from(side), 0.1).unwrap(),
+                fake,
+            }
+        }
+
+        /// The app's window is drawn by the tick.
+        fn ticked() -> Self {
+            let app = Self::new(SIDE);
+            let (context, now) = (app.context.clone(), Instant::now());
+            app.library.state().table.set(CID, WID, context, now);
+            app
+        }
+
+        /// The app's window has a surface that shows the context, whose square leaves room for its shadow.
+        fn with_surface() -> Self {
+            let app = Self::new(SIDE - 6);
+            let sid = SurfaceId(1);
+            let id = ContextId(1);
+            let context = Some(app.context.clone());
+            let mut state = app.library.state();
+            let table = &mut state.table;
+            table.add_surface(CID, WID, sid, Instant::now());
+            table.set_surface_bounds(WID, sid, Self::surface());
+            table.bind_surface(WID, sid, Some(Bound { id, context }));
+            table.order_surface(WID, sid, OrderPlace::Above, SurfaceId::NONE);
+            drop(state);
+            app
+        }
+
+        fn surface() -> euclid::Rect<i32, sugarplum_models::WindowLocal> {
+            euclid::Rect::from_size(size2(SIDE as i32, SIDE as i32))
+        }
+
+        /// The compositor said something: the main thread is woken, and does what it does then.
+        fn hear(&self) {
+            let patience = Duration::from_secs(3);
+            self.wakes.recv_timeout(patience).expect("a wake");
+            darwin::autorelease_pool(|| self.library.take_news());
+        }
+
+        fn tick(&self) {
+            darwin::autorelease_pool(|| self.library.tick());
+        }
+
+        fn pass(&self) {
+            self.library.state().pacing.begin_now(Instant::now());
+            darwin::autorelease_pool(|| self.library.surface_pass());
+        }
+
+        fn interval(&self) -> Duration {
+            self.library.state().pacing.interval()
+        }
+
+        /// What the window looks like now.
+        fn looks(&self, detail: Detail) -> Vec<u8> {
+            let size = sugarplum_models::DesktopSize::new(SIDE, SIDE);
+            let bitmap = Bitmap::new(size, PixelScale::new(1.0)).unwrap();
+            let surfaces = [(Self::surface(), self.context.clone())];
+            let shows_surfaces = self.library.state().table.shows_surfaces();
+            darwin::autorelease_pool(|| {
+                if shows_surfaces {
+                    bitmap.render(None, &surfaces, detail, WID);
+                } else {
+                    bitmap.render(Some(&self.context), &[], detail, WID);
+                }
+            });
+            bitmap.drawn()
+        }
+
+        /// Whether the compositor shows what the window looks like now, with its shadows or without.
+        fn is_shown(&self, compositor: &Compositor) -> bool {
+            let details = [Detail::Fast, Detail::Full];
+            details
+                .map(|detail| self.looks(detail))
+                .contains(&compositor.screen)
+        }
+
+        /// Attach the presenter and give the window its buffers.
+        fn attach(&self) -> Compositor {
+            let mut compositor = Compositor::attach(&self.fake, WID);
+            self.hear();
+            assert_eq!(compositor.requested(), SIZE);
+            compositor.send_buffers(SIZE);
+            compositor
+        }
+    }
+
+    impl Drop for App {
+        fn drop(&mut self) {
+            self.library.presenter.stop();
+        }
+    }
+
+    #[test]
+    fn the_last_drawing_of_the_tick_arrives_as_soon_as_a_buffer_comes_back() {
+        let _turn = turn();
+        let app = App::ticked();
+        let mut compositor = app.attach();
+        // The first frame goes out when the buffers arrive, without a tick.
+        app.hear();
+        let first = compositor.announced();
+        assert_eq!(first.rows, Rows::all(SIZE));
+        // The compositor is slow: it has both buffers, and the window changes twice more. Then the app pauses.
+        app.context.paint_square(0.3);
+        app.tick();
+        let second = compositor.announced();
+        for gray in [0.5, 0.7] {
+            app.context.paint_square(gray);
+            app.tick();
+        }
+        compositor.hears_nothing();
+        compositor.release(first, true);
+        // No tick: the release alone brings the newest drawing.
+        app.hear();
+        let last = compositor.announced();
+        assert_eq!(last.buffer, first.buffer);
+        compositor.release(second, true);
+        compositor.release(last, true);
+        assert_eq!(compositor.screen, app.looks(Detail::Full));
+        for _ in 0..2 {
+            app.hear();
+        }
+        app.tick();
+        compositor.hears_nothing();
+    }
+
+    #[test]
+    fn the_last_drawing_of_the_surface_pass_arrives_as_soon_as_a_buffer_comes_back() {
+        let _turn = turn();
+        let app = App::with_surface();
+        let mut compositor = app.attach();
+        app.hear();
+        let first = compositor.announced();
+        app.context.paint_square(0.3);
+        app.pass();
+        let second = compositor.announced();
+        // Both buffers are away. The window changes for the last time, and the passes back off.
+        app.context.paint_square(0.5);
+        for _ in 0..10 {
+            app.pass();
+        }
+        assert_eq!(app.interval(), IDLE_TICK, "something is unfinished");
+        compositor.hears_nothing();
+        compositor.release(first, true);
+        app.hear();
+        let fast = compositor.announced();
+        compositor.release(second, true);
+        app.hear();
+        compositor.release(fast, true);
+        app.hear();
+        assert_eq!(compositor.screen, app.looks(Detail::Fast));
+        // The window has settled, so it is shown once more with its shadows.
+        app.pass();
+        let full = compositor.announced();
+        compositor.release(full, true);
+        app.hear();
+        assert_ne!(app.looks(Detail::Full), app.looks(Detail::Fast));
+        assert_eq!(compositor.screen, app.looks(Detail::Full));
+        for _ in 0..10 {
+            app.pass();
+        }
+        compositor.hears_nothing();
+        assert_eq!(app.interval(), Duration::from_secs(1));
+    }
+
+    #[test]
+    fn a_settled_drawing_with_shadows_that_finds_no_buffer_arrives_too() {
+        let _turn = turn();
+        let app = App::with_surface();
+        let mut compositor = app.attach();
+        app.hear();
+        let first = compositor.announced();
+        app.context.paint_square(0.3);
+        app.pass();
+        let second = compositor.announced();
+        // Settled, but there is no buffer for the drawing with shadows.
+        for _ in 0..10 {
+            app.pass();
+        }
+        compositor.hears_nothing();
+        compositor.release(first, true);
+        app.hear();
+        let full = compositor.announced();
+        compositor.release(second, true);
+        compositor.release(full, true);
+        assert_eq!(compositor.screen, app.looks(Detail::Full));
+    }
+
+    #[test]
+    fn on_a_new_connection_each_window_gets_new_buffers_and_is_shown_whole() {
+        let _turn = turn();
+        for app in [App::ticked(), App::with_surface()] {
+            let mut old = app.attach();
+            app.hear();
+            old.announced();
+            drop(old);
+            let mut new = app.attach();
+            app.hear();
+            let frame = new.announced();
+            assert_eq!(frame.rows, Rows::all(SIZE));
+            assert_eq!(frame.frame.0, 2, "the frames are still counted");
+            new.release(frame, true);
+            assert!(app.is_shown(&new));
+        }
+    }
+
+    #[test]
+    fn buffers_that_are_refused_are_asked_for_again() {
+        let _turn = turn();
+        let app = App::ticked();
+        let mut compositor = Compositor::attach(&app.fake, WID);
+        app.hear();
+        assert_eq!(compositor.requested(), SIZE);
+        // The server has not heard of the window's size yet.
+        compositor.refuse_buffers(SIZE);
+        app.tick();
+        compositor.hears_nothing();
+        std::thread::sleep(RESEND_AFTER);
+        app.tick();
+        assert_eq!(compositor.requested(), SIZE);
+        compositor.send_buffers(SIZE);
+        app.hear();
+        let frame = compositor.announced();
+        compositor.release(frame, true);
+        assert_eq!(compositor.screen, app.looks(Detail::Full));
+        // A window that has buffers does not ask.
+        app.hear();
+        std::thread::sleep(RESEND_AFTER);
+        app.tick();
+        compositor.hears_nothing();
+    }
+
+    #[test]
+    fn a_frame_that_is_refused_is_shown_again_whole_although_nothing_changed() {
+        let _turn = turn();
+        for app in [App::ticked(), App::with_surface()] {
+            let surfaces = app.library.state().table.shows_surfaces();
+            let draw = || if surfaces { app.pass() } else { app.tick() };
+            let mut compositor = app.attach();
+            app.hear();
+            // The last drawing of a window with surfaces is the second one, with shadows.
+            if surfaces {
+                let frame = compositor.announced();
+                compositor.release(frame, true);
+                app.hear();
+                draw();
+            }
+            let frame = compositor.announced();
+            compositor.release(frame, false);
+            app.hear();
+            compositor.hears_nothing();
+            std::thread::sleep(RESEND_AFTER);
+            draw();
+            let again = compositor.announced();
+            assert_eq!(again.rows, Rows::all(SIZE));
+            compositor.release(again, true);
+            assert_eq!(compositor.screen, app.looks(Detail::Full));
+        }
+    }
+
+    #[test]
+    fn a_window_of_another_size_gets_other_buffers() {
+        let _turn = turn();
+        let app = App::ticked();
+        let mut compositor = app.attach();
+        app.hear();
+        let old = compositor.announced();
+        let context = CaContext::shadowed_square(30.0, 0.5).unwrap();
+        let replaced = app
+            .library
+            .state()
+            .table
+            .set(CID, WID, context, Instant::now());
+        drop(replaced);
+        app.tick();
+        let size = PixelSize::new(30, 30);
+        assert_eq!(compositor.requested(), size);
+        // What the server says of the old buffers does not matter any more.
+        compositor.release(old, false);
+        app.hear();
+        compositor.hears_nothing();
+        compositor.send_buffers(size);
+        app.hear();
+        assert_eq!(compositor.announced().rows, Rows::all(size));
+    }
+
+    #[test]
+    fn a_window_whose_frame_was_dropped_is_shown_again_without_a_change_or_a_tick() {
+        let _turn = turn();
+        for app in [App::ticked(), App::with_surface()] {
+            let mut compositor = app.attach();
+            app.hear();
+            let frame = compositor.announced();
+            compositor.release(frame, true);
+            app.hear();
+            // The window got another size and its old one again. The app did not look in between, and draws nothing any more.
+            compositor.drop_buffers();
+            app.hear();
+            assert_eq!(compositor.requested(), SIZE);
+            compositor.hears_nothing();
+            compositor.send_buffers(SIZE);
+            app.hear();
+            let again = compositor.announced();
+            assert_eq!(again.rows, Rows::all(SIZE));
+            compositor.release(again, true);
+            assert!(app.is_shown(&compositor));
+            app.hear();
+            compositor.hears_nothing();
+        }
+    }
+
+    #[test]
+    fn buffers_that_are_refused_while_the_window_has_another_size_are_asked_for_again() {
+        let _turn = turn();
+        for app in [App::ticked(), App::with_surface()] {
+            let surfaces = app.library.state().table.shows_surfaces();
+            let mut compositor = app.attach();
+            app.hear();
+            let frame = compositor.announced();
+            compositor.release(frame, true);
+            app.hear();
+            compositor.drop_buffers();
+            app.hear();
+            assert_eq!(compositor.requested(), SIZE);
+            compositor.refuse_buffers(SIZE);
+            // The window has its old size again now, and nobody says so.
+            std::thread::sleep(RESEND_AFTER);
+            if surfaces {
+                app.pass()
+            } else {
+                app.tick()
+            };
+            assert_eq!(compositor.requested(), SIZE);
+            compositor.send_buffers(SIZE);
+            app.hear();
+            let again = compositor.announced();
+            compositor.release(again, true);
+            assert!(app.is_shown(&compositor));
+        }
+    }
+
+    #[test]
+    fn a_window_that_has_its_old_size_again_when_the_answers_come_is_shown() {
+        let _turn = turn();
+        // Another size, and another resolution.
+        for (side, resolution) in [(30, 1.0), (SIDE, 2.0)] {
+            let app = App::with_surface();
+            let mut compositor = Compositor::attach(&app.fake, WID);
+            app.hear();
+            assert_eq!(compositor.requested(), SIZE);
+            SHAPE.set((side, resolution));
+            app.pass();
+            let other = compositor.requested();
+            assert_ne!(other, SIZE);
+            SHAPE.set((SIDE, 1.0));
+            app.pass();
+            assert_eq!(compositor.requested(), SIZE);
+            // The server had the same sizes in the same order. When it read the last question it had not heard of the last one.
+            compositor.send_buffers(SIZE);
+            app.hear();
+            compositor.drop_buffers();
+            app.hear();
+            compositor.send_buffers(other);
+            compositor.refuse_buffers(SIZE);
+            app.hear();
+            compositor.drop_buffers();
+            app.hear();
+            assert_eq!(compositor.requested_after_lost_frames(), SIZE);
+            compositor.send_buffers(SIZE);
+            app.hear();
+            let frame = compositor.announced();
+            assert_eq!(frame.rows, Rows::all(SIZE));
+            compositor.release(frame, true);
+            app.hear();
+            assert!(app.is_shown(&compositor));
+        }
+    }
+
+    #[test]
+    fn a_window_that_is_gone_is_forgotten_at_once() {
+        let _turn = turn();
+        for app in [App::ticked(), App::with_surface()] {
+            let mut compositor = app.attach();
+            app.hear();
+            compositor.announced();
+            compositor.drop_window();
+            // No tick and no pass: there may never be one again.
+            app.hear();
+            assert!(app.library.state().table.is_empty());
+            compositor.hears_nothing();
+        }
+    }
 
     #[test]
     fn the_probe_fails_and_a_real_call_always_gets_a_fresh_id_and_no_port() {

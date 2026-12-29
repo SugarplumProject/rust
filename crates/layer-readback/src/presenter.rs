@@ -1,12 +1,16 @@
-//! The presenter connection: a socket to the compositor that says which process it presents for, and carries `Flush`.
+//! The presenter connection: a socket to the compositor that says which process it presents for, asks for the windows'
+//! shared buffers and announces the frames in them.
 //!
 //! The app's main thread never touches the socket. [`Presenter::submit`] and the other methods the tick calls only lock
 //! short critical sections. One **writer thread** ([`Presenter::run`]) owns the connection: it connects, sends the
-//! hello (`Present`), then the queued frames once the compositor has said its display, and reconnects when the link
-//! goes. Each connection has one **reader thread** that takes what the compositor says. It waits on the socket and on a
-//! pipe; dropping a connection closes the pipe's other end, which ends that thread, and waits for it.
+//! hello (`Present`), then what is queued once the compositor has said its display, and reconnects when the link
+//! goes. Each connection has one **reader thread** that takes what the compositor says, and maps the buffers it sends. It
+//! waits on the socket and on a pipe; dropping a connection closes the pipe's other end, which ends that thread, and waits
+//! for it.
+//!
+//! What the main thread has to act on is [`News`]. The reader thread calls the presenter's `wake` when there is some.
 
-use std::io::{self, PipeReader, PipeWriter, Read, Write};
+use std::io::{self, PipeReader, PipeWriter, Write};
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -15,15 +19,14 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use rustc_hash::FxHashMap;
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::io::Errno;
-use sugarplum_ipc::{ClientMessage, DecodeError, MessageDecoder, ServerMessage, encode};
-use sugarplum_models::{BufferGeneration, DisplayConfig, FrameNumber, Pid, WindowId};
+use sugarplum_ipc::{ClientMessage, DecodeError, Received, ServerMessage, ServerStream, encode};
+use sugarplum_models::{DisplayConfig, Pid, WindowId};
 use sugarplum_sys::darwin;
 
-use crate::outbox::Outbox;
-use crate::present::Sent;
+use crate::buffers::{Dropped, LinkId, Pair, Released};
+use crate::outbox::{Outbox, Outgoing};
 
 /// The least time between two attempts to connect to the compositor.
 pub const RECONNECT_INTERVAL: Duration = Duration::from_millis(250);
@@ -31,14 +34,37 @@ pub const RECONNECT_INTERVAL: Duration = Duration::from_millis(250);
 /// How long a write to the compositor may stall before the connection is given up and made again.
 pub const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 
+/// The connection, and what the compositor said when it accepted the presenter on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Attached {
+    /// The connection.
+    pub link: LinkId,
+    /// The session's display.
+    pub display: DisplayConfig,
+}
+
+/// What the main thread has not heard of yet, all of the same connection.
+#[derive(Default)]
+pub struct News {
+    /// The compositor accepted the presenter on a new connection.
+    pub attached: bool,
+    /// The buffers it made, in order.
+    pub pairs: Vec<Pair>,
+    /// The buffers it released, in order. The pair of each came before it.
+    pub released: Vec<Released>,
+    /// The pairs it dropped, in order. Each of them came before.
+    pub dropped: Vec<Dropped>,
+}
+
 /// What the compositor has said on the connection, and what waits to be sent.
 #[derive(Default)]
 struct Inner {
+    /// The current connection, or the last one.
+    link: LinkId,
     outbox: Outbox,
     display: Option<DisplayConfig>,
-    /// The latest accepted frame of each window: its buffer generation and frame counter.
-    accepted: FxHashMap<WindowId, (BufferGeneration, FrameNumber)>,
-    /// Windows the compositor has said are gone, until the tick takes them.
+    news: News,
+    /// Windows the compositor has said are gone, until the main thread takes them. They are gone on every connection.
     gone: Vec<WindowId>,
     /// The reader saw the connection end, or the compositor refused the hello.
     link_lost: bool,
@@ -54,6 +80,8 @@ struct Inner {
 pub struct Presenter {
     path: PathBuf,
     pid: Pid,
+    /// Called on the reader thread when there is news for the main thread.
+    wake_main: Box<dyn Fn() + Send + Sync>,
     inner: Mutex<Inner>,
     wake: Condvar,
     started: AtomicBool,
@@ -94,11 +122,15 @@ impl Drop for Alive<'_> {
 impl Presenter {
     /// A presenter for the compositor socket at `path`, speaking for this process. It does nothing until
     /// [`Presenter::run`] runs on a thread; [`Presenter::ensure_running`] starts that thread.
+    ///
+    /// The reader thread calls `wake_main` after each piece of [`News`] and for each window that is gone. It has to see to it
+    /// that the main thread calls [`Presenter::take_news`] and [`Presenter::take_gone`] soon, and must not wait for it.
     #[must_use]
-    pub fn new(path: PathBuf) -> Arc<Self> {
+    pub fn new(path: PathBuf, wake_main: impl Fn() + Send + Sync + 'static) -> Arc<Self> {
         Arc::new(Self {
             path,
             pid: Pid::current(),
+            wake_main: Box::new(wake_main),
             inner: Mutex::new(Inner::default()),
             wake: Condvar::new(),
             started: AtomicBool::new(false),
@@ -134,31 +166,27 @@ impl Presenter {
         });
     }
 
-    /// Queue `frame` for the compositor, replacing the window's unsent older frame. Never blocks.
-    pub fn submit(&self, frame: Sent) {
-        self.lock().outbox.push(frame);
+    /// Queue a message for the compositor, unless it is for a connection that is gone. Never blocks.
+    pub fn submit(&self, message: Outgoing) {
+        let mut inner = self.lock();
+        if message.link() != inner.link {
+            return;
+        }
+        inner.outbox.push(message);
+        drop(inner);
         self.wake.notify_all();
     }
 
-    /// The session's display, once the compositor has said it on the current connection.
-    pub fn display(&self) -> Option<DisplayConfig> {
-        self.lock().display
+    /// The current connection, once the compositor has accepted the presenter on it.
+    pub fn attached(&self) -> Option<Attached> {
+        let inner = self.lock();
+        let link = inner.link;
+        inner.display.map(|display| Attached { link, display })
     }
 
-    /// Whether the compositor has taken the frame `frame` of buffer generation `generation` of `wid`, or a later one of
-    /// that same generation. An acknowledgement of any other generation never counts.
-    pub fn is_accepted(
-        &self,
-        wid: WindowId,
-        generation: BufferGeneration,
-        frame: FrameNumber,
-    ) -> bool {
-        self.lock()
-            .accepted
-            .get(&wid)
-            .is_some_and(|&(accepted_generation, accepted_frame)| {
-                accepted_generation == generation && accepted_frame >= frame
-            })
+    /// What there is for the main thread since the last call.
+    pub fn take_news(&self) -> News {
+        std::mem::take(&mut self.lock().news)
     }
 
     /// The windows the compositor has said are gone since the last call.
@@ -251,10 +279,12 @@ impl Presenter {
         }
         stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
         {
-            // What the old connection said is not true of the new one.
+            // What the old connection said is not true of the new one, and what was to be sent on it was about its buffers.
             let mut inner = self.lock();
+            inner.link = inner.link.next();
+            inner.outbox.clear();
             inner.display = None;
-            inner.accepted.clear();
+            inner.news = News::default();
             inner.link_lost = false;
             inner.unreadable = None;
             inner.refused = false;
@@ -289,12 +319,12 @@ impl Presenter {
         Ok(link)
     }
 
-    /// Send the queued frames, once the display is known, until the link breaks or the presenter is stopped.
+    /// Send what is queued, once the display is known, until the link breaks or the presenter is stopped.
     fn serve(&self, link: &Link) {
-        // Kept, so that a frame costs no allocation.
+        // Kept, so that a message costs no allocation.
         let mut bytes = Vec::new();
         loop {
-            let frames = {
+            let messages = {
                 let mut inner = self.lock();
                 loop {
                     if inner.stop || inner.link_lost {
@@ -311,33 +341,33 @@ impl Presenter {
                         .unwrap_or_else(PoisonError::into_inner);
                 }
             };
-            for sent in frames {
-                if let Err(error) = write(&link.stream, &sent.message(), &mut bytes) {
+            for message in messages {
+                if let Err(error) = write(&link.stream, &message.message(), &mut bytes) {
                     tracing::debug!(%error, "presenter write failed");
                     return;
                 }
-                tracing::debug!(
-                    wid = sent.wid.0,
-                    width = sent.size.width,
-                    height = sent.size.height,
-                    generation = sent.generation.0,
-                    frame = sent.frame.0,
-                    "frame presented"
-                );
+                match message {
+                    Outgoing::Request { wid, size, .. } => tracing::debug!(
+                        wid = wid.0,
+                        width = size.width,
+                        height = size.height,
+                        "window buffers requested"
+                    ),
+                    Outgoing::Flush(flush) => flush.log(),
+                }
             }
         }
     }
 
     /// The reader thread's body: take what the compositor says until the connection ends or the writer thread drops the
     /// link, which closes the other end of `closed`.
-    fn read(&self, mut stream: UnixStream, closed: &PipeReader) {
-        let mut decoder = MessageDecoder::default();
-        let mut chunk = [0; 4096];
+    fn read(&self, socket: UnixStream, closed: &PipeReader) {
+        let mut stream = ServerStream::default();
         'connection: loop {
             // The wait is here and never in the read, which the drop of the link could not end.
             let mut waiting = [
                 PollFd::new(closed, PollFlags::IN),
-                PollFd::new(&stream, PollFlags::IN),
+                PollFd::new(&socket, PollFlags::IN),
             ];
             match poll(&mut waiting, None) {
                 Ok(_) => {}
@@ -351,16 +381,15 @@ impl Presenter {
             if !readable {
                 continue;
             }
-            let count = match stream.read(&mut chunk) {
+            match stream.receive(&socket) {
                 Ok(0) => break,
-                Ok(count) => count,
+                Ok(_) => {}
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(_) => break,
-            };
-            decoder.push(&chunk[..count]);
+            }
             loop {
-                match decoder.next_message() {
-                    Ok(Some(message)) => self.take(message),
+                match stream.next_message() {
+                    Ok(Some(received)) => self.take(received),
                     Ok(None) => break,
                     Err(error) => {
                         self.lock().unreadable = Some(error);
@@ -373,37 +402,81 @@ impl Presenter {
         self.wake.notify_all();
     }
 
-    /// What one message from the compositor changes.
-    fn take(&self, message: ServerMessage) {
+    /// What one message from the compositor changes. Called on the reader thread of the current connection.
+    fn take(&self, mut received: Received) {
+        /// The buffers that came with a message, if it brings any. One that cannot be mapped is as good as refused.
+        fn map_buffers(link: LinkId, received: &mut Received) -> Option<Pair> {
+            let ServerMessage::WindowBuffers {
+                wid,
+                size,
+                stride,
+                buffers,
+            } = received.message
+            else {
+                return None;
+            };
+            let descriptors = received.buffers.take()?;
+            Pair::map(link, wid, (size, stride), buffers, descriptors)
+                .inspect_err(|error| {
+                    tracing::warn!(wid = wid.0, ?size, %error, "cannot map a window's buffers");
+                })
+                .ok()
+        }
+
+        let link = self.lock().link;
+        // Mapped before the lock is taken, which the main thread may be waiting for.
+        let pair = map_buffers(link, &mut received);
         let mut inner = self.lock();
-        match message {
+        let is_news = match received.message {
             // One of these two answers the hello.
             ServerMessage::PresenterAttached { display } => {
                 tracing::info!(path = %self.path.display(), "presenter connected");
                 inner.display = Some(display);
+                inner.news.attached = true;
+                true
             }
             ServerMessage::PresenterRefused => {
                 inner.refused = true;
                 inner.link_lost = true;
+                false
             }
-            ServerMessage::FrameAccepted {
-                wid,
-                generation,
-                frame,
-            } => {
-                // A later acknowledgement never lowers an earlier one.
-                let accepted = inner.accepted.entry(wid).or_insert((generation, frame));
-                *accepted = (*accepted).max((generation, frame));
+            ServerMessage::WindowBuffers { .. } => {
+                let mapped = pair.is_some();
+                inner.news.pairs.extend(pair);
+                mapped
+            }
+            ServerMessage::BuffersRefused { wid, size } => {
+                // The next tick asks again.
+                tracing::debug!(
+                    wid = wid.0,
+                    width = size.width,
+                    height = size.height,
+                    "window buffers refused"
+                );
+                false
+            }
+            ServerMessage::BufferReleased { .. } => {
+                let released = Released::read(link, &received.message);
+                inner.news.released.extend(released);
+                true
+            }
+            ServerMessage::BuffersDropped { .. } => {
+                let dropped = Dropped::read(link, &received.message);
+                inner.news.dropped.extend(dropped);
+                true
             }
             ServerMessage::WindowGone { wid } => {
-                inner.accepted.remove(&wid);
                 inner.outbox.remove(wid);
                 inner.gone.push(wid);
+                true
             }
             _ => return,
-        }
+        };
         drop(inner);
         self.wake.notify_all();
+        if is_news {
+            (self.wake_main)();
+        }
     }
 }
 
@@ -417,85 +490,20 @@ fn write(mut stream: &UnixStream, message: &ClientMessage, bytes: &mut Vec<u8>) 
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::io::Read;
     use std::os::unix::fs::FileTypeExt;
     use std::os::unix::net::UnixListener;
-    use std::sync::atomic::AtomicU32;
     use std::sync::mpsc;
 
     use euclid::Size2D;
-    use sugarplum_models::{
-        ConnectionId, DesktopSize, DisplayScale, PixelScale, PixelSize, RefreshRate, Stride,
-    };
+    use sugarplum_models::{BufferId, FrameNumber, PixelScale, PixelSize, Rows};
     use tracing::field::{Field, Visit};
 
     use super::*;
     use crate::present::plan;
-    use crate::table::{Drawn, Table};
-
-    /// The tests open sockets and count them, so they take turns.
-    static TAKE_TURNS: Mutex<()> = Mutex::new(());
-
-    fn turn() -> MutexGuard<'static, ()> {
-        TAKE_TURNS.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// A new directory for a test's socket. It is in `/tmp` whatever `TMPDIR` is, because a socket's path is limited to
-    /// about 100 bytes and `TMPDIR` can be long.
-    fn socket_dir(name: &str) -> PathBuf {
-        let dir = PathBuf::from(format!(
-            "/tmp/sugarplum-presenter-{name}-{}",
-            std::process::id()
-        ));
-        fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
-    /// A compositor stand-in: a listener on a socket in a directory of its own.
-    struct Fake {
-        dir: PathBuf,
-        listener: UnixListener,
-    }
-
-    impl Fake {
-        fn new() -> Self {
-            static NUMBER: AtomicU32 = AtomicU32::new(0);
-            let dir = socket_dir(&NUMBER.fetch_add(1, Ordering::Relaxed).to_string());
-            let listener = UnixListener::bind(dir.join("windowserver.sock")).unwrap();
-            listener.set_nonblocking(true).unwrap();
-            Self { dir, listener }
-        }
-
-        fn path(&self) -> PathBuf {
-            self.dir.join("windowserver.sock")
-        }
-
-        /// The next connection, waiting up to three seconds for it.
-        fn accept(&self) -> UnixStream {
-            let deadline = Instant::now() + Duration::from_secs(3);
-            loop {
-                match self.listener.accept() {
-                    Ok((stream, _)) => {
-                        stream.set_nonblocking(false).unwrap();
-                        stream
-                            .set_read_timeout(Some(Duration::from_secs(3)))
-                            .unwrap();
-                        return stream;
-                    }
-                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                        assert!(Instant::now() < deadline, "the presenter did not connect");
-                        thread::sleep(Duration::from_millis(5));
-                    }
-                    Err(error) => panic!("{error}"),
-                }
-            }
-        }
-    }
-
-    impl Drop for Fake {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.dir);
-        }
-    }
+    use crate::test_support::{
+        Announced, Compositor, Fake, hello, read_message, say, say_display, scratch_dir, turn,
+    };
 
     /// A presenter whose writer thread runs, stopped and joined when this is dropped (also when a test fails).
     struct Running {
@@ -509,7 +517,7 @@ mod tests {
         }
 
         fn with_log(path: PathBuf, dispatch: &tracing::Dispatch) -> Self {
-            let presenter = Presenter::new(path);
+            let presenter = Presenter::new(path, || {});
             let writer = Arc::clone(&presenter);
             let dispatch = dispatch.clone();
             let writer = thread::spawn(move || {
@@ -531,54 +539,17 @@ mod tests {
         }
     }
 
-    /// The next message, and not a byte more, so that the one after it is still in the stream.
-    fn read_message(stream: &mut UnixStream) -> io::Result<ClientMessage> {
-        let mut decoder = MessageDecoder::default();
-        let mut length = [0; 4];
-        stream.read_exact(&mut length)?;
-        let mut body = vec![0; u32::from_le_bytes(length) as usize];
-        stream.read_exact(&mut body)?;
-        decoder.push(&length);
-        decoder.push(&body);
-        Ok(decoder.next_message().unwrap().unwrap())
-    }
-
-    fn hello() -> ClientMessage {
-        ClientMessage::Present {
-            pid: Pid::current(),
-        }
-    }
-
-    fn say(stream: &mut UnixStream, message: &ServerMessage) {
-        let mut bytes = Vec::new();
-        encode(message, &mut bytes);
-        stream.write_all(&bytes).unwrap();
-    }
-
-    fn display(scale: u32) -> DisplayConfig {
-        DisplayConfig {
-            size: DesktopSize::new(1280, 800),
-            refresh: RefreshRate(60),
-            scale: DisplayScale::new(scale),
-        }
-    }
-
-    fn say_display(stream: &mut UnixStream, scale: u32) {
-        let attached = ServerMessage::PresenterAttached {
-            display: display(scale),
-        };
-        say(stream, &attached);
-    }
-
-    fn sent(wid: u32, generation: u32, frame: u32) -> Sent {
-        Sent {
+    /// A request for buffers on the connection number `link`, counted from 1. Any message does for these tests.
+    const fn request(link: u64, wid: u32) -> Outgoing {
+        Outgoing::Request {
+            link: LinkId(link),
             wid: WindowId(wid),
             size: PixelSize::new(464, 642),
-            stride: Stride(464 * 4),
-            generation: BufferGeneration(generation),
-            frame: FrameNumber(frame),
-            at: Instant::now(),
         }
+    }
+
+    fn display(running: &Running) -> Option<DisplayConfig> {
+        Some(running.presenter.attached()?.display)
     }
 
     fn wait_for(mut condition: impl FnMut() -> bool) -> bool {
@@ -608,24 +579,24 @@ mod tests {
     }
 
     #[test]
-    fn the_hello_names_the_process_and_no_frame_goes_out_before_the_display_reply() {
+    fn the_hello_names_the_process_and_nothing_else_goes_out_before_the_display_reply() {
         let _turn = turn();
         let fake = Fake::new();
         let running = Running::new(fake.path());
         let mut compositor = fake.accept();
         assert_eq!(read_message(&mut compositor).unwrap(), hello());
 
-        // Before the display reply there is no plan, and a frame handed over anyway stays queued.
-        assert_eq!(running.presenter.display(), None);
+        // Before the display reply there is no plan, and a message handed over anyway stays queued.
+        assert_eq!(running.presenter.attached(), None);
         assert_eq!(
             plan(
-                running.presenter.display(),
+                display(&running),
                 Size2D::new(232.0, 321.0),
                 PixelScale::new(1.0)
             ),
             None
         );
-        running.presenter.submit(sent(100, 1, 1));
+        running.presenter.submit(request(1, 100));
         compositor
             .set_read_timeout(Some(Duration::from_millis(400)))
             .unwrap();
@@ -635,15 +606,15 @@ mod tests {
                 error.kind(),
                 io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
             )),
-            "a Flush was sent before the display reply"
+            "a message was sent before the display reply"
         );
 
         // The compositor says its display, whose scale is 2: the buffer follows the scale the compositor will expect, and
-        // the queued frame goes out.
+        // the queued message goes out.
         say_display(&mut compositor, 2);
-        assert!(wait_for(|| running.presenter.display().is_some()));
+        assert!(wait_for(|| running.presenter.attached().is_some()));
         let planned = plan(
-            running.presenter.display(),
+            display(&running),
             Size2D::new(232.0, 321.0),
             PixelScale::new(1.0),
         )
@@ -652,118 +623,78 @@ mod tests {
         compositor
             .set_read_timeout(Some(Duration::from_secs(3)))
             .unwrap();
-        let flush = read_message(&mut compositor).unwrap();
-        assert_eq!(flush, sent(100, 1, 1).message());
+        let asked = read_message(&mut compositor).unwrap();
+        assert_eq!(asked, request(1, 100).message());
     }
 
     #[test]
-    fn an_acknowledgement_only_counts_for_its_own_generation_and_never_lowers_an_earlier_one() {
-        let presenter = Presenter::new(PathBuf::from("/nonexistent"));
-        let ack = |generation, frame| ServerMessage::FrameAccepted {
-            wid: WindowId(100),
-            generation: BufferGeneration(generation),
-            frame: FrameNumber(frame),
-        };
-        let is_accepted = |wid, generation, frame| {
-            presenter.is_accepted(
-                WindowId(wid),
-                BufferGeneration(generation),
-                FrameNumber(frame),
-            )
-        };
-        assert!(!is_accepted(100, 1, 1));
-        presenter.take(ack(1, 3));
-        // The frame itself and earlier ones of the buffer count; later ones do not.
-        assert!(is_accepted(100, 1, 3));
-        assert!(is_accepted(100, 1, 1));
-        assert!(!is_accepted(100, 1, 4));
-        // A new buffer's frames are not satisfied by the old buffer's acknowledgement, whatever its frame number.
-        assert!(!is_accepted(100, 2, 0));
-        assert!(!is_accepted(100, 2, 3));
-        presenter.take(ack(2, 4));
-        assert!(is_accepted(100, 2, 4));
-        assert!(!is_accepted(100, 1, 3));
-        // A late acknowledgement of the old buffer changes nothing.
-        presenter.take(ack(1, 99));
-        assert!(is_accepted(100, 2, 4));
-        assert!(!is_accepted(100, 1, 99));
-        // Another window has its own.
-        assert!(!is_accepted(101, 2, 4));
-    }
-
-    #[test]
-    fn window_gone_drops_the_queued_frame_the_acknowledgements_and_the_entry_and_nothing_is_resent()
-    {
+    fn window_gone_drops_what_is_queued_for_the_window_and_is_told_once() {
         let _turn = turn();
         let fake = Fake::new();
         let running = Running::new(fake.path());
         let mut compositor = fake.accept();
         read_message(&mut compositor).unwrap();
-        // Window 5's frame is queued (the display is not known yet), and the table holds the window with a frame sent.
-        let t0 = Instant::now();
-        let mut table: Table<&str, u8> = Table::default();
-        table.set(ConnectionId(5), WindowId(5), "context", t0);
-        let drawn = Drawn {
-            new_buffer: Some(1),
-            changed: true,
-            size: PixelSize::new(464, 642),
-            stride: Stride(464 * 4),
-        };
-        let frame = table
-            .record(WindowId(5), drawn, t0, |_| false)
-            .expect("a frame");
-        running.presenter.submit(frame);
-        running.presenter.submit(sent(6, 1, 1));
-        // The compositor takes an earlier frame of window 5, then says the window is gone, and then its display.
-        say(
-            &mut compositor,
-            &ServerMessage::FrameAccepted {
-                wid: WindowId(5),
-                generation: BufferGeneration(1),
-                frame: FrameNumber(1),
-            },
-        );
+        // Queued: the display is not known yet.
+        running.presenter.submit(request(1, 5));
+        running.presenter.submit(request(1, 6));
         say(
             &mut compositor,
             &ServerMessage::WindowGone { wid: WindowId(5) },
         );
         say_display(&mut compositor, 1);
-        // Only window 6's frame goes out; window 5's was dropped from the queue.
-        let flush = read_message(&mut compositor).unwrap();
-        assert_eq!(flush, sent(6, 1, 1).message());
+        // Only window 6's message goes out.
+        let asked = read_message(&mut compositor).unwrap();
+        assert_eq!(asked, request(1, 6).message());
         compositor
             .set_read_timeout(Some(Duration::from_millis(300)))
             .unwrap();
         assert!(read_message(&mut compositor).is_err(), "window 5 was sent");
-        assert!(
-            !running
-                .presenter
-                .is_accepted(WindowId(5), BufferGeneration(1), FrameNumber(1))
-        );
-        // What the tick does with it: take the gone windows, and the table drops the window and its context.
-        let gone = running.presenter.take_gone();
-        assert_eq!(gone, [WindowId(5)]);
+        assert_eq!(running.presenter.take_gone(), [WindowId(5)]);
         assert!(running.presenter.take_gone().is_empty());
-        let begin = table.begin_tick(&gone);
-        assert_eq!(begin.removed, ["context"]);
-        assert!(begin.work.is_empty());
-        assert!(!table.ticking(), "the tick stops with the last window");
-        // No resend: the window is not in the table any more to be due.
-        assert!(
-            table
-                .record(
-                    WindowId(5),
-                    Drawn {
-                        new_buffer: None,
-                        changed: false,
-                        size: PixelSize::new(1, 1),
-                        stride: Stride(4)
-                    },
-                    t0 + Duration::from_secs(5),
-                    |_| false
-                )
-                .is_none()
-        );
+    }
+
+    #[test]
+    fn the_main_thread_is_woken_for_everything_it_has_to_act_on() {
+        let _turn = turn();
+        let fake = Fake::new();
+        let (wake, woken) = mpsc::channel();
+        let presenter = Presenter::new(fake.path(), move || wake.send(()).unwrap());
+        let writer = Arc::clone(&presenter);
+        let running = Running {
+            presenter,
+            writer: Some(thread::spawn(move || writer.run())),
+        };
+        let news = || {
+            let patience = Duration::from_secs(3);
+            woken.recv_timeout(patience).expect("a call");
+            running.presenter.take_news()
+        };
+        let mut compositor = Compositor::attach(&fake, WindowId(5));
+        let first = news();
+        assert!(first.attached && first.pairs.is_empty() && first.released.is_empty());
+        compositor.send_buffers(PixelSize::new(2, 2));
+        let made = news();
+        assert!(!made.attached);
+        assert_eq!(made.pairs[0].wid(), WindowId(5));
+        let announced = Announced {
+            buffer: BufferId(1),
+            frame: FrameNumber(1),
+            rows: Rows::NONE,
+        };
+        compositor.release(announced, true);
+        assert_eq!(news().released[0].wid(), WindowId(5));
+        compositor.drop_buffers();
+        assert_eq!(news().dropped[0].wid(), WindowId(5));
+        compositor.drop_window();
+        news();
+        assert_eq!(running.presenter.take_gone(), [WindowId(5)]);
+        // A new connection knows nothing of what the old one said last.
+        compositor.release(announced, false);
+        woken.recv_timeout(Duration::from_secs(3)).expect("a call");
+        drop(compositor);
+        let _again = Compositor::attach(&fake, WindowId(5));
+        let again = news();
+        assert!(again.attached && again.released.is_empty());
     }
 
     #[test]
@@ -774,7 +705,7 @@ mod tests {
         let mut first = fake.accept();
         read_message(&mut first).unwrap();
         say_display(&mut first, 2);
-        assert!(wait_for(|| running.presenter.display().is_some()));
+        assert!(wait_for(|| running.presenter.attached().is_some()));
         assert_eq!(running.presenter.live_readers(), 1);
         let baseline = open_sockets();
         let mut compositor = first;
@@ -792,7 +723,7 @@ mod tests {
             );
             previous = Instant::now();
             // What the old link said is forgotten: the new one has to say the display itself.
-            assert_eq!(running.presenter.display(), None, "round {round}");
+            assert_eq!(running.presenter.attached(), None, "round {round}");
             assert_eq!(
                 running.presenter.live_readers(),
                 1,
@@ -804,12 +735,13 @@ mod tests {
                 "round {round}: a socket was left open"
             );
             say_display(&mut compositor, 2);
-            assert!(wait_for(|| running.presenter.display().is_some()));
+            assert!(wait_for(|| running.presenter.attached().is_some()));
         }
-        // The new link carries frames.
-        running.presenter.submit(sent(100, 1, 1));
-        let flush = read_message(&mut compositor).unwrap();
-        assert_eq!(flush, sent(100, 1, 1).message());
+        // The new link, the sixth, carries messages, but none that were meant for the one before.
+        running.presenter.submit(request(5, 99));
+        running.presenter.submit(request(6, 100));
+        let asked = read_message(&mut compositor).unwrap();
+        assert_eq!(asked, request(6, 100).message());
         let presenter = Arc::clone(&running.presenter);
         drop(running);
         assert_eq!(
@@ -843,12 +775,12 @@ mod tests {
             0,
             "the refused link is still open"
         );
-        assert_eq!(running.presenter.display(), None);
+        assert_eq!(running.presenter.attached(), None);
         say_display(&mut compositor, 2);
-        assert!(wait_for(|| running.presenter.display().is_some()));
-        running.presenter.submit(sent(100, 1, 1));
-        let flush = read_message(&mut compositor).unwrap();
-        assert_eq!(flush, sent(100, 1, 1).message());
+        assert!(wait_for(|| running.presenter.attached().is_some()));
+        running.presenter.submit(request(2, 100));
+        let asked = read_message(&mut compositor).unwrap();
+        assert_eq!(asked, request(2, 100).message());
         let presenter = Arc::clone(&running.presenter);
         drop(running);
         assert_eq!(
@@ -862,17 +794,17 @@ mod tests {
     #[test]
     fn a_missing_compositor_never_blocks_the_caller_and_the_presenter_connects_when_it_appears() {
         let _turn = turn();
-        let dir = socket_dir("late");
+        let dir = scratch_dir("late");
         let path = dir.join("windowserver.sock");
         let running = Running::new(path.clone());
         // Every call the tick makes returns at once, however often and with nobody to talk to.
         let started = Instant::now();
-        for frame in 0..5_000 {
-            running.presenter.submit(sent(frame % 100, 1, frame));
-            let _ = running.presenter.display();
-            let _ = running
+        for number in 0..5_000 {
+            running
                 .presenter
-                .is_accepted(WindowId(1), BufferGeneration(1), FrameNumber(1));
+                .submit(request(number % 2, number as u32 % 100));
+            let _ = running.presenter.attached();
+            let _ = running.presenter.take_news();
             let _ = running.presenter.take_gone();
         }
         assert!(
@@ -900,14 +832,14 @@ mod tests {
         let mut compositor = fake.accept();
         read_message(&mut compositor).unwrap();
         say_display(&mut compositor, 1);
-        assert!(wait_for(|| running.presenter.display().is_some()));
-        // The compositor takes nothing more. 64 windows' frames at a time, enough rounds to fill the socket's buffers
+        assert!(wait_for(|| running.presenter.attached().is_some()));
+        // The compositor takes nothing more. 64 windows' messages at a time, enough rounds to fill the socket's buffers
         // several times over: the writer ends up stuck in a write, and the callers still return at once.
         let mut slowest = Duration::ZERO;
-        for round in 0..200 {
+        for _ in 0..200 {
             for wid in 0..64 {
                 let started = Instant::now();
-                running.presenter.submit(sent(wid, 1, round));
+                running.presenter.submit(request(1, wid));
                 slowest = slowest.max(started.elapsed());
             }
             thread::sleep(Duration::from_millis(1));
@@ -938,27 +870,24 @@ mod tests {
         let mut stalled = fake.accept();
         read_message(&mut stalled).unwrap();
         say_display(&mut stalled, 1);
-        assert!(wait_for(|| running.presenter.display().is_some()));
+        assert!(wait_for(|| running.presenter.attached().is_some()));
         assert_eq!(running.presenter.live_readers(), 1);
         let baseline = open_sockets();
         let started = Instant::now();
-        let mut again = None;
-        for round in 0.. {
+        let mut again = loop {
             for wid in 0..64 {
-                running.presenter.submit(sent(wid, 1, round));
+                running.presenter.submit(request(1, wid));
             }
             thread::sleep(Duration::from_millis(2));
             // The writer is stuck for the write timeout; then the new connection is waiting to be accepted.
             if let Ok((stream, _)) = fake.listener.accept() {
-                again = Some(stream);
-                break;
+                break stream;
             }
             assert!(
                 started.elapsed() < WRITE_TIMEOUT * 3,
                 "the writer never gave the link up"
             );
-        }
-        let mut again = again.unwrap();
+        };
         again.set_nonblocking(false).unwrap();
         again
             .set_read_timeout(Some(Duration::from_secs(3)))
@@ -993,7 +922,7 @@ mod tests {
         // On a thread of its own, so that a drop that never returns fails the test and does not hang it.
         let links = thread::spawn(move || {
             let fake = Fake::new();
-            let presenter = Presenter::new(fake.path());
+            let presenter = Presenter::new(fake.path(), || {});
             for round in 0..LINKS {
                 let link = presenter.connect().unwrap();
                 let (_compositor, _) = fake.listener.accept().unwrap();
@@ -1060,7 +989,7 @@ mod tests {
         let _turn = turn();
         let events = Arc::new(Mutex::new(Vec::new()));
         let dispatch = tracing::Dispatch::new(Events(Arc::clone(&events)));
-        let dir = socket_dir("log");
+        let dir = scratch_dir("log");
         let path = dir.join("windowserver.sock");
         let running = Running::with_log(path.clone(), &dispatch);
         // About five attempts with nobody there.

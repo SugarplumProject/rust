@@ -1,20 +1,20 @@
 //! QuartzCore readback and the pixel storage behind each window's bitmap context.
 
-use std::fs::File;
 use std::hash::Hasher;
-use std::io::{self, Write};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
 
 use euclid::Rect;
 use rustc_hash::FxHasher;
 use sugarplum_models::display::{BYTES_PER_PIXEL, MAX_BACKING_SIDE};
-use sugarplum_models::{DesktopSize, Pid, PixelScale, PixelSize, Stride, WindowId, WindowLocal};
-use sugarplum_paths as paths;
+use sugarplum_models::{DesktopSize, FrameNumber, PixelScale, PixelSize, WindowId, WindowLocal};
 use sugarplum_sys::coregraphics::Context;
 use sugarplum_sys::darwin;
 use sugarplum_sys::quartzcore::{CaContext, Layer, Underlay};
 use sugarplum_sys::shm::Pixels;
+
+use crate::buffers::{Changes, Difference, Flush, WindowBuffers};
 
 /// How much of a layer tree to draw.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,11 +25,12 @@ pub enum Detail {
     Fast,
 }
 
-/// A window's bitmap context and the pixels it draws into.
+/// A window's bitmap context, the pixels it draws into, and the shared buffers its frames are copied to.
 #[derive(Clone)]
 pub struct Bitmap {
     context: Context,
     pixels: Arc<Pixels>,
+    buffers: Arc<Mutex<WindowBuffers>>,
     /// The bitmap's size in backing pixels.
     pub size: PixelSize,
     /// Backing pixels per logical point.
@@ -54,36 +55,19 @@ impl Bitmap {
         PixelSize::new(bounded(size.width), bounded(size.height))
     }
 
-    /// A bitmap for logical `size` points at `scale` backing pixels per point,
-    /// each side clamped to 1–`MAX_BACKING_SIDE` pixels. Its pixels are shared
-    /// with WindowServer, or private if the shared file cannot be made.
-    pub fn new(size: DesktopSize, scale: PixelScale, id: WindowId) -> Option<Self> {
-        Self::with_pixels(size, scale, |bytes| {
-            let path = paths::backing(Pid::current(), id).to_darling();
-            paths::create_runtime_dirs(paths::runtime_dir().to_darling())
-                .and_then(|()| Pixels::shared(path.as_ref(), bytes))
-                .unwrap_or_else(|error| {
-                    tracing::warn!(wid = id.0, %error, "shared backing unavailable");
-                    Pixels::private(bytes)
-                })
-        })
-    }
-
-    /// A bitmap drawing into the pixels that `make` returns for a length in bytes.
-    fn with_pixels(
-        size: DesktopSize,
-        scale: PixelScale,
-        make: impl FnOnce(usize) -> Pixels,
-    ) -> Option<Self> {
+    /// A bitmap for logical `size` points at `scale` backing pixels per point, each side clamped to 1–`MAX_BACKING_SIDE`
+    /// pixels. It has no shared buffers yet.
+    pub fn new(size: DesktopSize, scale: PixelScale) -> Option<Self> {
         let scale = sanitize_scale(scale);
         let size = Self::dimensions(size, scale);
         let (width, height) = (size.width as usize, size.height as usize);
-        let pixels = Arc::new(make(width * height * BYTES_PER_PIXEL as usize));
+        let pixels = Arc::new(Pixels::private(width * height * BYTES_PER_PIXEL as usize));
         let context = Context::bitmap(&pixels, width, height)?;
         context.set_base_scale(scale);
         Some(Self {
             context,
             pixels,
+            buffers: Arc::new(Mutex::new(WindowBuffers::new(size))),
             size,
             scale,
             holes_logged: Arc::default(),
@@ -97,34 +81,19 @@ impl Bitmap {
             && (self.scale.get() - scale.get()).abs() < f64::EPSILON
     }
 
-    /// Bytes per row.
-    pub const fn stride(&self) -> Stride {
-        Stride::packed(self.size.width)
+    /// The shared buffers.
+    pub fn buffers(&self) -> MutexGuard<'_, WindowBuffers> {
+        self.buffers.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Whether the pixels differ from the published ones.
-    pub fn changed(&self) -> bool {
-        self.pixels.differs_from_published()
+    /// Compare what is drawn with the newest frame.
+    pub fn compare(&self) -> Difference {
+        self.buffers().compare(&self.pixels, Instant::now())
     }
 
-    /// Copy a completed, non-empty frame to the shared backing. CoreGraphics has
-    /// completed this pass before it is announced to the compositor.
-    pub fn publish(&self, id: WindowId) -> bool {
-        if self.pixels.is_blank() {
-            return false;
-        }
-        if let Err(error) = self.pixels.publish() {
-            tracing::debug!(wid = id.0, %error, "backing flush failed");
-        }
-        if tracing::enabled!(tracing::Level::DEBUG) {
-            let _ = (|| -> io::Result<()> {
-                let mut dump = File::create(paths::dump(id).to_darling())?;
-                dump.write_all(&self.size.width.to_le_bytes())?;
-                dump.write_all(&self.size.height.to_le_bytes())?;
-                self.pixels.write_to(&mut dump)
-            })();
-        }
-        true
+    /// Write what is drawn, and was compared, to a shared buffer, if there is one ([`WindowBuffers::present`]).
+    pub fn present(&self, changes: Changes, frame: FrameNumber) -> Option<Flush> {
+        self.buffers().present(&self.pixels, changes, frame)
     }
 
     /// A number that is the same for the same drawn pixels, and practically never for others.
@@ -132,6 +101,14 @@ impl Bitmap {
         let mut hasher = FxHasher::default();
         self.pixels.hash_drawn(&mut hasher);
         hasher.finish()
+    }
+
+    /// The bytes of what is drawn.
+    #[cfg(test)]
+    pub(crate) fn drawn(&self) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        self.pixels.write_to(&mut bytes).unwrap();
+        bytes
     }
 
     /// Clear the bitmap and draw the layer tree of `context`, the context of window `id`, if there is one and it has a tree.
@@ -210,21 +187,15 @@ mod tests {
     fn retina_bitmap_sizes_and_matches_by_scale() {
         let bitmap = |scale| {
             let size = DesktopSize::new(100, 50);
-            Bitmap::with_pixels(size, PixelScale::new(scale), Pixels::private).expect("bitmap")
+            Bitmap::new(size, PixelScale::new(scale)).expect("bitmap")
         };
         let one_x = bitmap(1.0);
-        assert_eq!(
-            (one_x.size, one_x.stride()),
-            (PixelSize::new(100, 50), Stride(400))
-        );
+        assert_eq!(one_x.size, PixelSize::new(100, 50));
         assert!(one_x.matches(DesktopSize::new(100, 50), PixelScale::new(1.0),));
         assert!(!one_x.matches(DesktopSize::new(100, 50), PixelScale::new(2.0),));
 
         let two_x = bitmap(2.0);
-        assert_eq!(
-            (two_x.size, two_x.stride()),
-            (PixelSize::new(200, 100), Stride(800))
-        );
+        assert_eq!(two_x.size, PixelSize::new(200, 100));
         assert!(two_x.matches(DesktopSize::new(100, 50), PixelScale::new(2.0),));
         assert!(!two_x.matches(DesktopSize::new(100, 50), PixelScale::new(1.0),));
     }
@@ -232,16 +203,14 @@ mod tests {
     #[test]
     fn a_surface_is_drawn_over_the_window_and_cut_off_at_its_bounds() {
         let size = DesktopSize::new(40, 30);
-        let bitmap = Bitmap::with_pixels(size, PixelScale::new(2.0), Pixels::private).unwrap();
+        let bitmap = Bitmap::new(size, PixelScale::new(2.0)).unwrap();
         let context = |side, gray| CaContext::shadowed_square(side, gray).expect("a context");
         let (window, surface) = (context(40.0, 0.0), context(20.0, 1.0));
         // 10 by 5 points at (4, 6) from the top left: the bottom left corner of the square.
         let surfaces = [(Rect::new(point2(4, 6), size2(10, 5)), surface)];
         let draw = |window, surfaces, detail| {
             darwin::autorelease_pool(|| bitmap.render(window, surfaces, detail, WindowId(1)));
-            let mut bytes = Vec::new();
-            bitmap.pixels.write_to(&mut bytes).unwrap();
-            bytes
+            bitmap.drawn()
         };
         // The gray and the alpha of the pixel at (x, y) points from the top left.
         let at = |bytes: &[u8], x: usize, y: usize| {
@@ -268,7 +237,7 @@ mod tests {
     #[test]
     fn only_a_full_drawing_has_shadows() {
         let size = DesktopSize::new(40, 40);
-        let bitmap = Bitmap::with_pixels(size, PixelScale::new(1.0), Pixels::private).unwrap();
+        let bitmap = Bitmap::new(size, PixelScale::new(1.0)).unwrap();
         let context = CaContext::shadowed_square(20.0, 1.0).expect("a context");
         let digest = |detail| {
             darwin::autorelease_pool(|| bitmap.render(Some(&context), &[], detail, WindowId(1)));

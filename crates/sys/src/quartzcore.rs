@@ -46,7 +46,8 @@ impl CaContext {
         })
     }
 
-    /// A context of this process with one gray layer of this size that has a shadow, for tests that link QuartzCore.
+    /// A context of this process with one gray layer of this size that has a shadow, for tests that link QuartzCore. The root
+    /// layer has the same size.
     #[cfg(feature = "link-frameworks")]
     #[doc(hidden)]
     pub fn shadowed_square(side: f64, gray: f64) -> Option<Self> {
@@ -72,12 +73,30 @@ impl CaContext {
             let _: () = msg_send![&layer, setShadowOpacity: 1.0f32];
         }
         layer.setBackgroundColor(Some(&CGColor::new_generic_gray(gray, 1.0)));
+        // SAFETY: `root` is a live `CALayer` taking a `CGRect`.
+        unsafe {
+            let _: () = msg_send![&root, setBounds: frame];
+        }
         root.addSublayer(&layer);
         // SAFETY: `context` is a live `CAContext` taking a `CALayer`.
         unsafe {
             let _: () = msg_send![&context, setLayer: &*root];
         }
         Some(Self(context))
+    }
+
+    /// Give the layer of a [`shadowed_square`](Self::shadowed_square) another gray.
+    #[cfg(feature = "link-frameworks")]
+    #[doc(hidden)]
+    pub fn paint_square(&self, gray: f64) {
+        let Some(Layer(root)) = self.layer() else {
+            return;
+        };
+        // SAFETY: `sublayers` returns an NSArray of CALayer, or nil.
+        let layers: Option<Retained<NSArray<CALayer>>> = unsafe { msg_send![&*root, sublayers] };
+        if let Some(square) = layers.and_then(|layers| layers.firstObject()) {
+            square.setBackgroundColor(Some(&CGColor::new_generic_gray(gray, 1.0)));
+        }
     }
 
     /// The root layer, if the context has one.

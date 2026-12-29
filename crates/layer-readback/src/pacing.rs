@@ -116,6 +116,12 @@ impl Pacing {
         true
     }
 
+    /// A pass runs now, in place of the scheduled one.
+    pub const fn begin_now(&mut self, now: Instant) {
+        self.pending = None;
+        self.last = Some(now);
+    }
+
     /// Record a pass that published `published` frames, and whether it left something `unfinished`. Returns what the passes
     /// did since the last summary, once every ten seconds.
     pub fn end(&mut self, published: u32, unfinished: bool, now: Instant) -> Option<Summary> {
@@ -193,6 +199,20 @@ mod tests {
         assert_eq!(near, now + ms(104));
         assert!(pacing.begin(near, near));
         assert!(!pacing.begin(far, far));
+    }
+
+    #[test]
+    fn a_pass_that_runs_at_once_replaces_the_scheduled_one() {
+        let mut pacing = Pacing::default();
+        let mut now = Instant::now();
+        for _ in 0..8 {
+            now = pass(&mut pacing, now, 0, false);
+        }
+        let far = pacing.schedule(now).unwrap();
+        pacing.begin_now(now + ms(5));
+        pacing.end(1, false, now + ms(5));
+        assert!(!pacing.begin(far, far));
+        assert_eq!(pacing.schedule(now + ms(5)), Some(now + ms(5 + 16)));
     }
 
     #[test]

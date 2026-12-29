@@ -1,13 +1,18 @@
-//! Window pixel storage: a private drawing buffer and an optional shared mapping.
+//! Window pixel storage: a private drawing buffer ([`Pixels`]), and the memory shared with WindowServer that its frames are
+//! copied to ([`SharedPixels`]).
 
-use memmap2::{MmapMut, MmapOptions};
+use memmap2::{MmapMut, MmapOptions, MmapRaw};
 use std::cell::UnsafeCell;
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions};
 use std::hash::Hasher;
 use std::io::{self, Write};
+use std::ops::Range;
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
+
+use sugarplum_models::{Rows, Stride};
 
 static FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -105,6 +110,20 @@ impl Pixels {
         unsafe { self.address.write_bytes(0, self.bytes) };
     }
 
+    /// Set every byte of a range, for tests.
+    ///
+    /// # Panics
+    /// If the buffer does not have them all.
+    #[cfg(feature = "link-frameworks")]
+    #[doc(hidden)]
+    pub fn paint(&self, range: Range<usize>, byte: u8) {
+        assert!(range.start <= range.end && range.end <= self.bytes);
+        // SAFETY: the start is not past the end of the buffer.
+        let start = unsafe { self.address.add(range.start) };
+        // SAFETY: the buffer has the whole range, and the caller does nothing else with it now.
+        unsafe { start.write_bytes(byte, range.len()) };
+    }
+
     fn word(&self, index: usize) -> u32 {
         assert!(index < self.bytes / 4);
         // SAFETY: the index was checked, and the buffer is a `u32` allocation.
@@ -169,10 +188,164 @@ impl Pixels {
     }
 }
 
+/// Memory that WindowServer made for a window's frames, mapped for writing.
+///
+/// WindowServer reads it, at any time as far as this process can tell, so there is never a reference to it, only copies
+/// through raw pointers. Whoever holds the value decides when it may be written to: writing takes it `&mut`.
+pub struct SharedPixels {
+    memory: MmapRaw,
+}
+
+impl SharedPixels {
+    /// Map the first `bytes` bytes of a file, whose descriptor is closed.
+    ///
+    /// # Errors
+    /// If the file is shorter than that, so that using the rest would be a `SIGBUS`, or cannot be mapped.
+    pub fn map(descriptor: OwnedFd, bytes: usize) -> io::Result<Self> {
+        let file = File::from(descriptor);
+        if file.metadata()?.len() < bytes as u64 {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        let memory = MmapOptions::new().len(bytes).map_raw(&file)?;
+        Ok(Self { memory })
+    }
+
+    /// The bytes in `range` of both this and `drawn`.
+    ///
+    /// # Panics
+    /// If either does not have them all.
+    fn both(&self, drawn: &Pixels, range: Range<usize>) -> (*mut u8, *const u8, usize) {
+        let end = self.memory.len().min(drawn.len());
+        assert!(
+            range.start <= range.end && range.end <= end,
+            "{range:?} is not in the {end} bytes of the frame"
+        );
+        // SAFETY: the start is not past the end of the mapping, as just checked.
+        let shared = unsafe { self.memory.as_mut_ptr().add(range.start) };
+        // SAFETY: nor past the end of the drawing buffer.
+        let drawing = unsafe { drawn.address().add(range.start) };
+        (shared, drawing, range.len())
+    }
+
+    /// Copy a range of bytes from the drawing buffer.
+    ///
+    /// # Panics
+    /// If either does not have them all.
+    pub fn copy_from(&mut self, drawn: &Pixels, range: Range<usize>) {
+        let (shared, drawing, length) = self.both(drawn, range);
+        // SAFETY: both have `length` bytes from there on. The drawing buffer is a heap allocation of this process, so the two
+        // do not overlap, and the caller does not draw meanwhile. No one else writes to the mapping: this process has only
+        // this one, borrowed `&mut`, and WindowServer's is read-only. If WindowServer reads it during the copy, it gets a mix
+        // of old and new pixels of this window and nothing worse. WindowServer keeps the file from shrinking.
+        unsafe { shared.copy_from_nonoverlapping(drawing, length) };
+    }
+
+    /// The rows, `stride` bytes each, from the first to the last that differ from the drawing buffer.
+    ///
+    /// # Panics
+    /// If the drawing buffer has another size.
+    pub fn changed_rows(&self, drawn: &Pixels, stride: Stride) -> Rows {
+        assert_eq!(self.memory.len(), drawn.len(), "a frame of another size");
+        let differs = |first: &u32| {
+            let row = Rows {
+                first: *first,
+                count: 1,
+            };
+            let (shared, drawing, length) = self.both(drawn, row.bytes(stride));
+            // SAFETY: both have `length` bytes from there on, and nobody writes to either now: the caller does not draw, and
+            // only `copy_from` writes to the mapping, which it borrows `&mut`.
+            unsafe { libc::memcmp(shared.cast(), drawing.cast(), length) != 0 }
+        };
+        let rows = (self.memory.len() / stride.bytes().max(1)) as u32;
+        let Some(first) = (0..rows).find(differs) else {
+            return Rows::NONE;
+        };
+        let last = (first..rows).rfind(differs).unwrap_or(first);
+        Rows {
+            first,
+            count: last - first + 1,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::os::unix::fs::MetadataExt;
+
+    /// A file of `bytes` zeros that has no name, and the memory in it.
+    fn shared(bytes: usize) -> (File, SharedPixels) {
+        static NUMBER: AtomicU64 = AtomicU64::new(0);
+        let number = NUMBER.fetch_add(1, Ordering::Relaxed);
+        let path = scratch(&format!("shared-{number}"));
+        let mut options = OpenOptions::new();
+        let options = options.read(true).write(true).create_new(true);
+        let file = options.open(&path).expect("a file");
+        std::fs::remove_file(&path).expect("its name goes");
+        file.set_len(bytes as u64).expect("its size");
+        let descriptor = file.try_clone().expect("a descriptor").into();
+        (file, SharedPixels::map(descriptor, bytes).expect("mapped"))
+    }
+
+    fn read(file: &File) -> Vec<u8> {
+        use std::os::unix::fs::FileExt;
+        let mut bytes = vec![0; file.metadata().expect("a size").len() as usize];
+        file.read_exact_at(&mut bytes, 0).expect("read");
+        bytes
+    }
+
+    #[test]
+    fn only_the_range_is_copied_to_shared_memory() {
+        let pixels = Pixels::private(16);
+        fill(&pixels, 7);
+        let (file, mut shared) = shared(16);
+        shared.copy_from(&pixels, 4..12);
+        let mut want = [0; 16];
+        want[4..12].fill(7);
+        assert_eq!(read(&file), want);
+        shared.copy_from(&pixels, 16..16);
+        assert_eq!(read(&file), want);
+    }
+
+    #[test]
+    #[should_panic(expected = "is not in the 16 bytes")]
+    fn a_range_outside_the_frame_is_never_copied() {
+        let (_file, mut shared) = shared(16);
+        shared.copy_from(&Pixels::private(16), 12..20);
+    }
+
+    #[test]
+    fn the_changed_rows_are_those_from_the_first_to_the_last_that_differ() {
+        let pixels = Pixels::private(40);
+        let (_file, mut shared) = shared(40);
+        let stride = Stride(8);
+        let changed = |shared: &SharedPixels| {
+            let rows = shared.changed_rows(&pixels, stride);
+            (rows.first, rows.count)
+        };
+        assert_eq!(changed(&shared), (0, 0));
+        // The last byte of row 1 and the first of row 3.
+        for at in [15, 24] {
+            // SAFETY: the byte is inside the buffer, which nothing else uses.
+            let byte = unsafe { pixels.address().add(at) };
+            // SAFETY: as above.
+            unsafe { byte.write(1) };
+        }
+        assert_eq!(changed(&shared), (1, 3));
+        shared.copy_from(&pixels, 8..16);
+        assert_eq!(changed(&shared), (3, 1));
+        shared.copy_from(&pixels, 24..32);
+        assert_eq!(changed(&shared), (0, 0));
+        fill(&pixels, 9);
+        assert_eq!(changed(&shared), (0, 5));
+    }
+
+    #[test]
+    fn a_file_that_is_too_short_is_not_mapped() {
+        let (file, _) = shared(16);
+        let error = SharedPixels::map(file.into(), 17).err().expect("an error");
+        assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
+    }
 
     fn fill(pixels: &Pixels, byte: u8) {
         // SAFETY: the buffer is `len` bytes and the test has no other user.
