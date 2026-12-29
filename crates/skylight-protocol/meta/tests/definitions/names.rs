@@ -1,7 +1,7 @@
 //! What the types call the routines and fields of the definitions.
 //!
 //! The definitions use whole words for a reader who knows nothing yet, and Rust the names of its own types. Those are in the
-//! settings of `scripts/generate-protocol.py`, `generate.toml`, and it puts them in `generated` for the tests. They count
+//! settings of `sugarplum-skylight-protocol-generator`, `generate.toml`, and it puts them in `generated` for the tests. They count
 //! for the hand-written messages too. A name that is equal on both sides needs none. The definitions' `unknown_N` have no
 //! name to compare, and neither have the Rust fields of a reply that several routines share. One of several numbers in a
 //! field has a name of its own, as `pieces` says, so that two of them can't change places.

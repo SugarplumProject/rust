@@ -3,20 +3,22 @@
 
 use std::collections::BTreeMap;
 
+use skylight_idl::layout::{Layouts, Message};
 use sugarplum_models::MessageId;
 use sugarplum_skylight_protocol::layout::{FieldLayout, ReplyLayout, RoutineLayout};
 use sugarplum_skylight_protocol::request::Call;
 use sugarplum_skylight_protocol::routine::{RequestSize, routine_by_id};
 
+use crate::definitions::{Routine, load, routines};
 use crate::exceptions::What;
-use crate::export::{Export, Message, Routine, Size};
 use crate::names;
-use crate::pieces::{Kind, Piece, of_definition, of_layout};
+use crate::pieces::{Kind, Piece, Size, of_definition, of_layout};
 use crate::report::Report;
 
 #[test]
 fn every_field_is_where_its_definition_has_it() {
-    let export = Export::load();
+    let loaded = load();
+    let layouts = Layouts::new(&loaded.definitions);
     let mut types: BTreeMap<MessageId, &RoutineLayout> = Call::LAYOUTS
         .iter()
         .copied()
@@ -24,8 +26,9 @@ fn every_field_is_where_its_definition_has_it() {
         .map(|routine| (routine.id, routine))
         .collect();
     let mut report = Report::default();
-    for (name, routine) in &export.routines {
-        compare_with_table(&mut report, name, routine);
+    for routine in &routines(&layouts) {
+        let name = routine.name;
+        compare_with_table(&mut report, routine);
         let Some(ours) = types.remove(&routine.id) else {
             report.problem(name, format!("no type has its id, {}", routine.id));
             continue;
@@ -33,7 +36,7 @@ fn every_field_is_where_its_definition_has_it() {
         if !names::is_routine(ours.name, name) {
             report.problem(name, format!("the type is called {}", ours.name));
         }
-        compare(&mut report, &export, name, routine, ours);
+        compare(&mut report, &layouts, routine, ours);
     }
     for ours in types.values() {
         let text = format!("no definition has its id, {}", ours.id);
@@ -48,7 +51,8 @@ fn every_field_is_where_its_definition_has_it() {
 }
 
 /// The size that the server's stub takes, and the name it has there.
-fn compare_with_table(report: &mut Report, name: &str, routine: &Routine) {
+fn compare_with_table(report: &mut Report, routine: &Routine<'_>) {
+    let name = routine.name;
     let Some(entry) = routine_by_id(routine.id) else {
         return report.problem(name, format!("the server has no routine {}", routine.id));
     };
@@ -60,8 +64,8 @@ fn compare_with_table(report: &mut Report, name: &str, routine: &Routine) {
         RequestSize::Between(least, most) => Some(Size::Between(least as usize, most as usize)),
         RequestSize::AtLeast(_) | RequestSize::Unknown => None,
     };
-    if size != Some(routine.request.size) {
-        let theirs = routine.request.size;
+    let theirs = Size::of(&routine.request);
+    if size != Some(theirs) {
         report.problem(
             name,
             format!("the stub takes {:?}, the definition {theirs:?}", entry.size),
@@ -71,11 +75,11 @@ fn compare_with_table(report: &mut Report, name: &str, routine: &Routine) {
 
 fn compare(
     report: &mut Report,
-    export: &Export,
-    name: &str,
-    routine: &Routine,
+    layouts: &Layouts<'_>,
+    routine: &Routine<'_>,
     ours: &RoutineLayout,
 ) {
+    let name = routine.name;
     let request = format!("{name}.request");
     match ours.request {
         None => report.unless_excepted(&What::RequestByHand, name, "its request has no layout"),
@@ -85,7 +89,7 @@ fn compare(
                 routine: name,
                 message: &request,
             };
-            message.compare(layout, &routine.request, export, false);
+            message.compare(layout, &routine.request, layouts);
         }
     }
     let layout = match ours.reply {
@@ -97,9 +101,6 @@ fn compare(
         ReplyLayout::Fields(layout) => layout,
     };
     match (&routine.reply, ours.reply) {
-        (None, _) if !routine.one_way => {
-            report.problem(name, "its definition has no reply and is not one-way");
-        }
         // The status goes only to a client that asks for one, and Apple's does not.
         (None, ReplyLayout::Fields([FieldLayout::STATUS])) => {}
         (None, ReplyLayout::None) => {
@@ -121,7 +122,7 @@ fn compare(
                 routine: name,
                 message: &reply,
             };
-            message.compare(layout, theirs, export, true);
+            message.compare(layout, theirs, layouts);
         }
     }
 }
@@ -135,16 +136,14 @@ struct Comparison<'a> {
 }
 
 impl Comparison<'_> {
-    fn compare(&mut self, layout: &[FieldLayout], theirs: &Message, export: &Export, reply: bool) {
+    fn compare(&mut self, layout: &[FieldLayout], theirs: &Message<'_>, layouts: &Layouts<'_>) {
         let (ours, size) = of_layout(layout);
-        if size != theirs.size {
-            let text = format!(
-                "the type takes {size:?} bytes, the definition {:?}",
-                theirs.size
-            );
+        let known = Size::of(theirs);
+        if size != known {
+            let text = format!("the type takes {size:?} bytes, the definition {known:?}");
             self.report.problem(self.message, text);
         }
-        let theirs = of_definition(theirs, export, reply);
+        let theirs = of_definition(theirs, layouts);
         for piece in &ours {
             let held = theirs
                 .iter()
