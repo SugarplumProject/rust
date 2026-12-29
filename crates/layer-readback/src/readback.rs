@@ -13,7 +13,7 @@ use sugarplum_models::{ConnectionId, Desktop, Pid, PixelScale, WindowId};
 use sugarplum_paths as paths;
 use sugarplum_presenter::buffers::{Changes, Difference};
 use sugarplum_presenter::outbox::Outgoing;
-use sugarplum_presenter::presenter::{Attached, Presenter};
+use sugarplum_presenter::presenter::{Attached, Presenter, PresentsFor};
 use sugarplum_sys::quartzcore::{CaContext, Layer};
 use sugarplum_sys::{darwin, skylight};
 
@@ -125,7 +125,7 @@ impl Library {
         Self {
             dispatch,
             state: Mutex::default(),
-            presenter: Presenter::new(path, wake),
+            presenter: Presenter::new(path, PresentsFor::ThisProcess, wake),
             next_context: AtomicU32::new(1),
             observing: OnceLock::new(),
             geometry,

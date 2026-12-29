@@ -2,23 +2,25 @@
 
 use serde::{Deserialize, Serialize};
 use sugarplum_models::{
-    BufferId, DisplayConfig, FrameNumber, MemoryAccess, PixelSize, PortHandle, ProcessSerialNumber,
-    ScreenshotError, Seq, Stride, WindowId,
+    BufferId, ContextId, DisplayConfig, FrameNumber, MemoryAccess, PixelScale, PixelSize,
+    PortHandle, ProcessSerialNumber, ScreenshotError, Seq, Stride, WindowId,
 };
 
 /// How many shared buffers a window has: the app draws the next frame into one while the server may still read the other.
 pub const BUFFERS_PER_WINDOW: usize = 2;
 
 /// A message from WindowServer to a client.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ServerMessage {
-    /// The sender of a [`ClientMessage::Present`](crate::ClientMessage::Present) is now its process's presenter.
+    /// The sender of a [`ClientMessage::Present`](crate::ClientMessage::Present) is now its process's presenter, or that of a
+    /// [`ClientMessage::PresentLayerContexts`](crate::ClientMessage::PresentLayerContexts) the render server's.
     PresenterAttached {
         /// The session's display, whose scale decides the size a frame must have.
         display: DisplayConfig,
     },
     /// The sender of a [`ClientMessage::Present`](crate::ClientMessage::Present) is not its process's presenter: the process
-    /// has no Mach connection, it still has another presenter, or it is not known to be the one that opened the socket.
+    /// has no Mach connection, it still has another presenter, or it is not known to be the one that opened the socket. Or
+    /// WindowServer takes no render server, or has one already.
     PresenterRefused,
     /// The answer to a [`ClientMessage::MachRequest`](crate::ClientMessage::MachRequest).
     MachReply {
@@ -146,7 +148,8 @@ pub enum ServerMessage {
         buffers: [BufferId; BUFFERS_PER_WINDOW],
     },
     /// A window of a presenter's process does not exist in the server: it was released, or the Mach connection that owned
-    /// it went away, or the presenter named a window the server never had. The presenter, which cannot see the window
+    /// it went away, or the presenter named a window the server never had. The render server is also told so of a window that
+    /// has no layer context (any more). The presenter, which cannot see the window
     /// go (that happens over Mach, inside Apple's SkyLight), drops everything it keeps for `wid` and stops sending it.
     WindowGone {
         /// The window.
@@ -157,6 +160,20 @@ pub enum ServerMessage {
     /// Answers [`ClientMessage::WindowList`](crate::ClientMessage::WindowList): how many windows are in the list that was
     /// written.
     WindowList(Result<u32, ScreenshotError>),
+    /// Which layer context fills a window, and how to draw it. The render server is sent this for every window that has one
+    /// when it attaches, and again when the context, the size of a frame or the scale changes.
+    ///
+    /// The context may be one that the render server does not have yet: its app tells the two servers of it separately.
+    WindowLayerContext {
+        /// The window.
+        wid: WindowId,
+        /// The context.
+        context: ContextId,
+        /// The size that a frame must have now. Empty while the window takes none, because it has no extent.
+        size: PixelSize,
+        /// Pixels of a frame per point of the window.
+        scale: PixelScale,
+    },
 }
 
 impl ServerMessage {

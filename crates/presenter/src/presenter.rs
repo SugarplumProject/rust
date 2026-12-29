@@ -1,9 +1,9 @@
-//! The presenter connection: a socket to the compositor that says which process it presents for, asks for the windows'
-//! shared buffers and announces the frames in them.
+//! The presenter connection: a socket to the compositor that says whose windows it presents, asks for the windows' shared
+//! buffers and announces the frames in them.
 //!
 //! The app's main thread never touches the socket. [`Presenter::submit`] and the other methods the tick calls only lock
 //! short critical sections. One **writer thread** ([`Presenter::run`]) owns the connection: it connects, sends the
-//! hello (`Present`), then what is queued once the compositor has said its display, and reconnects when the link
+//! hello ([`PresentsFor`]), then what is queued once the compositor has said its display, and reconnects when the link
 //! goes. Each connection has one **reader thread** that takes what the compositor says, and maps the buffers it sends. It
 //! waits on the socket and on a pipe; dropping a connection closes the pipe's other end, which ends that thread, and waits
 //! for it.
@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::io::Errno;
 use sugarplum_ipc::{ClientMessage, DecodeError, Received, ServerMessage, ServerStream, encode};
-use sugarplum_models::{DisplayConfig, Pid, WindowId};
+use sugarplum_models::{ContextId, DisplayConfig, Pid, PixelScale, PixelSize, WindowId};
 use sugarplum_sys::darwin;
 
 use crate::buffers::{Dropped, LinkId, Pair, Released};
@@ -34,6 +34,27 @@ pub const RECONNECT_INTERVAL: Duration = Duration::from_millis(250);
 /// How long a write to the compositor may stall before the connection is given up and made again.
 pub const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 
+/// Whose windows a presenter draws. It is the first thing that it tells the compositor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PresentsFor {
+    /// Those of this process.
+    ThisProcess,
+    /// Those of every process that have a layer context: this is the render server.
+    LayerContexts,
+}
+
+impl PresentsFor {
+    /// The hello.
+    fn hello(self) -> ClientMessage {
+        match self {
+            Self::ThisProcess => ClientMessage::Present {
+                pid: Pid::current(),
+            },
+            Self::LayerContexts => ClientMessage::PresentLayerContexts,
+        }
+    }
+}
+
 /// The connection, and what the compositor said when it accepted the presenter on it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Attached {
@@ -41,6 +62,19 @@ pub struct Attached {
     pub link: LinkId,
     /// The session's display.
     pub display: DisplayConfig,
+}
+
+/// The layer context that fills a window, and the frames that the compositor takes of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LayerContext {
+    /// The window.
+    pub wid: WindowId,
+    /// The context.
+    pub context: ContextId,
+    /// The size of a frame. Empty while the window takes none.
+    pub size: PixelSize,
+    /// Pixels of a frame per point of the window.
+    pub scale: PixelScale,
 }
 
 /// What the main thread has not heard of yet, all of the same connection.
@@ -54,6 +88,9 @@ pub struct News {
     pub released: Vec<Released>,
     /// The pairs it dropped, in order. Each of them came before.
     pub dropped: Vec<Dropped>,
+    /// The windows to draw a layer context into, in order: only the render server is told of any. One that is gone since is not
+    /// in it, so one that [`Presenter::take_all`] says is gone too has come back.
+    pub contexts: Vec<LayerContext>,
 }
 
 /// What the compositor has said on the connection, and what waits to be sent.
@@ -79,7 +116,7 @@ struct Inner {
 /// The presenter: the shared state the tick and the connection threads meet in.
 pub struct Presenter {
     path: PathBuf,
-    pid: Pid,
+    presents_for: PresentsFor,
     /// Called on the reader thread when there is news for the main thread.
     wake_main: Box<dyn Fn() + Send + Sync>,
     inner: Mutex<Inner>,
@@ -120,16 +157,20 @@ impl Drop for Alive<'_> {
 }
 
 impl Presenter {
-    /// A presenter for the compositor socket at `path`, speaking for this process. It does nothing until
+    /// A presenter for the compositor socket at `path`. It does nothing until
     /// [`Presenter::run`] runs on a thread; [`Presenter::ensure_running`] starts that thread.
     ///
     /// The reader thread calls `wake_main` after each piece of [`News`] and for each window that is gone. It has to see to it
     /// that the main thread calls [`Presenter::take_news`] and [`Presenter::take_gone`] soon, and must not wait for it.
     #[must_use]
-    pub fn new(path: PathBuf, wake_main: impl Fn() + Send + Sync + 'static) -> Arc<Self> {
+    pub fn new(
+        path: PathBuf,
+        presents_for: PresentsFor,
+        wake_main: impl Fn() + Send + Sync + 'static,
+    ) -> Arc<Self> {
         Arc::new(Self {
             path,
-            pid: Pid::current(),
+            presents_for,
             wake_main: Box::new(wake_main),
             inner: Mutex::new(Inner::default()),
             wake: Condvar::new(),
@@ -192,6 +233,16 @@ impl Presenter {
     /// The windows the compositor has said are gone since the last call.
     pub fn take_gone(&self) -> Vec<WindowId> {
         std::mem::take(&mut self.lock().gone)
+    }
+
+    /// [`take_gone`](Self::take_gone) and [`take_news`](Self::take_news) at the same moment. The windows in
+    /// [`News::contexts`] were told of after those that are gone.
+    pub fn take_all(&self) -> (Vec<WindowId>, News) {
+        let mut inner = self.lock();
+        (
+            std::mem::take(&mut inner.gone),
+            std::mem::take(&mut inner.news),
+        )
     }
 
     /// Ask the writer thread to end, which it does within a write timeout.
@@ -311,11 +362,7 @@ impl Presenter {
             reader: Some(reader),
         };
         // The compositor answers with the display.
-        write(
-            &link.stream,
-            &ClientMessage::Present { pid: self.pid },
-            &mut Vec::new(),
-        )?;
+        write(&link.stream, &self.presents_for.hello(), &mut Vec::new())?;
         Ok(link)
     }
 
@@ -467,7 +514,22 @@ impl Presenter {
             }
             ServerMessage::WindowGone { wid } => {
                 inner.outbox.remove(wid);
+                inner.news.contexts.retain(|context| context.wid != wid);
                 inner.gone.push(wid);
+                true
+            }
+            ServerMessage::WindowLayerContext {
+                wid,
+                context,
+                size,
+                scale,
+            } => {
+                inner.news.contexts.push(LayerContext {
+                    wid,
+                    context,
+                    size,
+                    scale,
+                });
                 true
             }
             _ => return,
@@ -515,7 +577,7 @@ mod tests {
         }
 
         fn with_log(path: PathBuf, dispatch: &tracing::Dispatch) -> Self {
-            let presenter = Presenter::new(path, || {});
+            let presenter = Presenter::new(path, PresentsFor::ThisProcess, || {});
             let writer = Arc::clone(&presenter);
             let dispatch = dispatch.clone();
             let writer = thread::spawn(move || {
@@ -641,7 +703,9 @@ mod tests {
         let _turn = turn();
         let fake = Fake::new();
         let (wake, woken) = mpsc::channel();
-        let presenter = Presenter::new(fake.path(), move || wake.send(()).unwrap());
+        let presenter = Presenter::new(fake.path(), PresentsFor::ThisProcess, move || {
+            wake.send(()).unwrap();
+        });
         let writer = Arc::clone(&presenter);
         let running = Running {
             presenter,
@@ -678,6 +742,62 @@ mod tests {
         let _again = Compositor::attach(&fake, WindowId(5));
         let again = news();
         assert!(again.attached && again.released.is_empty());
+    }
+
+    #[test]
+    fn the_render_server_says_so_and_hears_which_context_fills_a_window() {
+        let _turn = turn();
+        let fake = Fake::new();
+        let (wake, woken) = mpsc::channel();
+        let presenter = Presenter::new(fake.path(), PresentsFor::LayerContexts, move || {
+            wake.send(()).unwrap();
+        });
+        let writer = Arc::clone(&presenter);
+        let running = Running {
+            presenter,
+            writer: Some(thread::spawn(move || writer.run())),
+        };
+        let mut compositor = fake.accept();
+        assert_eq!(
+            read_message(&mut compositor).unwrap(),
+            ClientMessage::PresentLayerContexts
+        );
+        let context = |wid, context| LayerContext {
+            wid: WindowId(wid),
+            context: ContextId(context),
+            size: PixelSize::new(464, 642),
+            scale: PixelScale::new(2.0),
+        };
+        let mut hears = |message| {
+            say(&mut compositor, &message);
+            let patience = Duration::from_secs(3);
+            woken.recv_timeout(patience).expect("a call");
+        };
+        let told = |told: LayerContext| ServerMessage::WindowLayerContext {
+            wid: told.wid,
+            context: told.context,
+            size: told.size,
+            scale: told.scale,
+        };
+        hears(told(context(5, 1)));
+        hears(told(context(6, 2)));
+        hears(ServerMessage::WindowGone { wid: WindowId(5) });
+        // Only the window that is there is one to draw.
+        let (gone, news) = running.presenter.take_all();
+        assert_eq!(
+            (gone, news.contexts),
+            (vec![WindowId(5)], vec![context(6, 2)])
+        );
+        // One that comes back is told of after it went.
+        hears(ServerMessage::WindowGone { wid: WindowId(6) });
+        hears(told(context(6, 3)));
+        let (gone, news) = running.presenter.take_all();
+        assert_eq!(
+            (gone, news.contexts),
+            (vec![WindowId(6)], vec![context(6, 3)])
+        );
+        let (gone, news) = running.presenter.take_all();
+        assert!(gone.is_empty() && news.contexts.is_empty());
     }
 
     #[test]
@@ -905,7 +1025,7 @@ mod tests {
         // On a thread of its own, so that a drop that never returns fails the test and does not hang it.
         let links = thread::spawn(move || {
             let fake = Fake::new();
-            let presenter = Presenter::new(fake.path(), || {});
+            let presenter = Presenter::new(fake.path(), PresentsFor::ThisProcess, || {});
             for round in 0..LINKS {
                 let link = presenter.connect().unwrap();
                 let (_compositor, _) = fake.listener.accept().unwrap();

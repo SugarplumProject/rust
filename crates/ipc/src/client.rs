@@ -8,7 +8,7 @@ use sugarplum_models::{
 
 use crate::mach::FrontAppOutcome;
 
-/// A message to WindowServer from the Mach relay, an app's readback library or one of the harness's tools.
+/// A message to WindowServer from the Mach relay, an app's readback library, the render server or one of the harness's tools.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ClientMessage {
     /// This connection is the **presenter** of a process: it draws the windows that process's Mach connections made (Apple's
@@ -23,7 +23,7 @@ pub enum ClientMessage {
         /// The process it presents for, which must be the one that opened the socket.
         pid: Pid,
     },
-    /// Ask for shared buffers to draw a window of the presenter's process into. Answered with
+    /// Ask for shared buffers to draw a window that the connection presents. Answered with
     /// [`WindowBuffers`](crate::ServerMessage::WindowBuffers), with
     /// [`BuffersRefused`](crate::ServerMessage::BuffersRefused), or with
     /// [`WindowGone`](crate::ServerMessage::WindowGone) for a window that does not exist.
@@ -97,4 +97,17 @@ pub enum ClientMessage {
         /// The file's name.
         name: String,
     },
+    /// This connection is the presenter of the **render server**, the process that draws the layers of all apps
+    /// (`com.apple.CARenderServer`): it draws every window that has a layer context, whichever process owns it. Answered as a
+    /// [`Present`](Self::Present) is. WindowServer refuses it unless it was started to have a render server, and while it has
+    /// one already.
+    ///
+    /// After it the connection may send [`RequestBuffers`](Self::RequestBuffers) and [`Flush`](Self::Flush) for those windows,
+    /// and nothing else. A window without a layer context is answered with
+    /// [`WindowGone`](crate::ServerMessage::WindowGone), like one that does not exist. It is told of the windows with
+    /// [`WindowLayerContext`](crate::ServerMessage::WindowLayerContext).
+    ///
+    /// Nothing checks yet who sends it: any process that can open the socket could draw the windows of the others
+    /// (SugarplumProject/sugarplum#254).
+    PresentLayerContexts,
 }

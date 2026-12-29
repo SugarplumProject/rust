@@ -151,6 +151,12 @@ impl<B: Backings> WindowServer<B> {
         } else {
             match message {
                 ClientMessage::Present { pid } => self.attach_presenter(client, pid),
+                // No session takes a render server yet.
+                ClientMessage::PresentLayerContexts => {
+                    let mut fx = Outgoing::default();
+                    fx.send(client, ServerMessage::PresenterRefused);
+                    fx
+                }
                 // The relay's control socket carries requests of many processes and has no pid of its own; a connection socket
                 // has the pid its `NewConnectionPort` named. So a Mach request names its sender, is checked against the
                 // socket's pid (if it has one) in `mach_request`, and binds none.

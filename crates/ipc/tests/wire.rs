@@ -9,9 +9,9 @@ use sugarplum_ipc::{
     ClientMessage, DecodeError, MAX_MESSAGE_LEN, MessageDecoder, ServerMessage, encode,
 };
 use sugarplum_models::{
-    BufferId, DesktopSize, DisplayConfig, DisplayScale, FrameNumber, MemoryAccess, MessageId, Pid,
-    PixelSize, PortHandle, PortKind, ProcessSerialNumber, RefreshRate, ReturnCode, Rows,
-    ScreenshotError, ScreenshotFlags, Seq, Stride, WindowId,
+    BufferId, ContextId, DesktopSize, DisplayConfig, DisplayScale, FrameNumber, MemoryAccess,
+    MessageId, Pid, PixelScale, PixelSize, PortHandle, PortKind, ProcessSerialNumber, RefreshRate,
+    ReturnCode, Rows, ScreenshotError, ScreenshotFlags, Seq, Stride, WindowId,
 };
 
 const LARGEST: u32 = u32::MAX;
@@ -104,6 +104,7 @@ fn client_messages_round_trip() {
         ClientMessage::WindowList {
             name: "ünï.json".into(),
         },
+        ClientMessage::PresentLayerContexts,
     ]);
 }
 
@@ -179,6 +180,12 @@ fn server_messages_round_trip() {
         ServerMessage::Screenshot(Err(ScreenshotError::Inactive)),
         ServerMessage::WindowList(Ok(12)),
         ServerMessage::WindowList(Err(ScreenshotError::Name)),
+        ServerMessage::WindowLayerContext {
+            wid: WindowId(100),
+            context: ContextId(LARGEST),
+            size: PixelSize::new(464, 642),
+            scale: PixelScale::new(2.0),
+        },
     ]);
 }
 
