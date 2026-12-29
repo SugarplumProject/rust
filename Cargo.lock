@@ -1935,6 +1935,7 @@ dependencies = [
  "evdev",
  "num_enum",
  "serde",
+ "sugarplum-skylight-protocol-generator",
  "uuid",
 ]
 
@@ -1961,6 +1962,7 @@ dependencies = [
  "sugarplum-skylight-protocol-base",
  "sugarplum-skylight-protocol-connection",
  "sugarplum-skylight-protocol-displays",
+ "sugarplum-skylight-protocol-generator",
  "sugarplum-skylight-protocol-handshake",
  "sugarplum-skylight-protocol-menu-bar",
  "sugarplum-skylight-protocol-session",
@@ -1980,6 +1982,7 @@ version = "0.1.0"
 dependencies = [
  "sugarplum-models",
  "sugarplum-skylight-protocol-base",
+ "sugarplum-skylight-protocol-generator",
 ]
 
 [[package]]
@@ -1991,6 +1994,7 @@ dependencies = [
  "num_enum",
  "plist",
  "sugarplum-models",
+ "sugarplum-skylight-protocol-generator",
  "thiserror 2.0.27",
  "zerocopy",
 ]
@@ -2004,6 +2008,7 @@ dependencies = [
  "euclid",
  "sugarplum-models",
  "sugarplum-skylight-protocol-base",
+ "sugarplum-skylight-protocol-generator",
  "sugarplum-skylight-protocol-session",
  "thiserror 2.0.27",
 ]
@@ -2018,6 +2023,7 @@ dependencies = [
  "num_enum",
  "sugarplum-models",
  "sugarplum-skylight-protocol-base",
+ "sugarplum-skylight-protocol-generator",
  "thiserror 2.0.27",
  "zerocopy",
 ]
@@ -2043,6 +2049,7 @@ version = "0.1.0"
 dependencies = [
  "sugarplum-models",
  "sugarplum-skylight-protocol-base",
+ "sugarplum-skylight-protocol-generator",
  "zerocopy",
 ]
 
@@ -2054,6 +2061,7 @@ dependencies = [
  "euclid",
  "sugarplum-models",
  "sugarplum-skylight-protocol-base",
+ "sugarplum-skylight-protocol-generator",
  "zerocopy",
 ]
 
@@ -2066,6 +2074,7 @@ dependencies = [
  "num_enum",
  "sugarplum-models",
  "sugarplum-skylight-protocol-base",
+ "sugarplum-skylight-protocol-generator",
 ]
 
 [[package]]
@@ -2074,6 +2083,7 @@ version = "0.1.0"
 dependencies = [
  "sugarplum-models",
  "sugarplum-skylight-protocol-base",
+ "sugarplum-skylight-protocol-generator",
 ]
 
 [[package]]
@@ -2084,6 +2094,7 @@ dependencies = [
  "euclid",
  "sugarplum-models",
  "sugarplum-skylight-protocol-base",
+ "sugarplum-skylight-protocol-generator",
 ]
 
 [[package]]
@@ -2093,6 +2104,7 @@ dependencies = [
  "euclid",
  "sugarplum-models",
  "sugarplum-skylight-protocol-base",
+ "sugarplum-skylight-protocol-generator",
 ]
 
 [[package]]
@@ -2102,6 +2114,7 @@ dependencies = [
  "euclid",
  "sugarplum-models",
  "sugarplum-skylight-protocol-base",
+ "sugarplum-skylight-protocol-generator",
 ]
 
 [[package]]
@@ -2111,6 +2124,7 @@ dependencies = [
  "euclid",
  "sugarplum-models",
  "sugarplum-skylight-protocol-base",
+ "sugarplum-skylight-protocol-generator",
 ]
 
 [[package]]
@@ -2121,6 +2135,7 @@ dependencies = [
  "euclid",
  "sugarplum-models",
  "sugarplum-skylight-protocol-base",
+ "sugarplum-skylight-protocol-generator",
  "sugarplum-skylight-protocol-transaction",
  "zerocopy",
 ]

@@ -21,8 +21,6 @@
       url = "github:SugarplumProject/skylight-protocol";
       flake = false;
     };
-    # Reads the definitions. Its nixpkgs is its own, so that it is built as it was tested.
-    skylight-idl.url = "github:SugarplumProject/skylight-idl";
   };
 
   outputs =
@@ -30,7 +28,6 @@
       nixpkgs,
       rust-overlay,
       skylight-protocol,
-      skylight-idl,
       ...
     }:
     let
@@ -51,25 +48,19 @@
           )
         );
 
-      # The definitions of the messages, as the JSON file that the build scripts and the tests read.
-      migDefinitionsFor =
-        pkgs:
-        pkgs.runCommand "mig-definitions.json"
-          { nativeBuildInputs = [ skylight-idl.packages.${pkgs.stdenv.hostPlatform.system}.default ]; }
-          ''
-            skylight-idl export ${skylight-protocol}/definitions > $out
-          '';
+      # The folder with the definitions of the messages, which the build scripts and the tests read. Their table is beside it.
+      migDefinitions = "${skylight-protocol}/definitions";
 
-      # The files that scripts/protocol_inputs.py lists, and no others, so that another change does not change the shell.
+      # The files that scripts/generator-hash.sh covers, and no others, so that another change does not change the shell.
       generatorFor =
         { lib, ... }:
         lib.fileset.toSource {
           root = ./.;
           fileset = lib.fileset.unions [
-            ./scripts/generate-protocol.py
-            (lib.fileset.fileFilter (file: lib.hasPrefix "protocol_" file.name) ./scripts)
+            ./scripts/generator-hash.sh
             ./crates/skylight-protocol/generate.toml
             ./crates/skylight-protocol/build.rs
+            ./crates/skylight-protocol/generator/src
             (lib.fileset.fileFilter (file: file.name == "Cargo.toml") ./crates)
           ];
         };
@@ -116,16 +107,16 @@
             python3
           ]);
 
-          # A file that the caller names wins, for definitions that are not pushed yet. A file of another such shell does
+          # A folder that the caller names wins, for definitions that are not pushed yet. One of another such shell does
           # not: it can be of an older flake.lock.
           shellHook = ''
             case "''${SUGARPLUM_HARNESS_MIG_DEFINITIONS:-}" in
-              "" | ${builtins.storeDir}/*-mig-definitions.json)
-                export SUGARPLUM_HARNESS_MIG_DEFINITIONS=${migDefinitionsFor pkgs}
+              "" | ${builtins.storeDir}/*-source/definitions)
+                export SUGARPLUM_HARNESS_MIG_DEFINITIONS=${migDefinitions}
                 ;;
             esac
             # Has the build scripts run again if the generator changes without a newer mtime.
-            export SUGARPLUM_BUILD_GENERATOR_HASH=$(python3 -B ${generatorFor pkgs}/scripts/protocol_inputs.py)
+            export SUGARPLUM_BUILD_GENERATOR_HASH=$(bash ${generatorFor pkgs}/scripts/generator-hash.sh)
           '';
 
           # Libraries that winit/smithay load at runtime.
@@ -170,14 +161,13 @@
                   ./Cargo.toml
                   ./Cargo.lock
                   ./crates
-                  ./scripts
                 ];
               };
 
-              # The build scripts generate code from it, with Python.
-              env.SUGARPLUM_HARNESS_MIG_DEFINITIONS = migDefinitionsFor pkgs;
+              # The build scripts generate code from them.
+              env.SUGARPLUM_HARNESS_MIG_DEFINITIONS = migDefinitions;
 
-              # Builtin git fetching covers the pinned smithay rev.
+              # Builtin git fetching covers the pinned revisions of smithay and skylight-idl.
               cargoLock = {
                 lockFile = ./Cargo.lock;
                 allowBuiltinFetchGit = true;
@@ -191,7 +181,6 @@
 
               nativeBuildInputs = with pkgs; [
                 pkg-config
-                python3
                 makeWrapper
               ];
               buildInputs = with pkgs; [

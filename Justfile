@@ -4,11 +4,12 @@ set positional-arguments
 export AR := "/Library/Developer/CommandLineTools/usr/bin/ar"
 export RANLIB := "/Library/Developer/CommandLineTools/usr/bin/ranlib"
 
-# Cargo does not see that a file changed if its mtime is old (scripts/protocol_inputs.py). Without Python or the
-# definitions it is empty, for the recipes that need neither.
-export SUGARPLUM_BUILD_GENERATOR_HASH := `if command -v python3 >/dev/null; then python3 -B scripts/protocol_inputs.py || true; fi`
+# Cargo does not see that a file changed if its mtime is old (scripts/generator-hash.sh). If the hash can't be made it is empty,
+# for the recipes that don't need it.
+export SUGARPLUM_BUILD_GENERATOR_HASH := `bash scripts/generator-hash.sh || true`
 
 mac := "--target x86_64-apple-darwin --workspace --exclude sugarplum-windowserver"
+generator := "cargo run --quiet --package sugarplum-skylight-protocol-generator --"
 
 # List available recipes
 default:
@@ -24,16 +25,15 @@ check-quick: check-links
     python3 scripts/check-cargo-manifests.py
     python3 scripts/check-mig-docs.py --self-test
     python3 scripts/check-mig-docs.py
-    python3 -B scripts/protocol_inputs.py --self-test
-    python3 -B scripts/generate-protocol.py --self-test
-    python3 -B scripts/generate-protocol.py --check
+    bash scripts/generator-hash.sh --self-test
+    {{ generator }} --check
     python3 -B scripts/place-generated-sources.py --self-test
     @version=$(rustc -V | cut -d' ' -f2); grep -q -- "--default-toolchain $version " crates/windowserver/Dockerfile.build || { echo "crates/windowserver/Dockerfile.build does not install rustc $version, the version of this shell" >&2; exit 1; }
 
 # Write the generated code and documentation to look at, formatted. A build makes its own, which nobody has to run this for
 show-generated out="dist/generated":
     @if [[ "$1" == dist/generated ]]; then rm -rf "$1"; fi
-    python3 -B scripts/generate-protocol.py --all "$1" --format
+    {{ generator }} --all "$1" --format
     @echo "The files are in $1, each where it would be in the repository."
 
 # What the commit hook runs

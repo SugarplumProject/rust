@@ -15,3 +15,6 @@ sugarplum-skylight-protocol-base.workspace = true
 color.workspace = true
 euclid.workspace = true
 zerocopy.workspace = true
+
+[build-dependencies]
+sugarplum-skylight-protocol-generator.workspace = true

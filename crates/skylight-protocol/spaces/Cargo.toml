@@ -16,3 +16,6 @@ bitflags.workspace = true
 
 [dev-dependencies]
 euclid.workspace = true
+
+[build-dependencies]
+sugarplum-skylight-protocol-generator.workspace = true

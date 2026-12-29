@@ -50,6 +50,12 @@
       matchUpdateTypes: ["minor", "major"],
       enabled: false,
     },
+    // Skylight-idl is pinned to a commit and moved by hand, together with the definitions that need it.
+    {
+      matchManagers: ["cargo"],
+      matchPackageNames: ["skylight-idl", "https://github.com/SugarplumProject/skylight-idl"],
+      enabled: false,
+    },
     {
       matchManagers: ["github-actions"],
       groupName: "GitHub Actions",
