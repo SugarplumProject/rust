@@ -107,9 +107,9 @@ mod tests {
     };
     use crate::fields::WideBool;
     use crate::handshake::{
-        ClientFlags, ConnectionGetPidAndVersion, ConnectionGetPidAndVersionReply,
-        GetCoreGraphicsServerVersion, GetCoreGraphicsServerVersionReply, GetSessionPort,
-        GetSessionPortReply, NewConnectionPort, NewConnectionPortReply, UnknownWord,
+        ConnectionGetPidAndVersion, ConnectionGetPidAndVersionReply, GetCoreGraphicsServerVersion,
+        GetCoreGraphicsServerVersionReply, GetSessionPort, GetSessionPortReply, NewConnectionPort,
+        NewConnectionPortReply,
     };
     use crate::message::{Disposition, MessageBuilder, encode_request};
     use crate::replies::WordsReply;
@@ -377,13 +377,13 @@ mod tests {
         assert_eq!(
             call,
             Call::Connection(ConnectionCall::RegisterColorSpace(RegisterColorSpace {
-                color_space
+                plist: color_space
             }))
         );
         assert_eq!(
             as_recorded(
                 &ReplyMessage::encode(&RegisterColorSpaceReply {
-                    id: ColorSpaceId(0x7ba0_6ee3)
+                    color_space: ColorSpaceId(0x7ba0_6ee3)
                 }),
                 &recorded::REGISTER_COLOR_SPACE_REPLY
             ),
@@ -529,7 +529,7 @@ mod tests {
             }))
         );
         let info = ReplyMessage::encode(&GetWindowBackingInfoReply {
-            info: PortHandle(0x1_8213),
+            page: PortHandle(0x1_8213),
         });
         assert_eq!(
             as_recorded(&info, &recorded::BACKING_INFO_REPLY),
@@ -561,7 +561,7 @@ mod tests {
             panic!("not a flush");
         };
         assert_eq!(flush.wid, wid);
-        let bounds = flush.shape.unwrap().bounds().unwrap();
+        let bounds = flush.region.unwrap().bounds().unwrap();
         assert_eq!(
             (bounds.min.x, bounds.min.y, bounds.max.x, bounds.max.y),
             (0, 0, 1280, 24)
@@ -572,7 +572,7 @@ mod tests {
     fn a_flush_of_no_bytes_is_the_whole_window() {
         let all = FlushRegion {
             wid: WindowId(7),
-            shape: None,
+            region: None,
         };
         let payload = all.encode();
         assert_eq!(payload.len(), 60);
@@ -689,7 +689,9 @@ mod tests {
             Ok(Call::NewConnectionPort(NewConnectionPort {
                 event_port: PortHandle(0x14357),
                 bundle: "com.apple.calculator".into(),
-                flags: ClientFlags([0, 0, 1]),
+                unknown_56: 0,
+                unknown_60: 0,
+                unknown_64: 1,
             }))
         );
     }
@@ -752,7 +754,7 @@ mod tests {
         let mut expected = recorded::NEW_CONNECTION_PORT_REPLY;
         expected[28..32].copy_from_slice(&PortHandle::CONNECTION.0.to_le_bytes());
         let reply = ReplyMessage::encode(&NewConnectionPortReply {
-            cid: ConnectionId(0x1660f),
+            id: ConnectionId(0x1660f),
         });
         assert_eq!(as_recorded(&reply, &expected), expected);
 
@@ -760,7 +762,7 @@ mod tests {
         expected[40..44].fill(0); // the second word is not understood and is sent as zero
         let reply = ConnectionGetPidAndVersionReply {
             pid: Pid(0x39c),
-            version: UnknownWord(0),
+            unknown_40: 0,
         }
         .encode();
         assert_eq!(as_recorded(&reply, &expected), expected);

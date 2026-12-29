@@ -38,7 +38,7 @@ fn the_stubs_errors_reach_the_client_as_the_replies_the_stub_sends() {
         shape,
         flags: 0,
         tags: WindowTags::default(),
-        extra: 0,
+        unknown_72: 0,
     };
     let valid = RequestMessage::encode(&make(5, window_region(1, 1).cast_unit()));
     // A zero-size region: a 36-byte status reply of 1000. A backing the stub does not take: 1001.

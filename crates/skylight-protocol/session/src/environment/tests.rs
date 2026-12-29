@@ -26,7 +26,7 @@ mod recorded {
 #[test]
 fn the_death_watch_and_array_replies_have_the_recorded_shape() {
     let reply = SessionDeathWatchPortReply {
-        port: PortHandle::SESSION,
+        watch: PortHandle::SESSION,
     };
     let (mut ours, recorded) = same_as(
         &ReplyMessage::encode(&reply),

@@ -16,5 +16,5 @@ pub struct FlushRegion {
     /// The window.
     pub wid: WindowId,
     /// What was drawn, or `None` (no bytes) for the whole window.
-    pub shape: Option<Region<WindowLocal>>,
+    pub region: Option<Region<WindowLocal>>,
 }

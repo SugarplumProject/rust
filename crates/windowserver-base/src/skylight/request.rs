@@ -186,7 +186,7 @@ impl<B: Backings> WindowServer<B> {
 pub(crate) mod tests {
     use sugarplum_ipc::ClientMessage;
     use sugarplum_models::{DesktopSize, PortHandle};
-    use sugarplum_skylight_protocol::handshake::{ClientFlags, GetSessionPort};
+    use sugarplum_skylight_protocol::handshake::GetSessionPort;
     use sugarplum_skylight_protocol::message::{Message, MessageBuilder};
     use sugarplum_skylight_protocol::routine::served_on;
     use sugarplum_skylight_protocol::session::SessionUser;
@@ -247,7 +247,9 @@ pub(crate) mod tests {
         NewConnectionPort {
             event_port: PortHandle(3),
             bundle: bundle.into(),
-            flags: ClientFlags([0, 0, 1]),
+            unknown_56: 0,
+            unknown_60: 0,
+            unknown_64: 1,
         }
     }
 

@@ -5,7 +5,7 @@ use sugarplum_models::{
     BackingType, BufferId, ConnectionId, DesktopPoint, DesktopSize, FrameNumber, HostTime, Pid,
     PixelScale, PortHandle, PortKind, Rows, Seq, WindowId, WindowTags,
 };
-use sugarplum_skylight_protocol::handshake::{ClientFlags, NewConnectionPort};
+use sugarplum_skylight_protocol::handshake::NewConnectionPort;
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::session::SessionUser;
@@ -27,8 +27,8 @@ fn a_presenter_publishes_frames_of_its_own_process_windows_and_no_others() {
         let shape = ShapeWindow {
             wid,
             shape: window_region(232, 321),
-            mode: 1,
-            flag: false,
+            unknown_72: 1,
+            unknown_76: 0,
         };
         assert_eq!(
             retcode(&reply(&send(
@@ -138,7 +138,9 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
     let hello = NewConnectionPort {
         event_port: PortHandle(3),
         bundle: "com.apple.calculator".into(),
-        flags: ClientFlags([0, 0, 1]),
+        unknown_56: 0,
+        unknown_60: 0,
+        unknown_64: 1,
     };
     let _ = call(
         &mut server,
@@ -152,7 +154,7 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
         shape: window_region(0, 0).cast_unit(),
         flags: 0,
         tags: WindowTags::default(),
-        extra: 0,
+        unknown_72: 0,
     };
     let created = reply(&call(
         &mut server,
@@ -169,8 +171,8 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
     let shape = ShapeWindow {
         wid,
         shape: window_region(232, 321),
-        mode: 5,
-        flag: true,
+        unknown_72: 5,
+        unknown_76: 1,
     };
     let _ = call(
         &mut server,

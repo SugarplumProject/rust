@@ -26,7 +26,7 @@ impl Handler for GetKeyFocusProcess {
         };
         Ok(GetKeyFocusProcessReply {
             psn: psn.unwrap_or_default(),
-            has_focus: psn.is_some(),
+            valid: psn.is_some(),
         })
     }
 }

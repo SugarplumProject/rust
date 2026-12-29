@@ -27,7 +27,7 @@ fn updates_are_reenabled_as_recorded() {
         };
         let payload = encode_request::<()>(&raw, handle, |_, _, _| unreachable!()).unwrap();
         let request = ReenableUpdateForConnectionSync {
-            coalescing_port: PortHandle::NULL,
+            coalescing: PortHandle::NULL,
             semaphore,
             seed: (seed != 0).then_some(UpdateSeed(seed)),
         };
@@ -43,7 +43,7 @@ fn updates_are_reenabled_as_recorded() {
 #[test]
 fn a_reenable_request_keeps_its_two_ports_apart() {
     let request = ReenableUpdateForConnectionSync {
-        coalescing_port: PortHandle(4),
+        coalescing: PortHandle(4),
         semaphore: PortHandle(7),
         seed: Some(UpdateSeed(0x25)),
     };

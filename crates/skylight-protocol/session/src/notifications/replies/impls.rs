@@ -18,7 +18,7 @@ impl ReplyMessage for SetNotificationsReply {
         MessageBuilder::reply_to(SetNotifications::ID)
             .ndr()
             .value(self.status.0)
-            .value(self.word)
+            .value(self.bits)
             .build()
     }
 }

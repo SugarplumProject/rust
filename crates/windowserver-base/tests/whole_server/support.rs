@@ -334,8 +334,8 @@ pub(crate) fn hit_test(
         start,
         relation: OrderMode::Place(place),
         point,
-        flag_a: 0,
-        flag_b: 0,
+        unknown_48: 0,
+        unknown_52: 0,
     };
     let anyone = server.clients[0];
     let answer = send(server, anyone, &request).reply.expect("an answer");
@@ -457,7 +457,7 @@ pub(crate) fn create(server: &mut Server, client: Client, width: u32, height: u3
         shape: region(rect(0, 0, width, height)),
         flags: 0,
         tags: WindowTags::default(),
-        extra: 0,
+        unknown_72: 0,
     };
     let created = send(server, client, &request).reply.expect("an answer");
     (client.pid, WindowId(client::word(&created, 8)))
@@ -544,8 +544,8 @@ pub(crate) fn resize(server: &mut Server, window: WindowKey, width: u32, height:
     let request = ShapeWindow {
         wid: window.1,
         shape: region(rect(0, 0, width, height)),
-        mode: 1,
-        flag: false,
+        unknown_72: 1,
+        unknown_76: 0,
     };
     send_for(server, window, &request)
 }
@@ -785,7 +785,7 @@ pub(crate) fn attach(
 ) {
     let request = AddWindowToWindowOrderingGroup {
         wid: child.1,
-        ordering,
+        place: ordering,
         parent: parent.1,
     };
     let _ = send_for(server, child, &request);
@@ -848,8 +848,8 @@ pub(crate) fn set_menu_bar(server: &mut Server, client: Client, record: MenuBarR
             title_tint: record
                 .tint
                 .map_or(AlphaColor::TRANSPARENT, AlphaColor::from),
-            hidden_userspace_bar: false,
-            rtl: record.rtl,
+            has_hidden_bar: false,
+            right_to_left: record.rtl,
             increased_contrast: record.increased_contrast,
             reduce_transparency: record.reduce_transparency,
         },

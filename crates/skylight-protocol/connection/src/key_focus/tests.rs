@@ -16,19 +16,11 @@ fn the_whole_reply_of_the_key_focus_process() {
             .concat()
     };
     assert_eq!(
-        GetKeyFocusProcessReply {
-            psn,
-            has_focus: true
-        }
-        .encode(),
+        GetKeyFocusProcessReply { psn, valid: true }.encode(),
         bytes(0x34034, 1)
     );
     assert_eq!(
-        GetKeyFocusProcessReply {
-            psn,
-            has_focus: false
-        }
-        .encode(),
+        GetKeyFocusProcessReply { psn, valid: false }.encode(),
         bytes(0x34034, 0)
     );
 }

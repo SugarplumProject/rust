@@ -4,7 +4,7 @@ use sugarplum_models::Pid;
 use sugarplum_skylight_protocol::handshake::{
     ConnectionGetPidAndVersion, ConnectionGetPidAndVersionReply, GetCoreGraphicsServerVersion,
     GetCoreGraphicsServerVersionReply, GetSessionPort, GetSessionPortReply, NewConnectionPort,
-    NewConnectionPortReply, UnknownWord,
+    NewConnectionPortReply,
 };
 use sugarplum_skylight_protocol::message::MigError;
 
@@ -39,7 +39,9 @@ impl Handler for NewConnectionPort {
         let Self {
             event_port,
             bundle,
-            flags,
+            unknown_56,
+            unknown_60,
+            unknown_64,
         } = self;
         let (client, pid) = (cx.client, cx.pid);
         if pid == Pid::default() {
@@ -53,8 +55,9 @@ impl Handler for NewConnectionPort {
             connection.app = Some(AppConnection::new(bundle.clone(), event_port));
         }
         cx.server.front_reports.note_connection(client);
+        let flags = [unknown_56, unknown_60, unknown_64];
         tracing::info!(pid = pid.0, cid = client.0, %bundle, ?flags, "Mach connection");
-        Ok(NewConnectionPortReply { cid: client })
+        Ok(NewConnectionPortReply { id: client })
     }
 }
 
@@ -66,10 +69,7 @@ impl Handler for ConnectionGetPidAndVersion {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let pid = cx.server.pid_of(self.cid);
         let pid = pid.ok_or(Reason::NoConnection(self.cid).with(MigError::BadArguments))?;
-        Ok(ConnectionGetPidAndVersionReply {
-            pid,
-            version: UnknownWord(0),
-        })
+        Ok(ConnectionGetPidAndVersionReply { pid, unknown_40: 0 })
     }
 }
 
@@ -117,7 +117,7 @@ mod tests {
         );
         assert_eq!(
             reply,
-            ReplyMessage::encode(&NewConnectionPortReply { cid: socket })
+            ReplyMessage::encode(&NewConnectionPortReply { id: socket })
         );
         let message = Message::parse(&reply).unwrap();
         assert_eq!(
@@ -139,7 +139,7 @@ mod tests {
             reply,
             ConnectionGetPidAndVersionReply {
                 pid: Pid(0x39c),
-                version: UnknownWord(0)
+                unknown_40: 0
             }
             .encode()
         );

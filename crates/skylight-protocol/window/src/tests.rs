@@ -16,9 +16,9 @@ fn every_field_of_a_reply_has_its_own_place() {
         body(&CreateWindowReply {
             state: PortHandle::memory(0).unwrap(),
             wid: WindowId(0x0403_0201),
-            connection: ConnectionId(0x0807_0605),
-            unknown: 0x0c0b_0a09,
-            one: 0x100f_0e0d,
+            owner: ConnectionId(0x0807_0605),
+            unknown_56: 0x0c0b_0a09,
+            unknown_60: 0x100f_0e0d,
             color_space: ColorSpaceId(0x1413_1211),
         }),
         (1..=20).collect::<Vec<u8>>()
@@ -35,9 +35,9 @@ fn whole_replies_that_create_a_window_and_that_answer_a_boolean() {
     let create = CreateWindowReply {
         state: PortHandle(2),
         wid: WindowId(3),
-        connection: ConnectionId(4),
-        unknown: 5,
-        one: 6,
+        owner: ConnectionId(4),
+        unknown_56: 5,
+        unknown_60: 6,
         color_space: ColorSpaceId(7),
     };
     #[rustfmt::skip]

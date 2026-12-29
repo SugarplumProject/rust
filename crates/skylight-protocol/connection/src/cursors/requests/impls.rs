@@ -25,7 +25,7 @@ impl RequestMessage for RegisterCursorImages {
         let size: [f32; 2] = body.value()?;
         let hot_spot: [f32; 2] = body.value()?;
         let frames = body.value()?;
-        let frame_duration = body.value()?;
+        let frame_time = body.value()?;
         let words: Vec<u32> = body.list(Self::MAX_IMAGES)?;
         let pixels = body.region(PIXEL_BYTES)?.to_vec();
         body.finish()?;
@@ -50,7 +50,7 @@ impl RequestMessage for RegisterCursorImages {
             size: size.into(),
             hot_spot: hot_spot.into(),
             frames,
-            frame_duration,
+            frame_time,
             images,
             pixels,
         })
@@ -66,7 +66,7 @@ impl RequestMessage for RegisterCursorImages {
             .value(self.size.to_array())
             .value(self.hot_spot.to_array())
             .value(self.frames)
-            .value(self.frame_duration)
+            .value(self.frame_time)
             .value(words);
         self.images
             .iter()

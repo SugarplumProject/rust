@@ -13,5 +13,5 @@ pub struct SetNotificationsReply {
     /// The status, 0 or an `OSStatus`.
     pub status: ReturnCode,
     /// The connection's word after the request.
-    pub word: ProcessNotificationMask,
+    pub bits: ProcessNotificationMask,
 }

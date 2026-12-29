@@ -27,9 +27,9 @@ pub fn session_dictionary(request: &CopySessionClientDictionary, user: &SessionU
     let entries: Dictionary = [
         ("kCGSSessionOnConsoleKey", Value::from(true)),
         ("kCGSSessionIDKey", Value::from(SessionId::CONSOLE.0)),
-        ("kSCSecuritySessionID", Value::from(request.audit_session)),
-        ("kCGSSessionAuditIDKey", Value::from(request.audit_session)),
-        ("kCGSSessionUserIDKey", Value::from(request.uid)),
+        ("kSCSecuritySessionID", Value::from(request.session)),
+        ("kCGSSessionAuditIDKey", Value::from(request.session)),
+        ("kCGSSessionUserIDKey", Value::from(request.user)),
         ("kCGSSessionGroupIDKey", Value::from(user.gid.0)),
         (
             "kCGSSessionUserNameKey",

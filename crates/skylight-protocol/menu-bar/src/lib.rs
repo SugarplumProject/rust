@@ -77,9 +77,9 @@ pub struct MenuBarAttributes {
     /// `menuBarTitleMaterialTintColor`, all 0 if the app gave no color.
     pub title_tint: AlphaColor<Srgb>,
     /// `kSLSMenuBarHasHiddenUserspaceBarKey`.
-    pub hidden_userspace_bar: bool,
+    pub has_hidden_bar: bool,
     /// `menuBarRTL`.
-    pub rtl: bool,
+    pub right_to_left: bool,
     /// `kSLSMenuBarIncreasedContrast`.
     pub increased_contrast: bool,
     /// `kSLSMenuBarReduceTransparency`.

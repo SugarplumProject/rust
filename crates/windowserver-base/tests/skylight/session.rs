@@ -32,9 +32,9 @@ fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() 
     let ask = |server: &mut WindowServer<SharedMemory>| {
         let socket = server.connect(None).unwrap();
         let request = CopySessionClientDictionary {
-            audit_session: 100_006,
-            uid: 501,
-            zero: 0,
+            session: 100_006,
+            user: 501,
+            unknown_40: 0,
         };
         let answer = reply(&send(
             server,

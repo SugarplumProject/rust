@@ -76,9 +76,9 @@ impl Handler for CreateWindow {
         Ok(CreateWindowReply {
             state,
             wid,
-            connection: cx.client,
-            unknown: 0x3_0007,
-            one: 1,
+            owner: cx.client,
+            unknown_56: 0x3_0007,
+            unknown_60: 1,
             color_space: DEFAULT_COLOR_SPACE,
         })
     }

@@ -152,7 +152,7 @@ mod tests {
         placement: EventTapPlacement,
     ) -> PlaceTap {
         PlaceTap {
-            port: PortHandle(1),
+            tap: PortHandle(1),
             location,
             priority,
             placement,

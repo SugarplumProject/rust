@@ -9,13 +9,13 @@ fn bytes_that_do_not_read_are_carried_unchanged() {
         let plist = Plist::from(bytes.to_vec());
         assert_eq!(plist.read(), None);
         let request = RegisterColorSpace {
-            color_space: plist.into(),
+            plist: plist.into(),
         };
         let payload = request.encode();
         let message = Message::parse(&payload).unwrap();
         assert_eq!(message.region(0), Some(bytes));
         let decoded = RegisterColorSpace::decode(&message).unwrap();
         assert_eq!(decoded, request);
-        assert_eq!(decoded.color_space.as_ref(), bytes);
+        assert_eq!(decoded.plist.as_ref(), bytes);
     }
 }

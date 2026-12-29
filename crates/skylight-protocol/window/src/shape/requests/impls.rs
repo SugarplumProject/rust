@@ -16,16 +16,16 @@ impl RequestMessage for ShapeWindow {
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
         let mut body = BodyReader::with_regions(message, 2)?;
         let wid = body.value()?;
-        let mode = body.value()?;
-        let flag = body.value()?;
+        let unknown_72 = body.value()?;
+        let unknown_76 = body.value()?;
         let shape = body.region(1)?;
         let _second = body.region(1)?;
         body.finish()?;
         Ok(Self {
             wid,
             shape: Region::decode(shape).map_err(|_| MigError::BadArguments)?,
-            mode,
-            flag,
+            unknown_72,
+            unknown_76,
         })
     }
 
@@ -33,8 +33,8 @@ impl RequestMessage for ShapeWindow {
         MessageBuilder::request(Self::ID)
             .ndr()
             .value(self.wid)
-            .value(self.mode)
-            .value(self.flag)
+            .value(self.unknown_72)
+            .value(self.unknown_76)
             .counted_region(&self.shape.encode(), 1)
             .counted_region(&[], 1)
             .build()

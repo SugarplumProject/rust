@@ -28,7 +28,7 @@ use sugarplum_skylight_protocol::displays::display_state::DisplayUnit;
 use sugarplum_skylight_protocol::fields::{DisplayIdentifier, WideBool};
 use sugarplum_skylight_protocol::formats::plist::{Plist, Value};
 use sugarplum_skylight_protocol::formats::region::Region;
-use sugarplum_skylight_protocol::handshake::{ClientFlags, NewConnectionPort};
+use sugarplum_skylight_protocol::handshake::NewConnectionPort;
 use sugarplum_skylight_protocol::menu_bar::{
     GetRevealedMenuBarBounds, SetActiveMenuBarDisplayIdentifier,
 };
@@ -96,7 +96,9 @@ fn connect(server: &mut Server, pid: u32) -> Client {
     let hello = NewConnectionPort {
         event_port: PortHandle(3),
         bundle: "com.apple.calculator".into(),
-        flags: ClientFlags([0, 0, 1]),
+        unknown_56: 0,
+        unknown_60: 0,
+        unknown_64: 1,
     };
     let _ = send(server, client, PortKind::Session, 1, &hello.encode());
     client
@@ -205,7 +207,7 @@ fn create(server: &mut Server, client: Client) -> (WindowId, PortHandle) {
         shape: region(0, 0).cast_unit(),
         flags: 0x94,
         tags: WindowTags::default(),
-        extra: 0,
+        unknown_72: 0,
     };
     let created = call(server, client, &request);
     let message = Message::parse(&created).unwrap();
@@ -229,8 +231,8 @@ fn window(
     let shape = ShapeWindow {
         wid,
         shape: region(width, height),
-        mode: 1,
-        flag: false,
+        unknown_72: 1,
+        unknown_76: 0,
     };
     assert_eq!(status(&call(server, client, &shape)), 0);
     let place = MoveWindowOnMatchingDisplayChangedSeed {
@@ -269,8 +271,8 @@ fn find(server: &mut Server, client: Client, x: i32, y: i32, start: (WindowId, i
         start: start.0,
         relation: start.1.into(),
         point: DesktopPoint::new(x, y),
-        flag_a: 1,
-        flag_b: 0,
+        unknown_48: 1,
+        unknown_52: 0,
     };
     let [0, x, y, wid, owner] = words(&call(server, client, &request))[..] else {
         panic!("not a FindWindow reply")
@@ -456,8 +458,8 @@ fn the_menu_bar_window_has_an_owner_a_level_and_a_transform_and_nothing_else() {
         let shape = ShapeWindow {
             wid: bar,
             shape: region(50, 40),
-            mode: 1,
-            flag: false,
+            unknown_72: 1,
+            unknown_76: 0,
         };
         assert_eq!(status(&call(&mut server, app, &shape)), 1000);
         let tags = call(&mut server, app, &GetWindowTags { wid: bar });
@@ -670,8 +672,8 @@ fn a_connection_can_make_and_end_any_number_of_windows() {
         let shape = ShapeWindow {
             wid,
             shape: region(10, 10),
-            mode: 1,
-            flag: false,
+            unknown_72: 1,
+            unknown_76: 0,
         };
         assert_eq!(status(&call(&mut server, app, &shape)), 0, "{round}");
         draw(&mut server, presenting, wid, 10, 10);
@@ -841,8 +843,8 @@ fn the_windows_of_spaces_are_listed_front_to_back_by_owner_options_and_tags() {
         cid: ConnectionId(0),
         spaces: vec![SpaceId::USER],
         options: O::empty(),
-        set: WindowTags::default(),
-        clear: WindowTags::default(),
+        any_set: WindowTags::default(),
+        all_clear: WindowTags::default(),
     };
     let mut list =
         |request: &CopyWindowsWithOptionsAndTags| listed(&call(&mut server, app, request));
@@ -851,8 +853,8 @@ fn the_windows_of_spaces_are_listed_front_to_back_by_owner_options_and_tags() {
         let request = CopyWindowsWithOptionsAndTags {
             cid: app.id,
             options,
-            set,
-            clear,
+            any_set: set,
+            all_clear: clear,
             ..every.clone()
         };
         list(&request).unwrap()
@@ -1116,7 +1118,10 @@ fn the_session_port_shows_the_cursor_and_has_no_accelerators() {
     let client = socket(&mut server, 100);
     for cid in [ConnectionId(0), client.id, ConnectionId(9999)] {
         for force in [false, true] {
-            assert_eq!(ask(&mut server, client, &ShowCursor { cid, force }), [0]);
+            assert_eq!(
+                ask(&mut server, client, &ShowCursor { cid, reset: force }),
+                [0]
+            );
         }
     }
     for (display, unit) in [(DisplayId::MAIN, 0), (DisplayId(0x3f_003d), 1)] {
@@ -1146,7 +1151,7 @@ fn a_window_is_drawn_with_the_alpha_and_transforms_its_owner_sets() {
     assert_eq!(order(&mut server, app, wid, 1, WindowId::NONE), 0);
     let set_alpha = |wid, alpha, duration| SetWindowListAlpha {
         wid,
-        alpha,
+        opacity: alpha,
         duration: FadeTime::from_secs_f32(duration),
     };
     let drawn = |server: &Server| server.window((app.pid, wid)).unwrap().alpha();
@@ -1228,8 +1233,8 @@ fn a_resize_is_told_the_windows_and_the_screen_to_snap_to() {
     fn snapping(server: &mut Server, client: Client, wid: WindowId, max: u64) -> Vec<u32> {
         let request = GetWindowSnappingRects2 {
             wid,
-            max_rects: max,
-            max_screens: max,
+            max_rectangles: max,
+            max_displays: max,
         };
         words(&call(server, client, &request))
     }

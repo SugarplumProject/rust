@@ -23,7 +23,7 @@ pub struct BindSurface {
     /// What it shows. Its kind is before the flags on the wire, and its id after them.
     pub content: SurfaceContent,
     /// Not understood.
-    pub flags: u32,
+    pub unknown_44: u32,
 }
 
 #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/ShapeSurfaceInline.txt"))]

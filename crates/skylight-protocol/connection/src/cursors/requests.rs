@@ -28,7 +28,7 @@ pub struct RegisterCursorImages {
     /// How many frames it has.
     pub frames: u32,
     /// How long each frame is shown, in seconds.
-    pub frame_duration: f32,
+    pub frame_time: f32,
     /// Its drawings, each at another number of pixels to a point.
     pub images: Vec<CursorImage>,
     /// The pixels of all images, four bytes each.

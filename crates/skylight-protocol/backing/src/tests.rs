@@ -6,7 +6,7 @@ use super::*;
 #[test]
 fn whole_replies_send_the_port_with_move_send() {
     let info = GetWindowBackingInfoReply {
-        info: PortHandle(2),
+        page: PortHandle(2),
     };
     let expected = [0x8000_0000, 40, 0, 0, 0, 29383, 1, 2, 0, 0x11_0000];
     assert_eq!(info.encode(), expected.map(u32::to_le_bytes).concat());

@@ -31,7 +31,7 @@ fn replies_carry_their_requests_id_plus_100() {
     );
     assert_eq!(
         id(ReplyMessage::encode(&NewConnectionPortReply {
-            cid: ConnectionId(1)
+            id: ConnectionId(1)
         })),
         MessageId(29900)
     );
@@ -45,21 +45,21 @@ fn every_field_of_a_reply_has_its_own_place() {
     assert_eq!(
         body(&GetCoreGraphicsServerVersionReply {
             version: ServerVersion(0x0403_0201),
-            unknown: UnknownWord(0x0807_0605),
-            session_flag: UnknownByte(9),
+            unknown_52: 0x0807_0605,
+            unknown_56: 9,
         }),
         [1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 0, 0]
     );
     assert_eq!(
         body(&NewConnectionPortReply {
-            cid: ConnectionId(0x0403_0201)
+            id: ConnectionId(0x0403_0201)
         }),
         [1, 2, 3, 4]
     );
     assert_eq!(
         body(&ConnectionGetPidAndVersionReply {
             pid: Pid(0x0403_0201),
-            version: UnknownWord(0x0807_0605),
+            unknown_40: 0x0807_0605,
         }),
         [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]
     );
@@ -75,8 +75,8 @@ fn whole_replies_name_the_relays_ports() {
     let (session, connection) = (0xffff_fffe, 0xffff_ffff);
     let version = GetCoreGraphicsServerVersionReply {
         version: ServerVersion(2),
-        unknown: UnknownWord(3),
-        session_flag: UnknownByte(4),
+        unknown_52: 3,
+        unknown_56: 4,
     };
     #[rustfmt::skip]
     let expected = [
@@ -86,7 +86,7 @@ fn whole_replies_name_the_relays_ports() {
     ];
     assert_eq!(version.encode(), payload(expected));
     let port = NewConnectionPortReply {
-        cid: ConnectionId(2),
+        id: ConnectionId(2),
     };
     #[rustfmt::skip]
     let expected = [
@@ -97,7 +97,7 @@ fn whole_replies_name_the_relays_ports() {
     assert_eq!(port.encode(), payload(expected));
     let pid = ConnectionGetPidAndVersionReply {
         pid: Pid(2),
-        version: UnknownWord(3),
+        unknown_40: 3,
     };
     let expected = [0, 44, 0, 0, 0, 29901, 0, 1, 0, 2, 3];
     assert_eq!(pid.encode(), payload(expected));

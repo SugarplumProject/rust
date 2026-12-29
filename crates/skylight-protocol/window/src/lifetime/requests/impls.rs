@@ -21,7 +21,7 @@ impl RequestMessage for CreateWindow {
         let shape = body.region(1)?;
         let flags = body.value()?;
         let tags = body.value()?;
-        let extra = body.value()?;
+        let unknown_72 = body.value()?;
         body.finish()?;
         if !matches!(backing, 2 | 3 | 5) {
             return Err(MigError::CgIllegalArgument);
@@ -34,7 +34,7 @@ impl RequestMessage for CreateWindow {
             shape: Region::decode(shape).map_err(|_| MigError::CgFailure)?,
             flags,
             tags,
-            extra,
+            unknown_72,
         })
     }
 
@@ -45,7 +45,7 @@ impl RequestMessage for CreateWindow {
             .counted_region(&self.shape.encode(), 1)
             .value(self.flags)
             .value(self.tags)
-            .value(self.extra)
+            .value(self.unknown_72)
             .build()
     }
 }

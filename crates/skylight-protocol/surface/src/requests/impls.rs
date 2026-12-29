@@ -18,14 +18,14 @@ impl RequestMessage for BindSurface {
         let wid = body.value()?;
         let surface = body.value()?;
         let kind = body.value()?;
-        let flags = body.value()?;
+        let unknown_44 = body.value()?;
         let id = body.value()?;
         body.finish()?;
         Ok(Self {
             wid,
             surface,
             content: SurfaceContent::from_words(kind, id),
-            flags,
+            unknown_44,
         })
     }
 
@@ -36,7 +36,7 @@ impl RequestMessage for BindSurface {
             .value(self.wid)
             .value(self.surface)
             .value(kind)
-            .value(self.flags)
+            .value(self.unknown_44)
             .value(id)
             .build()
     }

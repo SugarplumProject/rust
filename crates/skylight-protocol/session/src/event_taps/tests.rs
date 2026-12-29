@@ -70,7 +70,7 @@ fn answered<R: RequestMessage>(reply: &impl Reply<R>, recorded: &[u8]) {
 #[test]
 fn a_tap_is_placed_as_recorded() {
     let request = PlaceTap {
-        port: PORT,
+        tap: PORT,
         location: EventTapLocation::SESSION,
         priority: EventTapPriority(0),
         placement: EventTapPlacement::HEAD,
@@ -88,7 +88,7 @@ fn a_tap_is_placed_as_recorded() {
 #[test]
 fn every_field_of_a_tap_has_its_own_place() {
     let request = PlaceTap {
-        port: PORT,
+        tap: PORT,
         location: EventTapLocation(1),
         priority: EventTapPriority(2),
         placement: EventTapPlacement(3),

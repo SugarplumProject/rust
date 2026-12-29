@@ -9,7 +9,7 @@ use crate::tests::recorded_request;
 fn an_ordering_group_is_changed_and_listed_as_recorded() {
     let attach = AddWindowToWindowOrderingGroup {
         wid: WindowId(0x4b),
-        ordering: GroupOrdering::Above,
+        place: GroupOrdering::Above,
         parent: WindowId(0x49),
     };
     let bytes = recorded_request(AddWindowToWindowOrderingGroup::ID, &[0, 1, 0x4b, 1, 0x49]);

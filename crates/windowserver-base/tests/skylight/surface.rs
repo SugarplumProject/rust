@@ -26,7 +26,7 @@ fn window(server: &mut Server, client: ConnectionId, pid: u32) -> WindowId {
         shape: window_region(0, 0).cast_unit(),
         flags: 0,
         tags: WindowTags::default(),
-        extra: 0,
+        unknown_72: 0,
     };
     WindowId(word(&ask(server, client, pid, 4, &create.encode()), 8))
 }
@@ -67,7 +67,7 @@ fn a_surface_is_kept_on_its_window_until_the_window_goes() {
             wid,
             surface: first,
             content: Asked::LayerContext(ContextId(77)),
-            flags: 0,
+            unknown_44: 0,
         }
         .encode(),
         OrderSurface {
@@ -135,7 +135,7 @@ fn a_surface_request_is_refused_as_on_big_sur() {
             wid,
             surface,
             content,
-            flags: 0,
+            unknown_44: 0,
         }
         .encode()
     };

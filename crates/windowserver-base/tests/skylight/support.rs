@@ -71,7 +71,7 @@ pub(crate) fn client_window(
         shape: window_region(0, 0).cast_unit(),
         flags: 0,
         tags: WindowTags::default(),
-        extra: 0,
+        unknown_72: 0,
     };
     let created = reply(&send(
         server,
@@ -168,8 +168,8 @@ pub(crate) fn shape_window(
     let shape = sugarplum_skylight_protocol::window::ShapeWindow {
         wid,
         shape: window_region(width, height),
-        mode: 1,
-        flag: false,
+        unknown_72: 1,
+        unknown_76: 0,
     };
     let answered = reply(&send(
         server,
@@ -273,7 +273,10 @@ pub(crate) fn reserve(
         client,
         pid,
         30,
-        &RequestMessage::encode(&ReserveStructuralRegionIDRange { count, zero: 0 }),
+        &RequestMessage::encode(&ReserveStructuralRegionIDRange {
+            count,
+            unknown_36: 0,
+        }),
     )
 }
 
@@ -289,7 +292,7 @@ pub(crate) const fn region(
         shape,
         parent: StructuralRegionId::NONE,
         layer_context: ContextId::NONE,
-        origin_at_bottom: false,
+        y_points_up: false,
         id: StructuralRegionId(id),
     }
 }

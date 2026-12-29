@@ -34,7 +34,7 @@ fn a_region_names_the_region_or_the_layer_context_it_is_in() {
         parent: StructuralRegionId(0x2_0000_0001),
         layer_context: ContextId(0x75ec_ef90),
         shape,
-        origin_at_bottom: false,
+        y_points_up: false,
         id: StructuralRegionId(0x3325),
     };
     let payload = request.encode();

@@ -18,7 +18,7 @@ pub use generated::*;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EventAppUnresponsiveStatusReply {
     /// For how long the app has not taken its events, or 0 if it does.
-    pub unresponsive_for: Duration,
+    pub seconds: Duration,
     /// How it is doing.
     pub flags: UnresponsiveFlags,
 }

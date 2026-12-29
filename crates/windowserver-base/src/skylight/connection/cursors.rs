@@ -20,7 +20,7 @@ impl Handler for ShowCursor {
     fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
         tracing::debug!(
             cid = self.cid.0,
-            force = self.force,
+            reset = self.reset,
             "ShowCursor: not acted on"
         );
         Ok(())

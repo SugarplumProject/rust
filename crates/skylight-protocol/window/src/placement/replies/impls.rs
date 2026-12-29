@@ -28,24 +28,24 @@ impl ReplyMessage for WindowTransformReply {
 }
 
 impl GetWindowSnappingRects2Reply {
-    /// The reply to `request`, which holds as many of `rects` and `screens` as the request has room for.
+    /// The reply to `request`, which holds as many of `rects` and `displays` as the request has room for.
     #[must_use]
     pub fn new(
         request: &GetWindowSnappingRects2,
         mut rects: Vec<SnappingRect>,
-        mut screens: Vec<DesktopRect>,
-        bounds: Option<DesktopRect>,
+        mut displays: Vec<DesktopRect>,
+        frame: Option<DesktopRect>,
     ) -> Self {
         let limit = |max: u64, most: usize| usize::try_from(max).map_or(most, |max| max.min(most));
-        let (total_rects, total_screens) = (rects.len() as u64, screens.len() as u64);
-        rects.truncate(limit(request.max_rects, Self::MAX_RECTANGLES));
-        screens.truncate(limit(request.max_screens, Self::MAX_DISPLAYS));
+        let (all_rectangles, all_displays) = (rects.len() as u64, displays.len() as u64);
+        rects.truncate(limit(request.max_rectangles, Self::MAX_RECTANGLES));
+        displays.truncate(limit(request.max_displays, Self::MAX_DISPLAYS));
         Self {
             rects,
-            total_rects,
-            screens,
-            total_screens,
-            bounds,
+            all_rectangles,
+            displays,
+            all_displays,
+            frame,
         }
     }
 }
@@ -60,9 +60,9 @@ impl ReplyMessage for GetWindowSnappingRects2Reply {
             .map(|snap| double_rect(snap.rect))
             .collect();
         let edges: Vec<_> = self.rects.iter().map(|snap| snap.edges.bits()).collect();
-        let screens: Vec<_> = self.screens.iter().copied().map(double_rect).collect();
-        let bounds = self
-            .bounds
+        let displays: Vec<_> = self.displays.iter().copied().map(double_rect).collect();
+        let frame = self
+            .frame
             .map_or([F64::from_bytes([0xff; 8]); 4], double_rect);
         MessageBuilder::reply_to(GetWindowSnappingRects2::ID)
             .ndr()
@@ -70,11 +70,11 @@ impl ReplyMessage for GetWindowSnappingRects2Reply {
             .value(rects.len() as u32)
             .body(rects.as_bytes())
             .list(&edges)
-            .value(self.total_rects)
-            .value(screens.len() as u32)
-            .body(screens.as_bytes())
-            .value(self.total_screens)
-            .fixed(&bounds)
+            .value(self.all_rectangles)
+            .value(displays.len() as u32)
+            .body(displays.as_bytes())
+            .value(self.all_displays)
+            .fixed(&frame)
             .build()
     }
 }

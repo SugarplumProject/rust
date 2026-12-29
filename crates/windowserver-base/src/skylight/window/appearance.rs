@@ -20,8 +20,11 @@ impl WindowHandler for SetWindowListAlpha {
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         match self.duration.time() {
-            Some(duration) if !self.alpha.is_nan() => {
-                cx.fx.redraw |= cx.server.scene.set_window_alpha(key, self.alpha, duration);
+            Some(duration) if !self.opacity.is_nan() => {
+                cx.fx.redraw |= cx
+                    .server
+                    .scene
+                    .set_window_alpha(key, self.opacity, duration);
             }
             _ => peer_warn!(
                 cx.server,
@@ -30,7 +33,7 @@ impl WindowHandler for SetWindowListAlpha {
                 cid = cx.client.0,
                 pid = cx.pid.0,
                 wid = self.wid.0,
-                alpha = self.alpha,
+                alpha = self.opacity,
                 duration_secs = self.duration.as_sent(),
                 "window alpha refused: the opacity or the duration is no usable number"
             ),
@@ -101,8 +104,8 @@ impl WindowHandler for GetWindowColorProfile {
 }
 
 stored! {
-    WindowSetShadowProperties => |held, sent| held.shadow_properties = sent.plist,
-        limit (sent.plist.len() > MAX_BLOB_BYTES).then_some("shadow properties bytes");
+    WindowSetShadowProperties => |held, sent| held.shadow_properties = sent.properties,
+        limit (sent.properties.len() > MAX_BLOB_BYTES).then_some("shadow properties bytes");
     SetWindowColorProfile => |held, sent| held.color_space = sent.color_space;
     SetWindowShadowParametersWithStretch => |held, sent| {
         let [a, b, c, d, e, f] = sent.unknown_36;

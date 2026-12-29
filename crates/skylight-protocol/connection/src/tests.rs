@@ -140,7 +140,11 @@ fn the_whole_replies_that_are_ids_or_a_show_or_hide_request() {
         assert_eq!(reply.encode(), expected, "{id}");
     }
     let id = ColorSpaceId(0x7ba0_6ee3);
-    whole(&RegisterColorSpaceReply { id }, 29953, &[0x7ba0_6ee3]);
+    whole(
+        &RegisterColorSpaceReply { color_space: id },
+        29953,
+        &[0x7ba0_6ee3],
+    );
     let request = DequeueHideOrShowServiceReqReply {
         op: 3,
         id: ServiceRequestId(0xc),

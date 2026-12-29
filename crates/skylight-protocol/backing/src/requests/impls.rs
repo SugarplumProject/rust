@@ -20,15 +20,15 @@ impl RequestMessage for FlushRegion {
         let wid = body.value()?;
         let bytes = body.region(1)?;
         body.finish()?;
-        let shape = (!bytes.is_empty())
+        let region = (!bytes.is_empty())
             .then(|| Region::decode(bytes))
             .transpose()
             .map_err(|_| MigError::CgFailure)?;
-        Ok(Self { wid, shape })
+        Ok(Self { wid, region })
     }
 
     fn encode(&self) -> Vec<u8> {
-        let bytes = self.shape.as_ref().map_or_else(Vec::new, Region::encode);
+        let bytes = self.region.as_ref().map_or_else(Vec::new, Region::encode);
         MessageBuilder::request(Self::ID)
             .ndr()
             .value(self.wid)

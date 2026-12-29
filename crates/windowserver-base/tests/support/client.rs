@@ -4,7 +4,7 @@ use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_models::{ConnectionId, Pid, PortHandle, PortKind, Seq};
 use sugarplum_skylight_protocol::connection::GetPortStreamOutofline;
 use sugarplum_skylight_protocol::connection::event_stream::{StreamRecord, shapes};
-use sugarplum_skylight_protocol::handshake::{ClientFlags, NewConnectionPort};
+use sugarplum_skylight_protocol::handshake::NewConnectionPort;
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_windowserver_base::{Backings, Outgoing, WindowServer};
@@ -64,7 +64,9 @@ pub(crate) fn new_connection(bundle: &str) -> NewConnectionPort {
     NewConnectionPort {
         event_port: PortHandle(3),
         bundle: bundle.into(),
-        flags: ClientFlags([0, 0, 1]),
+        unknown_56: 0,
+        unknown_60: 0,
+        unknown_64: 1,
     }
 }
 

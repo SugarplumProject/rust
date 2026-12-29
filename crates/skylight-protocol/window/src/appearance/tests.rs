@@ -9,7 +9,7 @@ use crate::tests::recorded_request;
 fn a_window_alpha_is_a_window_an_opacity_and_seconds() {
     let request = SetWindowListAlpha {
         wid: WindowId(0x3f),
-        alpha: 0.5,
+        opacity: 0.5,
         duration: FadeTime::from_secs_f32(0.25),
     };
     let bytes = recorded_request(

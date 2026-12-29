@@ -109,8 +109,8 @@ fn snapping_rectangles_are_asked_for_and_answered_as_recorded() {
     let recorded = recorded_request(GetWindowSnappingRects2::ID, &[0, 1, 0x3f, 32, 0, 4, 0]);
     let request = GetWindowSnappingRects2 {
         wid: WindowId(0x3f),
-        max_rects: 32,
-        max_screens: 4,
+        max_rectangles: 32,
+        max_displays: 4,
     };
     let message = Message::parse(&recorded).unwrap();
     assert_eq!(GetWindowSnappingRects2::decode(&message), Ok(request));
@@ -154,14 +154,14 @@ fn a_snapping_reply_counts_what_it_has_no_room_for() {
         };
         GetWindowSnappingRects2Reply::MAX_RECTANGLES + 1
     ];
-    let screens = vec![DesktopRect::new(0, 0, 1280, 800)];
-    let reply = |max_rects, max_screens| {
+    let displays = vec![DesktopRect::new(0, 0, 1280, 800)];
+    let reply = |max_rectangles, max_displays| {
         let request = GetWindowSnappingRects2 {
             wid: WindowId(1),
-            max_rects,
-            max_screens,
+            max_rectangles,
+            max_displays,
         };
-        GetWindowSnappingRects2Reply::new(&request, rects.clone(), screens.clone(), None)
+        GetWindowSnappingRects2Reply::new(&request, rects.clone(), displays.clone(), None)
     };
     for (max, count) in [
         (0, 0),
@@ -170,12 +170,12 @@ fn a_snapping_reply_counts_what_it_has_no_room_for() {
     ] {
         let reply = reply(max, max);
         assert_eq!(
-            (reply.rects.len(), reply.total_rects),
+            (reply.rects.len(), reply.all_rectangles),
             (count, 1025),
             "{max}"
         );
         assert_eq!(
-            (reply.screens.len(), reply.total_screens),
+            (reply.displays.len(), reply.all_displays),
             (count.min(1), 1)
         );
     }
@@ -187,14 +187,14 @@ fn a_snapping_reply_counts_what_it_has_no_room_for() {
 #[test]
 fn movement_groups_are_changed_and_answered_as_recorded() {
     // `goal27-mig-paired-3`: TextEdit's window 0x3f gets its first child window, which it loses later.
-    let (wid, member) = (WindowId(0x3f), WindowId(0x47));
-    let add = AddWindowToWindowMovementGroup { wid, member };
+    let (parent, wid) = (WindowId(0x3f), WindowId(0x47));
+    let add = AddWindowToWindowMovementGroup { parent, wid };
     let recorded = recorded_request(AddWindowToWindowMovementGroup::ID, &[0, 1, 0x3f, 0x47]);
     let message = Message::parse(&recorded).unwrap();
     assert_eq!(AddWindowToWindowMovementGroup::decode(&message), Ok(add));
     assert_eq!(add.encode(), recorded);
 
-    let remove = RemoveWindowFromWindowMovementGroup { wid, member };
+    let remove = RemoveWindowFromWindowMovementGroup { parent, wid };
     let recorded = recorded_request(RemoveWindowFromWindowMovementGroup::ID, &[0, 1, 0x3f, 0x47]);
     let message = Message::parse(&recorded).unwrap();
     assert_eq!(
@@ -207,7 +207,7 @@ fn movement_groups_are_changed_and_answered_as_recorded() {
     assert_eq!((status.len(), &status[32..]), (36, &[0; 4][..]));
 
     // No recording has it: the request of the stub, 36 bytes.
-    let clear = ClearWindowMovementGroup { wid }.encode();
+    let clear = ClearWindowMovementGroup { wid: parent }.encode();
     let expected = recorded_request(ClearWindowMovementGroup::ID, &[0, 1, 0x3f]);
     assert_eq!((clear.len(), clear), (36, expected));
 

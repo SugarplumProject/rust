@@ -92,8 +92,8 @@ fn the_recorded_bar_decodes_with_and_without_a_menu_open_and_encodes_back() {
                 inactive_material: -1,
                 title_material: -1,
                 title_tint: AlphaColor::new([0.0, 0.439_215_7, 0.960_784_3, 1.0]),
-                hidden_userspace_bar: false,
-                rtl: false,
+                has_hidden_bar: false,
+                right_to_left: false,
                 increased_contrast: false,
                 reduce_transparency: true,
             },
@@ -204,7 +204,7 @@ fn every_field_is_read_from_its_own_offset() {
     assert_eq!(attributes.title_tint.components[0].to_bits(), 0x5b5a_5958);
     assert_eq!(attributes.title_tint.components[3].to_bits(), 0x6766_6564);
     assert_eq!(
-        (attributes.hidden_userspace_bar, attributes.rtl),
+        (attributes.has_hidden_bar, attributes.right_to_left),
         (true, false)
     );
     assert_eq!(

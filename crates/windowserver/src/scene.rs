@@ -905,8 +905,8 @@ mod tests {
             let request = ShapeWindow {
                 wid: self.window.1,
                 shape: Region::from_box(WindowBox::new(euclid::point2(0, 0), end)).cast_unit(),
-                mode: 1,
-                flag: false,
+                unknown_72: 1,
+                unknown_76: 0,
             };
             self.harness.ask(&self.app, 10, &request);
             assert_eq!(

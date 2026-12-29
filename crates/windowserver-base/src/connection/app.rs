@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use sugarplum_models::{PortHandle, ProcessSerialNumber, SymbolicHotKey};
+use sugarplum_models::{EventMask, PortHandle, ProcessSerialNumber, SymbolicHotKey};
 use sugarplum_skylight_protocol::connection::{
     HotKeyId, HotKeyMode, ServiceRequestId, SetEventCapture, SetHotKey, SetSymbolicHotKeyWithOption,
 };
@@ -49,7 +49,7 @@ pub struct AppConnection {
     /// Whether the client asked for occlusion notifications.
     pub occlusion: bool,
     /// `CoalesceEventsInMask`, as sent: which numbering its bits use is not understood.
-    pub coalesce_mask: u32,
+    pub coalesce_mask: EventMask,
     /// `DisableUpdateForConnection` minus `ReenableUpdateForConnectionSync`: how many updates the client holds back.
     /// Nothing batches updates yet; the count is kept.
     pub updates_disabled: u32,
@@ -158,7 +158,7 @@ impl AppConnection {
             gesture_mask: GestureMask(0),
             window_modification: false,
             occlusion: false,
-            coalesce_mask: 0,
+            coalesce_mask: EventMask::empty(),
             updates_disabled: 0,
             hot_keys: BTreeMap::new(),
             own_hot_keys: BTreeMap::new(),

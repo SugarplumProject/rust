@@ -216,7 +216,7 @@ fn connection_state_is_bounded_and_keyed() {
     let property = |cid: ConnectionId, key: &str| SetConnectionProperty {
         cid,
         key: key.into(),
-        plist: vec![1, 2, 3].into(),
+        value: vec![1, 2, 3].into(),
     };
     assert_eq!(
         retcode(&ask(
@@ -238,7 +238,7 @@ fn connection_state_is_bounded_and_keyed() {
     assert_eq!((foreign.len(), retcode(&foreign)), (36, 1000));
     let get = |cid: ConnectionId, name: &str| GetConnectionProperty {
         cid,
-        name: name.into(),
+        key: name.into(),
     };
     let answer = ask(
         &mut server,
@@ -277,7 +277,7 @@ fn connection_state_is_bounded_and_keyed() {
     assert_eq!(retcode(&answer), 1000);
     // The key translation table has a size limit.
     let table = |len| SetKeyTranslationTable {
-        table: vec![0; len],
+        layout: vec![0; len],
     };
     assert_eq!(
         retcode(&ask(
@@ -461,7 +461,7 @@ fn reenabling_updates_signals_the_clients_semaphore_once() {
     });
     let reenable = |semaphore| {
         RequestMessage::encode(&ReenableUpdateForConnectionSync {
-            coalescing_port: PortHandle::NULL,
+            coalescing: PortHandle::NULL,
             semaphore,
             seed: Some(UpdateSeed(1)),
         })
@@ -516,7 +516,7 @@ fn cursor(name: &str, for_session: bool, make_current: bool) -> Vec<u8> {
         size: size2(1.0, 1.0),
         hot_spot: point2(0.0, 0.0),
         frames: 1,
-        frame_duration: 0.0,
+        frame_time: 0.0,
         images: vec![CursorImage {
             width: 1,
             height: 1,
@@ -592,7 +592,7 @@ fn ids_and_show_or_hide_requests_are_answered_with_these_whole_messages() {
     let mut server = server();
     let (client, _) = client_with_window(&mut server, 2170);
     let color_space = recorded_color_space(ColorSpaceId(0x7ba0_6ee3)).unwrap();
-    let register = RegisterColorSpace { color_space }.encode();
+    let register = RegisterColorSpace { plist: color_space }.encode();
     let fx = send(&mut server, client, 2170, 5, PortKind::Session, &register);
     let expected = words_reply::<RegisterColorSpace>(&[0x7ba0_6ee3]);
     assert_eq!(reply(&fx), expected);

@@ -49,11 +49,11 @@ pub struct GetWindowSnappingRects2Reply {
     /// The rectangles.
     pub rects: Vec<SnappingRect>,
     /// How many rectangles there are, with those the request had no room for.
-    pub total_rects: u64,
+    pub all_rectangles: u64,
     /// The displays' frames.
-    pub screens: Vec<DesktopRect>,
+    pub displays: Vec<DesktopRect>,
     /// How many displays there are, with those the request had no room for.
-    pub total_screens: u64,
+    pub all_displays: u64,
     /// The window's own frame, or `None` if it does not exist: the bits of all four are 1 then, and there is no rectangle.
-    pub bounds: Option<DesktopRect>,
+    pub frame: Option<DesktopRect>,
 }

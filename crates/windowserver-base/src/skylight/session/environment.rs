@@ -6,7 +6,7 @@ use sugarplum_skylight_protocol::session::{
     CopySessionClientDictionary, GetAppearanceTheme, GetAppearanceThemeReply, GetDebugOptions,
     GetDebugOptionsReply, GetDevices, GetSystemUIHasRTLDirection, GetWindowServerTimebase,
     GetWindowServerTimebaseReply, InitialEnableOfDisplayUpdates, RECORDED_DEVICES,
-    ServerMightHaveAcceleration, SessionDeathWatchPort, SessionDeathWatchPortReply, Word,
+    ServerMightHaveAcceleration, SessionDeathWatchPort, SessionDeathWatchPortReply,
     session_dictionary,
 };
 
@@ -56,7 +56,7 @@ impl Handler for GetDebugOptions {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
-        Ok(GetDebugOptionsReply { options: Word(0) })
+        Ok(GetDebugOptionsReply { options: 0 })
     }
 }
 
@@ -66,7 +66,7 @@ impl Handler for SessionDeathWatchPort {
 
     fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
         Ok(SessionDeathWatchPortReply {
-            port: PortHandle::SESSION,
+            watch: PortHandle::SESSION,
         })
     }
 }

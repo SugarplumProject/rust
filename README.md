@@ -35,13 +35,13 @@ On Linux, `nix build` makes the compositor without Docker, and `scripts/check-li
 The tests in [`meta/tests/definitions/`](crates/skylight-protocol/meta/tests/definitions/main.rs) compare the types in `crates/skylight-protocol` with the definitions in [`skylight-protocol`](https://github.com/SugarplumProject/skylight-protocol): where each field is, what it takes, and the bytes of every recorded message. `nix develop` names the folder with the definitions of the commit in `flake.lock` in `SUGARPLUM_HARNESS_MIG_DEFINITIONS`. To change a definition and its type together:
 
 1. Change the definitions in a checkout of `skylight-protocol`, and check them there with `just check`.
-2. Build and test with its folder, which wins over the pinned one. The build [generates](#generated-code) the type from it, unless it is written by hand. What the generator can't know, such as the Rust type of a new field, it asks for, and that goes in `generate.toml`:
+2. Build and test with its folder, which wins over the pinned one. The build [generates](#generated-code) the type from it, unless it is written by hand. What the generator can't know, such as the Rust type for a new type of the definitions, it asks for, and that goes in `generate.toml`:
    ```sh
    export SUGARPLUM_HARNESS_MIG_DEFINITIONS=/path/to/skylight-protocol/definitions
    nix develop -c cargo test -p sugarplum-skylight-protocol --test definitions
    nix develop -c just check-quick
    ```
-   What can't agree yet goes in `exceptions.rs` there, with the reason, and a new name of a field in `generate.toml`.
+   What can't agree yet goes in `exceptions.rs` there, with the reason. A field has its name from the definition, in a message written by hand too, unless `[names]` in `generate.toml` has another.
 3. Push the definitions, lock their commit here, check again without the variable, and commit `flake.lock` with the change:
    ```sh
    unset SUGARPLUM_HARNESS_MIG_DEFINITIONS

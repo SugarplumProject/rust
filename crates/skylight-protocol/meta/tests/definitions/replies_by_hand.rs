@@ -37,7 +37,7 @@ type Encode = fn() -> Vec<u8>;
 const REPLIES: &[(&str, Encode)] = &[
     ("EventAppUnresponsiveStatus.fine", || {
         EventAppUnresponsiveStatusReply {
-            unresponsive_for: Duration::ZERO,
+            seconds: Duration::ZERO,
             flags: UnresponsiveFlags::empty(),
         }
         .encode()
@@ -141,10 +141,10 @@ const REPLIES: &[(&str, Encode)] = &[
                 snapping(DesktopRect::new(840, 60, 232, 321)),
                 snapping(DesktopRect::new(43, 730, 1193, 70)),
             ],
-            total_rects: 2,
-            screens: vec![DesktopRect::new(0, 0, 1280, 800)],
-            total_screens: 1,
-            bounds: Some(DesktopRect::new(118, 54, 601, 491)),
+            all_rectangles: 2,
+            displays: vec![DesktopRect::new(0, 0, 1280, 800)],
+            all_displays: 1,
+            frame: Some(DesktopRect::new(118, 54, 601, 491)),
         }
         .encode()
     }),
@@ -180,7 +180,7 @@ const REPLIES: &[(&str, Encode)] = &[
 
 const SET_NOTIFICATIONS: SetNotificationsReply = SetNotificationsReply {
     status: ReturnCode::SUCCESS,
-    word: ProcessNotificationMask::from_bits_retain(0xd010),
+    bits: ProcessNotificationMask::from_bits_retain(0xd010),
 };
 
 /// The hot keys in the reply, all of which are on.

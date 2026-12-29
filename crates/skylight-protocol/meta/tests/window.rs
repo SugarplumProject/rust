@@ -189,7 +189,7 @@ fn recorded_requests_have_the_fields_the_stubs_read() {
             .bounds()
             .is_none_or(|bounds| bounds.width() == 1 && bounds.height() == 1)
     );
-    assert_eq!((create.tags.low_u64(), create.extra), (0, 0));
+    assert_eq!((create.tags.low_u64(), create.unknown_72), (0, 0));
     let message = Message::parse(reply).unwrap();
     assert_eq!(message.header.size, 68);
     assert_eq!(&message.body[16..20], &0x3_0007_u32.to_le_bytes());
@@ -197,9 +197,9 @@ fn recorded_requests_have_the_fields_the_stubs_read() {
     let ours = ReplyMessage::encode(&CreateWindowReply {
         state: PortHandle::memory(0).unwrap(),
         wid: WindowId(0x56),
-        connection: ConnectionId(0x1f423),
-        unknown: 0x3_0007,
-        one: 1,
+        owner: ConnectionId(0x1f423),
+        unknown_56: 0x3_0007,
+        unknown_60: 1,
         color_space: ColorSpaceId(0xdf7d_28d9),
     });
     assert_eq!(Message::parse(&ours).unwrap().header.size, 68);
@@ -270,11 +270,11 @@ fn the_routines_the_fixture_lacks_round_trip_too() {
         }),
         ConnectionCall::CompleteServiceReq(CompleteServiceReq {
             id: ServiceRequestId(0xc),
-            zero: 0,
+            result: 0,
         }),
         ConnectionCall::DequeueHideOrShowServiceReq(DequeueHideOrShowServiceReq),
         ConnectionCall::CopyColorSpace(CopyColorSpace {
-            id: ColorSpaceId(0x7ba0_6ee3),
+            color_space: ColorSpaceId(0x7ba0_6ee3),
         }),
     ];
     for call in connection {
@@ -306,9 +306,9 @@ fn the_routines_the_fixture_lacks_round_trip_too() {
         (
             PortKind::Session,
             Call::CopySessionClientDictionary(CopySessionClientDictionary {
-                audit_session: 100_006,
-                uid: 501,
-                zero: 0,
+                session: 100_006,
+                user: 501,
+                unknown_40: 0,
             }),
         ),
     ];

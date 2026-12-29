@@ -26,7 +26,7 @@ fn every_field_of_a_reply_has_its_own_place() {
     assert_eq!(
         body(&SetNotificationsReply {
             status: ReturnCode::SUCCESS,
-            word: ProcessNotificationMask::from_bits_retain(0x0403_0201)
+            bits: ProcessNotificationMask::from_bits_retain(0x0403_0201)
         }),
         [0, 0, 0, 0, 1, 2, 3, 4]
     );
@@ -38,7 +38,7 @@ fn every_field_of_a_reply_has_its_own_place() {
     );
     assert_eq!(
         body(&GetDebugOptionsReply {
-            options: Word(0x0403_0201)
+            options: 0x0403_0201
         }),
         [0, 0, 0, 0, 1, 2, 3, 4]
     );

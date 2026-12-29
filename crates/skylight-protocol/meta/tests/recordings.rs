@@ -319,7 +319,7 @@ impl Maxima {
                     .entry(connection)
                     .or_default()
                     .insert(r.key.clone());
-                self.connection_value_bytes = self.connection_value_bytes.max(r.plist.len());
+                self.connection_value_bytes = self.connection_value_bytes.max(r.value.len());
             }
             Call::Connection(ConnectionCall::AddStructuralRegionOfType(r)) => {
                 self.structural
@@ -348,7 +348,7 @@ impl Maxima {
                 self.color_spaces
                     .entry(connection.0)
                     .or_default()
-                    .insert(r.color_space.as_ref().to_vec());
+                    .insert(r.plist.as_ref().to_vec());
             }
             Call::Window(WindowCall::TransactionCommitAsync(r)) => {
                 // Every recorded list has only operations this crate reads, and is written back as it was.

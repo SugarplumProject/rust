@@ -86,7 +86,7 @@ impl Handler for GetWindowBackingInfo {
             win.client_backing.info = Some(info);
             win.client_backing.size = size;
         }
-        Ok(GetWindowBackingInfoReply { info })
+        Ok(GetWindowBackingInfoReply { page: info })
     }
 }
 
@@ -176,7 +176,7 @@ impl Handler for FlushRegion {
             );
             return Ok(NoReply);
         }
-        let Some(rows) = flushed_rows(self.shape.as_ref(), win.resolution(), backing.size.height)
+        let Some(rows) = flushed_rows(self.region.as_ref(), win.resolution(), backing.size.height)
         else {
             return Ok(NoReply);
         };

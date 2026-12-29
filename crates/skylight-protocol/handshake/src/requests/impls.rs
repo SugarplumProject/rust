@@ -4,10 +4,8 @@ use sugarplum_models::MessageId;
 use sugarplum_skylight_protocol_base::body::BodyReader;
 use sugarplum_skylight_protocol_base::message::{Disposition, Message, MessageBuilder, MigError};
 use sugarplum_skylight_protocol_base::routine::RequestMessage;
-use zerocopy::little_endian::U32;
 
 use super::NewConnectionPort;
-use crate::ClientFlags;
 use crate::replies::NewConnectionPortReply;
 
 impl RequestMessage for NewConnectionPort {
@@ -24,12 +22,16 @@ impl RequestMessage for NewConnectionPort {
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
         let ([event_port], mut body) = BodyReader::with_ports(message)?;
         let bundle = body.string(Self::MAX_BUNDLE)?.to_lossy();
-        let flags = ClientFlags(body.fixed::<[U32; 3]>()?.map(U32::get));
+        let unknown_56 = body.value()?;
+        let unknown_60 = body.value()?;
+        let unknown_64 = body.value()?;
         body.finish()?;
         Ok(Self {
             event_port,
             bundle,
-            flags,
+            unknown_56,
+            unknown_60,
+            unknown_64,
         })
     }
 
@@ -38,7 +40,9 @@ impl RequestMessage for NewConnectionPort {
             .port(self.event_port, Disposition::MoveSend)
             .ndr()
             .string(&self.bundle)
-            .fixed(&self.flags.0.map(U32::new))
+            .value(self.unknown_56)
+            .value(self.unknown_60)
+            .value(self.unknown_64)
             .build()
     }
 }

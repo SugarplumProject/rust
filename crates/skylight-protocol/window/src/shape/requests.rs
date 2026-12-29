@@ -19,9 +19,9 @@ pub struct ShapeWindow {
     /// The shape, in window coordinates.
     pub shape: Region<WindowLocal>,
     /// Not understood.
-    pub mode: u32,
+    pub unknown_72: u32,
     /// Not understood.
-    pub flag: bool,
+    pub unknown_76: u32,
 }
 
 #[doc = include_str!(concat!(env!("OUT_DIR"), "/shape/generated/SetWindowCornerMask.txt"))]

@@ -185,17 +185,17 @@ impl Handler for CopyWindowsWithOptionsAndTags {
                 return options.contains(O::DESKTOP_ICONS);
             }
             let none = WindowTags::default();
-            let set = request.set == none
+            let set = request.any_set == none
                 || if options.contains(O::ALL_SET) {
-                    tags.contains(request.set)
+                    tags.contains(request.any_set)
                 } else {
-                    tags.intersects(request.set)
+                    tags.intersects(request.any_set)
                 };
-            let clear = request.clear == none
+            let clear = request.all_clear == none
                 || if options.contains(O::ANY_CLEAR) {
-                    !tags.contains(request.clear)
+                    !tags.contains(request.all_clear)
                 } else {
-                    !tags.intersects(request.clear)
+                    !tags.intersects(request.all_clear)
                 };
             if !set || !clear || (tagged(36) && !options.contains(O::TAG_36)) {
                 return false;

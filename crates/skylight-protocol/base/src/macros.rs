@@ -99,7 +99,7 @@
 //!     GetDebugOptionsReply for GetDebugOptions, 40 bytes
 //!     status body {
 //!         /// The option bits.
-//!         options: Word,
+//!         options: u32,
 //!     }
 //! }
 //! ```

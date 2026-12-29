@@ -24,7 +24,7 @@ use sugarplum_skylight_protocol::connection::{
     GetPortStreamOutofline, SetBackgroundEventMaskAndShape, SetKeyTranslationTable,
 };
 use sugarplum_skylight_protocol::formats::region::Region;
-use sugarplum_skylight_protocol::handshake::{ClientFlags, GetSessionPort, NewConnectionPort};
+use sugarplum_skylight_protocol::handshake::{GetSessionPort, NewConnectionPort};
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::session::SessionUser;
@@ -133,7 +133,9 @@ impl Rig {
         let new = NewConnectionPort {
             event_port: EVENT_PORT,
             bundle: "com.apple.calculator".into(),
-            flags: ClientFlags([0, 0, 1]),
+            unknown_56: 0,
+            unknown_60: 0,
+            unknown_64: 1,
         };
         let _ = self.send(
             client,
@@ -178,7 +180,7 @@ impl Rig {
             shape: region(0, 0).cast_unit(),
             flags: 0,
             tags: WindowTags::default(),
-            extra: 0,
+            unknown_72: 0,
         };
         let fx = self.send(
             app.client,
@@ -191,8 +193,8 @@ impl Rig {
         let shape = ShapeWindow {
             wid,
             shape: region(size.0, size.1),
-            mode: 1,
-            flag: false,
+            unknown_72: 1,
+            unknown_76: 0,
         };
         let _ = self.send(
             app.client,
@@ -264,7 +266,7 @@ impl Rig {
             app.client,
             app.pid,
             PortKind::Connection,
-            &RequestMessage::encode(&SetKeyTranslationTable { table }),
+            &RequestMessage::encode(&SetKeyTranslationTable { layout: table }),
         );
     }
 
@@ -1118,8 +1120,8 @@ fn an_event_says_what_was_so_when_it_was_queued() {
             euclid::point2(0, 0),
             euclid::point2(232, 400),
         )),
-        mode: 1,
-        flag: false,
+        unknown_72: 1,
+        unknown_76: 0,
     };
     let application = CreateApplication {
         psn: ProcessSerialNumber {
@@ -1549,7 +1551,9 @@ fn keys_use_the_connection_of_the_active_process_and_the_oldest_of_its_connectio
     let new = NewConnectionPort {
         event_port: PortHandle(9),
         bundle: "com.apple.calculator".into(),
-        flags: ClientFlags([0, 0, 1]),
+        unknown_56: 0,
+        unknown_60: 0,
+        unknown_64: 1,
     };
     let _ = rig.send(newer, 980, PortKind::Session, &RequestMessage::encode(&new));
     let front = SetFrontProcess {
@@ -1718,7 +1722,9 @@ fn an_app_with_no_serial_number_is_not_reported_and_ends_the_wait_of_the_one_bef
     let new = RequestMessage::encode(&NewConnectionPort {
         event_port: EVENT_PORT,
         bundle: "com.example.nameless".into(),
-        flags: ClientFlags([0, 0, 1]),
+        unknown_56: 0,
+        unknown_60: 0,
+        unknown_64: 1,
     });
     let _ = rig.send(nameless, 982, PortKind::Session, &new);
     let front = SetFrontProcess {

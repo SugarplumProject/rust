@@ -117,9 +117,10 @@ impl Handler for TrackingRegionSetForceConfig {
     }
 }
 
+// That the word in `StructuralRegionSetClippedByWindow` is a window is a guess from the routine's name.
 stored_on_region! {
     StructuralRegionSetEventMask => |region, sent| region.event_mask = sent.mask;
-    StructuralRegionSetClippedByWindow => |region, sent| region.clipped_by = sent.window;
+    StructuralRegionSetClippedByWindow => |region, sent| region.clipped_by = WindowId(sent.unknown_40);
     StructuralRegionSetShape => |region, sent| region.shape = sent.shape;
     TrackingRegionSetIsEnabled => |region, sent| region.enabled = sent.enabled;
 }

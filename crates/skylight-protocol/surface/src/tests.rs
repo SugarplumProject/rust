@@ -51,7 +51,7 @@ fn docks_first_surface_is_made_as_recorded() {
         wid: WID,
         surface: SURFACE,
         content: SurfaceContent::LayerContext(ContextId(0x75ec_ef90)),
-        flags: 0,
+        unknown_44: 0,
     };
     assert_recorded(&bind, &[0x44, 0x1009, 4, 0, 0x75ec_ef90]);
     let order = OrderSurface {
@@ -79,7 +79,7 @@ fn a_surfaces_content_keeps_its_kind_and_id() {
             wid: WID,
             surface: SURFACE,
             content,
-            flags: 0x10,
+            unknown_44: 0x10,
         };
         assert_recorded(&bind, &[0x44, 0x1009, kind, 0x10, id]);
     }

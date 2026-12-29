@@ -7,18 +7,19 @@ mod impls;
 
 use sugarplum_models::PortHandle;
 
-use super::ClientFlags;
-
 pub use generated::*;
 
 #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/NewConnectionPort.txt"))]
-/// The three flags are the words of [`ClientFlags`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewConnectionPort {
     /// The relay's handle for the event wakeup port.
     pub event_port: PortHandle,
     /// The client's bundle identifier.
     pub bundle: String,
-    /// The flag words, carried and not used.
-    pub flags: ClientFlags,
+    /// The first flag. It is not understood, and the server does not use it.
+    pub unknown_56: u32,
+    /// The second flag, as the first.
+    pub unknown_60: u32,
+    /// The third flag, as the first.
+    pub unknown_64: u32,
 }

@@ -20,7 +20,7 @@ fn how_long_an_app_is_unresponsive_is_a_float() {
     let responsive = EventAppUnresponsiveStatusReply::default();
     assert_eq!(words(responsive), [0, 1, 0, 0, 0]);
     let stuck = EventAppUnresponsiveStatusReply {
-        unresponsive_for: Duration::from_millis(2500),
+        seconds: Duration::from_millis(2500),
         flags: UnresponsiveFlags::from_bits_retain(3),
     };
     assert_eq!(words(stuck), [0, 1, 0, 0x4020_0000, 3]);

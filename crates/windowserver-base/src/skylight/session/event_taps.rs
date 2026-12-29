@@ -106,7 +106,7 @@ mod tests {
 
     /// What FinderKit asks for in a save or open panel.
     const FLAGS_CHANGED: PlaceTap = PlaceTap {
-        port: PortHandle(5),
+        tap: PortHandle(5),
         location: EventTapLocation::SESSION,
         priority: EventTapPriority(0),
         placement: EventTapPlacement::HEAD,

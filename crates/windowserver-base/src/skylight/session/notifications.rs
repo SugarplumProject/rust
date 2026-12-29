@@ -105,7 +105,7 @@ impl Handler for SetNotifications {
         app.notifications = self.apply(app.notifications);
         Ok(SetNotificationsReply {
             status: ReturnCode::SUCCESS,
-            word: app.notifications,
+            bits: app.notifications,
         })
     }
 }

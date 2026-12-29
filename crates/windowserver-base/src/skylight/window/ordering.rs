@@ -114,7 +114,7 @@ impl WindowHandler for AddWindowToWindowOrderingGroup {
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.server
-            .add_to_ordering_group(key, self.parent, self.ordering);
+            .add_to_ordering_group(key, self.parent, self.place);
         Ok(())
     }
 }

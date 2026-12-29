@@ -26,7 +26,7 @@ mod imp {
         EventRecord, FieldId, StreamRecord, shapes,
     };
     use sugarplum_skylight_protocol::connection::{GetPortStreamOutofline, SetKeyTranslationTable};
-    use sugarplum_skylight_protocol::handshake::{ClientFlags, NewConnectionPort};
+    use sugarplum_skylight_protocol::handshake::NewConnectionPort;
     use sugarplum_skylight_protocol::message::Message;
     use sugarplum_skylight_protocol::routine::RequestMessage;
     use sugarplum_skylight_protocol::session::SessionUser;
@@ -133,7 +133,9 @@ mod imp {
                 &NewConnectionPort {
                     event_port: PortHandle(3),
                     bundle: "com.apple.calculator".into(),
-                    flags: ClientFlags([0, 0, 1]),
+                    unknown_56: 0,
+                    unknown_60: 0,
+                    unknown_64: 1,
                 },
             );
             session.ask(
@@ -158,10 +160,7 @@ mod imp {
                     window: WindowId::NONE,
                 },
             );
-            session.ask(
-                PortKind::Connection,
-                &SetKeyTranslationTable { table: layout },
-            );
+            session.ask(PortKind::Connection, &SetKeyTranslationTable { layout });
             session.fetch();
             session
         }

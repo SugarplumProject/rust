@@ -105,8 +105,8 @@ fn a_window_list_names_its_spaces_out_of_line() {
         cid: ConnectionId(7),
         spaces: vec![SpaceId(1), SpaceId(1 << 32)],
         options: WindowListOptions::from_bits_retain(0x2a2),
-        set: WindowTags::bit(40),
-        clear: WindowTags::default(),
+        any_set: WindowTags::bit(40),
+        all_clear: WindowTags::default(),
     };
     let payload = request.encode();
     let message = Message::parse(&payload).unwrap();

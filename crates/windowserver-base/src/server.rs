@@ -650,7 +650,7 @@ mod tests {
         };
         assert_eq!(server.structural_regions.insert(id, region), Ok(()));
         let tap = PlaceTap {
-            port: PortHandle(5),
+            tap: PortHandle(5),
             location: EventTapLocation::SESSION,
             priority: EventTapPriority(0),
             placement: EventTapPlacement::HEAD,

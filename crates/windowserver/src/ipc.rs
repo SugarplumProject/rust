@@ -493,7 +493,7 @@ pub(crate) mod tests {
     };
     use sugarplum_skylight_protocol::formats::region::Region;
     use sugarplum_skylight_protocol::handshake::{
-        ClientFlags, GetSessionPort, GetSessionPortReply, NewConnectionPort,
+        GetSessionPort, GetSessionPortReply, NewConnectionPort,
     };
     use sugarplum_skylight_protocol::message::Message;
     use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
@@ -540,7 +540,9 @@ pub(crate) mod tests {
         let request = NewConnectionPort {
             event_port: PortHandle(7),
             bundle: "com.apple.calculator".into(),
-            flags: ClientFlags([0, 0, 1]),
+            unknown_56: 0,
+            unknown_60: 0,
+            unknown_64: 1,
         };
         mach_request(pid, token, PortKind::Session, &request.encode())
     }
@@ -830,7 +832,7 @@ pub(crate) mod tests {
             shape: Region::from_box(bounds).cast_unit(),
             flags: 0,
             tags: WindowTags::default(),
-            extra: 0,
+            unknown_72: 0,
         };
         app.write_in(&mach_request(
             pid,

@@ -26,7 +26,7 @@ use sugarplum_skylight_protocol::connection::{
 use sugarplum_skylight_protocol::fields::WideBool;
 use sugarplum_skylight_protocol::formats::plist::{Plist, Value};
 use sugarplum_skylight_protocol::formats::region::Region;
-use sugarplum_skylight_protocol::handshake::{ClientFlags, NewConnectionPort};
+use sugarplum_skylight_protocol::handshake::NewConnectionPort;
 use sugarplum_skylight_protocol::menu_bar::{
     MenuBar, MenuBarAttributes, MenuBarImage, SetMenuBars,
 };
@@ -115,7 +115,9 @@ fn connect(server: &mut Server, pid: u32) -> Client {
     let hello = NewConnectionPort {
         event_port: PortHandle(3),
         bundle: "com.apple.calculator".into(),
-        flags: ClientFlags([0, 0, 1]),
+        unknown_56: 0,
+        unknown_60: 0,
+        unknown_64: 1,
     };
     let _ = send(server, client, 1, PortKind::Session, &hello.encode());
     client
@@ -176,8 +178,8 @@ fn shape(server: &mut Server, client: Client, wid: WindowId, width: i32, height:
     let shape = ShapeWindow {
         wid,
         shape: region(0, 0, width, height),
-        mode: 1,
-        flag: false,
+        unknown_72: 1,
+        unknown_76: 0,
     };
     call(server, client, &shape)
 }
@@ -200,7 +202,7 @@ fn window_with_flags(
         shape: region(0, 0, 0, 0).cast_unit(),
         flags,
         tags: WindowTags::default(),
-        extra: 0,
+        unknown_72: 0,
     };
     let created = reply(&call(server, client, &create));
     // The id is the first word after the descriptor and the NDR record.
@@ -318,7 +320,7 @@ fn flush(
     wid: WindowId,
     shape: Option<Region<WindowLocal>>,
 ) -> Outgoing {
-    tell(server, client, &FlushRegion { wid, shape })
+    tell(server, client, &FlushRegion { wid, region: shape })
 }
 
 /// The one read of a flush of rows `top..bottom` of a 10-wide window.
@@ -990,8 +992,8 @@ fn menu_bars(image: WindowId, highlight: Option<f64>) -> SetMenuBars {
             inactive_material: -1,
             title_material: -1,
             title_tint: AlphaColor::new([0.0, 0.439_215_7, 0.960_784_3, 1.0]),
-            hidden_userspace_bar: false,
-            rtl: false,
+            has_hidden_bar: false,
+            right_to_left: false,
             increased_contrast: false,
             reduce_transparency: true,
         },
@@ -1092,7 +1094,7 @@ fn a_registered_color_space_can_be_copied_by_any_client() {
     let second = connect(&mut server, 200);
     let control = socket(&mut server, 300);
     let register = |server: &mut Server, client, color_space| {
-        ask(server, client, &RegisterColorSpace { color_space })
+        ask(server, client, &RegisterColorSpace { plist: color_space })
     };
     let recorded = recorded_color_space(ColorSpaceId(0x7ba0_6ee3)).unwrap();
     assert_eq!(
@@ -1119,7 +1121,7 @@ fn a_registered_color_space_can_be_copied_by_any_client() {
             &mut server,
             client,
             &CopyColorSpace {
-                id: ColorSpaceId(id),
+                color_space: ColorSpaceId(id),
             },
         );
         let message = Message::parse(&copy).unwrap();
@@ -1133,7 +1135,7 @@ fn the_color_space_registry_is_bounded_in_count_and_bytes() {
     let client = connect(&mut server, 100);
     let register = |server: &mut Server, plist: Plist| {
         let color_space = plist.into();
-        ask(server, client, &RegisterColorSpace { color_space })
+        ask(server, client, &RegisterColorSpace { plist: color_space })
     };
     // Over the byte bound, alone.
     let huge = Plist::write(&Value::Data(vec![0; MAX_COLOR_SPACE_BYTES]));
@@ -1147,7 +1149,7 @@ fn the_color_space_registry_is_bounded_in_count_and_bytes() {
     let client = connect(&mut server, 100);
     let register = |server: &mut Server, number: usize| {
         let color_space = Plist::write(&Value::from(number as i64)).into();
-        ask(server, client, &RegisterColorSpace { color_space })
+        ask(server, client, &RegisterColorSpace { plist: color_space })
     };
     for number in 0..MAX_COLOR_SPACES {
         assert_eq!(value(&register(&mut server, number)) as usize, number + 1);

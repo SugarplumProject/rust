@@ -19,7 +19,7 @@ impl SetMenuBars {
             tint,
             reduce_transparency: self.attributes.reduce_transparency,
             increased_contrast: self.attributes.increased_contrast,
-            rtl: self.attributes.rtl,
+            rtl: self.attributes.right_to_left,
             ..MenuBarRecord::default()
         };
         let Some(bar) = self.bars.first() else {

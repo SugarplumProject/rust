@@ -299,7 +299,7 @@ fn set_fade_on_order_out(server: &mut Server, window: WindowKey, fades: bool) {
 fn set_alpha(server: &mut Server, window: WindowKey, alpha: f32, duration: FadeTime) -> bool {
     let request = SetWindowListAlpha {
         wid: window.1,
-        alpha,
+        opacity: alpha,
         duration,
     };
     send_for(server, window, &request).redraw

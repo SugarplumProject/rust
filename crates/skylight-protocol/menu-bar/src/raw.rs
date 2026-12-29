@@ -46,8 +46,8 @@ struct RawAttributes {
     inactive_material: I32,
     title_material: I32,
     title_tint: [F32; 4],
-    hidden_userspace_bar: RawBool,
-    rtl: RawBool,
+    has_hidden_bar: RawBool,
+    right_to_left: RawBool,
     increased_contrast: RawBool,
     reduce_transparency: RawBool,
 }
@@ -92,8 +92,8 @@ impl From<&RawAttributes> for MenuBarAttributes {
             inactive_material: raw.inactive_material.get(),
             title_material: raw.title_material.get(),
             title_tint: AlphaColor::new(raw.title_tint.map(F32::get)),
-            hidden_userspace_bar: raw.hidden_userspace_bar.get(),
-            rtl: raw.rtl.get(),
+            has_hidden_bar: raw.has_hidden_bar.get(),
+            right_to_left: raw.right_to_left.get(),
             increased_contrast: raw.increased_contrast.get(),
             reduce_transparency: raw.reduce_transparency.get(),
         }
@@ -110,8 +110,8 @@ impl From<&MenuBarAttributes> for RawAttributes {
             inactive_material: attributes.inactive_material.into(),
             title_material: attributes.title_material.into(),
             title_tint: attributes.title_tint.components.map(F32::new),
-            hidden_userspace_bar: attributes.hidden_userspace_bar.into(),
-            rtl: attributes.rtl.into(),
+            has_hidden_bar: attributes.has_hidden_bar.into(),
+            right_to_left: attributes.right_to_left.into(),
             increased_contrast: attributes.increased_contrast.into(),
             reduce_transparency: attributes.reduce_transparency.into(),
         }

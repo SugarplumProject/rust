@@ -21,7 +21,7 @@ impl Handler for GetConnectionProperty {
         if self.cid != client {
             return Err(Reason::OtherConnection(self.cid).with(ReturnCode::CG_FAILURE));
         }
-        let value = app.properties.get(&self.name).cloned();
+        let value = app.properties.get(&self.key).cloned();
         Ok(ArrayReply::new(value.unwrap_or_default()))
     }
 }
@@ -36,7 +36,7 @@ impl Handler for SetConnectionProperty {
         if self.cid != client {
             return Err(Reason::OtherConnection(self.cid).with(ReturnCode::CG_FAILURE));
         }
-        if self.plist.len() > MAX_CONNECTION_PROPERTY_BYTES {
+        if self.value.len() > MAX_CONNECTION_PROPERTY_BYTES {
             return Err(Reason::Limit("connection property bytes").with(ReturnCode::CG_FAILURE));
         }
         if !app.properties.contains_key(&self.key)
@@ -44,7 +44,7 @@ impl Handler for SetConnectionProperty {
         {
             return Err(Reason::Limit("connection properties").with(ReturnCode::CG_FAILURE));
         }
-        app.properties.insert(self.key, self.plist);
+        app.properties.insert(self.key, self.value);
         Ok(())
     }
 }

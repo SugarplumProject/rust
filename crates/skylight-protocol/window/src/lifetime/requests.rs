@@ -23,5 +23,5 @@ pub struct CreateWindow {
     /// The initial tags. Only the low 64 are sent.
     pub tags: WindowTags,
     /// Not understood.
-    pub extra: u32,
+    pub unknown_72: u32,
 }

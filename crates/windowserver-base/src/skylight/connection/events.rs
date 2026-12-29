@@ -67,16 +67,16 @@ impl Handler for SetKeyTranslationTable {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.app()?;
-        if self.table.len() > MAX_KEY_TABLE_BYTES {
+        if self.layout.len() > MAX_KEY_TABLE_BYTES {
             return Err(Reason::Limit("key translation table bytes").with(ReturnCode::CG_FAILURE));
         }
-        if let Err(error) = cx.server.keyboard.translation().set_table(&self.table) {
+        if let Err(error) = cx.server.keyboard.translation().set_table(&self.layout) {
             peer_warn!(
                 cx.server,
                 cx.client,
                 "key translation table unusable",
                 cid = cx.client.0,
-                bytes = self.table.len(),
+                bytes = self.layout.len(),
                 %error,
                 "SetKeyTranslationTable: the table cannot be read, so the session has none"
             );

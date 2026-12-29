@@ -302,7 +302,7 @@ fn the_notification_word_follows_the_stubs_formula_on_a_recorded_connection() {
     );
     let reply = SetNotificationsReply {
         status: ReturnCode::SUCCESS,
-        word: ProcessNotificationMask::from_bits_retain(0xd010),
+        bits: ProcessNotificationMask::from_bits_retain(0xd010),
     };
     let (ours, recorded) = same_as(
         &ReplyMessage::encode(&reply),
@@ -452,7 +452,7 @@ fn the_questions_answered_from_state_have_their_recorded_replies() {
             &[][..],
         ),
         (
-            ReplyMessage::encode(&GetDebugOptionsReply { options: Word(0) }),
+            ReplyMessage::encode(&GetDebugOptionsReply { options: 0 }),
             &recorded::DEBUG_OPTIONS_REPLY[..],
             &[][..],
         ),
@@ -631,13 +631,13 @@ fn whole_replies_the_recordings_do_not_pin() {
     // A status that is not success is all there is: `procNotFound`, -600.
     let refused = SetNotificationsReply {
         status: ReturnCode(-600),
-        word: ProcessNotificationMask::from_bits_retain(2),
+        bits: ProcessNotificationMask::from_bits_retain(2),
     };
     let expected = [0, 36, 0, 0, 0, 29419, 0, 1, 0xffff_fda8];
     assert_eq!(refused.encode(), payload(expected));
 
     let watch = SessionDeathWatchPortReply {
-        port: PortHandle(2),
+        watch: PortHandle(2),
     };
     let expected = [0x8000_0000, 40, 0, 0, 0, 29104, 1, 2, 0, 0x14_0000];
     assert_eq!(watch.encode(), payload(expected));

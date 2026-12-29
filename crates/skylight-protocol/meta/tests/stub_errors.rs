@@ -74,7 +74,7 @@ fn create(shape: Region<Desktop>) -> Vec<u8> {
         shape,
         flags: 0,
         tags: WindowTags::default(),
-        extra: 0,
+        unknown_72: 0,
     }
     .encode()
 }
@@ -148,8 +148,8 @@ fn shape_window_and_new_connection_port_refuse_with_type_errors() {
     let mut resized = ShapeWindow {
         wid: WindowId(1),
         shape,
-        mode: 1,
-        flag: false,
+        unknown_72: 1,
+        unknown_76: 0,
     }
     .encode();
     resized[40..44].copy_from_slice(&4u32.to_le_bytes());
@@ -307,9 +307,7 @@ impl Named {
             Ok(Call::Window(WindowCall::DeleteWindowProperty(request))) => Ok(request.key),
             Ok(Call::Window(WindowCall::SetWindowRegionInline(request))) => Ok(request.name),
             Ok(Call::Window(WindowCall::DeleteWindowRegion(request))) => Ok(request.name),
-            Ok(Call::Connection(ConnectionCall::GetConnectionProperty(request))) => {
-                Ok(request.name)
-            }
+            Ok(Call::Connection(ConnectionCall::GetConnectionProperty(request))) => Ok(request.key),
             Ok(Call::Connection(ConnectionCall::SetConnectionProperty(request))) => Ok(request.key),
             Ok(Call::Connection(ConnectionCall::IsCursorRegistered(request))) => Ok(request.name),
             Ok(Call::Connection(ConnectionCall::SetRegisteredCursor(request))) => Ok(request.name),

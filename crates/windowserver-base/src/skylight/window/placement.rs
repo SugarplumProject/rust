@@ -103,7 +103,7 @@ impl Handler for AddWindowToWindowMovementGroup {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.server
-            .add_to_movement_group(cx.client, cx.pid, self.wid, self.member);
+            .add_to_movement_group(cx.client, cx.pid, self.parent, self.wid);
         Ok(())
     }
 }
@@ -114,7 +114,7 @@ impl Handler for RemoveWindowFromWindowMovementGroup {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.server
-            .remove_from_movement_group(cx.client, cx.pid, self.wid, self.member);
+            .remove_from_movement_group(cx.client, cx.pid, self.parent, self.wid);
         Ok(())
     }
 }

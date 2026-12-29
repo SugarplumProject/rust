@@ -304,7 +304,7 @@ fn a_connection_holds_a_bounded_number_of_windows() {
         shape: window_region(1, 1).cast_unit(),
         flags: 0x94,
         tags: WindowTags::default(),
-        extra: 0,
+        unknown_72: 0,
     };
     for _ in 1..MAX_WINDOWS_PER_CONNECTION {
         assert_eq!(status(&mut server, client, 2400, &create), 0);
@@ -490,8 +490,8 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
     let shape = ShapeWindow {
         wid,
         shape: window_region(232, 321),
-        mode: 1,
-        flag: false,
+        unknown_72: 1,
+        unknown_76: 0,
     };
     assert_eq!(retcode(&call(&mut server, shape.encode())), 0);
     let bounds = call(&mut server, GetWindowShapeBounds { wid }.encode());
@@ -548,8 +548,8 @@ fn a_shape_after_a_move_keeps_the_windows_origin() {
     let shape = |width, height| ShapeWindow {
         wid,
         shape: window_region(width, height),
-        mode: 5,
-        flag: true,
+        unknown_72: 5,
+        unknown_76: 1,
     };
     assert_eq!(retcode(&call(&mut server, shape(326, 215).encode())), 0);
     let moved = MoveWindowOnMatchingDisplayChangedSeed {
@@ -653,8 +653,8 @@ fn window_zero_and_unknown_windows_are_answered_1000_and_change_nothing() {
         let shape = sugarplum_skylight_protocol::window::ShapeWindow {
             wid: named,
             shape: window_region(50, 40),
-            mode: 1,
-            flag: false,
+            unknown_72: 1,
+            unknown_76: 0,
         };
         let answer = ask(&mut server, RequestMessage::encode(&shape));
         assert_eq!(retcode(&answer), 1000, "ShapeWindow on {named:?}");
@@ -697,7 +697,7 @@ fn a_list_of_tags_applies_to_each_owned_window_and_fails_if_it_owns_none() {
         shape: window_region(0, 0).cast_unit(),
         flags: 0,
         tags: WindowTags::default(),
-        extra: 0,
+        unknown_72: 0,
     };
     let created = reply(&send(
         &mut server,
@@ -1009,11 +1009,11 @@ fn shapes_shadow_properties_and_corner_masks_are_bounded() {
             "shadow properties",
             RequestMessage::encode(&WindowSetShadowProperties {
                 wid,
-                plist: vec![1; MAX_BLOB_BYTES + 1].into(),
+                properties: vec![1; MAX_BLOB_BYTES + 1].into(),
             }),
             RequestMessage::encode(&WindowSetShadowProperties {
                 wid,
-                plist: vec![1; MAX_BLOB_BYTES].into(),
+                properties: vec![1; MAX_BLOB_BYTES].into(),
             }),
         ),
         (
@@ -1052,7 +1052,7 @@ fn a_new_windows_alpha_follows_the_creation_flags_the_recordings_show() {
             shape: window_region(0, 0).cast_unit(),
             flags,
             tags: WindowTags::default(),
-            extra: 0,
+            unknown_72: 0,
         };
         let created = ask(
             &mut server,
@@ -1091,7 +1091,7 @@ fn an_ordering_group_is_answered_as_recorded() {
     let [first, second, sheet, menu] = [window(), window(), window(), window()];
     let attach = |wid, parent| AddWindowToWindowOrderingGroup {
         wid,
-        ordering: GroupOrdering::Above,
+        place: GroupOrdering::Above,
         parent,
     };
     let detach = |wid| RemoveWindowFromWindowOrderingGroup { wid };
@@ -1152,8 +1152,8 @@ fn a_movement_group_is_answered_as_recorded_and_changed_only_by_its_owner() {
     let mut window = || client_window(&mut server, client, PID);
     let [first, second, sheet, menu] = [window(), window(), window(), window()];
     let (other, foreign) = client_with_window(&mut server, 1300);
-    let add = |wid, member| AddWindowToWindowMovementGroup { wid, member };
-    let remove = |wid, member| RemoveWindowFromWindowMovementGroup { wid, member };
+    let add = |parent, wid| AddWindowToWindowMovementGroup { parent, wid };
+    let remove = |parent, wid| RemoveWindowFromWindowMovementGroup { parent, wid };
     let group = |server: &mut WindowServer<SharedMemory>, wid| -> Vec<WindowId> {
         // Any client may ask.
         let request = GetWindowMovementGroup { wid }.encode();
