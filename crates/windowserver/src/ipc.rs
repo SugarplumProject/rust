@@ -23,7 +23,8 @@ const QUEUE_LIMIT: usize = 256;
 
 /// What the server does for one client before the others and the event loop have their turn, in bytes of window contents that
 /// it copies. The message that uses it up is still handled, and the rest waits for the next turn. That only delays an app, but
-/// an honest one does not notice: the budget is enough for eight windows of 2560x1600 pixels that change whole at once.
+/// an honest one does not notice: the budget is enough for eight windows of 2560x1600 pixels that change whole at once. The
+/// render server has one turn for the windows of all apps, so those share it, and wait for each other but for nobody else.
 const TURN_BUDGET: usize = 128 * 1024 * 1024;
 
 /// What each message takes from [`TURN_BUDGET`] besides the bytes it has the server copy, because none is free. So a turn has
@@ -505,7 +506,7 @@ pub(crate) mod tests {
     use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
     use sugarplum_skylight_protocol::session::SessionUser;
     use sugarplum_skylight_protocol::shmem::GetEventShmem;
-    use sugarplum_skylight_protocol::window::{CreateWindow, OrderWindow};
+    use sugarplum_skylight_protocol::window::{CreateWindow, OrderWindow, SetWindowLayerContext};
     use sugarplum_windowserver_base::{Config, Input, Peer, WindowKey, WindowServer};
 
     use super::*;
@@ -830,7 +831,17 @@ pub(crate) mod tests {
 
     /// A window of an app, 100 by 100 and ordered in.
     pub(crate) fn create_window(harness: &mut Harness, app: &Pipe, pid: u32) -> WindowKey {
-        let bounds = WindowBox::new(euclid::point2(0, 0), euclid::point2(100, 100));
+        create_window_of(harness, app, pid, (100, 100))
+    }
+
+    /// The same with another width and height.
+    fn create_window_of(
+        harness: &mut Harness,
+        app: &Pipe,
+        pid: u32,
+        (width, height): (i32, i32),
+    ) -> WindowKey {
+        let bounds = WindowBox::new(euclid::point2(0, 0), euclid::point2(width, height));
         let create = CreateWindow {
             backing: BackingType::Buffered,
             shape: Region::from_box(bounds).cast_unit(),
@@ -935,19 +946,21 @@ pub(crate) mod tests {
         (harness, presenter, drawing)
     }
 
+    /// The numbers of the frames that a presenter was answered for, all of which were taken.
+    fn answered(presenter: &Pipe) -> Vec<u32> {
+        let received = presenter.received().into_iter();
+        received
+            .map(|message| match message {
+                ServerMessage::BufferReleased {
+                    frame, taken: true, ..
+                } => frame.0,
+                other => panic!("{other:?}"),
+            })
+            .collect()
+    }
+
     #[test]
     fn a_client_that_sends_much_has_its_turn_and_then_the_others_have_theirs() {
-        /// The numbers of the frames that a presenter was answered for.
-        fn answered(presenter: &Pipe) -> Vec<u32> {
-            let received = presenter.received().into_iter();
-            received
-                .map(|message| match message {
-                    ServerMessage::BufferReleased { frame, .. } => frame.0,
-                    other => panic!("{other:?}"),
-                })
-                .collect()
-        }
-
         let (mut harness, presenter, drawing) = drawing_app();
         let (_, other) = harness.connect();
         let all: Vec<u32> = (1..=2000).collect();
@@ -969,6 +982,50 @@ pub(crate) mod tests {
             polls += 1;
             assert_eq!(other.received().len(), 1);
             frames.extend(answered(&presenter));
+        }
+        assert_eq!(frames, all);
+        assert_eq!(polls, all.len().div_ceil(in_a_turn));
+    }
+
+    #[test]
+    fn the_render_server_has_one_turn_for_the_windows_of_all_apps() {
+        let size = PixelSize::new(2560, 1600);
+        let mut harness = Harness::new();
+        let render_server = Peer::RenderServer(Pid(6));
+        let (id, renderer) = harness.connect_from(render_server);
+        renderer.write_in(&encoded(&ClientMessage::PresentLayerContexts));
+        harness.poll();
+        assert!(harness.server.is_presenter(id));
+        let mut apps = Vec::new();
+        let mut windows = Vec::new();
+        for pid in [10, 11, 12] {
+            let (_, app) = harness.app(pid);
+            let window = create_window_of(&mut harness, &app, pid, (2560, 1600));
+            let context = SetWindowLayerContext {
+                wid: window.1,
+                context: ContextId(pid),
+            };
+            harness.ask(&app, pid, &context);
+            windows.push(harness.buffers(&renderer, window, size));
+            apps.push(app);
+        }
+        let (_, other) = harness.connect();
+        let all: Vec<u32> = (1..=30).collect();
+        for (&frame, window) in all.iter().zip(windows.iter().cycle()) {
+            renderer.write_in(&window.flush(0, frame, Rows::all(size)));
+        }
+        let in_a_turn = TURN_BUDGET.div_ceil(MESSAGE_COST + 2560 * 1600 * 4);
+        let mut frames = Vec::new();
+        let mut polls = 0;
+        // Each poll takes one turn's frames, in order, answers the other client and goes back to the event loop.
+        while polls == 0 || harness.clients.has_unhandled() {
+            other.write_in(&bad_screenshot());
+            harness.poll();
+            polls += 1;
+            assert_eq!(other.received().len(), 1);
+            let turn = answered(&renderer);
+            assert!(turn.len() <= in_a_turn, "{turn:?}");
+            frames.extend(turn);
         }
         assert_eq!(frames, all);
         assert_eq!(polls, all.len().div_ceil(in_a_turn));
