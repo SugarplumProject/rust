@@ -1,0 +1,26 @@
+/// Places a thing.
+routine PlaceTHING = 6 on connection {
+    request {
+        /// Where to.
+        #[recorded] tap: Port<MOVE_SEND>,
+        #[tested] frame: Frame,
+        #[recorded] state: State,
+        #[recorded] one: u32,
+        #[recorded] two: u32,
+    }
+
+    reply {
+        /// The old one.
+        #[recorded] old: Port<COPY_SEND>,
+        /// The new one.
+        #[recorded] new: Port<MOVE_SEND>,
+        #[recorded] thing: ThingId,
+    }
+
+    errors {
+        /// Not known.
+        #[recorded] 1000,
+        /// For `two` 3: it is taken.
+        #[recorded] 1001,
+    }
+}

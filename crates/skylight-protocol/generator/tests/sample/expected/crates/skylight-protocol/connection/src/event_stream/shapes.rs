@@ -1,0 +1,13 @@
+// `sugarplum-skylight-protocol-generator` writes this from the definitions of the messages, when the crate is built.
+
+use super::{FieldId, Wire};
+
+/// Each field, the type of its values, and how many there are, unless that varies.
+pub(super) const SHAPES: &[(FieldId, Wire, Option<usize>)] = &[
+    (FieldId::THREE, Wire::Int, Some(15)),
+    (FieldId::TEXT, Wire::Int, None),
+    (FieldId::BLOB, Wire::Bytes, None),
+    (FieldId::PLACE, Wire::Float, Some(2)),
+    (FieldId::PHASE, Wire::Wide, Some(1)),
+    (FieldId::TYPE, Wire::Int, Some(1)),
+];

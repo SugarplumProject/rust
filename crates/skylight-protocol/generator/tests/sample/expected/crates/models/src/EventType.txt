@@ -1,0 +1,9 @@
+A type. *(recorded)*
+
+- **On the wire:** a `u32`.
+
+# Values
+
+- Any other: not sent. *(binary)*
+
+In the book: [EventType](https://sugarplumproject.github.io/macos-internals/reference/types.html#eventtype).

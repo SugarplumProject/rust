@@ -86,6 +86,7 @@ objc2-quartz-core = { version = "0.3", default-features = false, features = ["st
 plist = { version = "1.11", default-features = false }
 png = { version = "0.18", default-features = false }
 postcard = { version = "1.2", default-features = false, features = ["alloc"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
 rustc-hash = "2"
 rustix = { version = "1.1", features = ["event", "net", "time"] }
 serde = { version = "1", features = ["derive"] }
@@ -93,6 +94,7 @@ serde_bytes = "0.11"
 serde_json = "1"
 skylight-idl = { git = "https://github.com/SugarplumProject/skylight-idl", rev = "f65b7d07b22dc298b229aae6a4ef0cadf24bfc6a", default-features = false }
 smithay = { git = "https://github.com/Smithay/smithay", rev = "66ded2f19c47c6ac9f1f9ce131a66d641ef17b68", default-features = false, features = ["backend_drm", "backend_egl", "backend_gbm", "backend_libinput", "backend_session_libseat", "backend_udev", "backend_winit", "renderer_gl", "renderer_glow", "wayland_frontend"] }
+syn = { version = "3", features = ["full"] }
 thiserror = "2"
 toml = { version = "1.2", default-features = false, features = ["parse", "preserve_order", "serde", "std"] }
 tracing = "0.1"

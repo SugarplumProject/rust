@@ -1,0 +1,29 @@
+An event. *(recorded)*
+
+- **Sent by:** WindowServer.
+
+# Every event
+
+- `format`: the format. *(recorded)* At 0, a `u32` (big-endian).
+- `fields`: All fields. *(recorded)* At 4, bytes.
+
+# Mouse
+
+- [`FieldId::TYPE`](crate::event_stream::FieldId::TYPE): field 9.
+- [`FieldId::THREE`](crate::event_stream::FieldId::THREE): field 3.
+
+# Others
+
+- [`FieldId::TEXT`](crate::event_stream::FieldId::TEXT): field 5.
+- [`FieldId::BLOB`](crate::event_stream::FieldId::BLOB): field 6.
+- [`FieldId::PLACE`](crate::event_stream::FieldId::PLACE): field 7.
+- [`FieldId::PHASE`](crate::event_stream::FieldId::PHASE): field 8.
+
+# Example
+
+One event, recorded in `one-1`.
+
+- Bytes: `00000003 09400100 14000000 07c00200 3f800000 40000000 06100500 0a0b0c0d 0e`.
+- Values: `format` = `3`, `TYPE` = `20`, `PLACE` = `[1, 2]`, `BLOB` = `0a0b0c0d 0e`.
+
+In the book: [Event](https://sugarplumproject.github.io/macos-internals/reference/formats/events.html#event).
