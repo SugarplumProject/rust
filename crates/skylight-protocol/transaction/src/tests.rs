@@ -10,17 +10,17 @@ use sugarplum_skylight_protocol_base::routine::RequestMessage;
 use super::operation_list::helpers::{PackedReader, pack, pack_double, pack_float};
 use super::*;
 
-fn group(wid: u32, mode: i32, relative: u32) -> Operation {
+fn group(window: u32, mode: i32, against: u32) -> Operation {
     Operation::OrderGroup {
-        wid: WindowId(wid),
+        window: WindowId(window),
         mode: mode.into(),
-        relative: WindowId(relative),
+        against: WindowId(against),
     }
 }
 
-fn level(wid: u32, level: i32) -> Operation {
+fn level(window: u32, level: i32) -> Operation {
     Operation::SetLevel {
-        wid: WindowId(wid),
+        window: WindowId(window),
         level: WindowLevel::from(level),
     }
 }
@@ -43,11 +43,11 @@ fn recorded_lists_are_read_and_written_back() {
         0x13, 0x10, 0x58, 0x20, 0x01, 0xf2, 0x02, 0x10, 0x58, 0x01, 0x00, 0xff,
     ];
     let system_level = Operation::SetSystemLevel {
-        wid: WindowId(0x58),
+        window: WindowId(0x58),
         level: WindowLevel::from(498),
     };
     let reset = Operation::Reset {
-        wid: WindowId(0x3f),
+        window: WindowId(0x3f),
     };
     for (bytes, operations) in [
         (
@@ -85,9 +85,9 @@ fn item(priority: i32, flags: u32, index: u32, position: Option<f32>) -> StatusI
     }
 }
 
-fn register(wid: u32, registration: StatusItemRegistration) -> Operation {
+fn register(window: u32, registration: StatusItemRegistration) -> Operation {
     Operation::RegisterStatusItem {
-        wid: WindowId(wid),
+        window: WindowId(window),
         display: Some(DisplayIdentifier::Uuid(DisplayUuid::MAIN)),
         registration,
     }
@@ -96,7 +96,7 @@ fn register(wid: u32, registration: StatusItemRegistration) -> Operation {
 #[test]
 fn recorded_status_items_are_read_and_written_back() {
     // `goal27-mig-status-items`: the bytes before and after the display's identifier.
-    for (wid, before, after, registration) in [
+    for (window, before, after, registration) in [
         // SystemUIServer: Eject and Time Machine.
         (
             0x42,
@@ -131,7 +131,7 @@ fn recorded_status_items_are_read_and_written_back() {
         ),
     ] {
         let bytes = [
-            &[0x3a, 0x10, wid as u8],
+            &[0x3a, 0x10, window as u8],
             before,
             &[0x02, 0x24, 0x00, 0x00, 0x00],
             b"FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF",
@@ -139,7 +139,7 @@ fn recorded_status_items_are_read_and_written_back() {
             &[0x00, 0xff],
         ]
         .concat();
-        let operations = [register(wid, registration)];
+        let operations = [register(window, registration)];
         assert_eq!(OperationList::read(&bytes).operations, operations);
         assert_eq!(OperationList::write(&operations), bytes);
     }
@@ -157,7 +157,7 @@ fn recorded_highlights_are_read_and_written_back() {
         (&[0x3d, 0x10, 0x42, 0x00, 0x00, 0x00, 0x00, 0xff], [0.0; 4]),
     ] {
         let operations = [Operation::SetSelectedContentFrame {
-            wid: WindowId(0x42),
+            window: WindowId(0x42),
             frame: Rect::new(euclid::point2(x, y), euclid::size2(width, height)),
         }];
         let list = OperationList::read(bytes);
@@ -171,7 +171,7 @@ fn recorded_highlights_are_read_and_written_back() {
 fn an_unregistered_status_item_is_a_window() {
     // No recording has this one.
     let operations = [Operation::UnregisterStatusItem {
-        wid: WindowId(0x42),
+        window: WindowId(0x42),
     }];
     let bytes = [0x3c, 0x10, 0x42, 0xff];
     assert_eq!(OperationList::read(&bytes).operations, operations);
@@ -245,7 +245,7 @@ fn a_status_items_display_is_a_text_or_none() {
 fn a_status_item_without_an_index_or_a_position_is_written_with_the_servers_values() {
     let registration = StatusItemRegistration::default();
     let operations = [Operation::RegisterStatusItem {
-        wid: WindowId(7),
+        window: WindowId(7),
         display: None,
         registration,
     }];
@@ -269,9 +269,9 @@ fn an_order_mode_is_a_signed_byte() {
         (OrderMode(0x7f), 0x7f),
     ] {
         let operations = [Operation::Order {
-            wid: WindowId(7),
+            window: WindowId(7),
             mode,
-            relative: WindowId::NONE,
+            against: WindowId::NONE,
         }];
         let bytes = OperationList::write(&operations);
         assert_eq!(bytes, [0x01, 0x10, 0x07, byte, 0x00, 0xff]);

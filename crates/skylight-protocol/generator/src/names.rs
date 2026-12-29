@@ -115,8 +115,7 @@ impl Names {
                 let theirs = field.name.as_str();
                 let own = Key::new(routine, theirs);
                 let own = self.renamed.get(&own).or_else(|| self.nameless.get(&own));
-                let everywhere = || context.settings.names.peek(theirs).unwrap_or(theirs);
-                found.insert(theirs, own.map_or_else(everywhere, String::as_str));
+                found.insert(theirs, own.map_or(theirs, String::as_str));
             }
         }
         Ok(found)

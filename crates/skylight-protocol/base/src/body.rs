@@ -1040,9 +1040,10 @@ mod tests {
 
     #[test]
     fn values_and_lists_have_their_words_in_the_order_of_the_wire() {
-        let psn = ProcessSerialNumber { high: 1, low: 2 };
+        let process = ProcessSerialNumber { high: 1, low: 2 };
         let time = HostTime::from_nanos(0x4_0000_0003);
-        let fields = written(|message| message.value(psn).value(time).list(&[psn, psn]));
+        let fields =
+            written(|message| message.value(process).value(time).list(&[process, process]));
         assert_eq!(
             <[U32]>::ref_from_bytes(&fields).unwrap(),
             [1, 2, 3, 4, 2, 1, 2, 1, 2]
@@ -1050,7 +1051,7 @@ mod tests {
         let back = read(&fields, |body| {
             Ok((body.value()?, body.value()?, body.list(2)?))
         });
-        assert_eq!(back, Ok((psn, time, vec![psn, psn])));
+        assert_eq!(back, Ok((process, time, vec![process, process])));
         // A flag is its low byte: the other three are not initialized.
         assert_eq!(read(&[0, 0xaa, 0xaa, 0xaa], |body| body.value()), Ok(false));
         assert_eq!(read(&[1, 0xaa, 0xaa, 0xaa], |body| body.value()), Ok(true));

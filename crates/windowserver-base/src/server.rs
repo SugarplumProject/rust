@@ -655,7 +655,7 @@ mod tests {
             priority: EventTapPriority(0),
             placement: EventTapPlacement::HEAD,
             options: EventTapOptions::LISTEN_ONLY,
-            mask: EventMask::MOUSE_MOVED,
+            events: EventMask::MOUSE_MOVED,
         };
         let relay = server.connect(None).unwrap();
         assert!(server.event_taps.place(relay, pid, &tap).is_some());

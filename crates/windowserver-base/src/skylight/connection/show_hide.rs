@@ -30,11 +30,11 @@ impl Handler for AppShowHideOp {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.app()?;
-        let psn = self.psn;
+        let psn = self.process;
         // Asked for: 2 to hide, 3 and 7 to show, 4 to hide the others and 6 to show all, as 3 does for psn 0:0. The target
         // gets 2 to hide and 3 to show. Ours passes the others on to the named process as they are, which Big Sur doesn't: it
         // carries 4 and 6 out for every process concerned, and answers 5 and any other number with 0 and does nothing.
-        let op = match self.op {
+        let op = match self.operation {
             7 => 3,
             2 => 2,
             unrecorded => {
@@ -45,12 +45,15 @@ impl Handler for AppShowHideOp {
         let target = cx.server.connections.application(psn);
         let Some((target, _)) = target else {
             // Not a refusal: Big Sur answers 0 too for a process that does not exist.
-            peer_warn!(cx.server, cx.client, "show or hide request for an unknown process", op = self.op, psn = %psn, "AppShowHideOp for an unknown process");
+            peer_warn!(cx.server, cx.client, "show or hide request for an unknown process", op = self.operation, psn = %psn, "AppShowHideOp for an unknown process");
             return Ok(());
         };
         let connections = &mut cx.server.connections;
         if !connections.queue_service_request(target, op, psn) {
-            let reason = Reason::ShowHideLimit { op: self.op, psn };
+            let reason = Reason::ShowHideLimit {
+                op: self.operation,
+                psn,
+            };
             return Err(reason.with(ReturnCode::PROC_NOT_FOUND));
         }
         Ok(())
@@ -65,6 +68,10 @@ impl Handler for DequeueHideOrShowServiceReq {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let next = cx.app()?.service_requests.pop_front();
         let ServiceRequest { id, op, psn } = next.unwrap_or_default();
-        Ok(DequeueHideOrShowServiceReqReply { op, id, psn })
+        Ok(DequeueHideOrShowServiceReqReply {
+            operation: op,
+            id,
+            process: psn,
+        })
     }
 }

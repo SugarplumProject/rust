@@ -94,12 +94,12 @@ impl Handler for SetNotifications {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let Some((owner, _)) = cx.server.connections.application(self.psn) else {
+        let Some((owner, _)) = cx.server.connections.application(self.process) else {
             // Not `procNotFound`: to Big Sur a psn nobody registered is one that is not the sender's.
-            return Err(Reason::NoProcess(self.psn).with(PARAM_ERR));
+            return Err(Reason::NoProcess(self.process).with(PARAM_ERR));
         };
         if owner != cx.client {
-            return Err(Reason::OtherProcess(self.psn).with(PARAM_ERR));
+            return Err(Reason::OtherProcess(self.process).with(PARAM_ERR));
         }
         let app = cx.app()?;
         app.notifications = self.apply(app.notifications);
@@ -133,7 +133,7 @@ impl Handler for PostBroadcastNotification {
         let notification = NotificationRecord {
             kind,
             sequence,
-            payload,
+            rest: payload,
         };
         cx.server
             .queue_notification(&notification, &mut cx.fx.deliveries);
@@ -163,7 +163,7 @@ mod tests {
         let _ = ask(&mut server, client, sender(30, 2), &app);
         for (set, answered) in [(0xd000, 0xd010), (0x20d000, 0x20d010), (0xc000, 0x20d010)] {
             let request = SetNotifications {
-                psn: app.psn,
+                process: app.process,
                 set: ProcessNotificationMask::from_bits_retain(set),
                 clear: ProcessNotificationMask::empty(),
             };
@@ -181,7 +181,7 @@ mod tests {
         // A process of another connection.
         let other = new_client(&mut server, 31);
         let foreign = SetNotifications {
-            psn: app.psn,
+            process: app.process,
             set: ProcessNotificationMask::from_bits_retain(1),
             clear: ProcessNotificationMask::empty(),
         };
@@ -225,7 +225,7 @@ mod tests {
         let client = new_client(&mut server, 30);
         let app = create_application(30, 0x34034);
         let unknown = SetNotifications {
-            psn: ProcessSerialNumber { high: 0, low: 9 },
+            process: ProcessSerialNumber { high: 0, low: 9 },
             set: ProcessNotificationMask::from_bits_retain(1),
             clear: ProcessNotificationMask::empty(),
         };

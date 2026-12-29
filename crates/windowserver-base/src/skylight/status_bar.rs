@@ -30,9 +30,9 @@ impl Handler for SystemStatusBarGetWindowPreferredPosition {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let item = cx
             .server
-            .find_window(self.wid)
+            .find_window(self.window)
             .and_then(|win| cx.server.status_item(win.key()))
-            .ok_or(Reason::NoStatusItem(self.wid).with(ReturnCode::CG_ILLEGAL_ARGUMENT))?;
+            .ok_or(Reason::NoStatusItem(self.window).with(ReturnCode::CG_ILLEGAL_ARGUMENT))?;
         Ok(PreferredPositionReply {
             position: item.preferred_position,
         })

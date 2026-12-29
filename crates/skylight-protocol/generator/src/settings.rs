@@ -21,13 +21,11 @@ keys! {
         types: Table<Setting<Words>>,
         units: Table<Setting<Words>>,
         codecs: Table<Setting<Words>>,
-        names: Table<Setting<Words>>,
         not: Table<Names>,
         events: Option<Events>,
         routines: Table<RoutineSettings>,
         topics: Table<Setting<Words>>,
         formats: Table<Setting<Words>>,
-        shared: Table<Table<Setting<Words>>>,
         numbers: Table<NumberSettings>,
         /// The parts of the definitions that are in no documentation, each with the reason.
         unsaid: Table<Setting<Words>>,
@@ -48,7 +46,6 @@ keys! {
 
     /// What the documentation of an event needs.
     Events {
-        names: Table<Setting<Words>>,
         docs: Table<Setting<Words>>,
     }
 

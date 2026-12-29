@@ -10,7 +10,7 @@ use sugarplum_skylight_protocol_base::routine::RequestMessage;
 use zerocopy::little_endian::{F32, F64, I32, U32, U64};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
-use super::{MenuBar, MenuBarAttributes, MenuBarImage, SetMenuBars};
+use super::{MenuBar, MenuBarAttributes, SetMenuBars};
 
 /// A boolean as the client sends it: one byte, the only one the stub reads, and padding.
 #[derive(Clone, Copy, FromBytes, IntoBytes, Immutable, KnownLayout)]
@@ -53,32 +53,27 @@ struct RawAttributes {
 }
 const _: () = assert!(size_of::<RawAttributes>() == 56);
 
-/// The windows of a [`MenuBarImage`].
-#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
-#[repr(C)]
-struct RawImage {
-    window: U32,
-    light: U32,
-    dark: U32,
-}
-const _: () = assert!(size_of::<RawImage>() == 12);
-
-/// The [`MenuBar::available_space`] of a bar whose app did not give it.
+/// The [`MenuBar::status_bar_space`] of a bar whose app did not give it.
 const NO_AVAILABLE_SPACE: i32 = -1;
 
 /// One element of the out-of-line array. Its fields are not naturally aligned.
 #[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
 #[repr(C)]
 struct RawBar {
-    image: RawImage,
-    inactive_image: RawImage,
+    image_window: U32,
+    image_window_light: U32,
+    image_window_dark: U32,
+    inactive_image_window: U32,
+    inactive_image_window_light: U32,
+    inactive_image_window_dark: U32,
     flags: U32,
     display: U32,
     space: U64,
-    reveal: F32,
+    revealed: F32,
     reveal_duration: F32,
-    available_space: I32,
-    titles: [[F64; 4]; 2],
+    status_bar_space: I32,
+    title: [F64; 4],
+    second_title: [F64; 4],
 }
 const _: () = assert!(size_of::<RawBar>() == 116 && align_of::<RawBar>() == 1);
 
@@ -118,44 +113,35 @@ impl From<&MenuBarAttributes> for RawAttributes {
     }
 }
 
-impl From<&RawImage> for MenuBarImage {
-    fn from(raw: &RawImage) -> Self {
-        Self {
-            window: WindowId(raw.window.get()),
-            light: WindowId(raw.light.get()),
-            dark: WindowId(raw.dark.get()),
-        }
-    }
+fn title(raw: [F64; 4]) -> MenuBarTitle {
+    let [x, y, width, height] = raw.map(F64::get);
+    MenuBarTitle::new(point2(x, y), size2(width, height))
 }
 
-impl From<MenuBarImage> for RawImage {
-    fn from(image: MenuBarImage) -> Self {
-        Self {
-            window: image.window.0.into(),
-            light: image.light.0.into(),
-            dark: image.dark.0.into(),
-        }
-    }
+fn raw_title(MenuBarTitle { origin, size }: MenuBarTitle) -> [F64; 4] {
+    [origin.x, origin.y, size.width, size.height].map(F64::new)
 }
 
 impl From<&RawBar> for MenuBar {
     fn from(raw: &RawBar) -> Self {
         Self {
-            image: (&raw.image).into(),
-            inactive_image: (&raw.inactive_image).into(),
+            image_window: WindowId(raw.image_window.get()),
+            image_window_light: WindowId(raw.image_window_light.get()),
+            image_window_dark: WindowId(raw.image_window_dark.get()),
+            inactive_image_window: WindowId(raw.inactive_image_window.get()),
+            inactive_image_window_light: WindowId(raw.inactive_image_window_light.get()),
+            inactive_image_window_dark: WindowId(raw.inactive_image_window_dark.get()),
             flags: raw.flags.get(),
             display: DisplayId(raw.display.get()),
             space: SpaceId(raw.space.get()),
-            reveal: raw.reveal.get(),
+            revealed: raw.revealed.get(),
             reveal_duration: raw.reveal_duration.get(),
-            available_space: match raw.available_space.get() {
+            status_bar_space: match raw.status_bar_space.get() {
                 NO_AVAILABLE_SPACE => None,
                 space => Some(DesktopLength::new(space)),
             },
-            titles: raw.titles.map(|title| {
-                let [x, y, width, height] = title.map(F64::get);
-                MenuBarTitle::new(point2(x, y), size2(width, height))
-            }),
+            title: title(raw.title),
+            second_title: title(raw.second_title),
         }
     }
 }
@@ -163,20 +149,23 @@ impl From<&RawBar> for MenuBar {
 impl From<&MenuBar> for RawBar {
     fn from(bar: &MenuBar) -> Self {
         Self {
-            image: bar.image.into(),
-            inactive_image: bar.inactive_image.into(),
+            image_window: bar.image_window.0.into(),
+            image_window_light: bar.image_window_light.0.into(),
+            image_window_dark: bar.image_window_dark.0.into(),
+            inactive_image_window: bar.inactive_image_window.0.into(),
+            inactive_image_window_light: bar.inactive_image_window_light.0.into(),
+            inactive_image_window_dark: bar.inactive_image_window_dark.0.into(),
             flags: bar.flags.into(),
             display: bar.display.0.into(),
             space: bar.space.0.into(),
-            reveal: bar.reveal.into(),
+            revealed: bar.revealed.into(),
             reveal_duration: bar.reveal_duration.into(),
-            available_space: bar
-                .available_space
+            status_bar_space: bar
+                .status_bar_space
                 .map_or(NO_AVAILABLE_SPACE, DesktopLength::get)
                 .into(),
-            titles: bar.titles.map(|MenuBarTitle { origin, size }| {
-                [origin.x, origin.y, size.width, size.height].map(F64::new)
-            }),
+            title: raw_title(bar.title),
+            second_title: raw_title(bar.second_title),
         }
     }
 }

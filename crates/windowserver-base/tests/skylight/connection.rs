@@ -43,7 +43,7 @@ fn add_region(
 #[test]
 fn structural_regions_need_a_reserved_id_and_the_senders_window_and_die_with_their_window() {
     let mut server = server();
-    let (client, wid) = client_with_window(&mut server, 1700);
+    let (client, window) = client_with_window(&mut server, 1700);
     let (other, other_wid) = client_with_window(&mut server, 1701);
     let range = reserve(&mut server, client, 1700, 100);
     let first = u64::from(word(&range, 12)) | (u64::from(word(&range, 16)) << 32);
@@ -52,7 +52,7 @@ fn structural_regions_need_a_reserved_id_and_the_senders_window_and_die_with_the
     assert!(other_first >= first + 100, "ranges do not overlap");
     let count = |server: &WindowServer<SharedMemory>| server.structural_regions().count();
     // An id inside the range, on the sender's window, and in a layer context without a window: kept.
-    add_region(&mut server, client, 1700, wid, first);
+    add_region(&mut server, client, 1700, window, first);
     let in_context = AddStructuralRegionOfType {
         layer_context: ContextId(0x75ec_ef90),
         ..region(first + 1, WindowId::NONE, window_region(10, 10))
@@ -60,8 +60,8 @@ fn structural_regions_need_a_reserved_id_and_the_senders_window_and_die_with_the
     tell(&mut server, client, 1700, &in_context.encode());
     assert_eq!(count(&server), 2);
     // An id outside every reserved range, one in another connection's range, and another connection's window: refused.
-    add_region(&mut server, client, 1700, wid, first + 100);
-    add_region(&mut server, client, 1700, wid, other_first);
+    add_region(&mut server, client, 1700, window, first + 100);
+    add_region(&mut server, client, 1700, window, other_first);
     add_region(&mut server, client, 1700, other_wid, first + 2);
     assert_eq!(count(&server), 2);
     // The other connection cannot overwrite the first one's region with its own: the id is not in its range.
@@ -73,7 +73,7 @@ fn structural_regions_need_a_reserved_id_and_the_senders_window_and_die_with_the
     );
     // A region goes with its window and the rest with the connection.
     assert_eq!(
-        status(&mut server, client, 1700, &TerminateWindow { wid }),
+        status(&mut server, client, 1700, &TerminateWindow { window }),
         0
     );
     assert_eq!(
@@ -105,7 +105,7 @@ fn a_tracking_regions_pressure_configuration_is_checked_and_always_answered() {
     ])));
     let set = |server: &mut _, client, pid, id, configuration: &Plist| {
         let request = TrackingRegionSetForceConfig {
-            id: sugarplum_models::StructuralRegionId(id),
+            region: sugarplum_models::StructuralRegionId(id),
             configuration: configuration.clone().into(),
         };
         // The client waits for the status for as long as it takes.
@@ -189,7 +189,7 @@ fn connection_state_is_bounded_and_keyed() {
     // Hot keys are kept by hot key id: the same id three times is one entry holding the last option.
     for option in 0..3 {
         let hot = SetSymbolicHotKeyWithOption {
-            id: HotKeyId(2),
+            number: HotKeyId(2),
             hot_key: SymbolicHotKey(0xa3),
             option,
         };
@@ -209,15 +209,15 @@ fn connection_state_is_bounded_and_keyed() {
     assert_eq!(
         held.hot_keys[&SymbolicHotKey(0xa3)],
         SetSymbolicHotKeyWithOption {
-            id: HotKeyId(2),
+            number: HotKeyId(2),
             hot_key: SymbolicHotKey(0xa3),
             option: 2,
         }
     );
     // The connection's own id only.
     let own = client;
-    let property = |cid: ConnectionId, key: &str| SetConnectionProperty {
-        cid,
+    let property = |connection: ConnectionId, key: &str| SetConnectionProperty {
+        connection,
         key: key.into(),
         value: vec![1, 2, 3].into(),
     };
@@ -239,8 +239,8 @@ fn connection_state_is_bounded_and_keyed() {
         &RequestMessage::encode(&property(ConnectionId(own.0 + 1), "b")),
     );
     assert_eq!((foreign.len(), retcode(&foreign)), (36, 1000));
-    let get = |cid: ConnectionId, name: &str| GetConnectionProperty {
-        cid,
+    let get = |connection: ConnectionId, name: &str| GetConnectionProperty {
+        connection,
         key: name.into(),
     };
     let answer = ask(
@@ -312,7 +312,7 @@ fn show_hide_requests_are_queued_only_for_an_application_and_only_so_many() {
     let mut server = server();
     let (client, _) = client_with_window(&mut server, 2100);
     let create = CreateApplication {
-        psn: sugarplum_models::ProcessSerialNumber {
+        process: sugarplum_models::ProcessSerialNumber {
             high: 0,
             low: 0x2f02f,
         },
@@ -322,7 +322,7 @@ fn show_hide_requests_are_queued_only_for_an_application_and_only_so_many() {
         unknown_44: 0,
         unknown_48: 0,
         for_other: false,
-        cid: ConnectionId(0),
+        connection: ConnectionId(0),
         notifications: ProcessNotificationMask::empty(),
     };
     assert_eq!(
@@ -336,8 +336,8 @@ fn show_hide_requests_are_queued_only_for_an_application_and_only_so_many() {
         0
     );
     let hide = |low| AppShowHideOp {
-        op: 7,
-        psn: sugarplum_models::ProcessSerialNumber { high: 0, low },
+        operation: 7,
+        process: sugarplum_models::ProcessSerialNumber { high: 0, low },
     };
     tell(
         &mut server,
@@ -377,19 +377,19 @@ fn a_show_or_hide_operation_reaches_the_target_as_big_sur_changes_it() {
     use sugarplum_skylight_protocol::session::{CreateApplication, ProcessNotificationMask};
     let mut server = server();
     let (client, _) = client_with_window(&mut server, 2150);
-    let psn = sugarplum_models::ProcessSerialNumber {
+    let process = sugarplum_models::ProcessSerialNumber {
         high: 0,
         low: 0x2f02f,
     };
     let create = CreateApplication {
-        psn,
+        process,
         pid: Pid(2150),
         name: "TextEdit".into(),
         session: 0,
         unknown_44: 0,
         unknown_48: 0,
         for_other: false,
-        cid: ConnectionId(0),
+        connection: ConnectionId(0),
         notifications: ProcessNotificationMask::empty(),
     };
     let mut call = |payload: Vec<u8>| {
@@ -406,7 +406,13 @@ fn a_show_or_hide_operation_reaches_the_target_as_big_sur_changes_it() {
     // 7 and 2 are the operations of the recordings; 5 is in none and passes as it is.
     for (asked, delivered) in [(7, 3), (2, 2), (5, 5)] {
         // The request has a reply port in every sample: it is answered, with a status.
-        let answer = call(AppShowHideOp { op: asked, psn }.encode());
+        let answer = call(
+            AppShowHideOp {
+                operation: asked,
+                process,
+            }
+            .encode(),
+        );
         assert_eq!((answer.len(), retcode(&answer)), (36, 0));
         let next = call(DequeueHideOrShowServiceReq.encode());
         assert_eq!(
@@ -555,19 +561,25 @@ fn cursor_names_that_are_not_utf_8_are_compared_by_their_bytes() {
 fn a_connection_property_has_no_key_that_is_not_utf_8() {
     let mut server = server();
     let client = connect(&mut server, 50, "com.apple.calculator");
-    let set = |cid| SetConnectionProperty {
-        cid,
+    let set = |connection| SetConnectionProperty {
+        connection,
         key: "n?me".into(),
         value: vec![1, 2, 3].into(),
     };
-    let get = |cid| GetConnectionProperty {
-        cid,
+    let get = |connection| GetConnectionProperty {
+        connection,
         key: "n?me".into(),
     };
     let other = ConnectionId(client.0 + 1);
     // The key is looked at before the connection, whose status is 1000.
-    for cid in [client, other] {
-        let reply = ask(&mut server, client, 50, 5, &not_utf_8(&set(cid).encode()));
+    for connection in [client, other] {
+        let reply = ask(
+            &mut server,
+            client,
+            50,
+            5,
+            &not_utf_8(&set(connection).encode()),
+        );
         assert_eq!((reply.len(), retcode(&reply)), (36, 1001));
     }
     assert!(server.app_connection(client).unwrap().properties.is_empty());
@@ -661,16 +673,16 @@ fn ids_and_show_or_hide_requests_are_answered_with_these_whole_messages() {
         let expected = words_reply::<ReserveStructuralRegionIDRange>(&[first, 0]);
         assert_eq!(reserve(&mut server, client, 2170, 1000), expected);
     }
-    let psn = ProcessSerialNumber {
+    let process = ProcessSerialNumber {
         high: 0,
         low: 0x2f02f,
     };
-    register_application(&mut server, client, 2170, psn);
+    register_application(&mut server, client, 2170, process);
     let mut ask = |request: Vec<u8>| ask(&mut server, client, 2170, 5, &request);
     let nothing = words_reply::<DequeueHideOrShowServiceReq>(&[0; 4]);
     assert_eq!(ask(DequeueHideOrShowServiceReq.encode()), nothing);
-    for (op, words) in [(7, [3, 1, 0, 0x2f02f]), (2, [2, 2, 0, 0x2f02f])] {
-        ask(AppShowHideOp { op, psn }.encode());
+    for (operation, words) in [(7, [3, 1, 0, 0x2f02f]), (2, [2, 2, 0, 0x2f02f])] {
+        ask(AppShowHideOp { operation, process }.encode());
         let expected = words_reply::<DequeueHideOrShowServiceReq>(&words);
         assert_eq!(ask(DequeueHideOrShowServiceReq.encode()), expected);
     }
@@ -710,7 +722,10 @@ impl Regions {
         self.add(
             client,
             1850,
-            AddStructuralRegionOfType { id, ..request },
+            AddStructuralRegionOfType {
+                region: id,
+                ..request
+            },
             code,
         );
     }
@@ -791,7 +806,7 @@ fn a_structural_region_is_refused_with_big_surs_statuses_in_its_order() {
         regions.next(client, request, 0);
     }
     let of_sibling = AddStructuralRegionOfType {
-        id: StructuralRegionId(siblings),
+        region: StructuralRegionId(siblings),
         ..inside(first, wid)
     };
     regions.add(sibling, 1850, of_sibling, 0);
@@ -830,7 +845,7 @@ fn an_id_of_a_structural_region_is_used_up_by_the_first_request_with_it() {
         &mut server,
         client,
         1860,
-        &RemoveStructuralRegion { id }.encode(),
+        &RemoveStructuralRegion { region: id }.encode(),
     );
     assert_eq!(server.structural_regions().count(), 0);
     assert_eq!(add(&mut server, id.0, wid), 1001);
@@ -858,12 +873,15 @@ fn a_show_or_hide_request_is_refused_for_a_full_queue_but_not_for_an_unknown_pro
     };
     // Big Sur's status for a process that does not exist is 0.
     let unknown = AppShowHideOp {
-        op: 2,
-        psn: process(0x999),
+        operation: 2,
+        process: process(0x999),
     };
     assert_eq!(status(&mut server, client, 2180, &unknown), 0);
     assert_eq!(waiting(&server), 0);
-    let hide = AppShowHideOp { op: 2, psn };
+    let hide = AppShowHideOp {
+        operation: 2,
+        process: psn,
+    };
     for _ in 0..MAX_SERVICE_REQUESTS_PER_TARGET {
         assert_eq!(status(&mut server, client, 2180, &hide), 0);
     }

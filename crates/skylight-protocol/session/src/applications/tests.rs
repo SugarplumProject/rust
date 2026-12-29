@@ -35,10 +35,10 @@ fn the_next_app_is_asked_for_with_a_bare_header_and_answered_with_its_number() {
         GetNextToFrontProcess::decode(&message),
         Ok(GetNextToFrontProcess)
     );
-    let psn = ProcessSerialNumber { high: 1, low: 2 };
+    let process = ProcessSerialNumber { high: 1, low: 2 };
     let words = [0, 44, 0, 0, 0, 29449, 0, 1, 0, 1, 2];
     assert_eq!(
-        GetNextToFrontProcessReply { psn }.encode(),
+        GetNextToFrontProcessReply { process }.encode(),
         words.map(u32::to_le_bytes).concat()
     );
 }

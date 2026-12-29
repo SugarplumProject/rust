@@ -72,7 +72,7 @@ fn a_hot_key_takes_the_modifiers_of_the_stubs_mask() {
     let valid = |modifiers| {
         let modifiers = EventFlags::from_bits_retain(modifiers);
         SetHotKey {
-            id: HotKeyId(4),
+            number: HotKeyId(4),
             key: KeyEquivalent {
                 modifiers,
                 ..CONTROL_F4

@@ -9,7 +9,7 @@ use super::*;
 fn a_regions_pressure_configuration_is_out_of_line() {
     // No recording has this request: the layout is from the disassembly of the client and the stub.
     let request = TrackingRegionSetForceConfig {
-        id: StructuralRegionId(0x3325),
+        region: StructuralRegionId(0x3325),
         configuration: vec![7; 5].into(),
     };
     let payload = request.encode();
@@ -30,12 +30,12 @@ fn a_region_names_the_region_or_the_layer_context_it_is_in() {
     let count = shape.encode().len() as u32;
     let request = AddStructuralRegionOfType {
         kind: StructuralRegionType::TRACKING,
-        wid: WindowId(0x64),
+        window: WindowId(0x64),
         parent: StructuralRegionId(0x2_0000_0001),
         layer_context: ContextId(0x75ec_ef90),
         shape,
         y_points_up: false,
-        id: StructuralRegionId(0x3325),
+        region: StructuralRegionId(0x3325),
     };
     let payload = request.encode();
     let message = Message::parse(&payload).unwrap();

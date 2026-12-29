@@ -71,7 +71,7 @@ impl Queued {
     const fn payload_len(&self) -> usize {
         match self {
             Self::Event(_) => 0,
-            Self::Notification(notification) => notification.payload.len(),
+            Self::Notification(notification) => notification.rest.len(),
         }
     }
 
@@ -354,30 +354,30 @@ impl QueuedEvent {
             };
             event
                 .int(FieldId::MOUSE_SUBTYPE, 0)
-                .int(FieldId::MOUSE_NUMBER, event_number.0)
-                .int(FieldId::MOUSE_CLICK, clicks)
+                .int(FieldId::EVENT_NUMBER, event_number.0)
+                .int(FieldId::CLICK_STATE, clicks)
                 .int(
                     FieldId::MOUSE_PRESSURE,
                     if held { PRESSURE_HELD } else { 0 },
                 )
-                .int(FieldId::MOUSE_BUTTON_NUMBER, button)
+                .int(FieldId::MOUSE_BUTTON, button)
                 .int(FieldId::MOUSE_DELTA_X, 0)
                 .int(FieldId::MOUSE_DELTA_Y, 0)
-                .int(FieldId::MOUSE_INSTANT_MOUSER, 0)
-                .int(FieldId::MOUSE_89, 0)
-                .int(FieldId::MOUSE_90, 0)
-                .int(FieldId::MOUSE_WINDOW, window.0)
-                .int(FieldId::MOUSE_WINDOW_2, window.0)
-                .int(FieldId::MOUSE_BUTTON_DOWN, u32::from(held))
-                .int(FieldId::TRACKING_60, 0)
+                .int(FieldId::INSTANT_MOUSER, 0)
+                .int(FieldId::UNKNOWN_89, 0)
+                .int(FieldId::UNKNOWN_90, 0)
+                .int(FieldId::WINDOW_AGAIN, window.0)
+                .int(FieldId::WINDOW_ONCE_MORE, window.0)
+                .int(FieldId::IS_BUTTON_HELD, u32::from(held))
+                .int(FieldId::UNKNOWN_60, 0)
                 .wide(FieldId::TRACKING_REGION, 0)
-                .wide(FieldId::TRACKING_62, 0)
-                .int(FieldId::TRACKING_63, 0);
+                .wide(FieldId::UNKNOWN_62, 0)
+                .int(FieldId::UNKNOWN_63, 0);
         }
 
         /// The fields of a scroll, in the layout of the recorded ones of a mouse wheel (`scroll-wheel-1`).
         ///
-        /// Those also have field 109 before the others here ([`FieldId::HID_EVENT`]), the device's event as IOKit serializes it.
+        /// Those also have field 109 before the others here ([`FieldId::DEVICE_EVENT`]), the device's event as IOKit serializes it.
         /// It is left out: there is no such event here, and nothing is known to read it.
         fn add_scroll(event: &mut EventRecord, scroll: Scroll) {
             let Scroll {
@@ -389,21 +389,18 @@ impl QueuedEvent {
                 phase,
             } = scroll;
             for (id, value) in [
-                (FieldId::SCROLL_LINES_VERTICAL, lines.y.cast_unsigned()),
+                (FieldId::SCROLL_LINES, lines.y.cast_unsigned()),
                 (FieldId::SCROLL_LINES_HORIZONTAL, lines.x.cast_unsigned()),
                 (FieldId::SCROLL_LINES_THIRD, 0),
-                (FieldId::SCROLL_CONTINUOUS, continuous.into()),
-                (FieldId::SCROLL_INVERTED, inverted.into()),
-                (
-                    FieldId::SCROLL_FIXED_LINES_VERTICAL,
-                    fixed.y.0.cast_unsigned(),
-                ),
+                (FieldId::IS_SCROLL_CONTINUOUS, continuous.into()),
+                (FieldId::IS_SCROLL_INVERTED, inverted.into()),
+                (FieldId::SCROLL_FIXED_LINES, fixed.y.0.cast_unsigned()),
                 (
                     FieldId::SCROLL_FIXED_LINES_HORIZONTAL,
                     fixed.x.0.cast_unsigned(),
                 ),
                 (FieldId::SCROLL_FIXED_LINES_THIRD, 0),
-                (FieldId::SCROLL_POINTS_VERTICAL, points.y.cast_unsigned()),
+                (FieldId::SCROLL_POINTS, points.y.cast_unsigned()),
                 (FieldId::SCROLL_POINTS_HORIZONTAL, points.x.cast_unsigned()),
                 (FieldId::SCROLL_POINTS_THIRD, 0),
                 // Nothing makes scrolling go on after a gesture.
@@ -424,10 +421,10 @@ impl QueuedEvent {
             } => add_mouse(&mut event, action, event_number, place.window),
             EventKind::Crossing { .. } => {
                 event
-                    .int(FieldId::TRACKING_60, 0)
+                    .int(FieldId::UNKNOWN_60, 0)
                     .wide(FieldId::TRACKING_REGION, 0)
-                    .wide(FieldId::TRACKING_62, 0)
-                    .int(FieldId::TRACKING_63, TRACKING_63);
+                    .wide(FieldId::UNKNOWN_62, 0)
+                    .int(FieldId::UNKNOWN_63, TRACKING_63);
             }
             EventKind::Scroll { scroll, .. } => add_scroll(&mut event, scroll),
             EventKind::Key {
@@ -566,31 +563,34 @@ impl QueuedEvent {
         } = self.place(to);
         let mut event = EventRecord::new();
         event
-            .int(FieldId::CONSTANT_3, CONSTANT_3)
-            .int(FieldId::ZERO_54, 0)
+            .int(FieldId::UNKNOWN_53, CONSTANT_3)
+            .int(FieldId::UNKNOWN_54, 0)
             .int(FieldId::TYPE, self.event_type().0)
             .floats(FieldId::LOCATION, &position.to_f32().to_array())
-            .floats(FieldId::WINDOW_LOCATION, &in_window.to_f32().to_array())
+            .floats(FieldId::LOCATION_IN_WINDOW, &in_window.to_f32().to_array())
             .wide(FieldId::TIMESTAMP, timestamp.as_nanos())
-            .int(FieldId::FLAGS, flags.bits())
+            .int(FieldId::MODIFIERS, flags.bits())
             .int(FieldId::WINDOW, window.0)
-            .int(FieldId::OWNER_CONNECTION, owner.0)
-            .wide(FieldId::TIMESTAMP_COPY, timestamp.as_nanos())
+            .int(FieldId::WINDOW_OWNER, owner.0)
+            .wide(FieldId::TIMESTAMP_AGAIN, timestamp.as_nanos())
             // The poster's pid, uid and gid, which an event WindowServer makes itself leaves 0.
-            .int(FieldId::SOURCE_PID, 0)
-            .int(FieldId::SOURCE_UID, 0)
-            .int(FieldId::SOURCE_GID, 0)
-            .int(FieldId::FIELD_101, 0)
-            .wide(FieldId::SOURCE_USER_DATA, 0)
+            .int(FieldId::POSTER_PID, 0)
+            .int(FieldId::POSTER_UID, 0)
+            .int(FieldId::POSTER_GID, 0)
+            .int(FieldId::UNKNOWN_101, 0)
+            .wide(FieldId::USER_DATA, 0)
             .int(FieldId::SOURCE_STATE, 0)
-            .int(FieldId::FIELD_102, 0)
-            .int(FieldId::ZERO_103, 0)
-            .int(FieldId::ZERO_104, 0)
+            .int(FieldId::UNKNOWN_102, 0)
+            .int(FieldId::UNKNOWN_103, 0)
+            .int(FieldId::UNKNOWN_104, 0)
             .wide(FieldId::DEVICE, 0)
-            .int(FieldId::TARGET_PID, pid.0)
-            .ints(FieldId::TARGET_PSN, &[psn.low, psn.high])
-            .int(FieldId::RECEIVER_CONNECTION, to.0)
-            .int(FieldId::BACKGROUND, u32::from(owner != to && owner.0 != 0))
+            .int(FieldId::RECEIVER_PID, pid.0)
+            .ints(FieldId::RECEIVER_PSN, &[psn.low, psn.high])
+            .int(FieldId::RECEIVER, to.0)
+            .int(
+                FieldId::IS_BACKGROUND,
+                u32::from(owner != to && owner.0 != 0),
+            )
             .int(FieldId::WINDOW_HEIGHT, window_height.get())
             .int(FieldId::DISPLAY_HEIGHT, display_height.get());
         event
@@ -602,19 +602,19 @@ fn add_key(event: &mut EventRecord, code: VirtualKeycode, characters: &KeyCharac
     event
         .int(FieldId::KEY_CODE, code.0.into())
         // Nothing makes repeats yet.
-        .int(FieldId::KEY_AUTOREPEAT, 0)
-        .int(FieldId::KEY_KEYBOARD_TYPE, KEYBOARD_TYPE.0)
-        .int(FieldId::KEY_CHARACTER_SET, characters.character_set.into())
-        .int(FieldId::KEY_CHARACTER, characters.character.into())
+        .int(FieldId::AUTOREPEAT, 0)
+        .int(FieldId::KEYBOARD_TYPE, KEYBOARD_TYPE.0)
+        .int(FieldId::IS_TRANSLATED, characters.character_set.into())
+        .int(FieldId::CHARACTER, characters.character.into())
         .int(
-            FieldId::KEY_PLAIN_CHARACTER,
+            FieldId::PLAIN_CHARACTER,
             i32::from(characters.plain_character.cast_signed()).cast_unsigned(),
         )
-        .int(FieldId::KEY_79, 0)
-        .int(FieldId::KEY_CONTENTS, characters.contents.bits())
-        .int(FieldId::KEY_DEAD_STATE, characters.dead_state.0)
-        .int(FieldId::KEY_127, 0)
-        .int(FieldId::KEY_128, 0)
+        .int(FieldId::UNKNOWN_79, 0)
+        .int(FieldId::KEY_FLAGS, characters.contents.bits())
+        .int(FieldId::DEAD_KEY_STATE, characters.dead_state.0)
+        .int(FieldId::UNKNOWN_127, 0)
+        .int(FieldId::UNKNOWN_128, 0)
         .push(
             FieldId::KEY_TEXT,
             FieldValue::Int(characters.text.iter().copied().map(u32::from).collect()),
@@ -624,7 +624,7 @@ fn add_key(event: &mut EventRecord, code: VirtualKeycode, characters: &KeyCharac
 /// The fields of an event that AppKit defines.
 fn add_kit(event: &mut EventRecord, kit: KitEvent) {
     event
-        .int(FieldId::SUBTYPE, kit.subtype())
+        .int(FieldId::KIT_SUBTYPE, kit.subtype())
         .ints(FieldId::KIT_DATA, &kit.data());
 }
 
@@ -641,18 +641,18 @@ struct ProcessFields {
 impl ProcessFields {
     fn add_to(self, event: &mut EventRecord) {
         for (id, value) in [
-            (FieldId::PROCESS_FLAGS, self.kind),
-            (FieldId::PROCESS_65, self.unknown_65),
-            (FieldId::PROCESS_66, 0),
+            (FieldId::PROCESS_NOTIFICATION, self.kind),
+            (FieldId::UNKNOWN_65, self.unknown_65),
+            (FieldId::UNKNOWN_66, 0),
             (FieldId::PROCESS_PSN_LOW, self.psn.low),
             (FieldId::PROCESS_PSN_HIGH, self.psn.high),
-            (FieldId::PROCESS_REASON, self.value),
-            (FieldId::PROCESS_70, 0),
-            (FieldId::PROCESS_71, 0),
-            (FieldId::PROCESS_72, 0),
+            (FieldId::UNKNOWN_69, self.value),
+            (FieldId::UNKNOWN_70, 0),
+            (FieldId::UNKNOWN_71, 0),
+            (FieldId::UNKNOWN_72, 0),
             (FieldId::PROCESS_PID, self.pid.0),
-            (FieldId::PROCESS_74, 0),
-            (FieldId::PROCESS_75, self.unknown_75),
+            (FieldId::UNKNOWN_74, 0),
+            (FieldId::UNKNOWN_75, self.unknown_75),
         ] {
             event.int(id, value);
         }
@@ -945,7 +945,7 @@ mod tests {
             panic!("{records:?}")
         };
         event
-            .get_int(FieldId::MOUSE_BUTTON_NUMBER)
+            .get_int(FieldId::MOUSE_BUTTON)
             // The entered and exited layout has no such field.
             .unwrap_or(0)
     }
@@ -1032,7 +1032,7 @@ mod tests {
         Queued::Notification(NotificationRecord {
             kind: NotifyKind::DOCK_RECT,
             sequence: tag,
-            payload: vec![0; payload],
+            rest: vec![0; payload],
         })
     }
 

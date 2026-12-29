@@ -42,7 +42,7 @@ impl Handler for AddStructuralRegionOfType {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.app()?;
-        let (id, wid) = (self.id, self.wid);
+        let (id, wid) = (self.region, self.window);
         if let Err(error) = cx.server.structural_regions.use_id(cx.client, id) {
             let reason = match error {
                 IdError::NotReserved => Reason::UnreservedRegion { id, wid },
@@ -87,7 +87,7 @@ impl Handler for RemoveStructuralRegion {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.app()?;
-        cx.server.structural_regions.remove(cx.client, self.id);
+        cx.server.structural_regions.remove(cx.client, self.region);
         Ok(())
     }
 }
@@ -100,10 +100,10 @@ impl Handler for TrackingRegionSetForceConfig {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.app()?;
         let bytes = self.configuration.byte_len();
-        let checked = match cx.server.structural_regions.get(self.id) {
-            None => Err(Reason::NoRegion(self.id).with(ReturnCode::CG_ILLEGAL_ARGUMENT)),
+        let checked = match cx.server.structural_regions.get(self.region) {
+            None => Err(Reason::NoRegion(self.region).with(ReturnCode::CG_ILLEGAL_ARGUMENT)),
             Some(region) if cx.server.pid_of(region.owner) != Some(cx.pid) => {
-                Err(Reason::OtherRegion(self.id).with(ReturnCode::CG_INVALID_OPERATION))
+                Err(Reason::OtherRegion(self.region).with(ReturnCode::CG_INVALID_OPERATION))
             }
             Some(_) if !self.configuration.is_valid() => {
                 Err(Reason::PressureConfiguration { bytes }.with(ReturnCode::CG_FAILURE))
@@ -111,7 +111,7 @@ impl Handler for TrackingRegionSetForceConfig {
             Some(_) => Ok(()),
         };
         tracing::debug!(
-            id = self.id.0,
+            id = self.region.0,
             bytes,
             status = status(&checked).0,
             "TrackingRegionSetForceConfig: not acted on"

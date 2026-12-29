@@ -14,25 +14,25 @@ pub enum Operation {
     /// Opcode 1, `SLSTransactionOrderWindow`: move the window alone.
     Order {
         /// The window.
-        wid: WindowId,
+        window: WindowId,
         /// Where to put it, of which the list holds the low byte.
         mode: OrderMode,
         /// The window to place it against, or [`WindowId::NONE`].
-        relative: WindowId,
+        against: WindowId,
     },
     /// Opcode 2, `SLSTransactionOrderWindowGroup`: move the window with the windows attached to it.
     OrderGroup {
         /// The window.
-        wid: WindowId,
+        window: WindowId,
         /// Where to put it, as in [`Order`](Self::Order).
         mode: OrderMode,
         /// The window to place it against, or [`WindowId::NONE`].
-        relative: WindowId,
+        against: WindowId,
     },
     /// Opcode 6, `SLSTransactionSetWindowLevel`.
     SetLevel {
         /// The window.
-        wid: WindowId,
+        window: WindowId,
         /// Its new level.
         level: WindowLevel,
     },
@@ -40,20 +40,20 @@ pub enum Operation {
     /// cleared. Dock's app switcher has one, in the only sample.
     SetSystemLevel {
         /// The window.
-        wid: WindowId,
+        window: WindowId,
         /// Its system level.
         level: WindowLevel,
     },
     /// Opcode 0x16, `SLSTransactionResetWindow`.
     Reset {
         /// The window.
-        wid: WindowId,
+        window: WindowId,
     },
     /// Opcode 0x3a, `SLSTransactionSystemStatusBarRegisterSortedWindow`: make the window a status item, or change how it is
     /// one.
     RegisterStatusItem {
         /// The window.
-        wid: WindowId,
+        window: WindowId,
         /// The display whose bar it is for, if one is named: the main one in every sample. A text in UTF-16, which no
         /// sample has, is read too, and written as UTF-8.
         display: Option<DisplayIdentifier>,
@@ -63,13 +63,13 @@ pub enum Operation {
     /// Opcode 0x3c, `SLSTransactionSystemStatusBarUnregisterWindow`: the window is a status item no more. In no recording.
     UnregisterStatusItem {
         /// The window.
-        wid: WindowId,
+        window: WindowId,
     },
     /// Opcode 0x3d, `SLSTransactionSystemStatusBarSetSelectedContentFrame`: where a status item is highlighted while its menu
     /// is open.
     SetSelectedContentFrame {
         /// The item's window.
-        wid: WindowId,
+        window: WindowId,
         /// The highlight, which is a little wider than the window, or all 0 to end it.
         frame: Rect<f64, WindowLocal>,
     },
@@ -77,16 +77,16 @@ pub enum Operation {
 
 impl Operation {
     /// The window the operation is about.
-    pub const fn wid(&self) -> WindowId {
+    pub const fn window(&self) -> WindowId {
         match *self {
-            Self::Order { wid, .. }
-            | Self::OrderGroup { wid, .. }
-            | Self::SetLevel { wid, .. }
-            | Self::SetSystemLevel { wid, .. }
-            | Self::Reset { wid }
-            | Self::RegisterStatusItem { wid, .. }
-            | Self::UnregisterStatusItem { wid }
-            | Self::SetSelectedContentFrame { wid, .. } => wid,
+            Self::Order { window, .. }
+            | Self::OrderGroup { window, .. }
+            | Self::SetLevel { window, .. }
+            | Self::SetSystemLevel { window, .. }
+            | Self::Reset { window }
+            | Self::RegisterStatusItem { window, .. }
+            | Self::UnregisterStatusItem { window }
+            | Self::SetSelectedContentFrame { window, .. } => window,
         }
     }
 }
@@ -131,31 +131,31 @@ impl OperationList {
             let operation = match opcode {
                 Opcode::ORDER => reader
                     .order()
-                    .map(|(wid, mode, relative)| Operation::Order {
-                        wid,
+                    .map(|(window, mode, against)| Operation::Order {
+                        window,
                         mode,
-                        relative,
+                        against,
                     }),
                 Opcode::ORDER_GROUP => {
                     reader
                         .order()
-                        .map(|(wid, mode, relative)| Operation::OrderGroup {
-                            wid,
+                        .map(|(window, mode, against)| Operation::OrderGroup {
+                            window,
                             mode,
-                            relative,
+                            against,
                         })
                 }
                 Opcode::SET_LEVEL => reader
                     .window_and_level()
-                    .map(|(wid, level)| Operation::SetLevel { wid, level }),
+                    .map(|(window, level)| Operation::SetLevel { window, level }),
                 Opcode::SET_SYSTEM_LEVEL => reader
                     .window_and_level()
-                    .map(|(wid, level)| Operation::SetSystemLevel { wid, level }),
-                Opcode::RESET => reader.window().map(|wid| Operation::Reset { wid }),
+                    .map(|(window, level)| Operation::SetSystemLevel { window, level }),
+                Opcode::RESET => reader.window().map(|window| Operation::Reset { window }),
                 Opcode::REGISTER_STATUS_ITEM => reader.status_item(),
                 Opcode::UNREGISTER_STATUS_ITEM => reader
                     .window()
-                    .map(|wid| Operation::UnregisterStatusItem { wid }),
+                    .map(|window| Operation::UnregisterStatusItem { window }),
                 Opcode::SET_SELECTED_CONTENT_FRAME => reader.selected_content_frame(),
                 _ if (1..=Opcode::LAST.0).contains(&opcode.0) => {
                     list.unread_opcode = Some(opcode);
@@ -189,14 +189,14 @@ impl OperationList {
         for operation in operations {
             match operation {
                 Operation::Order {
-                    wid,
+                    window,
                     mode,
-                    relative,
+                    against,
                 }
                 | Operation::OrderGroup {
-                    wid,
+                    window,
                     mode,
-                    relative,
+                    against,
                 } => {
                     let alone = matches!(operation, Operation::Order { .. });
                     let opcode = if alone {
@@ -205,11 +205,12 @@ impl OperationList {
                         Opcode::ORDER_GROUP
                     };
                     bytes.push(opcode.0);
-                    pack(wid.0.into(), &mut bytes);
+                    pack(window.0.into(), &mut bytes);
                     bytes.push(i32::from(*mode) as u8);
-                    pack(relative.0.into(), &mut bytes);
+                    pack(against.0.into(), &mut bytes);
                 }
-                Operation::SetLevel { wid, level } | Operation::SetSystemLevel { wid, level } => {
+                Operation::SetLevel { window, level }
+                | Operation::SetSystemLevel { window, level } => {
                     let own = matches!(operation, Operation::SetLevel { .. });
                     let opcode = if own {
                         Opcode::SET_LEVEL
@@ -217,20 +218,20 @@ impl OperationList {
                         Opcode::SET_SYSTEM_LEVEL
                     };
                     bytes.push(opcode.0);
-                    pack(wid.0.into(), &mut bytes);
+                    pack(window.0.into(), &mut bytes);
                     pack(i32::from(*level).into(), &mut bytes);
                 }
-                Operation::Reset { wid } => {
+                Operation::Reset { window } => {
                     bytes.push(Opcode::RESET.0);
-                    pack(wid.0.into(), &mut bytes);
+                    pack(window.0.into(), &mut bytes);
                 }
                 Operation::RegisterStatusItem {
-                    wid,
+                    window,
                     display,
                     registration,
                 } => {
                     bytes.push(Opcode::REGISTER_STATUS_ITEM.0);
-                    pack(wid.0.into(), &mut bytes);
+                    pack(window.0.into(), &mut bytes);
                     pack(registration.priority.0.into(), &mut bytes);
                     pack_text(display.as_ref(), &mut bytes);
                     pack(registration.flags.bits().into(), &mut bytes);
@@ -241,13 +242,13 @@ impl OperationList {
                     pack_float(position, &mut bytes);
                     pack(registration.appearance.0.into(), &mut bytes);
                 }
-                Operation::UnregisterStatusItem { wid } => {
+                Operation::UnregisterStatusItem { window } => {
                     bytes.push(Opcode::UNREGISTER_STATUS_ITEM.0);
-                    pack(wid.0.into(), &mut bytes);
+                    pack(window.0.into(), &mut bytes);
                 }
-                Operation::SetSelectedContentFrame { wid, frame } => {
+                Operation::SetSelectedContentFrame { window, frame } => {
                     bytes.push(Opcode::SET_SELECTED_CONTENT_FRAME.0);
-                    pack(wid.0.into(), &mut bytes);
+                    pack(window.0.into(), &mut bytes);
                     let Rect { origin, size } = frame;
                     for value in [origin.x, origin.y, size.width, size.height] {
                         pack_double(value, &mut bytes);

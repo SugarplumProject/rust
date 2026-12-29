@@ -123,8 +123,8 @@ impl Handler for SetEventCapture {
         const CAPTURED: ReturnCode = ReturnCode(1014);
 
         cx.app()?;
-        if self.wid != WindowId::NONE && cx.server.find_window(self.wid).is_none() {
-            return Err(Reason::NoWindow(self.wid).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
+        if self.window != WindowId::NONE && cx.server.find_window(self.window).is_none() {
+            return Err(Reason::NoWindow(self.window).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
         }
         let capture = (!self.mask.is_empty()).then_some(self);
         if capture.is_some() && cx.server.connections.events_are_captured_from(cx.client) {

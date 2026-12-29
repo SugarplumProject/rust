@@ -27,9 +27,7 @@ use sugarplum_skylight_protocol::fields::WideBool;
 use sugarplum_skylight_protocol::formats::plist::{Plist, Value};
 use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::handshake::NewConnectionPort;
-use sugarplum_skylight_protocol::menu_bar::{
-    MenuBar, MenuBarAttributes, MenuBarImage, SetMenuBars,
-};
+use sugarplum_skylight_protocol::menu_bar::{MenuBar, MenuBarAttributes, SetMenuBars};
 use sugarplum_skylight_protocol::message::{Descriptor, Message};
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::session::SessionUser;
@@ -174,9 +172,15 @@ fn region(left: i32, top: i32, right: i32, bottom: i32) -> Region<WindowLocal> {
     ))
 }
 
-fn shape(server: &mut Server, client: Client, wid: WindowId, width: i32, height: i32) -> Outgoing {
+fn shape(
+    server: &mut Server,
+    client: Client,
+    window: WindowId,
+    width: i32,
+    height: i32,
+) -> Outgoing {
     let shape = ShapeWindow {
-        wid,
+        window,
         shape: region(0, 0, width, height),
         unknown_72: 1,
         unknown_76: 0,
@@ -218,21 +222,21 @@ fn order(server: &mut Server, client: Client, wid: WindowId, place: OrderPlace) 
 fn order_against(
     server: &mut Server,
     client: Client,
-    wid: WindowId,
+    window: WindowId,
     place: OrderPlace,
-    relative: WindowId,
+    against: WindowId,
 ) {
     let request = OrderWindow {
-        wid,
+        window,
         mode: place.into(),
-        relative,
+        against,
     };
     let _ = tell(server, client, &request);
 }
 
 fn activate(server: &mut Server, client: Client) {
     let request = SetFrontProcess {
-        psn: ProcessSerialNumber::CURRENT_PROCESS,
+        process: ProcessSerialNumber::CURRENT_PROCESS,
         options: FrontOptions::empty(),
         window: WindowId::NONE,
     };
@@ -306,8 +310,8 @@ fn answer(server: &mut Server, client: Client, read: Read, fill: u8) -> Outgoing
 }
 
 /// `GetWindowBackingPort`: the pixel object's handle, size and bytes per row.
-fn backing_port(server: &mut Server, client: Client, wid: WindowId) -> (PortHandle, u64, u32) {
-    let reply = reply(&call(server, client, &GetWindowBackingPort { wid }));
+fn backing_port(server: &mut Server, client: Client, window: WindowId) -> (PortHandle, u64, u32) {
+    let reply = reply(&call(server, client, &GetWindowBackingPort { window }));
     assert_eq!(reply.len(), 64);
     assert_eq!(&reply[61..64], &[0, 0, 0]);
     let size = u64::from(word(&reply, 48)) | (u64::from(word(&reply, 52)) << 32);
@@ -317,10 +321,17 @@ fn backing_port(server: &mut Server, client: Client, wid: WindowId) -> (PortHand
 fn flush(
     server: &mut Server,
     client: Client,
-    wid: WindowId,
+    window: WindowId,
     shape: Option<Region<WindowLocal>>,
 ) -> Outgoing {
-    tell(server, client, &FlushRegion { wid, region: shape })
+    tell(
+        server,
+        client,
+        &FlushRegion {
+            window,
+            region: shape,
+        },
+    )
 }
 
 /// The one read of a flush of rows `top..bottom` of a 10-wide window.
@@ -348,13 +359,20 @@ fn a_backing_port_says_whether_the_window_has_alpha_as_get_window_has_alpha_does
     let mut server = server_at(1);
     let client = connect(&mut server, 100);
     let byte = |server: &mut Server, wid| {
-        let port = reply(&call(server, client, &GetWindowBackingPort { wid }));
-        let has_alpha = reply(&call(server, client, &GetWindowHasAlpha { wid }));
+        let port = reply(&call(server, client, &GetWindowBackingPort { window: wid }));
+        let has_alpha = reply(&call(server, client, &GetWindowHasAlpha { window: wid }));
         assert_eq!(u32::from(port[60]), u32::from(has_alpha[36]));
         port[60]
     };
     let set = |server: &mut Server, wid, has_alpha| {
-        let _ = call(server, client, &SetWindowHasAlpha { wid, has_alpha });
+        let _ = call(
+            server,
+            client,
+            &SetWindowHasAlpha {
+                window: wid,
+                has_alpha,
+            },
+        );
     };
     // The two ways the recorded windows that asked for a backing came to have alpha, 1 in every reply.
     let made_with_alpha = window_with_flags(&mut server, client, 10, 4, 0x94);
@@ -374,10 +392,10 @@ fn a_backing_goes_from_the_request_for_it_to_a_published_frame() {
     // A display of scale 2 and a window of resolution 1: the client draws one pixel a point, and that is the frame.
     let mut server = server_at(2);
     let client = connect(&mut server, 100);
-    let wid = window(&mut server, client, 10, 4);
-    let key = (client.pid, wid);
+    let window = window(&mut server, client, 10, 4);
+    let key = (client.pid, window);
 
-    let fx = call(&mut server, client, &GetWindowBackingInfo { wid });
+    let fx = call(&mut server, client, &GetWindowBackingInfo { window });
     let info = port_of(&reply(&fx));
     assert_eq!(reply(&fx).len(), 40);
     assert!(matches!(
@@ -388,10 +406,10 @@ fn a_backing_goes_from_the_request_for_it_to_a_published_frame() {
         ] if *handle == info && *bytes == 1u32.to_le_bytes()
     ));
     // Asked again, the same page and nothing made.
-    let again = call(&mut server, client, &GetWindowBackingInfo { wid });
+    let again = call(&mut server, client, &GetWindowBackingInfo { window });
     assert_eq!((port_of(&reply(&again)), memory(&again).len()), (info, 0));
 
-    let fx = call(&mut server, client, &GetWindowBackingPort { wid });
+    let fx = call(&mut server, client, &GetWindowBackingPort { window });
     let pixels = port_of(&reply(&fx));
     assert_ne!(pixels, info);
     assert!(matches!(
@@ -399,9 +417,12 @@ fn a_backing_goes_from_the_request_for_it_to_a_published_frame() {
         [&ServerMessage::MachMemoryCreate { handle, size: 0x1000, access: MemoryAccess::ReadWrite }]
             if handle == pixels
     ));
-    assert_eq!(backing_port(&mut server, client, wid), (pixels, 0x1000, 40));
+    assert_eq!(
+        backing_port(&mut server, client, window),
+        (pixels, 0x1000, 40)
+    );
 
-    let fx = flush(&mut server, client, wid, None);
+    let fx = flush(&mut server, client, window, None);
     assert!(
         fx.deliveries.len() == 1,
         "a flush has no reply: {:?}",
@@ -517,7 +538,7 @@ fn a_resize_bumps_the_generation_drops_the_pixel_object_and_the_read_in_flight()
     let info = port_of(&reply(&call(
         &mut server,
         client,
-        &GetWindowBackingInfo { wid },
+        &GetWindowBackingInfo { window: wid },
     )));
     let (pixels, _, _) = backing_port(&mut server, client, wid);
     let read = reads(&flush(&mut server, client, wid, None))[0];
@@ -555,7 +576,7 @@ fn a_resize_bumps_the_generation_drops_the_pixel_object_and_the_read_in_flight()
 
     // The resolution changes the pixel size too.
     let resolution = SetWindowResolution {
-        wid,
+        window: wid,
         resolution: PixelScale::new(2.0),
     };
     let fx = call(&mut server, client, &resolution);
@@ -617,20 +638,21 @@ fn flushes_in_flight_are_bounded_and_rows_past_the_bound_wait_as_one_range_for_e
 
 #[test]
 fn synchronizing_reads_the_waiting_rows_ahead_of_its_reply() {
-    let (mut server, client, wid, pixels) = backed_window();
-    let sync =
-        |server: &mut Server, wid| call(server, client, &SynchronizeWindowBackingStore { wid });
+    let (mut server, client, window, pixels) = backed_window();
+    let sync = |server: &mut Server, window| {
+        call(server, client, &SynchronizeWindowBackingStore { window })
+    };
     // The read of a flush was sent with the flush, so the relay has copied it before it sees the reply.
-    let flushed = flush_rows(&mut server, client, wid, 0, 1);
+    let flushed = flush_rows(&mut server, client, window, 0, 1);
     assert_eq!(reads(&flushed).len(), 1);
-    let fx = sync(&mut server, wid);
+    let fx = sync(&mut server, window);
     assert_eq!((status(&reply(&fx)), fx.deliveries.len()), (0, 1));
 
     for _ in 1..MAX_BACKING_READS_PER_CONNECTION {
-        let _ = flush_rows(&mut server, client, wid, 0, 1);
+        let _ = flush_rows(&mut server, client, window, 0, 1);
     }
-    assert!(reads(&flush_rows(&mut server, client, wid, 2, 3)).is_empty());
-    let fx = sync(&mut server, wid);
+    assert!(reads(&flush_rows(&mut server, client, window, 2, 3)).is_empty());
+    let fx = sync(&mut server, window);
     assert!(
         matches!(
             fx.deliveries[..],
@@ -642,7 +664,10 @@ fn synchronizing_reads_the_waiting_rows_ahead_of_its_reply() {
         fx.deliveries
     );
     // A window that does not exist is answered 0 too.
-    assert_eq!(status(&reply(&sync(&mut server, WindowId(wid.0 + 40)))), 0);
+    assert_eq!(
+        status(&reply(&sync(&mut server, WindowId(window.0 + 40)))),
+        0
+    );
 }
 
 #[test]
@@ -654,12 +679,12 @@ fn only_a_windows_owner_gets_its_backing_or_has_its_flushes_read() {
         let info = reply(&call(
             &mut server,
             other,
-            &GetWindowBackingInfo { wid: named },
+            &GetWindowBackingInfo { window: named },
         ));
         let port = reply(&call(
             &mut server,
             other,
-            &GetWindowBackingPort { wid: named },
+            &GetWindowBackingPort { window: named },
         ));
         assert_eq!((status(&info), status(&port)), (1000, 1000));
         assert!(flush(&mut server, other, named, None).deliveries.is_empty());
@@ -669,7 +694,7 @@ fn only_a_windows_owner_gets_its_backing_or_has_its_flushes_read() {
     let port = reply(&call(
         &mut server,
         other,
-        &GetWindowBackingPort { wid: empty },
+        &GetWindowBackingPort { window: empty },
     ));
     assert_eq!(status(&port), 1000);
 }
@@ -678,8 +703,8 @@ fn only_a_windows_owner_gets_its_backing_or_has_its_flushes_read() {
 fn a_backing_over_the_limit_of_a_window_or_a_connection_is_refused() {
     let mut server = server_at(1);
     let client = connect(&mut server, 100);
-    let port = |server: &mut Server, wid| {
-        let reply = reply(&call(server, client, &GetWindowBackingPort { wid }));
+    let port = |server: &mut Server, window| {
+        let reply = reply(&call(server, client, &GetWindowBackingPort { window }));
         Message::parse(&reply).unwrap().header.complex()
     };
     // 16 MiB is 2048 by 2048; a row more is over.
@@ -688,14 +713,14 @@ fn a_backing_over_the_limit_of_a_window_or_a_connection_is_refused() {
     let full: Vec<_> = (0..4)
         .map(|_| window(&mut server, client, 2048, 2048))
         .collect();
-    for &wid in &full {
-        assert!(port(&mut server, wid));
+    for &window in &full {
+        assert!(port(&mut server, window));
     }
     // Asking again for one that has its object is not counted twice.
     assert!(port(&mut server, full[0]));
     let small = window(&mut server, client, 1, 1);
     assert!(!port(&mut server, small), "64 MiB are held");
-    let _ = tell(&mut server, client, &TerminateWindow { wid: full[0] });
+    let _ = tell(&mut server, client, &TerminateWindow { window: full[0] });
     assert!(port(&mut server, small));
 }
 
@@ -706,7 +731,7 @@ fn a_released_window_and_a_closed_connection_free_the_backing() {
     let info = port_of(&reply(&call(
         &mut server,
         client,
-        &GetWindowBackingInfo { wid },
+        &GetWindowBackingInfo { window: wid },
     )));
     let mut sent: Vec<Read> = Vec::new();
     while sent.len() < MAX_BACKING_READS_PER_CONNECTION {
@@ -714,7 +739,7 @@ fn a_released_window_and_a_closed_connection_free_the_backing() {
     }
     let _ = flush(&mut server, client, wid, None);
     let _ = answer(&mut server, client, sent.remove(0), 0x11);
-    let fx = tell(&mut server, client, &TerminateWindow { wid });
+    let fx = tell(&mut server, client, &TerminateWindow { window: wid });
     // The page that `CreateWindow` answered with goes too.
     let gone = destroyed(&fx);
     assert_eq!((gone.len(), &gone[1..]), (3, &[info, pixels][..]));
@@ -767,11 +792,11 @@ fn on_screen_windows_are_counted_for_a_connection_or_all_and_any_client_may_ask(
     let mut server = server_at(1);
     let first = connect(&mut server, 100);
     let second = connect(&mut server, 200);
-    let count = |server: &mut Server, cid| {
+    let count = |server: &mut Server, connection| {
         value(&reply(&call(
             server,
             second,
-            &GetOnScreenWindowCount { cid },
+            &GetOnScreenWindowCount { connection },
         )))
     };
     let windows: Vec<_> = (0..3).map(|_| window(&mut server, first, 10, 4)).collect();
@@ -816,9 +841,9 @@ fn words(reply: &[u8]) -> Vec<u32> {
 }
 
 /// Every on-screen window of a connection.
-const fn on_screen(cid: ConnectionId) -> GetWindowListWithTags {
+const fn on_screen(connection: ConnectionId) -> GetWindowListWithTags {
     GetWindowListWithTags {
-        cid,
+        connection,
         max: 100,
         on_screen: true,
         any_set: WindowTags::from_bits_retain(0),
@@ -844,12 +869,12 @@ fn the_window_list_is_the_counted_windows_front_to_back_with_or_without_a_frame(
     let [parent, sibling, dock, menu, child, out] =
         [(); 6].map(|()| window(&mut server, first, 10, 4));
     let other = window(&mut server, second, 10, 4);
-    for (wid, level) in [(dock, WindowLevel::DOCK), (menu, WindowLevel::POP_UP_MENU)] {
-        let _ = tell(&mut server, first, &SetWindowLevel { wid, level });
+    for (window, level) in [(dock, WindowLevel::DOCK), (menu, WindowLevel::POP_UP_MENU)] {
+        let _ = tell(&mut server, first, &SetWindowLevel { window, level });
     }
-    for wid in [menu, dock, parent, sibling, out] {
-        order(&mut server, first, wid, OrderPlace::Above);
-        server.mark_presented((first.pid, wid));
+    for window in [menu, dock, parent, sibling, out] {
+        order(&mut server, first, window, OrderPlace::Above);
+        server.mark_presented((first.pid, window));
     }
     order(&mut server, second, other, OrderPlace::Above);
     order(&mut server, first, out, OrderPlace::Out);
@@ -874,9 +899,9 @@ fn the_window_list_is_the_counted_windows_front_to_back_with_or_without_a_frame(
         assert_eq!(list(request), front_to_back[..kept], "at most {max}");
     }
     // The others: ordered out, and never ordered in.
-    let off_screen = |cid| GetWindowListWithTags {
+    let off_screen = |connection| GetWindowListWithTags {
         on_screen: false,
-        ..on_screen(cid)
+        ..on_screen(connection)
     };
     assert_eq!(list(off_screen(first.id)), [out]);
     assert_eq!(list(off_screen(second.id)), []);
@@ -886,13 +911,13 @@ fn the_window_list_is_the_counted_windows_front_to_back_with_or_without_a_frame(
         [hidden]
     );
 
-    for (cid, count) in [(first.id, 5), (second.id, 1), (ConnectionId(0), 6)] {
+    for (connection, count) in [(first.id, 5), (second.id, 1), (ConnectionId(0), 6)] {
         let counted = value(&reply(&call(
             &mut server,
             second,
-            &GetOnScreenWindowCount { cid },
+            &GetOnScreenWindowCount { connection },
         )));
-        assert_eq!(counted, count, "{cid:?}");
+        assert_eq!(counted, count, "{connection:?}");
     }
 }
 
@@ -971,18 +996,20 @@ fn menu_bars(image: WindowId, highlight: Option<f64>) -> SetMenuBars {
     );
     SetMenuBars {
         bars: vec![MenuBar {
-            image: MenuBarImage {
-                window: image,
-                ..MenuBarImage::default()
-            },
-            inactive_image: MenuBarImage::default(),
+            image_window: image,
+            image_window_light: WindowId::NONE,
+            image_window_dark: WindowId::NONE,
+            inactive_image_window: WindowId::NONE,
+            inactive_image_window_light: WindowId::NONE,
+            inactive_image_window_dark: WindowId::NONE,
             flags: 2,
             display: DisplayId(0x5b81_c5c0),
             space: SpaceId(0),
-            reveal: 1.0,
+            revealed: 1.0,
             reveal_duration: 0.0,
-            available_space: Some(DesktopLength::new(844)),
-            titles: [highlight.map_or(null, title), null],
+            status_bar_space: Some(DesktopLength::new(844)),
+            title: highlight.map_or(null, title),
+            second_title: null,
         }],
         attributes: MenuBarAttributes {
             full_screen_fill_window: WindowId::NONE,
@@ -1083,7 +1110,7 @@ fn a_press_on_the_menu_bar_is_an_event_of_its_owner_for_the_servers_bar_window()
     // A left mouse-down for window 3, `WindowId::MENU_BAR`.
     assert_eq!(event.event_type(), Some(EventType::LEFT_MOUSE_DOWN));
     assert_eq!(event.get_int(FieldId::WINDOW), Some(3));
-    assert_eq!(event.get_int(FieldId::OWNER_CONNECTION), Some(front.id.0));
+    assert_eq!(event.get_int(FieldId::WINDOW_OWNER), Some(front.id.0));
     assert!(fetch(&mut server, back).is_empty());
 }
 
@@ -1168,20 +1195,20 @@ fn deferred_ordering_completes_the_owners_pending_click_and_no_one_elses() {
     let back = connect(&mut server, 100);
     let front = connect(&mut server, 200);
     let shown = |server: &mut Server, client: Client| {
-        let wid = window(server, client, 200, 200);
-        let (_, _, _) = backing_port(server, client, wid);
-        let read = reads(&flush(server, client, wid, None))[0];
+        let window = window(server, client, 200, 200);
+        let (_, _, _) = backing_port(server, client, window);
+        let read = reads(&flush(server, client, window, None))[0];
         let _ = answer(server, client, read, 0xff);
-        order(server, client, wid, OrderPlace::Above);
-        server.mark_presented((client.pid, wid));
-        wid
+        order(server, client, window, OrderPlace::Above);
+        server.mark_presented((client.pid, window));
+        window
     };
     let back_window = shown(&mut server, back);
     let front_window = shown(&mut server, front);
     // The front app is active and its window is moved clear of the other's, where the pointer goes.
-    for (client, wid, x) in [(front, front_window, 600), (back, back_window, 100)] {
+    for (client, window, x) in [(front, front_window, 600), (back, back_window, 100)] {
         let moved = MoveWindowOnMatchingDisplayChangedSeed {
-            wid,
+            window,
             origin: DesktopPoint::new(x, 100),
             seed: DisplayChangedSeed(4),
         };
@@ -1201,21 +1228,21 @@ fn deferred_ordering_completes_the_owners_pending_click_and_no_one_elses() {
     );
     assert_eq!(server.active_pid(), Some(front.pid), "not at once");
 
-    let deferred = |wid| DoDeferredOrdering {
+    let deferred = |window| DoDeferredOrdering {
         psn: ProcessSerialNumber {
             high: 0,
             low: 0x2_f02f,
         },
         force: WideBool(false),
         activate: WideBool(true),
-        wid,
-        event_time: HostTime::from_nanos(0x0f_91aa_c8cb),
+        window,
+        time: HostTime::from_nanos(0x0f_91aa_c8cb),
         event_number: EventNumber(0),
         activation_number: 10,
     };
     // Another connection's window, and one that does not exist: nothing changes, and nothing is replied.
-    for wid in [back_window, WindowId(back_window.0 + 40)] {
-        let fx = tell(&mut server, front, &deferred(wid));
+    for window in [back_window, WindowId(back_window.0 + 40)] {
+        let fx = tell(&mut server, front, &deferred(window));
         assert!(fx.deliveries.is_empty(), "{:?}", fx.deliveries);
         assert_eq!(server.active_pid(), Some(front.pid));
     }

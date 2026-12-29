@@ -3,7 +3,7 @@
 use skylight_idl::definitions::Way;
 use skylight_idl::words::{NameSource, TypeKind};
 
-use super::{Section, field_names};
+use super::Section;
 use crate::context::Context;
 use crate::describe::names_of_type;
 use crate::links::BOOK;
@@ -83,7 +83,7 @@ pub(super) fn section(
     let Some(definition) = context.definition(name) else {
         return Err(Problem::new(format!("the definitions have no type {name}")));
     };
-    let names = field_names(context, name, &definition.fields);
+    let none = FieldNames::default();
     let mut bullets = Vec::new();
     if let Some(apple) = &definition.apple {
         let said = said!("- **Apple's name:** `", &apple.name, "`");
@@ -113,13 +113,13 @@ pub(super) fn section(
         Wired::Other { wire, .. } => wire_in_words(wire, None, false),
     };
     bullets.push(format!("- **On the wire:** {wire}.").into());
-    let summary = context.text(&definition.summary, home, &names)?;
+    let summary = context.text(&definition.summary, home, &none)?;
     let summary = known(summary, &definition.evidence);
 
-    let mut rest = fields(context, definition, home, &names)?;
+    let mut rest = fields(context, definition, home)?;
     rest.extend(values(context, definition, has_constants, home)?);
     rest.extend(lifetime(context, definition, home)?);
-    rest.extend(context.ending(&definition.notes, home, &names)?);
+    rest.extend(context.ending(&definition.notes, home, &none)?);
     rest.extend(users(context, name, home)?);
     Ok(Section {
         intro: vec![Paragraph::one(summary), Paragraph::Lines(bullets)],
@@ -132,19 +132,18 @@ fn fields(
     context: &Context<'_>,
     definition: &Type<'_>,
     home: &str,
-    names: &FieldNames,
 ) -> Result<Vec<Paragraph>, Problem> {
     let fields = &definition.fields;
     if fields.is_empty() {
         return Ok(Vec::new());
     }
+    let none = FieldNames::default();
     let items = fields.iter().map(|field| {
         if field.name.is_empty() {
             let message = "a field needs a name for the documentation of its structure";
             return Err(context.model.places.problem(field.evidence.place, message));
         }
-        let name = names.of(&field.name);
-        let item = context.item(&name, field, fields, home, names)?;
+        let item = context.item(&field.name, field, fields, home, &none)?;
         Ok(item.as_item())
     });
     let items = items.collect::<Result<_, _>>()?;

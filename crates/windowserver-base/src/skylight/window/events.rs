@@ -45,7 +45,7 @@ impl Handler for SetMouseFocusWindow {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         tracing::debug!(
             pid = cx.pid.0,
-            wid = self.wid.0,
+            wid = self.window.0,
             "SetMouseFocusWindow: not acted on"
         );
         Ok(())

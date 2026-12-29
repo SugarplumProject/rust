@@ -75,12 +75,12 @@ fn a_tap_is_placed_as_recorded() {
         priority: EventTapPriority(0),
         placement: EventTapPlacement::HEAD,
         options: EventTapOptions::LISTEN_ONLY,
-        mask: EventMask::from_bits_retain(0x1000),
+        events: EventMask::from_bits_retain(0x1000),
     };
     read_and_written(&recorded::PLACE, &request);
     let reply = PlaceTapReply {
         id: EventTapId(0x3d1b_58ba),
-        mask: request.mask,
+        events: request.events,
     };
     answered::<PlaceTap>(&reply, &recorded::PLACE_REPLY);
 }
@@ -93,7 +93,7 @@ fn every_field_of_a_tap_has_its_own_place() {
         priority: EventTapPriority(2),
         placement: EventTapPlacement(3),
         options: EventTapOptions::from_bits_retain(4),
-        mask: EventMask::from_bits_retain(5),
+        events: EventMask::from_bits_retain(5),
     };
     let payload = request.encode();
     let message = Message::parse(&payload).unwrap();
@@ -103,7 +103,7 @@ fn every_field_of_a_tap_has_its_own_place() {
     assert_eq!(PlaceTap::decode(&message), Ok(request));
     let reply = PlaceTapReply {
         id: EventTapId(1),
-        mask: EventMask::from_bits_retain(2),
+        events: EventMask::from_bits_retain(2),
     };
     let expected = [0, 1, 2].map(u32::to_le_bytes);
     let payload = ReplyMessage::encode(&reply);
@@ -115,10 +115,10 @@ fn a_tap_is_switched_and_released_as_recorded() {
     let id = EventTapId(0x46e8_7ccd);
     for (raw, enable) in [(&recorded::ENABLE, true), (&recorded::DISABLE, false)] {
         let enable = WideBool(enable);
-        read_and_written(raw, &EnableEventTap { id, enable });
+        read_and_written(raw, &EnableEventTap { tap: id, enable });
     }
     answered::<EnableEventTap>(&(), &recorded::ENABLE_REPLY);
     let id = EventTapId(0x3d1b_58ba);
-    read_and_written(&recorded::RELEASE, &ReleaseEventTap { id });
+    read_and_written(&recorded::RELEASE, &ReleaseEventTap { tap: id });
     answered::<ReleaseEventTap>(&(), &recorded::RELEASE_REPLY);
 }

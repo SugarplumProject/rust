@@ -46,19 +46,19 @@ fn app(
     let client = connect(server, pid, "com.apple.controlcenter");
     let psn = ProcessSerialNumber { high: 0, low };
     let application = CreateApplication {
-        psn,
+        process: psn,
         pid: Pid(pid),
         name: "ControlCenter".into(),
         session: 0x186a6,
         unknown_44: 0x2030,
         unknown_48: 3,
         for_other: false,
-        cid: ConnectionId(0),
+        connection: ConnectionId(0),
         notifications: ProcessNotificationMask::from_bits_retain(0x10),
     };
     assert_eq!(status(server, client, pid, &application), 0);
     let notifications = SetNotifications {
-        psn,
+        process: psn,
         set: wants
             .iter()
             .fold(ProcessNotificationMask::empty(), |mask, kind| {
@@ -85,7 +85,7 @@ fn front_and_extra(
 
 fn activate(server: &mut WindowServer<SharedMemory>, app: &App) {
     let request = SetFrontProcess {
-        psn: app.psn,
+        process: app.psn,
         options: FrontOptions::empty(),
         window: WindowId::NONE,
     };
@@ -127,8 +127,8 @@ fn told(
         .filter(|event| event.event_type() == Some(EventType::PROCESS_NOTIFICATION))
         .map(|event| {
             (
-                ProcessNotification(int(event, FieldId::PROCESS_FLAGS)),
-                int(event, FieldId::PROCESS_REASON),
+                ProcessNotification(int(event, FieldId::PROCESS_NOTIFICATION)),
+                int(event, FieldId::UNKNOWN_69),
                 int(event, FieldId::PROCESS_PSN_LOW),
                 int(event, FieldId::PROCESS_PID),
             )
@@ -165,9 +165,9 @@ fn control_center_takes_the_keys_as_recorded() {
     let fields = |event: &EventRecord| -> Vec<(FieldId, FieldValue)> {
         let of_the_run = [
             FieldId::TIMESTAMP,
-            FieldId::TIMESTAMP_COPY,
-            FieldId::OWNER_CONNECTION,
-            FieldId::RECEIVER_CONNECTION,
+            FieldId::TIMESTAMP_AGAIN,
+            FieldId::WINDOW_OWNER,
+            FieldId::RECEIVER,
         ];
         let fields = event.fields.iter();
         let fields = fields.filter(|field| !of_the_run.contains(&field.id));
@@ -176,7 +176,7 @@ fn control_center_takes_the_keys_as_recorded() {
             .collect()
     };
     assert_eq!(fields(ours), fields(recorded[0].as_event().unwrap()));
-    for id in [FieldId::OWNER_CONNECTION, FieldId::RECEIVER_CONNECTION] {
+    for id in [FieldId::WINDOW_OWNER, FieldId::RECEIVER] {
         assert_eq!(ours.get_int(id), Some(front.client.0));
     }
 
@@ -233,7 +233,7 @@ fn keys_go_to_the_taker_until_another_app_comes_to_the_front() {
         }
         [&front, &extra].map(|app| {
             let events = events(server, app);
-            let owner = |event: &EventRecord| event.get_int(FieldId::OWNER_CONNECTION);
+            let owner = |event: &EventRecord| event.get_int(FieldId::WINDOW_OWNER);
             let keys = events.iter().filter(|event| {
                 matches!(
                     event.event_type(),

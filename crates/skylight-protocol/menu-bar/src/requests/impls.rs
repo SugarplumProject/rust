@@ -25,7 +25,7 @@ impl SetMenuBars {
         let Some(bar) = self.bars.first() else {
             return attributes;
         };
-        let MenuBarTitle { origin, size } = bar.titles[0];
+        let MenuBarTitle { origin, size } = bar.title;
         let [x, y, width, height] =
             [origin.x, origin.y, size.width, size.height].map(|value| value as f32);
         // `CGRectNull` has an infinite origin. Checked as `f32`, which a large `f64` overflows.
@@ -34,11 +34,11 @@ impl SetMenuBars {
             .all(|value| value.is_finite())
             .then_some(MenuBarRect::new(point2(x, y), size2(width, height)));
         MenuBarRecord {
-            image_window: bar.image.window,
-            inactive_image_window: bar.inactive_image.window,
-            available_space: bar.available_space.filter(|space| space.get() >= 0),
+            image_window: bar.image_window,
+            inactive_image_window: bar.inactive_image_window,
+            available_space: bar.status_bar_space.filter(|space| space.get() >= 0),
             flags: bar.flags,
-            revealed: bar.reveal != 0.0,
+            revealed: bar.revealed != 0.0,
             highlight,
             ..attributes
         }

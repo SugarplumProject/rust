@@ -108,7 +108,7 @@ mod tests {
         assert_eq!(status(&mut server, client, &GetCursorScale), refused);
 
         let cid = ConnectionId(0);
-        let count = GetOnScreenWindowCount { cid };
+        let count = GetOnScreenWindowCount { connection: cid };
         assert_eq!(status(&mut server, client, &count), 0);
         let hot_key = SymbolicHotKey(0xa4);
         let enabled = IsSymbolicHotKeyEnabled { hot_key };

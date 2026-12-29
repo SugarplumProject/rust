@@ -8,7 +8,7 @@ use skylight_idl::words::NumberType;
 use crate::HEADER;
 use crate::context::Context;
 use crate::model::{Field, PanelField, PanelPlace, Wire};
-use crate::names::FieldNames;
+use crate::names::{FieldNames, is_nameless};
 use crate::problem::Problem;
 use crate::text::{Paragraph, Text, as_comment, known, number_word, said};
 use crate::wire::none_of;
@@ -25,21 +25,30 @@ struct EventField<'c> {
     key: i128,
     field: &'c PanelField<'c>,
     /// Its constant.
-    name: &'c str,
+    name: String,
     /// Which events have it, if it or its layout says so.
     events: Option<&'c Text>,
 }
 
-/// The constant of a field.
-pub(crate) fn name<'c>(context: &Context<'c>, key: i128) -> Option<&'c str> {
-    let names = &context.settings.events.as_ref()?.names;
-    names.words(&key.to_string())
+/// The constant of a field: its name in capitals, or its number if it has none.
+fn name(field: &PanelField<'_>, key: i128) -> String {
+    let name = &field.field.name;
+    if name.is_empty() || is_nameless(name) {
+        format!("UNKNOWN_{key}")
+    } else {
+        name.to_uppercase()
+    }
 }
 
-/// A link to the constant of a field, if it has one that the crate `home` can name.
-pub(crate) fn link(context: &Context<'_>, key: i128, home: &str) -> Option<String> {
+/// A link to the constant of a field, if the crate `home` can name it.
+pub(crate) fn link(
+    context: &Context<'_>,
+    field: &PanelField<'_>,
+    key: i128,
+    home: &str,
+) -> Option<String> {
     context.use_type(FIELD_ID);
-    let constant = format!("{FIELD_ID}::{}", name(context, key)?);
+    let constant = format!("{FIELD_ID}::{}", name(field, key));
     let module = context.module(FIELD_ID).unwrap_or_default();
     context.reached(&constant, &format!("{module}::{constant}"), home)
 }
@@ -47,16 +56,15 @@ pub(crate) fn link(context: &Context<'_>, key: i128, home: &str) -> Option<Strin
 /// The fields of an event by their names in the definitions, each with its constant.
 pub(crate) fn by_name<'c>(
     context: &Context<'c>,
-) -> Result<BTreeMap<&'c str, (&'c Field<'c>, &'c str)>, Problem> {
-    let constants = context.settings.events.as_ref().map(|events| &events.names);
+) -> Result<BTreeMap<&'c str, (&'c Field<'c>, String)>, Problem> {
     let panels = &context.format(EVENT)?.panels;
     let fields = panels.iter().flat_map(|panel| &panel.fields);
-    let named = fields.map(|PanelField { field, place, .. }| {
-        let constant = match place {
-            PanelPlace::Key(key) => constants.and_then(|names| names.peek(&key.to_string())),
-            PanelPlace::Offset(_) | PanelPlace::Bits { .. } => None,
+    let named = fields.map(|field| {
+        let constant = match field.place {
+            PanelPlace::Key(key) => name(field, key),
+            PanelPlace::Offset(_) | PanelPlace::Bits { .. } => field.field.name.clone(),
         };
-        (&*field.name, (field, constant.unwrap_or(&field.name)))
+        (&*field.field.name, (&field.field, constant))
     });
     Ok(named.collect())
 }
@@ -72,18 +80,13 @@ fn event_fields<'c>(context: &Context<'c>) -> Result<Vec<EventField<'c>>, Proble
         }
     }
     fields.sort_by_key(|(key, ..)| *key);
-    let named = fields.into_iter().map(|(key, field, events)| {
-        let name = name(context, key);
-        let missing = || Problem::new(format!("events.names: field {key} has no name"));
-        let name = name.ok_or_else(missing)?;
-        Ok(EventField {
-            key,
-            field,
-            name,
-            events,
-        })
+    let named = fields.into_iter().map(|(key, field, events)| EventField {
+        key,
+        field,
+        name: name(field, key),
+        events,
     });
-    named.collect()
+    Ok(named.collect())
 }
 
 /// The paragraphs about a field.

@@ -88,14 +88,14 @@ fn an_application_psn_must_be_neither_reserved_nor_registered_already() {
     let (first, _) = client_with_window(&mut server, 2200);
     let (second, _) = client_with_window(&mut server, 2201);
     let create = |pid, low| CreateApplication {
-        psn: sugarplum_models::ProcessSerialNumber { high: 0, low },
+        process: sugarplum_models::ProcessSerialNumber { high: 0, low },
         pid: Pid(pid),
         name: "App".into(),
         session: 0,
         unknown_44: 0,
         unknown_48: 0,
         for_other: false,
-        cid: ConnectionId(0),
+        connection: ConnectionId(0),
         notifications: ProcessNotificationMask::empty(),
     };
     // The reserved numbers (kNoProcess, kSystemProcess, kCurrentProcess) are no application's.
@@ -141,14 +141,14 @@ fn an_application_psn_must_be_neither_reserved_nor_registered_already() {
 fn application(server: &mut WindowServer<SharedMemory>, client: ConnectionId, pid: u32, low: u32) {
     use sugarplum_skylight_protocol::session::{CreateApplication, ProcessNotificationMask};
     let create = CreateApplication {
-        psn: psn(low),
+        process: psn(low),
         pid: Pid(pid),
         name: "App".into(),
         session: 0,
         unknown_44: 0,
         unknown_48: 0,
         for_other: false,
-        cid: ConnectionId(0),
+        connection: ConnectionId(0),
         notifications: ProcessNotificationMask::empty(),
     };
     let answer = ask(server, client, pid, 70, &create.encode());
@@ -170,7 +170,7 @@ fn the_next_app_is_the_one_that_was_in_front_last_and_is_still_there() {
     }
     let front = |server: &mut _, client, pid| {
         let request = SetFrontProcess {
-            psn: ProcessSerialNumber::CURRENT_PROCESS,
+            process: ProcessSerialNumber::CURRENT_PROCESS,
             options: FrontOptions::empty(),
             window: WindowId::NONE,
         };
@@ -230,7 +230,7 @@ fn an_auxiliary_connection_belongs_to_the_application_that_names_it() {
     application(&mut server, dock, 50, 0x1000);
     application(&mut server, finder, 51, 0x2000);
     let nobody = ConnectionId(u32::MAX);
-    for (client, pid, low, cid, status) in [
+    for (client, pid, low, connection, status) in [
         (dock, 50, 0x3000, second, -600),
         // The sender is not of that application, or there is no such connection.
         (dock, 50, 0x2000, second, 1002),
@@ -243,9 +243,17 @@ fn an_auxiliary_connection_belongs_to_the_application_that_names_it() {
         // Now that it belongs to the application, it may speak for it.
         (second, 50, 0x1000, dock, 0),
     ] {
-        let request = SetAuxConn { psn: psn(low), cid }.encode();
+        let request = SetAuxConn {
+            process: psn(low),
+            connection,
+        }
+        .encode();
         let answer = ask(&mut server, client, pid, 5, &request);
-        assert_eq!(retcode(&answer), status, "psn {low:#x}, connection {cid:?}");
+        assert_eq!(
+            retcode(&answer),
+            status,
+            "psn {low:#x}, connection {connection:?}"
+        );
     }
     let belongs = server.app_connection(second).unwrap();
     assert_eq!(belongs.psn(), Some(psn(0x1000)));
@@ -295,7 +303,7 @@ fn a_registered_application_is_responsive_and_an_unknown_one_an_error() {
     let dock = connect(&mut server, 50, "com.apple.dock");
     application(&mut server, dock, 50, 0x1000);
     let mut status = |low| {
-        let request = EventAppUnresponsiveStatus { psn: psn(low) }.encode();
+        let request = EventAppUnresponsiveStatus { process: psn(low) }.encode();
         ask(&mut server, dock, 50, 5, &request)
     };
     let responsive = status(0x1000);
@@ -313,7 +321,7 @@ fn an_exclusive_event_capture_keeps_others_from_capturing() {
     let (finder, _) = client_with_window(&mut server, 51);
     let mut capture = |client, pid, wid, mask, options| {
         let request = SetEventCapture {
-            wid,
+            window: wid,
             mask: EventMask::from_bits_retain(mask),
             options,
         };

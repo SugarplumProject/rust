@@ -152,7 +152,7 @@ fn a_whole_group_is_listed_top_to_bottom_from_any_of_its_windows() {
         );
     }
     assert_eq!(server.ordering_group(other), []);
-    let request = RemoveWindowFromWindowOrderingGroup { wid: sheet.1 };
+    let request = RemoveWindowFromWindowOrderingGroup { window: sheet.1 };
     let _ = send_for(&mut server, sheet, &request);
     assert_eq!(server.ordering_group(document), []);
     assert_eq!(server.ordering_group(extra), [extra.1, sheet.1]);
@@ -174,7 +174,7 @@ fn a_window_is_not_attached_to_its_own_descendant_or_to_another_connections_wind
 #[test]
 fn a_reset_detaches_the_window_from_its_group() {
     let (mut server, a, _, [document, sheet, extra], other) = sheet_setup();
-    let _ = commit(&mut server, a, Operation::Reset { wid: document.1 });
+    let _ = commit(&mut server, a, Operation::Reset { window: document.1 });
     assert_eq!(server.ordering_group(document), []);
     // The document goes to the top alone; the sheet and its window stay where they were.
     let _ = order_group(&mut server, document, OrderPlace::Front, WindowId::NONE);

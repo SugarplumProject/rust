@@ -7,8 +7,6 @@ use indexmap::IndexMap;
 
 use crate::context::Context;
 use crate::links::BOOK;
-use crate::model::Field;
-use crate::names::FieldNames;
 use crate::problem::Problem;
 use crate::text::{Paragraph, listing, snake};
 
@@ -143,23 +141,6 @@ pub(crate) fn docs(
     let pages = listing(&pages, "and");
     intro.push(Paragraph::one(format!("In the book: {pages}.")));
     Ok(intro)
-}
-
-/// Rust's names of the fields of a type or a format, where they differ from those of the definitions.
-fn field_names<'f>(
-    context: &Context<'_>,
-    name: &str,
-    fields: impl IntoIterator<Item = &'f Field<'f>>,
-) -> FieldNames {
-    let mut names = FieldNames::default();
-    if let Some(settings) = context.settings.shared.get(name) {
-        for field in fields {
-            if let Some(ours) = settings.words(&field.name) {
-                names.insert(&field.name, ours);
-            }
-        }
-    }
-    names
 }
 
 #[cfg(test)]

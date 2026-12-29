@@ -18,7 +18,7 @@
 //!     /// `SetWindowProperty` (29248): ...
 //!     SetWindowProperty = 29248 -> () {
 //!         /// The window.
-//!         wid: WindowId,
+//!         window: WindowId,
 //!         /// The key.
 //!         key: Text as InlineText<0x80>,
 //!         /// The value.
@@ -81,7 +81,7 @@
 //!     }
 //!     body {
 //!         /// The new window.
-//!         wid: WindowId,
+//!         window: WindowId,
 //!         // ...
 //!     }
 //! }
@@ -91,7 +91,7 @@
 //!     fixed ports { CONNECTION: MakeSend }
 //!     body {
 //!         /// The connection id.
-//!         cid: ConnectionId,
+//!         connection: ConnectionId,
 //!     }
 //! }
 //! reply! {
@@ -642,7 +642,7 @@ mod tests {
         #[derive(Eq)]
         Everything = 1 -> () {
             /// Words.
-            wid: WindowId,
+            window: WindowId,
             /// The first region.
             bytes: Vec<u8> as OutOfLine,
             /// A string between the counts of the two regions.
@@ -670,7 +670,7 @@ mod tests {
         }
         body {
             /// Words.
-            wid: WindowId,
+            window: WindowId,
             /// A string.
             name: Text as InlineText<0x80>,
         }
@@ -678,7 +678,7 @@ mod tests {
 
     fn everything() -> Everything {
         Everything {
-            wid: WindowId(7),
+            window: WindowId(7),
             bytes: vec![1, 2, 3],
             name: "abc".into(),
             windows: vec![WindowId(8), WindowId(9)],
@@ -717,7 +717,7 @@ mod tests {
         let request = Ports {
             first: PortHandle(7),
             second: PortHandle(8),
-            wid: WindowId(5),
+            window: WindowId(5),
             name: "abc".into(),
         };
         #[rustfmt::skip]
@@ -778,7 +778,7 @@ mod tests {
             /// Two words.
             long: u64,
             /// One word.
-            wid: WindowId,
+            window: WindowId,
         }
     }
 
@@ -787,7 +787,7 @@ mod tests {
         ResultReply for Bare, 44 bytes
         status body {
             /// One word.
-            wid: WindowId,
+            window: WindowId,
             /// One byte and its padding.
             flag: bool,
         }
@@ -808,7 +808,7 @@ mod tests {
             first: PortHandle(7),
             second: PortHandle(8),
             long: 0x4_0000_0003,
-            wid: WindowId(5),
+            window: WindowId(5),
         };
         #[rustfmt::skip]
         let expected = [
@@ -936,7 +936,7 @@ mod tests {
         assert_eq!(
             Everything::LAYOUT.unwrap(),
             [
-                FieldLayout::named("wid", word),
+                FieldLayout::named("window", word),
                 FieldLayout::named("bytes", Shape::Memory { unit: 1 }),
                 FieldLayout::named("name", Shape::Text { max: 0x80 }),
                 FieldLayout::named("windows", Shape::Memory { unit: 4 }),
@@ -961,7 +961,7 @@ mod tests {
             ResultReply::LAYOUT.unwrap(),
             [
                 FieldLayout::STATUS,
-                FieldLayout::named("wid", word),
+                FieldLayout::named("window", word),
                 FieldLayout::named("flag", flag)
             ]
         );
@@ -970,7 +970,7 @@ mod tests {
     #[test]
     fn the_least_size_is_that_of_a_message_whose_fields_are_empty() {
         let empty = Everything {
-            wid: WindowId(0),
+            window: WindowId(0),
             bytes: vec![],
             name: Text::default(),
             windows: vec![],
@@ -1018,11 +1018,11 @@ mod tests {
             first: PortHandle(7),
             second: PortHandle(8),
             long: 3,
-            wid: WindowId(5),
+            window: WindowId(5),
         };
         assert_eq!(read(&ports.encode()), Some(Ok(ports)));
         let result = ResultReply {
-            wid: WindowId(5),
+            window: WindowId(5),
             flag: true,
         };
         assert_eq!(read(&result.encode()), Some(Ok(result)));
@@ -1071,7 +1071,7 @@ mod tests {
     #[test]
     fn a_status_is_between_the_ndr_record_and_the_fields() {
         let reply = ResultReply {
-            wid: WindowId(5),
+            window: WindowId(5),
             flag: true,
         };
         let expected = [0, 44, 0, 0, 0, 102, 0, 1, 0, 5, 1];

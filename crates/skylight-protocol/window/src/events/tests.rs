@@ -17,7 +17,7 @@ fn hex(text: &str) -> Vec<u8> {
 fn a_found_window_is_answered_as_recorded() {
     // The recorded replies: window 0x40 of connection 0x3333 at 116 8, and nothing.
     let found = FoundWindow {
-        wid: WindowId(0x40),
+        window: WindowId(0x40),
         owner: ConnectionId(0x3333),
         point: WindowPoint::new(116, 8),
     };
@@ -45,7 +45,7 @@ fn routing_records_hold_the_values_of_the_recorded_ones() {
         "0000001000000000000000000000000000000075",
     ));
     let found = FoundWindow {
-        wid: WindowId(0x3f),
+        window: WindowId(0x3f),
         owner: ConnectionId(0x3793),
         point: WindowPoint::new(522, 346),
     };
@@ -63,7 +63,7 @@ fn routing_records_hold_the_values_of_the_recorded_ones() {
 #[test]
 fn event_types_without_a_name_survive_a_round_trip() {
     let request = SetWindowEventMask {
-        wid: WindowId(7),
+        window: WindowId(7),
         mask: EventMask::from_bits_retain(0xee5c_ffde),
     };
     let bytes = request.encode();

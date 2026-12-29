@@ -28,12 +28,12 @@ fn typed(id: MessageId, payload: &[u8]) -> StatusBarCall {
 
 #[test]
 fn the_recorded_questions_decode() {
-    let wid = WindowId(0x45);
+    let window = WindowId(0x45);
     let id = SystemStatusBarGetWindowPreferredPosition::ID;
     assert_eq!(
-        typed(id, &request(id, &[0, 1, wid.0])),
+        typed(id, &request(id, &[0, 1, window.0])),
         StatusBarCall::SystemStatusBarGetWindowPreferredPosition(
-            SystemStatusBarGetWindowPreferredPosition { wid }
+            SystemStatusBarGetWindowPreferredPosition { window }
         )
     );
     let id = CopySystemStatusBarMetrics::ID;

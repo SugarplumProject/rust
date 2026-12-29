@@ -144,14 +144,14 @@ impl Rig {
             &RequestMessage::encode(&new),
         );
         let app = CreateApplication {
-            psn: ProcessSerialNumber { high: 0, low },
+            process: ProcessSerialNumber { high: 0, low },
             pid: Pid(pid),
             name: "Calculator".into(),
             session: 0x186a6,
             unknown_44: 0x2030,
             unknown_48: 3,
             for_other: false,
-            cid: ConnectionId(0),
+            connection: ConnectionId(0),
             notifications: ProcessNotificationMask::from_bits_retain(0x10),
         };
         let _ = self.send(
@@ -189,9 +189,9 @@ impl Rig {
             &RequestMessage::encode(&create),
         );
         let created = reply(&fx);
-        let wid = WindowId(word(&created, 8));
+        let window = WindowId(word(&created, 8));
         let shape = ShapeWindow {
-            wid,
+            window,
             shape: region(size.0, size.1),
             unknown_72: 1,
             unknown_76: 0,
@@ -203,7 +203,7 @@ impl Rig {
             &RequestMessage::encode(&shape),
         );
         let moved = MoveWindowOnMatchingDisplayChangedSeed {
-            wid,
+            window,
             origin,
             seed: DisplayChangedSeed(4),
         };
@@ -214,9 +214,9 @@ impl Rig {
             &RequestMessage::encode(&moved),
         );
         let order = OrderWindow {
-            wid,
+            window,
             mode: OrderMode::ABOVE,
-            relative: WindowId::NONE,
+            against: WindowId::NONE,
         };
         let _ = self.send(
             app.client,
@@ -225,9 +225,9 @@ impl Rig {
             &RequestMessage::encode(&order),
         );
         // A window is on screen once its first frame was presented.
-        self.server.mark_presented((Pid(app.pid), wid));
-        app.window = Some(wid);
-        wid
+        self.server.mark_presented((Pid(app.pid), window));
+        app.window = Some(window);
+        window
     }
 
     /// `GetPortStreamOutofline`: the records the reply carries, and what else the call did.
@@ -247,7 +247,7 @@ impl Rig {
     /// The app registered under `psn` becomes the front app, and its records are fetched and dropped.
     fn activate(&mut self, app: &App, psn: u32) {
         let front = SetFrontProcess {
-            psn: ProcessSerialNumber { high: 0, low: psn },
+            process: ProcessSerialNumber { high: 0, low: psn },
             options: FrontOptions::empty(),
             window: WindowId::NONE,
         };
@@ -424,40 +424,37 @@ fn a_click_is_queued_in_order_with_one_wake_and_fetched_on_request() {
         Some(&FieldValue::Float(vec![956.0, 68.0]))
     );
     assert_eq!(
-        down.get(FieldId::WINDOW_LOCATION),
+        down.get(FieldId::LOCATION_IN_WINDOW),
         Some(&FieldValue::Float(vec![116.0, 8.0])),
         "relative to the window's top left"
     );
     assert_eq!(down.get_wide(FieldId::TIMESTAMP), Some(1_030_000_000));
     assert_eq!(down.get_int(FieldId::WINDOW), Some(wid.0));
-    assert_eq!(down.get_int(FieldId::OWNER_CONNECTION), Some(app.client.0));
-    assert_eq!(
-        down.get_int(FieldId::RECEIVER_CONNECTION),
-        Some(app.client.0)
-    );
-    assert_eq!(down.get_int(FieldId::BACKGROUND), Some(0));
+    assert_eq!(down.get_int(FieldId::WINDOW_OWNER), Some(app.client.0));
+    assert_eq!(down.get_int(FieldId::RECEIVER), Some(app.client.0));
+    assert_eq!(down.get_int(FieldId::IS_BACKGROUND), Some(0));
     assert_eq!(down.get_int(FieldId::WINDOW_HEIGHT), Some(321));
     assert_eq!(down.get_int(FieldId::DISPLAY_HEIGHT), Some(800));
-    assert_eq!(down.get_int(FieldId::TARGET_PID), Some(980));
+    assert_eq!(down.get_int(FieldId::RECEIVER_PID), Some(980));
     assert_eq!(
-        down.get(FieldId::TARGET_PSN),
+        down.get(FieldId::RECEIVER_PSN),
         Some(&FieldValue::Int(vec![0x33033, 0]))
     );
     assert_eq!(
         (
-            down.get_int(FieldId::MOUSE_CLICK),
+            down.get_int(FieldId::CLICK_STATE),
             down.get_int(FieldId::MOUSE_PRESSURE),
-            down.get_int(FieldId::MOUSE_BUTTON_DOWN)
+            down.get_int(FieldId::IS_BUTTON_HELD)
         ),
         (Some(1), Some(255), Some(1))
     );
-    assert_eq!(down.get_int(FieldId::MOUSE_WINDOW), Some(wid.0));
+    assert_eq!(down.get_int(FieldId::WINDOW_AGAIN), Some(wid.0));
     // The release: pressure and button state back to 0.
     let release = events(&records)[2];
     assert_eq!(
         (
             release.get_int(FieldId::MOUSE_PRESSURE),
-            release.get_int(FieldId::MOUSE_BUTTON_DOWN)
+            release.get_int(FieldId::IS_BUTTON_HELD)
         ),
         (Some(0), Some(0))
     );
@@ -564,7 +561,7 @@ fn a_background_mask_reaches_the_whole_screen_until_the_app_has_a_shape() {
         assert_eq!(types(&records), [EventType::MOUSE_MOVED], "{step}");
         let event = events(&records)[0];
         assert_eq!(event.get_int(FieldId::WINDOW), Some(under.0));
-        assert_eq!(event.get_int(FieldId::BACKGROUND), Some(1));
+        assert_eq!(event.get_int(FieldId::IS_BACKGROUND), Some(1));
         // The window's own app gets the move too.
         let (records, _) = rig.fetch(&other);
         assert_eq!(types(&records).last(), Some(&EventType::MOUSE_MOVED));
@@ -583,13 +580,13 @@ fn a_background_mask_reaches_the_whole_screen_until_the_app_has_a_shape() {
 /// by the probe with `CGEventPost`, so they carry its pid, uid, gid and audit token; events WindowServer makes itself carry
 /// zeros) and the timestamp copy that only server-made events have.
 const POSTER_ONLY: [FieldId; 7] = [
-    FieldId::SOURCE_PID,
-    FieldId::SOURCE_UID,
-    FieldId::SOURCE_GID,
-    FieldId::FIELD_101,
-    FieldId::FIELD_102,
-    FieldId::SOURCE_AUDIT_TOKEN,
-    FieldId::TIMESTAMP_COPY,
+    FieldId::POSTER_PID,
+    FieldId::POSTER_UID,
+    FieldId::POSTER_GID,
+    FieldId::UNKNOWN_101,
+    FieldId::UNKNOWN_102,
+    FieldId::POSTER_AUDIT_TOKEN,
+    FieldId::TIMESTAMP_AGAIN,
 ];
 
 /// What legitimately differs from one run to another: the clock, the ids this server hands out, and the event number
@@ -597,12 +594,12 @@ const POSTER_ONLY: [FieldId; 7] = [
 const RUN_ONLY: [FieldId; 8] = [
     FieldId::TIMESTAMP,
     FieldId::WINDOW,
-    FieldId::OWNER_CONNECTION,
-    FieldId::RECEIVER_CONNECTION,
-    FieldId::MOUSE_WINDOW,
-    FieldId::MOUSE_WINDOW_2,
-    FieldId::MOUSE_NUMBER,
-    FieldId::TARGET_PID,
+    FieldId::WINDOW_OWNER,
+    FieldId::RECEIVER,
+    FieldId::WINDOW_AGAIN,
+    FieldId::WINDOW_ONCE_MORE,
+    FieldId::EVENT_NUMBER,
+    FieldId::RECEIVER_PID,
 ];
 
 #[test]
@@ -627,7 +624,7 @@ fn a_mouse_down_has_the_fields_and_layout_of_the_recorded_one() {
     // Every field of the recording is in ours with its value, except the poster's and the run's, and the PSN.
     for theirs in &recorded.fields {
         let id = theirs.id;
-        if RUN_ONLY.contains(&id) || POSTER_ONLY.contains(&id) || id == FieldId::TARGET_PSN {
+        if RUN_ONLY.contains(&id) || POSTER_ONLY.contains(&id) || id == FieldId::RECEIVER_PSN {
             continue;
         }
         assert_eq!(
@@ -639,7 +636,7 @@ fn a_mouse_down_has_the_fields_and_layout_of_the_recorded_one() {
     // Ours has nothing the recording lacks but the server-made timestamp copy.
     for mine in &ours.fields {
         assert!(
-            recorded.get(mine.id).is_some() || mine.id == FieldId::TIMESTAMP_COPY,
+            recorded.get(mine.id).is_some() || mine.id == FieldId::TIMESTAMP_AGAIN,
             "field {} is not in the recorded mouse-down",
             mine.id
         );
@@ -657,23 +654,23 @@ fn a_mouse_down_has_the_fields_and_layout_of_the_recorded_one() {
     // The posting process's fields are zero, and the event number counts presses from 1.
     assert_eq!(
         (
-            ours.get_int(FieldId::SOURCE_PID),
-            ours.get_int(FieldId::SOURCE_UID),
-            ours.get_int(FieldId::SOURCE_GID)
+            ours.get_int(FieldId::POSTER_PID),
+            ours.get_int(FieldId::POSTER_UID),
+            ours.get_int(FieldId::POSTER_GID)
         ),
         (Some(0), Some(0), Some(0))
     );
-    assert_eq!(ours.get_int(FieldId::MOUSE_NUMBER), Some(1));
+    assert_eq!(ours.get_int(FieldId::EVENT_NUMBER), Some(1));
 }
 
 /// The layout-dependent fields of a key event: 76, 77, 78, 80 and 81, and the text of 82.
 fn characters(event: &EventRecord) -> ([u32; 5], Vec<u32>) {
     let fields = [
-        FieldId::KEY_CHARACTER_SET,
-        FieldId::KEY_CHARACTER,
-        FieldId::KEY_PLAIN_CHARACTER,
-        FieldId::KEY_CONTENTS,
-        FieldId::KEY_DEAD_STATE,
+        FieldId::IS_TRANSLATED,
+        FieldId::CHARACTER,
+        FieldId::PLAIN_CHARACTER,
+        FieldId::KEY_FLAGS,
+        FieldId::DEAD_KEY_STATE,
     ];
     let Some(FieldValue::Int(text)) = event.get(FieldId::KEY_TEXT) else {
         panic!("{event:?}")
@@ -699,10 +696,10 @@ fn a_scroll_has_the_fields_and_layout_of_the_recorded_ones() {
     /// What the server does not have of an event of a real device: the device's own event and its id, and two fields that are
     /// not understood.
     const DEVICE_ONLY: [FieldId; 4] = [
-        FieldId::HID_EVENT,
+        FieldId::DEVICE_EVENT,
         FieldId::DEVICE,
         FieldId::SOURCE_STATE,
-        FieldId::FIELD_101,
+        FieldId::UNKNOWN_101,
     ];
     let mut rig = Rig::new();
     let mut app = rig.app(1137, 0x3f03f);
@@ -736,20 +733,20 @@ fn a_scroll_has_the_fields_and_layout_of_the_recorded_ones() {
         // The same fields in the same order, but for the one that is left out.
         let ids = |event: &EventRecord| -> Vec<FieldId> {
             let ids = event.fields.iter().map(|field| field.id);
-            ids.filter(|&id| id != FieldId::HID_EVENT).collect()
+            ids.filter(|&id| id != FieldId::DEVICE_EVENT).collect()
         };
         assert_eq!(ids(ours), ids(theirs));
-        assert_eq!(ours.get(FieldId::HID_EVENT), None);
+        assert_eq!(ours.get(FieldId::DEVICE_EVENT), None);
         for field in &theirs.fields {
             let (id, value) = (field.id, &field.value);
-            if [FieldId::LOCATION, FieldId::WINDOW_LOCATION].contains(&id) {
+            if [FieldId::LOCATION, FieldId::LOCATION_IN_WINDOW].contains(&id) {
                 // Big Sur keeps parts of a point.
                 let FieldValue::Float(exact) = value else {
                     panic!("{value:?}")
                 };
                 let whole = exact.iter().map(|at| at.floor()).collect();
                 assert_eq!(ours.get(id), Some(&FieldValue::Float(whole)), "field {id}");
-            } else if ![FieldId::TIMESTAMP_COPY, FieldId::TARGET_PSN].contains(&id)
+            } else if ![FieldId::TIMESTAMP_AGAIN, FieldId::RECEIVER_PSN].contains(&id)
                 && !RUN_ONLY.contains(&id)
                 && !DEVICE_ONLY.contains(&id)
             {
@@ -780,8 +777,8 @@ fn a_gesture_on_a_trackpad_is_continuous_and_has_its_phase() {
             panic!("{records:?}")
         };
         assert_eq!(event.get_int(FieldId::SCROLL_PHASE), Some(number));
-        assert_eq!(event.get_int(FieldId::SCROLL_CONTINUOUS), Some(1));
-        assert_eq!(event.get_int(FieldId::SCROLL_INVERTED), Some(0));
+        assert_eq!(event.get_int(FieldId::IS_SCROLL_CONTINUOUS), Some(1));
+        assert_eq!(event.get_int(FieldId::IS_SCROLL_INVERTED), Some(0));
     }
 }
 
@@ -810,7 +807,7 @@ fn a_full_queue_merges_moves_and_scrolls_but_not_across_each_other() {
     assert_eq!(kinds, [moved, scrolled, moved, scrolled, moved]);
     let lines: Vec<_> = events(&records)
         .iter()
-        .filter_map(|event| event.get_int(FieldId::SCROLL_LINES_VERTICAL))
+        .filter_map(|event| event.get_int(FieldId::SCROLL_LINES))
         .collect();
     assert_eq!(lines, [2, 1]);
 }
@@ -878,9 +875,9 @@ fn many_scrolls_cost_an_app_that_does_not_fetch_neither_a_release_nor_the_ends_o
         assert!(time > last, "{time} comes after {last}");
         last = time;
         let amounts = [
-            FieldId::SCROLL_LINES_VERTICAL,
-            FieldId::SCROLL_FIXED_LINES_VERTICAL,
-            FieldId::SCROLL_POINTS_VERTICAL,
+            FieldId::SCROLL_LINES,
+            FieldId::SCROLL_FIXED_LINES,
+            FieldId::SCROLL_POINTS,
             FieldId::SCROLL_FIXED_LINES_HORIZONTAL,
             FieldId::SCROLL_POINTS_HORIZONTAL,
         ]
@@ -968,14 +965,14 @@ fn modifier_keys_become_flags_changed_events() {
     );
     assert_eq!(down.get_int(FieldId::KEY_CODE), Some(56));
     assert_eq!(
-        down.get_int(FieldId::FLAGS),
+        down.get_int(FieldId::MODIFIERS),
         Some(0x2_0002),
         "left Shift: the mask and the left device bit"
     );
-    assert_eq!(up.get_int(FieldId::FLAGS), Some(0));
-    assert_eq!(down.get_int(FieldId::OWNER_CONNECTION), Some(app.client.0));
+    assert_eq!(up.get_int(FieldId::MODIFIERS), Some(0));
+    assert_eq!(down.get_int(FieldId::WINDOW_OWNER), Some(app.client.0));
     assert_eq!(down.get_int(FieldId::WINDOW), Some(0));
-    assert_eq!(down.get_int(FieldId::KEY_KEYBOARD_TYPE), Some(40));
+    assert_eq!(down.get_int(FieldId::KEYBOARD_TYPE), Some(40));
     assert_eq!(characters(down), ([0; 5], vec![]));
     // The flags a click carries are the same mapping.
     let _ = rig.input(
@@ -991,7 +988,7 @@ fn modifier_keys_become_flags_changed_events() {
         .into_iter()
         .find(|e| e.event_type() == Some(EventType::LEFT_MOUSE_DOWN))
         .unwrap();
-    assert_eq!(press.get_int(FieldId::FLAGS), Some(0x2_0002));
+    assert_eq!(press.get_int(FieldId::MODIFIERS), Some(0x2_0002));
 }
 
 #[test]
@@ -1014,7 +1011,7 @@ fn a_key_event_has_the_fields_and_layout_of_the_recorded_ones() {
             .find(|event| {
                 event.event_type() == Some(kind)
                     && event.get_int(FieldId::KEY_CODE) == Some(12)
-                    && event.get_int(FieldId::FLAGS) == Some(0)
+                    && event.get_int(FieldId::MODIFIERS) == Some(0)
             })
             .unwrap();
         let ids = |event: &EventRecord| -> Vec<FieldId> {
@@ -1026,9 +1023,9 @@ fn a_key_event_has_the_fields_and_layout_of_the_recorded_ones() {
             let differs = POSTER_ONLY.contains(&field.id)
                 || RUN_ONLY.contains(&field.id)
                 || [
-                    FieldId::TARGET_PSN,
+                    FieldId::RECEIVER_PSN,
                     FieldId::LOCATION,
-                    FieldId::KEY_KEYBOARD_TYPE,
+                    FieldId::KEYBOARD_TYPE,
                 ]
                 .contains(&field.id);
             if !differs {
@@ -1040,7 +1037,7 @@ fn a_key_event_has_the_fields_and_layout_of_the_recorded_ones() {
             Some(&FieldValue::Float(vec![956.0, 68.0])),
             "where the pointer is"
         );
-        assert_eq!(ours.get_int(FieldId::OWNER_CONNECTION), Some(app.client.0));
+        assert_eq!(ours.get_int(FieldId::WINDOW_OWNER), Some(app.client.0));
     }
 }
 
@@ -1104,7 +1101,7 @@ fn layout_with_q(character: u8) -> Vec<u8> {
 
 #[test]
 fn an_event_says_what_was_so_when_it_was_queued() {
-    let (mut rig, app, wid) = calculator();
+    let (mut rig, app, window) = calculator();
     rig.activate(&app, 0x33033);
     rig.set_key_table(&app, layout_with_q(b'1'));
     let q = Input::Key {
@@ -1115,7 +1112,7 @@ fn an_event_says_what_was_so_when_it_was_queued() {
     let _ = rig.input(q, 1001 * MS);
     // Everything changes before the app fetches: the window's size, the layout, the serial number and the time.
     let shape = ShapeWindow {
-        wid,
+        window,
         shape: Region::from_box(WindowBox::new(
             euclid::point2(0, 0),
             euclid::point2(232, 400),
@@ -1124,7 +1121,7 @@ fn an_event_says_what_was_so_when_it_was_queued() {
         unknown_76: 0,
     };
     let application = CreateApplication {
-        psn: ProcessSerialNumber {
+        process: ProcessSerialNumber {
             high: 0,
             low: 0x34034,
         },
@@ -1134,7 +1131,7 @@ fn an_event_says_what_was_so_when_it_was_queued() {
         unknown_44: 0,
         unknown_48: 0,
         for_other: false,
-        cid: ConnectionId(0),
+        connection: ConnectionId(0),
         notifications: ProcessNotificationMask::empty(),
     };
     for request in [
@@ -1152,7 +1149,7 @@ fn an_event_says_what_was_so_when_it_was_queued() {
         panic!("{records:?}")
     };
     let state = |event: &EventRecord| {
-        let Some(FieldValue::Int(psn)) = event.get(FieldId::TARGET_PSN) else {
+        let Some(FieldValue::Int(psn)) = event.get(FieldId::RECEIVER_PSN) else {
             panic!("{event:?}")
         };
         (event.get_wide(FieldId::TIMESTAMP).unwrap(), psn[0])
@@ -1233,7 +1230,7 @@ fn function_and_keypad_keys_have_their_flags_and_fixed_characters() {
     ] {
         let event = rig.press(&app, key);
         assert_eq!(event.get_int(FieldId::KEY_CODE), Some(code));
-        assert_eq!(event.get_int(FieldId::FLAGS), Some(flags), "{key:?}");
+        assert_eq!(event.get_int(FieldId::MODIFIERS), Some(flags), "{key:?}");
         assert_eq!(
             characters(&event),
             ([252, character, 0xffff_0000 | character, 10, 0], vec![]),
@@ -1241,10 +1238,10 @@ fn function_and_keypad_keys_have_their_flags_and_fixed_characters() {
         );
     }
     let five = rig.press(&app, KeyCode::KEY_KP5);
-    assert_eq!(five.get_int(FieldId::FLAGS), Some(0x20_0000));
+    assert_eq!(five.get_int(FieldId::MODIFIERS), Some(0x20_0000));
     // Backspace is fixed too, and types 8 as in the recordings, without the Fn flag.
     let backspace = rig.press(&app, KeyCode::KEY_BACKSPACE);
-    assert_eq!(backspace.get_int(FieldId::FLAGS), Some(0));
+    assert_eq!(backspace.get_int(FieldId::MODIFIERS), Some(0));
     assert_eq!(characters(&backspace), ([252, 127, 127, 10, 0], vec![8]));
 }
 
@@ -1276,10 +1273,10 @@ fn modifiers_change_the_characters_as_big_sur_has_it() {
     assert_eq!(characters(&a), typed(65));
     let a = last(&[(command, true), (KeyCode::KEY_A, true)]);
     assert_eq!(characters(&a), typed(97));
-    assert_eq!(a.get_int(FieldId::FLAGS), Some(0x11_0008));
+    assert_eq!(a.get_int(FieldId::MODIFIERS), Some(0x11_0008));
     // A function key takes the changed flags.
     let up = last(&[(KeyCode::KEY_UP, true)]);
-    assert_eq!(up.get_int(FieldId::FLAGS), Some(0xb0_0008));
+    assert_eq!(up.get_int(FieldId::MODIFIERS), Some(0xb0_0008));
 }
 
 #[test]
@@ -1450,7 +1447,7 @@ fn activation_queues_the_activation_event_and_deactivation_the_process_event() {
     let first = rig.app(980, 0x33033);
     let second = rig.app(981, 0x34034);
     let front = |psn| SetFrontProcess {
-        psn: ProcessSerialNumber { high: 0, low: psn },
+        process: ProcessSerialNumber { high: 0, low: psn },
         options: FrontOptions::empty(),
         window: WindowId::NONE,
     };
@@ -1466,7 +1463,7 @@ fn activation_queues_the_activation_event_and_deactivation_the_process_event() {
         panic!("{records:?}")
     };
     assert_eq!(activated.event_type(), Some(EventType::KIT_DEFINED));
-    assert_eq!(activated.get_int(FieldId::SUBTYPE), Some(1));
+    assert_eq!(activated.get_int(FieldId::KIT_SUBTYPE), Some(1));
     let FieldValue::Int(data) = activated.get(FieldId::KIT_DATA).unwrap() else {
         panic!()
     };
@@ -1474,15 +1471,15 @@ fn activation_queues_the_activation_event_and_deactivation_the_process_event() {
         (data.len(), data[0], data[1..].iter().sum::<u32>()),
         (15, 8, 0)
     );
-    assert_eq!(activated.get_int(FieldId::FLAGS), Some(64));
+    assert_eq!(activated.get_int(FieldId::MODIFIERS), Some(64));
     assert_eq!(activated.get_int(FieldId::WINDOW), Some(0));
     assert_eq!(
-        activated.get_int(FieldId::OWNER_CONNECTION),
+        activated.get_int(FieldId::WINDOW_OWNER),
         Some(first.client.0)
     );
-    assert_eq!(activated.get_int(FieldId::TARGET_PID), Some(980));
+    assert_eq!(activated.get_int(FieldId::RECEIVER_PID), Some(980));
     assert_eq!(
-        activated.get(FieldId::TARGET_PSN),
+        activated.get(FieldId::RECEIVER_PSN),
         Some(&FieldValue::Int(vec![0x33033, 0]))
     );
     // The second app takes over: the first is told it lost it, the second that it has it.
@@ -1504,9 +1501,9 @@ fn activation_queues_the_activation_event_and_deactivation_the_process_event() {
         deactivated.event_type(),
         Some(EventType::PROCESS_DEACTIVATED)
     );
-    assert_eq!(deactivated.get_int(FieldId::FLAGS), Some(64));
+    assert_eq!(deactivated.get_int(FieldId::MODIFIERS), Some(64));
     assert_eq!(deactivated.get_int(FieldId::PROCESS_PSN_LOW), Some(0x33033));
-    assert_eq!(deactivated.get_int(FieldId::PROCESS_65), Some(64));
+    assert_eq!(deactivated.get_int(FieldId::UNKNOWN_65), Some(64));
     let (gained, _) = rig.fetch(&second);
     assert_eq!(types(&gained), [EventType::KIT_DEFINED]);
     // Asking again for the app that is already front changes nothing and queues nothing.
@@ -1557,7 +1554,7 @@ fn keys_use_the_connection_of_the_active_process_and_the_oldest_of_its_connectio
     };
     let _ = rig.send(newer, 980, PortKind::Session, &RequestMessage::encode(&new));
     let front = SetFrontProcess {
-        psn: ProcessSerialNumber {
+        process: ProcessSerialNumber {
             high: 0,
             low: 0x33033,
         },
@@ -1592,7 +1589,7 @@ fn keys_use_the_connection_of_the_active_process_and_the_oldest_of_its_connectio
 /// `SetFrontProcess` of the app registered under `psn`, by itself.
 fn set_front(rig: &mut Rig, app: &App, psn: u32) -> Outgoing {
     let front = SetFrontProcess {
-        psn: ProcessSerialNumber { high: 0, low: psn },
+        process: ProcessSerialNumber { high: 0, low: psn },
         options: FrontOptions::empty(),
         window: WindowId::NONE,
     };
@@ -1728,7 +1725,7 @@ fn an_app_with_no_serial_number_is_not_reported_and_ends_the_wait_of_the_one_bef
     });
     let _ = rig.send(nameless, 982, PortKind::Session, &new);
     let front = SetFrontProcess {
-        psn: ProcessSerialNumber::CURRENT_PROCESS,
+        process: ProcessSerialNumber::CURRENT_PROCESS,
         options: FrontOptions::empty(),
         window: WindowId::NONE,
     };

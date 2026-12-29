@@ -6,7 +6,7 @@ impl FieldId {
     /// Not understood. *(recorded)*
     ///
     /// Field 3, 15 `i32`, in mouse events. Seen: 0 or 1. Apple calls it `it`.
-    pub const THREE: Self = Self(3);
+    pub const UNKNOWN_3: Self = Self(3);
     /// Text. *(inferred)*
     ///
     /// Field 5, a list of `u32`, in key and scroll events.

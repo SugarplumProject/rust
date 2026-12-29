@@ -111,8 +111,8 @@ impl Handler for ManagedDisplayCurrentSpaceAllowsWindow {
     const OUTCOME: Outcome = Outcome::Provisional;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        if cx.server.find_window(self.wid).is_none() {
-            return Err(Reason::NoWindow(self.wid).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
+        if cx.server.find_window(self.window).is_none() {
+            return Err(Reason::NoWindow(self.window).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
         }
         if cx.server.current_space(self.display).is_none() {
             let reason = Reason::NoDisplayNamed(DisplayIdentifier::Uuid(self.display));
@@ -143,16 +143,16 @@ impl Handler for ManagedDisplaySetRoleWindow {
         // An empty text is the display that the window is on, so it names none without a window.
         let display = match &self.display {
             DisplayIdentifier::Other(text) if text.is_empty() => {
-                (self.wid != WindowId::NONE).then_some(DisplayUuid::MAIN)
+                (self.window != WindowId::NONE).then_some(DisplayUuid::MAIN)
             }
             identifier => identifier.uuid(),
         };
-        let set =
-            display.is_some_and(|display| cx.server.set_role_window(display, self.role, self.wid));
+        let set = display
+            .is_some_and(|display| cx.server.set_role_window(display, self.role, self.window));
         tracing::debug!(
             display = %self.display,
             role = u64::from(self.role),
-            wid = self.wid.0,
+            wid = self.window.0,
             set,
             "role window"
         );
@@ -176,9 +176,9 @@ impl Handler for CopyWindowsWithOptionsAndTags {
             let tagged = |bit| tags.contains(WindowTags::bit(bit));
             // A connection holds every right on its own windows and none on others, so asking for a right is asking for its own
             // windows, of which connection 0 has none.
-            let anyones = request.cid == ConnectionId(0) && !options.intersects(O::RIGHTS);
+            let anyones = request.connection == ConnectionId(0) && !options.intersects(O::RIGHTS);
             let exempt = options.contains(O::TAG_49_OF_ANYONE) && tagged(49);
-            if !(anyones || exempt || win.owner() == request.cid) {
+            if !(anyones || exempt || win.owner() == request.connection) {
                 return false;
             }
             if win.level() == WindowLevel::DESKTOP_ICON {
@@ -339,7 +339,7 @@ impl Handler for SetNotificationConnectionForWorkspaces {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        cx.server.spaces.set_spaces_listener(self.cid);
+        cx.server.spaces.set_spaces_listener(self.connection);
         Ok(())
     }
 }

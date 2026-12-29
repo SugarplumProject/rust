@@ -12,9 +12,7 @@ use sugarplum_skylight_protocol::fields::{DisplayIdentifier, WideBool};
 use sugarplum_skylight_protocol::menu_bar::{
     GetMenuBarUsesRTLLayoutOnDisplayLegacy, MenuBarExists, MenuBarExistsReply,
 };
-use sugarplum_skylight_protocol::menu_bar::{
-    MenuBar, MenuBarAttributes, MenuBarImage, SetMenuBars,
-};
+use sugarplum_skylight_protocol::menu_bar::{MenuBar, MenuBarAttributes, SetMenuBars};
 use sugarplum_skylight_protocol::replies::ArrayReply;
 use sugarplum_skylight_protocol::routine::{Reply, ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::session::{
@@ -39,9 +37,9 @@ const SYSTEM_UI: u32 = 100;
 const CONTROL_CENTER: u32 = 200;
 const FRONT_APP: u32 = 300;
 
-const fn register(wid: WindowId, registration: StatusItemRegistration) -> Operation {
+const fn register(window: WindowId, registration: StatusItemRegistration) -> Operation {
     Operation::RegisterStatusItem {
-        wid,
+        window,
         display: Some(DisplayIdentifier::Uuid(DisplayUuid::MAIN)),
         registration,
     }
@@ -79,15 +77,20 @@ fn bar(server: &mut Server, front: ConnectionId, space: i32, rtl: bool) -> Outgo
     );
     let bars = SetMenuBars {
         bars: vec![MenuBar {
-            image: MenuBarImage::default(),
-            inactive_image: MenuBarImage::default(),
+            image_window: WindowId::NONE,
+            image_window_light: WindowId::NONE,
+            image_window_dark: WindowId::NONE,
+            inactive_image_window: WindowId::NONE,
+            inactive_image_window_light: WindowId::NONE,
+            inactive_image_window_dark: WindowId::NONE,
             flags: 2,
             display: DisplayId::MAIN,
             space: SpaceId(0),
-            reveal: 1.0,
+            revealed: 1.0,
             reveal_duration: 0.0,
-            available_space: Some(DesktopLength::new(space)),
-            titles: [title; 2],
+            status_bar_space: Some(DesktopLength::new(space)),
+            title,
+            second_title: title,
         }],
         attributes: MenuBarAttributes {
             full_screen_fill_window: WindowId::NONE,
@@ -111,7 +114,7 @@ fn bar(server: &mut Server, front: ConnectionId, space: i32, rtl: bool) -> Outgo
 fn front_app(server: &mut Server) -> ConnectionId {
     let front = connect(server, FRONT_APP, "com.apple.calculator");
     let request = SetFrontProcess {
-        psn: ProcessSerialNumber::CURRENT_PROCESS,
+        process: ProcessSerialNumber::CURRENT_PROCESS,
         options: FrontOptions::empty(),
         window: WindowId::NONE,
     };
@@ -134,7 +137,7 @@ fn told(server: &mut Server, client: ConnectionId, pid: u32) -> Vec<Told> {
     records
         .map(|record| match record {
             StreamRecord::Notification(notification) => {
-                let wid = WindowId(u32::from_le_bytes(notification.payload.try_into().unwrap()));
+                let wid = WindowId(u32::from_le_bytes(notification.rest.try_into().unwrap()));
                 match notification.kind {
                     NotifyKind::STATUS_ITEM_SHOWN => Told::Shown(wid),
                     NotifyKind::STATUS_ITEM_HIDDEN => Told::Hidden(wid),
@@ -148,11 +151,11 @@ fn told(server: &mut Server, client: ConnectionId, pid: u32) -> Vec<Told> {
                 };
                 // Everything but the place, the size and the numbers is as in the samples.
                 assert_eq!(event.get_int(FieldId::TYPE), Some(13));
-                assert_eq!(event.get_int(FieldId::SUBTYPE), Some(4));
-                assert_eq!(event.get_int(FieldId::FLAGS), Some(0));
-                assert_eq!(event.get_int(FieldId::BACKGROUND), Some(0));
-                assert_eq!(event.get_int(FieldId::OWNER_CONNECTION), Some(client.0));
-                assert_eq!(floats(FieldId::WINDOW_LOCATION), [0.0, 0.0]);
+                assert_eq!(event.get_int(FieldId::KIT_SUBTYPE), Some(4));
+                assert_eq!(event.get_int(FieldId::MODIFIERS), Some(0));
+                assert_eq!(event.get_int(FieldId::IS_BACKGROUND), Some(0));
+                assert_eq!(event.get_int(FieldId::WINDOW_OWNER), Some(client.0));
+                assert_eq!(floats(FieldId::LOCATION_IN_WINDOW), [0.0, 0.0]);
                 let Some(FieldValue::Int(data)) = event.get(FieldId::KIT_DATA) else {
                     panic!("no data words");
                 };
@@ -217,7 +220,7 @@ fn an_item_that_moves_another_is_heard_of_by_the_owner_of_each_only() {
     assert_eq!(told(&mut server, sibling, SYSTEM_UI), []);
 
     // Taken out again, the clock leaves its place to the other item.
-    let out = Operation::UnregisterStatusItem { wid: clock };
+    let out = Operation::UnregisterStatusItem { window: clock };
     // Only by its own app.
     let _ = commit(
         &mut server,
@@ -311,8 +314,8 @@ fn an_app_hears_when_its_item_is_hidden_and_when_it_is_back() {
 fn an_item_has_the_position_it_was_registered_with() {
     let mut server = server();
     let (client, item) = shaped_client(&mut server, SYSTEM_UI, 38, 24);
-    let position = |server: &mut Server, wid| {
-        let request = SystemStatusBarGetWindowPreferredPosition { wid };
+    let position = |server: &mut Server, window| {
+        let request = SystemStatusBarGetWindowPreferredPosition { window };
         ask(server, client, SYSTEM_UI, 5, &request.encode())
     };
     let is = |position| PreferredPositionReply { position }.encode();
@@ -332,7 +335,7 @@ fn an_item_has_the_position_it_was_registered_with() {
     };
     // The place of the highlight in the item changes nothing.
     let highlight = Operation::SetSelectedContentFrame {
-        wid: item,
+        window: item,
         frame: euclid::rect(-2.0, 0.0, 42.0, 24.0),
     };
     let operations = [highlight, register(item, at)];

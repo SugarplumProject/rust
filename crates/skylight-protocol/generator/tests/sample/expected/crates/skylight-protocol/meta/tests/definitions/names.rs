@@ -5,12 +5,7 @@ pub const ROUTINES: &[(&str, &str)] = &[
 ("PlaceTHING", "PlaceThing"),
 ];
 
-/// The definition's name of a field, and the type's, in every routine that has none of its own for it below.
-pub const EVERYWHERE: &[(&str, &str)] = &[
-("thing", "id"),
-];
-
-/// The same in one routine.
+/// A routine, the definition's name of a field, and the type's, if that is another.
 pub const IN_ROUTINE: &[(&str, &str, &str)] = &[
 ("GetThing", "color", "hue"),
 ("GetThing", "x", "point.0"),

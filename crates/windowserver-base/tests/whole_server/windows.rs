@@ -38,7 +38,7 @@ fn windows_have_numbers_places_and_owners_of_their_own() {
         assert_eq!(found.rect(), rect(x, 0, 50, 40));
         let hit = hit_test(&mut server, DesktopPoint::new(x + 10, 30), HitStart::Front);
         let expected = FoundWindow {
-            wid: window.1,
+            window: window.1,
             owner: owner.id,
             point: WindowPoint::new(10, 30),
         };
@@ -64,7 +64,7 @@ fn a_window_keeps_what_is_set_on_it_and_a_status_item_its_place_and_level() {
     let _ = set_level(&mut server, window, WindowLevel(10));
     let _ = order(&mut server, window, OrderPlace::Above);
     let has_alpha = SetWindowHasAlpha {
-        wid: window.1,
+        window: window.1,
         has_alpha: true,
     };
     let _ = send_for(&mut server, window, &has_alpha);
@@ -150,7 +150,7 @@ fn a_new_window_off_screen_or_with_no_extent_stays_where_its_app_put_it() {
 
     let mut hit = |x, y| hit_test(&mut server, DesktopPoint::new(x, y), HitStart::Front);
     let on = |window: WindowKey, x, y| FoundWindow {
-        wid: window.1,
+        window: window.1,
         owner: app.id,
         point: WindowPoint::new(x, y),
     };
@@ -226,9 +226,9 @@ fn a_hit_test_finds_the_window_or_the_menu_bar_from_where_it_starts() {
     );
     let on_all = DesktopPoint::new(160, 15);
     let found =
-        |server: &mut Server, point, start| hit_test(server, point, start).map(|hit| hit.wid);
-    let hit = |wid, owner, x, y| FoundWindow {
-        wid,
+        |server: &mut Server, point, start| hit_test(server, point, start).map(|hit| hit.window);
+    let hit = |window, owner, x, y| FoundWindow {
+        window,
         owner,
         point: WindowPoint::new(x, y),
     };
@@ -298,7 +298,7 @@ fn set_fade_on_order_out(server: &mut Server, window: WindowKey, fades: bool) {
 /// Fade a window to an opacity. Returns whether the screen changed.
 fn set_alpha(server: &mut Server, window: WindowKey, alpha: f32, duration: FadeTime) -> bool {
     let request = SetWindowListAlpha {
-        wid: window.1,
+        window: window.1,
         opacity: alpha,
         duration,
     };
@@ -437,7 +437,7 @@ fn a_transform_changes_where_a_window_is_drawn_and_nothing_else() {
         let request = SetWindowTransform {
             placement: TransformPlacement(0x800_0000),
             options: 0,
-            wid: window.1,
+            window: window.1,
             transform,
         };
         send_for(server, window, &request).redraw

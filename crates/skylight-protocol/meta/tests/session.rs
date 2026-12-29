@@ -262,7 +262,7 @@ fn the_notification_word_follows_the_stubs_formula_on_a_recorded_connection() {
         panic!("wrong routine");
     };
     assert_eq!(
-        request.psn,
+        request.process,
         ProcessSerialNumber {
             high: 0,
             low: 0x34034
@@ -283,7 +283,7 @@ fn the_notification_word_follows_the_stubs_formula_on_a_recorded_connection() {
         (0xc000, 0, 0x20d010),
     ] {
         let request = SetNotifications {
-            psn: request.psn,
+            process: request.process,
             set: ProcessNotificationMask::from_bits_retain(set),
             clear: ProcessNotificationMask::from_bits_retain(clear),
         };
@@ -292,7 +292,7 @@ fn the_notification_word_follows_the_stubs_formula_on_a_recorded_connection() {
     }
     // Clearing is the other half of the formula, checked against another recorded reply (set 0, clear 0xd000).
     let clearing = SetNotifications {
-        psn: request.psn,
+        process: request.process,
         set: ProcessNotificationMask::empty(),
         clear: ProcessNotificationMask::from_bits_retain(0xd000),
     };
@@ -384,7 +384,7 @@ fn create_application_and_set_front_process_decode_from_the_recording() {
         panic!("wrong routine");
     };
     assert_eq!(
-        app.psn,
+        app.process,
         ProcessSerialNumber {
             high: 0,
             low: 0x3_4034
@@ -396,7 +396,7 @@ fn create_application_and_set_front_process_decode_from_the_recording() {
         (app.session, app.unknown_44, app.unknown_48),
         (0x186a6, 0x2030, 3)
     );
-    assert_eq!((app.for_other, app.cid), (false, ConnectionId(0)));
+    assert_eq!((app.for_other, app.connection), (false, ConnectionId(0)));
     assert_eq!(app.notifications.bits(), 0x10);
     // The typed request encodes to the recorded bytes, apart from the header bits that carry dispositions.
     let mut want = forwarded(&recorded::CREATE_APPLICATION);
@@ -408,7 +408,7 @@ fn create_application_and_set_front_process_decode_from_the_recording() {
         panic!("wrong routine");
     };
     assert_eq!(
-        front.psn,
+        front.process,
         ProcessSerialNumber {
             high: 0,
             low: 0x3_4034

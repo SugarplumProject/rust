@@ -11,7 +11,7 @@ pub use helpers::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FoundWindow {
     /// The window.
-    pub wid: WindowId,
+    pub window: WindowId,
     /// The connection that owns it, or 0.
     pub owner: ConnectionId,
     /// The point in the window's coordinates.

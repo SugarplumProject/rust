@@ -277,7 +277,7 @@ impl Maxima {
         let region_len = |index: i64| exchange.ool.get(&index).map_or(0, Vec::len);
         match call {
             Call::Window(WindowCall::SetWindowProperty(r)) => {
-                let window = (connection.0.clone(), connection.1.clone(), r.wid);
+                let window = (connection.0.clone(), connection.1.clone(), r.window);
                 self.properties_by_window
                     .entry(window)
                     .or_default()
@@ -285,7 +285,7 @@ impl Maxima {
                 self.properties_by_connection
                     .entry(connection)
                     .or_default()
-                    .insert((r.wid, r.key.to_string()));
+                    .insert((r.window, r.key.to_string()));
                 self.value_bytes = self.value_bytes.max(region_len(0));
                 if r.key.as_str() == Some("kCGSWindowTitle")
                     && let sugarplum_skylight_protocol::window::PropertyValue::String(title) =
@@ -295,7 +295,7 @@ impl Maxima {
                 }
             }
             Call::Window(WindowCall::SetWindowRegionInline(r)) => {
-                let window = (connection.0, connection.1, r.wid);
+                let window = (connection.0, connection.1, r.window);
                 self.regions_by_window
                     .entry(window)
                     .or_default()
@@ -325,7 +325,7 @@ impl Maxima {
                 self.structural
                     .entry(connection)
                     .or_default()
-                    .insert(r.id.0);
+                    .insert(r.region.0);
                 self.shape_bytes = self.shape_bytes.max(region_len(0));
             }
             Call::Connection(ConnectionCall::ReserveStructuralRegionIDRange(r)) => {
@@ -341,7 +341,7 @@ impl Maxima {
             Call::Connection(ConnectionCall::AppShowHideOp(r)) => {
                 *self
                     .service_requests
-                    .entry((connection.0, r.psn.high, r.psn.low))
+                    .entry((connection.0, r.process.high, r.process.low))
                     .or_default() += 1;
             }
             Call::Connection(ConnectionCall::RegisterColorSpace(r)) => {
@@ -362,7 +362,7 @@ impl Maxima {
                 self.own_hot_keys
                     .entry(connection)
                     .or_default()
-                    .insert(r.id);
+                    .insert(r.number);
             }
             Call::Backing(BackingCall::GetWindowBackingPort(r)) => {
                 let size = exchange
@@ -373,7 +373,7 @@ impl Maxima {
                 self.backings
                     .entry(connection)
                     .or_default()
-                    .insert(r.wid, size);
+                    .insert(r.window, size);
             }
             _ => {}
         }
@@ -445,7 +445,7 @@ impl Maxima {
             self.transaction_operations
         );
         eprintln!(
-            "  show/hide requests per target psn {}",
+            "  show/hide requests per target process {}",
             most(self.service_requests.values().copied().collect())
         );
         eprintln!(

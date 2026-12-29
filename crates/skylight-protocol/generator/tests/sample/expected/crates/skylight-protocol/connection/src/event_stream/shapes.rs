@@ -4,7 +4,7 @@ use super::{FieldId, Wire};
 
 /// Each field, the type of its values, and how many there are, unless that varies.
 pub(super) const SHAPES: &[(FieldId, Wire, Option<usize>)] = &[
-    (FieldId::THREE, Wire::Int, Some(15)),
+    (FieldId::UNKNOWN_3, Wire::Int, Some(15)),
     (FieldId::TEXT, Wire::Int, None),
     (FieldId::BLOB, Wire::Bytes, None),
     (FieldId::PLACE, Wire::Float, Some(2)),

@@ -45,7 +45,7 @@ macro_rules! stored_on_region {
                 cx.app()?;
                 let $sent = self;
                 cx.server
-                    .structural_change(cx.client, $sent.id, |$region| $store);
+                    .structural_change(cx.client, $sent.region, |$region| $store);
                 Ok(())
             }
         })*
@@ -86,7 +86,7 @@ impl<B: Backings> WindowServer<B> {
         pid: Pid,
         request: &AddStructuralRegionOfType,
     ) -> Result<(), Refusal> {
-        let (id, wid, parent) = (request.id, request.wid, request.parent);
+        let (id, wid, parent) = (request.region, request.window, request.parent);
         let in_region = parent != StructuralRegionId::NONE;
         let in_context = request.layer_context != ContextId::NONE;
         if in_region && in_context {

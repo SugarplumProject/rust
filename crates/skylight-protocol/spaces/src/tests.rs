@@ -74,10 +74,10 @@ fn a_spaces_name_is_an_inline_string() {
 #[test]
 fn a_role_window_is_named_after_its_displays_text() {
     // No recording has this request: the bytes are what the client's disassembly writes for Finder's call.
-    let request = |display: &str, role, wid| ManagedDisplaySetRoleWindow {
+    let request = |display: &str, role, window| ManagedDisplaySetRoleWindow {
         display: Text::from(display).into(),
         role,
-        wid,
+        window,
     };
     let desktop = request("Main", WindowRole::DESKTOP, WindowId(0xfb));
     let words = [0, 60, 0, 0, 0, 29577, 0, 1, 0, 5].map(u32::to_le_bytes);
@@ -102,7 +102,7 @@ fn a_role_window_is_named_after_its_displays_text() {
 #[test]
 fn a_window_list_names_its_spaces_out_of_line() {
     let request = CopyWindowsWithOptionsAndTags {
-        cid: ConnectionId(7),
+        connection: ConnectionId(7),
         spaces: vec![SpaceId(1), SpaceId(1 << 32)],
         options: WindowListOptions::from_bits_retain(0x2a2),
         any_set: WindowTags::bit(40),

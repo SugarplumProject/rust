@@ -33,7 +33,7 @@ impl WindowHandler for ShapeWindow {
         let rect = match self.shape.bounds() {
             None => DesktopRect::default(),
             Some(bounds) => DesktopRect::from_window_box(bounds, origin)
-                .ok_or(Reason::ShapeOffDesktop(self.wid).with(MigError::BadArguments))?,
+                .ok_or(Reason::ShapeOffDesktop(self.window).with(MigError::BadArguments))?,
         };
         cx.server.resize_window(key, rect.size, cx.fx);
         cx.server.tell_clients(cx.fx);

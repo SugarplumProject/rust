@@ -845,9 +845,9 @@ pub(crate) mod tests {
         let body = Message::parse(&created).unwrap().body;
         let wid = WindowId(u32::from_le_bytes(body[8..12].try_into().unwrap()));
         let order = OrderWindow {
-            wid,
+            window: wid,
             mode: OrderMode::ABOVE,
-            relative: WindowId::NONE,
+            against: WindowId::NONE,
         };
         app.write_in(&mach_request(pid, 0, PortKind::Connection, &order.encode()));
         harness.poll();
@@ -1100,18 +1100,18 @@ pub(crate) mod tests {
             low: 0x2002,
         };
         let create = CreateApplication {
-            psn,
+            process: psn,
             pid: Pid(50),
             name: "Calculator".into(),
             session: 0x186a6,
             unknown_44: 0x2030,
             unknown_48: 3,
             for_other: false,
-            cid: ConnectionId(0),
+            connection: ConnectionId(0),
             notifications: ProcessNotificationMask::from_bits_retain(0x10),
         };
         let front = SetFrontProcess {
-            psn,
+            process: psn,
             options: FrontOptions::empty(),
             window: WindowId::NONE,
         };

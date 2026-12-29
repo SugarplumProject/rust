@@ -96,7 +96,7 @@ pub enum KitEvent {
 }
 
 impl KitEvent {
-    /// The subtype ([`FieldId::SUBTYPE`]).
+    /// The subtype ([`FieldId::KIT_SUBTYPE`]).
     #[must_use]
     pub const fn subtype(self) -> u32 {
         match self {
@@ -259,18 +259,18 @@ impl EventRecord {
 #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/NotificationRecord.txt"))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NotificationRecord {
-    /// Its type.
+    /// Its type, which the definition calls `type`. That is a keyword in Rust.
     pub kind: NotifyKind,
     /// Its number, counted across the session: a notification has the same one for every connection.
     pub sequence: u32,
     /// What is after the number and a word that is 0 in every sample, by type: empty for 1507 and 1508.
-    pub payload: Vec<u8>,
+    pub rest: Vec<u8>,
 }
 
 impl NotificationRecord {
-    /// The menu bar has room for the status item `wid` now (`shown`), or no more.
+    /// The menu bar has room for the status item `window` now (`shown`), or no more.
     #[must_use]
-    pub fn status_item(wid: WindowId, shown: bool, sequence: u32) -> Self {
+    pub fn status_item(window: WindowId, shown: bool, sequence: u32) -> Self {
         Self {
             kind: if shown {
                 NotifyKind::STATUS_ITEM_SHOWN
@@ -278,7 +278,7 @@ impl NotificationRecord {
                 NotifyKind::STATUS_ITEM_HIDDEN
             },
             sequence,
-            payload: wid.0.to_le_bytes().to_vec(),
+            rest: window.0.to_le_bytes().to_vec(),
         }
     }
 
@@ -292,7 +292,7 @@ impl NotificationRecord {
         Ok(Self {
             kind: NotifyKind(kind),
             sequence,
-            payload: body[12..].to_vec(),
+            rest: body[12..].to_vec(),
         })
     }
 
@@ -302,7 +302,7 @@ impl NotificationRecord {
             .into_iter()
             .flat_map(u32::to_le_bytes)
             .collect();
-        body.extend(&self.payload);
+        body.extend(&self.rest);
         body
     }
 }
@@ -668,9 +668,9 @@ mod tests {
         // Slow notches down and up, two of fast runs down and up, a notch right and left, and one down behind Calculator.
         assert_eq!(
             amounts(
-                FieldId::SCROLL_LINES_VERTICAL,
-                FieldId::SCROLL_FIXED_LINES_VERTICAL,
-                FieldId::SCROLL_POINTS_VERTICAL
+                FieldId::SCROLL_LINES,
+                FieldId::SCROLL_FIXED_LINES,
+                FieldId::SCROLL_POINTS
             ),
             [
                 [1, 6554, 1],
@@ -691,15 +691,15 @@ mod tests {
             [[1, 6554, 1], [-1, -6554, -1]]
         );
         for scroll in &scrolls {
-            let Some(FieldValue::Bytes(device_event)) = scroll.get(FieldId::HID_EVENT) else {
+            let Some(FieldValue::Bytes(device_event)) = scroll.get(FieldId::DEVICE_EVENT) else {
                 panic!("no bytes in {scroll:?}")
             };
             assert_eq!(device_event.len(), 236);
             // It starts with the time of the event.
             let time = scroll.get_wide(FieldId::TIMESTAMP).unwrap();
             assert_eq!(device_event[..8], time.to_le_bytes());
-            assert_eq!(scroll.get_int(FieldId::SCROLL_CONTINUOUS), Some(0));
-            assert_eq!(scroll.get_int(FieldId::SCROLL_INVERTED), Some(1));
+            assert_eq!(scroll.get_int(FieldId::IS_SCROLL_CONTINUOUS), Some(0));
+            assert_eq!(scroll.get_int(FieldId::IS_SCROLL_INVERTED), Some(1));
         }
     }
 
@@ -711,7 +711,10 @@ mod tests {
             .floats(FieldId::LOCATION, &[956.0, 68.0])
             .wide(FieldId::TIMESTAMP, 0x0102_0304_0506)
             .ints(FieldId::KIT_DATA, &[7, 8])
-            .push(FieldId::HID_EVENT, FieldValue::Bytes(vec![1, 2, 3, 4, 5]));
+            .push(
+                FieldId::DEVICE_EVENT,
+                FieldValue::Bytes(vec![1, 2, 3, 4, 5]),
+            );
         let bytes = StreamRecord::Event(event.clone()).encode().unwrap();
         let mut expected = vec![0, 0, 0, 0];
         expected.extend(((4 + 8 + 12 + 12 + 12 + 9) as u32).to_le_bytes());
@@ -774,11 +777,11 @@ mod tests {
 
     #[test]
     fn a_notification_keeps_its_type_number_and_payload() {
-        for (kind, payload) in [(1508, vec![]), (912, vec![0x44, 0, 0, 0])] {
+        for (kind, rest) in [(1508, vec![]), (912, vec![0x44, 0, 0, 0])] {
             let record = StreamRecord::Notification(NotificationRecord {
                 kind: NotifyKind(kind),
                 sequence: 0x86,
-                payload,
+                rest,
             });
             let bytes = record.encode().unwrap();
             let length = (bytes.len() - 8) as u32;
@@ -803,7 +806,7 @@ mod tests {
         let whole = StreamRecord::Notification(NotificationRecord {
             kind: NotifyKind(1),
             sequence: 0,
-            payload: vec![],
+            rest: vec![],
         })
         .encode()
         .unwrap();

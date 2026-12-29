@@ -10,13 +10,14 @@ request! {
     ///
     /// - **Request:** 36 bytes, to the connection port.
     /// - **Reply:** [`GetThingReply`](crate::GetThingReply), or a status:
-    ///   - 1000 if `id` is no [`ThingId`](sugarplum_models::ThingId). *(recorded)* Seen: 3: 2 in `one`, 1 in `two`.
+    ///   - 1000 if `thing` is no [`ThingId`](sugarplum_models::ThingId). *(recorded)* Seen: 3: 2 in `one`, 1 in `two`.
     ///   - 1001 if Dock has it. *(run)*
     /// - **Samples:** 8: 7 in `one`, 1 in `two`.
     ///
     /// # What Big Sur does
     ///
-    /// - The `id` stays. See [the notes](https://sugarplumproject.github.io/macos-internals/notes.html#things). *(binary)*
+    /// - The `thing` stays. See [the notes](https://sugarplumproject.github.io/macos-internals/notes.html#things).
+    ///   *(binary)*
     ///
     /// # Rules for callers
     ///
@@ -34,7 +35,7 @@ request! {
     ///
     /// One [`WireMode`](crate::WireMode), recorded in `one-1`.
     ///
-    /// - Request: `id` = `5`.
+    /// - Request: `thing` = `5`.
     /// - Reply: `point` = `[1, 2]`, `hue` = `0x80000000`, `mode` = `0`.
     ///
     /// ```text
@@ -46,7 +47,7 @@ request! {
     ///
     /// No thing, made up.
     ///
-    /// - Request: `id` = `0`.
+    /// - Request: `thing` = `0`.
     /// - Reply: the status 1000.
     ///
     /// ```text
@@ -60,7 +61,7 @@ request! {
         /// The thing. *(recorded)*
         ///
         /// At 32, a `u32`. Seen: `5` (6 times), `0` (once).
-        id: ThingId,
+        thing: ThingId,
     }
 }
 

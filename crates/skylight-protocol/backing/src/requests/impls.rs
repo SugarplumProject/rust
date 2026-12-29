@@ -17,21 +17,21 @@ impl RequestMessage for FlushRegion {
     /// never sent).
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
         let mut body = BodyReader::with_regions(message, 1)?;
-        let wid = body.value()?;
+        let window = body.value()?;
         let bytes = body.region(1)?;
         body.finish()?;
         let region = (!bytes.is_empty())
             .then(|| Region::decode(bytes))
             .transpose()
             .map_err(|_| MigError::CgFailure)?;
-        Ok(Self { wid, region })
+        Ok(Self { window, region })
     }
 
     fn encode(&self) -> Vec<u8> {
         let bytes = self.region.as_ref().map_or_else(Vec::new, Region::encode);
         MessageBuilder::request(Self::ID)
             .ndr()
-            .value(self.wid)
+            .value(self.window)
             .counted_region(&bytes, 1)
             .build()
     }

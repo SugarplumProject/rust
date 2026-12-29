@@ -25,7 +25,7 @@ impl Handler for TransactionCommitAsync {
             );
         }
         for operation in list.operations.into_iter().take(MAX_OPERATIONS) {
-            let wid = operation.wid();
+            let wid = operation.window();
             let key = (cx.pid, wid);
             if !cx.server.may_change_window(cx.client, cx.pid, wid) {
                 tracing::debug!(
@@ -38,14 +38,14 @@ impl Handler for TransactionCommitAsync {
             }
             match operation {
                 // Nothing for an order mode that does not exist.
-                Operation::Order { mode, relative, .. } => {
+                Operation::Order { mode, against, .. } => {
                     if let Some(place) = OrderPlace::of(mode) {
-                        cx.server.order_window(key, place, relative, cx.fx);
+                        cx.server.order_window(key, place, against, cx.fx);
                     }
                 }
-                Operation::OrderGroup { mode, relative, .. } => {
+                Operation::OrderGroup { mode, against, .. } => {
                     if let Some(place) = OrderPlace::of(mode) {
-                        cx.server.order_group(key, place, relative, cx.fx);
+                        cx.server.order_group(key, place, against, cx.fx);
                     }
                 }
                 Operation::SetLevel { level, .. } => {

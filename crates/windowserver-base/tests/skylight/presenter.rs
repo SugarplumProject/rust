@@ -20,12 +20,12 @@ use crate::support::{
 fn a_presenter_publishes_frames_of_its_own_process_windows_and_no_others() {
     use sugarplum_skylight_protocol::window::ShapeWindow;
     let mut server = server();
-    let (client, wid) = client_with_window(&mut server, 1000);
+    let (client, window) = client_with_window(&mut server, 1000);
     let (other_client, other) = client_with_window(&mut server, 1001);
     // Shape both windows as Calculator does after creating them at 0x0.
-    for (who, pid, wid) in [(client, 1000, wid), (other_client, 1001, other)] {
+    for (who, pid, window) in [(client, 1000, window), (other_client, 1001, other)] {
         let shape = ShapeWindow {
-            wid,
+            window,
             shape: window_region(232, 321),
             unknown_72: 1,
             unknown_76: 0,
@@ -46,9 +46,9 @@ fn a_presenter_publishes_frames_of_its_own_process_windows_and_no_others() {
     assert!(server.is_presenter(presenting));
     // The presenter is not an app: no pid is bound to its socket, so the app's client is still the one for the pid.
     assert!(!server.is_presenter(client));
-    flush(&mut server, presenting, wid, 232, 321);
+    flush(&mut server, presenting, window, 232, 321);
     assert_eq!(
-        server.window((Pid(1000), wid)).unwrap().backing_size(),
+        server.window((Pid(1000), window)).unwrap().backing_size(),
         sugarplum_models::PixelSize::new(232, 321)
     );
     // A frame for another process's window is refused: the presenter presents for 1000 only.
@@ -59,10 +59,10 @@ fn a_presenter_publishes_frames_of_its_own_process_windows_and_no_others() {
     );
     // Nor can it name a window of its own pid that it does not have, or send anything but frames.
     flush(&mut server, presenting, WindowId(9999), 10, 10);
-    let fx = release(&mut server, presenting, 1000, wid);
+    let fx = release(&mut server, presenting, 1000, window);
     assert!(fx.deliveries.is_empty());
     assert!(
-        server.window((Pid(1000), wid)).is_some(),
+        server.window((Pid(1000), window)).is_some(),
         "a presenter cannot release windows"
     );
     // A process with no connection cannot present, and an app's own socket cannot become a presenter.
@@ -75,7 +75,7 @@ fn a_presenter_publishes_frames_of_its_own_process_windows_and_no_others() {
     assert!(!app_socket(&mut server));
     // When the app's connection goes, its windows go with it, presenter or not.
     let _ = server.disconnect(client);
-    assert!(server.window((Pid(1000), wid)).is_none());
+    assert!(server.window((Pid(1000), window)).is_none());
     // And the presenter's own disconnect leaves other windows alone.
     let _ = server.disconnect(presenting);
     assert!(server.window((Pid(1001), other)).is_some());
@@ -169,7 +169,7 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
             .unwrap(),
     ));
     let shape = ShapeWindow {
-        wid,
+        window: wid,
         shape: window_region(232, 321),
         unknown_72: 5,
         unknown_76: 1,
@@ -182,7 +182,7 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
         &RequestMessage::encode(&shape),
     );
     let moved = MoveWindowOnMatchingDisplayChangedSeed {
-        wid,
+        window: wid,
         origin: DesktopPoint::new(840, 60),
         seed: sugarplum_models::DisplayChangedSeed(4),
     };
@@ -202,8 +202,8 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
     );
     let order = OrderFrontConditionally {
         psn: sugarplum_models::ProcessSerialNumber { high: 0, low: 1 },
-        wid,
-        event_time: HostTime::default(),
+        window: wid,
+        time: HostTime::default(),
     };
     let _ = call(
         &mut server,
@@ -345,8 +345,8 @@ fn a_frame_for_a_window_that_is_not_ordered_in_is_stored_and_does_not_show_it() 
     // Ordering it in shows it, with the stored frame.
     let order = OrderFrontConditionally {
         psn: sugarplum_models::ProcessSerialNumber { high: 0, low: 1 },
-        wid,
-        event_time: HostTime::default(),
+        window: wid,
+        time: HostTime::default(),
     };
     let answered = reply(&send(
         &mut server,

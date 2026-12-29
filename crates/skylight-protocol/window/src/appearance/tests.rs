@@ -8,7 +8,7 @@ use crate::tests::recorded_request;
 #[test]
 fn a_window_alpha_is_a_window_an_opacity_and_seconds() {
     let request = SetWindowListAlpha {
-        wid: WindowId(0x3f),
+        window: WindowId(0x3f),
         opacity: 0.5,
         duration: FadeTime::from_secs_f32(0.25),
     };

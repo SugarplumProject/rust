@@ -15,7 +15,7 @@ fn every_field_of_a_reply_has_its_own_place() {
     assert_eq!(
         body(&CreateWindowReply {
             state: PortHandle::memory(0).unwrap(),
-            wid: WindowId(0x0403_0201),
+            window: WindowId(0x0403_0201),
             owner: ConnectionId(0x0807_0605),
             unknown_56: 0x0c0b_0a09,
             unknown_60: 0x100f_0e0d,
@@ -34,7 +34,7 @@ fn every_field_of_a_reply_has_its_own_place() {
 fn whole_replies_that_create_a_window_and_that_answer_a_boolean() {
     let create = CreateWindowReply {
         state: PortHandle(2),
-        wid: WindowId(3),
+        window: WindowId(3),
         owner: ConnectionId(4),
         unknown_56: 5,
         unknown_60: 6,

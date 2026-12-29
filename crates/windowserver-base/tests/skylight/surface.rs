@@ -37,7 +37,13 @@ fn a_surface_is_kept_on_its_window_until_the_window_goes() {
     let other = window(&mut server, client, 30);
     let added: Vec<_> = [wid, other, wid]
         .map(|wid| {
-            let reply = ask(&mut server, client, 30, 5, &AddSurface { wid }.encode());
+            let reply = ask(
+                &mut server,
+                client,
+                30,
+                5,
+                &AddSurface { window: wid }.encode(),
+            );
             assert_eq!((reply.len(), word(&reply, 8)), (40, 0));
             SurfaceId(word(&reply, 12))
         })
@@ -50,30 +56,30 @@ fn a_surface_is_kept_on_its_window_until_the_window_goes() {
     let bounds = Rect::new(point2(-10, 20), size2(300, 200));
     let requests = [
         ShapeSurfaceInline {
-            wid,
+            window: wid,
             surface: first,
             bounds,
             shape: None,
         }
         .encode(),
         SetSurfaceOpacity {
-            wid,
+            window: wid,
             surface: first,
             opaque: true,
         }
         .encode(),
         BindSurface {
-            wid,
+            window: wid,
             surface: first,
             content: Asked::LayerContext(ContextId(77)),
             unknown_44: 0,
         }
         .encode(),
         OrderSurface {
-            wid,
+            window: wid,
             surface: first,
             place: OrderMode::ABOVE,
-            relative: SurfaceId::NONE,
+            against: SurfaceId::NONE,
         }
         .encode(),
     ];
@@ -101,7 +107,7 @@ fn a_surface_is_kept_on_its_window_until_the_window_goes() {
     assert_eq!(listed, [serde_json::json!(["context", 77])]);
 
     let remove = RemoveSurface {
-        wid,
+        window: wid,
         surface: first,
     };
     // A second time there is nothing to remove, which is no error.
@@ -111,7 +117,7 @@ fn a_surface_is_kept_on_its_window_until_the_window_goes() {
     }
     let left = |server: &Server, wid| server.find_window(wid).unwrap().surfaces().len();
     assert_eq!((left(&server, wid), left(&server, other)), (1, 1));
-    let all = RemoveAllSurfaces { wid }.encode();
+    let all = RemoveAllSurfaces { window: wid }.encode();
     assert_eq!(retcode(&ask(&mut server, client, 30, 5, &all)), 0);
     assert_eq!((left(&server, wid), left(&server, other)), (0, 1));
 }
@@ -123,7 +129,7 @@ fn a_surface_request_is_refused_as_on_big_sur() {
     let stranger = connect(&mut server, 31, "com.apple.TextEdit");
     // Another connection of the owner's process is a stranger too.
     let sibling = connect(&mut server, 30, "com.apple.dock");
-    let add = AddSurface { wid }.encode();
+    let add = AddSurface { window: wid }.encode();
     for (client, pid) in [(stranger, 31), (sibling, 30)] {
         assert_eq!(retcode(&ask(&mut server, client, pid, 5, &add)), 1000);
     }
@@ -131,7 +137,7 @@ fn a_surface_request_is_refused_as_on_big_sur() {
     let other = |kind| Asked::Other { kind, id: 7 };
     let bind = |surface, content| {
         BindSurface {
-            wid,
+            window: wid,
             surface,
             content,
             unknown_44: 0,
@@ -164,11 +170,11 @@ fn a_surface_keeps_a_resolution_from_1_to_16() {
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 30);
     let stranger = connect(&mut server, 31, "com.apple.TextEdit");
-    let add = AddSurface { wid }.encode();
+    let add = AddSurface { window: wid }.encode();
     let surface = SurfaceId(word(&ask(&mut server, client, 30, 5, &add), 12));
     let mut set = |client, pid, resolution| {
         let request = SetSurfaceResolution {
-            wid,
+            window: wid,
             surface,
             resolution: PixelScale::new(resolution),
         };

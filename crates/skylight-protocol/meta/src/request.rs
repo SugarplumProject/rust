@@ -328,7 +328,7 @@ mod tests {
         assert_eq!(
             call,
             Call::Window(WindowCall::GetOnScreenWindowCount(GetOnScreenWindowCount {
-                cid: ConnectionId(0x1680b)
+                connection: ConnectionId(0x1680b)
             }))
         );
         assert_eq!(
@@ -401,7 +401,7 @@ mod tests {
         assert_eq!(
             call,
             Call::Window(WindowCall::GetWindowListWithTags(GetWindowListWithTags {
-                cid: ConnectionId(0x3793),
+                connection: ConnectionId(0x3793),
                 max: 2,
                 on_screen: true,
                 any_set: WindowTags::empty(),
@@ -427,7 +427,7 @@ mod tests {
         assert_eq!(
             decode(PortKind::Connection, MessageId(29266), &masked).unwrap(),
             Call::Window(WindowCall::GetWindowListWithTags(GetWindowListWithTags {
-                cid: ConnectionId(0x3793),
+                connection: ConnectionId(0x3793),
                 max: 2,
                 on_screen: false,
                 any_set: WindowTags::from_bits_retain(0x0807_0605_0403_0201),
@@ -495,8 +495,8 @@ mod tests {
                 },
                 force: WideBool(false),
                 activate: WideBool(true),
-                wid: WindowId(0x3f),
-                event_time: sugarplum_models::HostTime::from_nanos(0x0f_91aa_c8cb),
+                window: WindowId(0x3f),
+                time: sugarplum_models::HostTime::from_nanos(0x0f_91aa_c8cb),
                 event_number: sugarplum_models::EventNumber(0),
                 activation_number: 10,
             }))
@@ -506,12 +506,12 @@ mod tests {
     #[test]
     fn the_recorded_backing_requests_and_replies() {
         let port = PortKind::Connection;
-        let wid = WindowId(0x39);
+        let window = WindowId(0x39);
         let call = assert_round_trip(port, 29286, &forwarded(&recorded::SYNCHRONIZE_BACKING, 0));
         assert_eq!(
             call,
             Call::Backing(BackingCall::SynchronizeWindowBackingStore(
-                SynchronizeWindowBackingStore { wid }
+                SynchronizeWindowBackingStore { window }
             ))
         );
         let status = Reply::<SynchronizeWindowBackingStore>::payload(&()).unwrap();
@@ -520,12 +520,12 @@ mod tests {
             recorded::SYNCHRONIZE_BACKING_REPLY
         );
 
-        let wid = WindowId(0x3a);
+        let window = WindowId(0x3a);
         let call = assert_round_trip(port, 29283, &forwarded(&recorded::BACKING_INFO, 0));
         assert_eq!(
             call,
             Call::Backing(BackingCall::GetWindowBackingInfo(GetWindowBackingInfo {
-                wid
+                window
             }))
         );
         let info = ReplyMessage::encode(&GetWindowBackingInfoReply {
@@ -540,7 +540,7 @@ mod tests {
         assert_eq!(
             call,
             Call::Backing(BackingCall::GetWindowBackingPort(GetWindowBackingPort {
-                wid
+                window
             }))
         );
         let pixels = ReplyMessage::encode(&GetWindowBackingPortReply {
@@ -560,7 +560,7 @@ mod tests {
         else {
             panic!("not a flush");
         };
-        assert_eq!(flush.wid, wid);
+        assert_eq!(flush.window, window);
         let bounds = flush.region.unwrap().bounds().unwrap();
         assert_eq!(
             (bounds.min.x, bounds.min.y, bounds.max.x, bounds.max.y),
@@ -571,7 +571,7 @@ mod tests {
     #[test]
     fn a_flush_of_no_bytes_is_the_whole_window() {
         let all = FlushRegion {
-            wid: WindowId(7),
+            window: WindowId(7),
             region: None,
         };
         let payload = all.encode();
@@ -675,7 +675,7 @@ mod tests {
             get(&recorded::CONNECTION_GET_PID, PortKind::Session, 29801),
             Ok(Call::ConnectionGetPidAndVersion(
                 ConnectionGetPidAndVersion {
-                    cid: ConnectionId(0x1ce0f)
+                    connection: ConnectionId(0x1ce0f)
                 }
             ))
         );
@@ -728,7 +728,7 @@ mod tests {
         );
         same(
             RequestMessage::encode(&ConnectionGetPidAndVersion {
-                cid: ConnectionId(0x1ce0f),
+                connection: ConnectionId(0x1ce0f),
             }),
             &recorded::CONNECTION_GET_PID,
             0,
@@ -737,7 +737,7 @@ mod tests {
 
     #[test]
     fn typed_replies_are_the_recorded_bytes_apart_from_what_the_relay_owns() {
-        // The port names become the relay's reserved handles, and the cid is the server's choice.
+        // The port names become the relay's reserved handles, and the connection is the server's choice.
         let mut expected = recorded::GET_SESSION_PORT_REPLY;
         expected[28..32].copy_from_slice(&PortHandle::SESSION.0.to_le_bytes());
         assert_eq!(

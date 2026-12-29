@@ -44,7 +44,7 @@ const REPLIES: &[(&str, Encode)] = &[
     }),
     ("FindWindow.window", || {
         FindWindowReply(Some(FoundWindow {
-            wid: WindowId(64),
+            window: WindowId(64),
             owner: ConnectionId(0x3333),
             point: point2(116, 8),
         }))

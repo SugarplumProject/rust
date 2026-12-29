@@ -15,7 +15,7 @@ pub use generated::*;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShapeWindow {
     /// The window.
-    pub wid: WindowId,
+    pub window: WindowId,
     /// The shape, in window coordinates.
     pub shape: Region<WindowLocal>,
     /// Not understood.
@@ -29,7 +29,7 @@ pub struct ShapeWindow {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetWindowCornerMask {
     /// The window.
-    pub wid: WindowId,
+    pub window: WindowId,
     /// The body after the byte count, as sent.
     pub parameters: Vec<u8>,
     /// The out-of-line mask.

@@ -15,14 +15,14 @@ impl RequestMessage for BindSurface {
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
         let mut body = BodyReader::new(message)?;
-        let wid = body.value()?;
+        let window = body.value()?;
         let surface = body.value()?;
         let kind = body.value()?;
         let unknown_44 = body.value()?;
         let id = body.value()?;
         body.finish()?;
         Ok(Self {
-            wid,
+            window,
             surface,
             content: SurfaceContent::from_words(kind, id),
             unknown_44,
@@ -33,7 +33,7 @@ impl RequestMessage for BindSurface {
         let (kind, id) = self.content.words();
         MessageBuilder::request(Self::ID)
             .ndr()
-            .value(self.wid)
+            .value(self.window)
             .value(self.surface)
             .value(kind)
             .value(self.unknown_44)
@@ -49,7 +49,7 @@ impl RequestMessage for ShapeSurfaceInline {
     /// The stub answers status 1000 for bytes that are not a region.
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
         let mut body = BodyReader::new(message)?;
-        let wid = body.value()?;
+        let window = body.value()?;
         let surface = body.value()?;
         let bounds = body.value()?;
         let shape = body.bytes(Self::MAX_SHAPE)?;
@@ -58,7 +58,7 @@ impl RequestMessage for ShapeSurfaceInline {
             .then(|| Region::decode(shape).map_err(|_| MigError::CgFailure))
             .transpose()?;
         Ok(Self {
-            wid,
+            window,
             surface,
             bounds,
             shape,
@@ -69,7 +69,7 @@ impl RequestMessage for ShapeSurfaceInline {
         let shape = self.shape.as_ref().map(Region::encode);
         MessageBuilder::request(Self::ID)
             .ndr()
-            .value(self.wid)
+            .value(self.window)
             .value(self.surface)
             .value(self.bounds)
             .bytes(&shape.unwrap_or_default())

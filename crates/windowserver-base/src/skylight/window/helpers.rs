@@ -23,7 +23,7 @@ impl<B: Backings> WindowServer<B> {
     pub(super) fn found_window(&self, point: DesktopPoint, start: HitStart) -> Option<FoundWindow> {
         let hit = self.hit_test(point, start)?;
         Some(FoundWindow {
-            wid: hit.wid,
+            window: hit.wid,
             // Nobody owns the menu bar until an app is in front.
             owner: hit.owner.unwrap_or(ConnectionId(0)),
             point: hit.point,

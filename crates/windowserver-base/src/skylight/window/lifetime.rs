@@ -19,13 +19,13 @@ impl Handler for TerminateWindow {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        if cx.server.may_change_window(cx.client, cx.pid, self.wid) {
-            cx.server.release_window((cx.pid, self.wid), cx.fx);
+        if cx.server.may_change_window(cx.client, cx.pid, self.window) {
+            cx.server.release_window((cx.pid, self.window), cx.fx);
             cx.server.tell_clients(cx.fx);
         } else {
             tracing::debug!(
                 pid = cx.pid.0,
-                wid = self.wid.0,
+                wid = self.window.0,
                 "TerminateWindow for no window of the sender's"
             );
         }
@@ -48,16 +48,17 @@ impl Handler for CreateWindow {
         }
         let created = cx.server.create_window(cx.client, cx.pid, rect, cx.fx);
         cx.server.tell_clients(cx.fx);
-        let wid = created.ok_or(Reason::Limit("window numbers").with(ReturnCode::CG_FAILURE))?;
+        let window = created.ok_or(Reason::Limit("window numbers").with(ReturnCode::CG_FAILURE))?;
         // Whether a new window has an alpha channel depends on `CreateWindow`'s flags word. The four recordings hold 80
         // windows: 40 made with 0x94 (has alpha, every one), 8 with 0x20d (no alpha, every one; each app then calls
         // `SetWindowHasAlpha(1)`), and 32 with 0, whose has-alpha nobody asked. No rule over the bits follows from
         // two values, so exactly these two are modelled and any other word keeps the default (no alpha).
         if self.flags == CREATE_FLAGS_WITH_ALPHA {
-            cx.server.scene.set_window_opaque((cx.pid, wid), false);
+            cx.server.scene.set_window_opaque((cx.pid, window), false);
         }
         if self.tags != WindowTags::empty() {
-            cx.server.set_window_tags((cx.pid, wid), self.tags, false);
+            cx.server
+                .set_window_tags((cx.pid, window), self.tags, false);
         }
         // The window's state page stays read-write: nothing known says the client only reads it (unlike the
         // event and display pages), so it keeps the access the relay always gave.
@@ -70,12 +71,12 @@ impl Handler for CreateWindow {
                 cx.fx,
             )
             .ok_or(MEMORY_LIMIT.with(MigError::BadArguments))?;
-        if let Some(win) = cx.server.scene.get_mut((cx.pid, wid)) {
+        if let Some(win) = cx.server.scene.get_mut((cx.pid, window)) {
             win.state_page = Some(state);
         }
         Ok(CreateWindowReply {
             state,
-            wid,
+            window,
             owner: cx.client,
             unknown_56: 0x3_0007,
             unknown_60: 1,

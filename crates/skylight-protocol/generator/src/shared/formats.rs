@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use skylight_idl::ast::Senders;
 
-use super::{Section, field_names};
+use super::Section;
 use crate::context::Context;
 use crate::events::{self, EVENT, FIELD_ID};
 use crate::model::{Field, Format, PanelField, PanelPlace};
@@ -19,7 +19,6 @@ pub(super) fn section(context: &Context<'_>, name: &str, home: &str) -> Result<S
         context: &Context<'_>,
         format: &Format<'_>,
         home: &str,
-        names: &FieldNames,
     ) -> Result<Vec<Paragraph>, Problem> {
         let title = match format.examples.len() {
             0 => return Ok(Vec::new()),
@@ -42,8 +41,8 @@ pub(super) fn section(context: &Context<'_>, name: &str, home: &str) -> Result<S
                     _ => {}
                 }
                 let (field, ours) = match of_event.get(name.as_str()) {
-                    Some((field, ours)) => (Some(*field), (*ours).to_owned()),
-                    None => (fields.get(name.as_str()).copied(), names.of(name)),
+                    Some((field, ours)) => (Some(*field), ours.clone()),
+                    None => (fields.get(name.as_str()).copied(), name.clone()),
                 };
                 if let Some(value) = value {
                     values.push(format!("`{ours}` = {}", code(field, value)?));
@@ -60,14 +59,13 @@ pub(super) fn section(context: &Context<'_>, name: &str, home: &str) -> Result<S
         Ok(section)
     }
 
+    let none = FieldNames::default();
     let format = context.format(name)?;
-    let fields = format.panels.iter().flat_map(|panel| &panel.fields);
-    let names = field_names(context, name, fields.map(|field| &field.field));
     let Some(summary) = &format.summary else {
         let message = format!("{name}: a format without a text can only be in the book");
         return Err(Problem::new(message));
     };
-    let mut summary = context.text(summary, home, &names)?;
+    let mut summary = context.text(summary, home, &none)?;
     if let Some(evidence) = &format.summary_evidence {
         summary = known(summary, evidence);
     }
@@ -78,7 +76,6 @@ pub(super) fn section(context: &Context<'_>, name: &str, home: &str) -> Result<S
     };
     let senders = format!("- **Sent by:** {senders}.");
 
-    let none = FieldNames::default();
     let mut rest = Vec::new();
     for panel in &format.panels {
         let title = context.text(&panel.title, home, &none)?;
@@ -88,12 +85,12 @@ pub(super) fn section(context: &Context<'_>, name: &str, home: &str) -> Result<S
         }
         let mut items = Vec::new();
         for field in &panel.fields {
-            items.extend(panel_field(context, name, field, home, &names)?);
+            items.extend(panel_field(context, name, field, home)?);
         }
         rest.push(Paragraph::Lines(items));
     }
-    rest.extend(examples(context, format, home, &names)?);
-    rest.extend(context.ending(&format.notes, home, &names)?);
+    rest.extend(examples(context, format, home)?);
+    rest.extend(context.ending(&format.notes, home, &none)?);
     Ok(Section {
         intro: vec![Paragraph::one(summary), Paragraph::one(senders)],
         rest,
@@ -106,7 +103,6 @@ fn panel_field(
     format: &str,
     panel_field: &PanelField<'_>,
     home: &str,
-    names: &FieldNames,
 ) -> Result<Vec<Text>, Problem> {
     let PanelField {
         field,
@@ -119,12 +115,11 @@ fn panel_field(
     } = panel_field;
     let none = FieldNames::default();
     let link = match at {
-        PanelPlace::Key(key) => events::link(context, *key, home),
+        PanelPlace::Key(key) => events::link(context, panel_field, *key, home),
         PanelPlace::Offset(_) | PanelPlace::Bits { .. } => None,
     };
     if let PanelPlace::Key(key) = at
         && format == EVENT
-        && events::name(context, *key).is_some()
     {
         // The constant has all that is known.
         let link = link.ok_or_else(|| {
@@ -160,7 +155,7 @@ fn panel_field(
             place_there += &format!(" ({link})");
         }
     }
-    let meaning = context.meaning_alone(field, home, names)?;
+    let meaning = context.meaning_alone(field, home, &none)?;
     let meaning = uncapitalized(known(meaning, &field.evidence));
     let mut said = vec![meaning, said!(capitalized(&place_there), layout, ".")];
     let means_none = none_of(field)?;
@@ -168,12 +163,12 @@ fn panel_field(
         said.push(means_none);
     }
     if let Some(seen) = seen {
-        said.push(said!("Seen: ", context.text(seen, home, names)?, "."));
+        said.push(said!("Seen: ", context.text(seen, home, &none)?, "."));
     }
     if let Some(note) = &field.note {
-        said.push(context.text(note, home, names)?);
+        said.push(context.text(note, home, &none)?);
     }
-    let start = format!("- `{}`: ", names.of(&field.name));
+    let start = format!("- `{}`: ", field.name);
     let mut items = vec![said!(start, Text::joined(said, " "))];
     for value in values {
         let text = known(context.text(&value.meaning, home, &none)?, &value.evidence);

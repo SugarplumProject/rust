@@ -47,7 +47,7 @@ pub(super) trait WindowHandler: RequestMessage {
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self>;
 }
 
-/// The start of an implementation of [`WindowHandler`] for a request whose window is its `wid`: which windows it may name, by
+/// The start of an implementation of [`WindowHandler`] for a request whose window is its `window`: which windows it may name, by
 /// the name of an [`Access`], and how it is answered, by the name of an [`Outcome`].
 macro_rules! on_window {
     ($access:ident, $outcome:ident) => {
@@ -57,7 +57,7 @@ macro_rules! on_window {
             $crate::skylight::handler::Outcome::$outcome;
 
         fn window(&self) -> sugarplum_models::WindowId {
-            self.wid
+            self.window
         }
     };
 }

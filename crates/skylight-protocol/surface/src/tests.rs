@@ -31,32 +31,32 @@ fn assert_recorded<R: RequestMessage + PartialEq + std::fmt::Debug>(request: &R,
 
 #[test]
 fn docks_first_surface_is_made_as_recorded() {
-    assert_recorded(&AddSurface { wid: WID }, &[0x44]);
+    assert_recorded(&AddSurface { window: WID }, &[0x44]);
     let shape = ShapeSurfaceInline {
-        wid: WID,
+        window: WID,
         surface: SURFACE,
         bounds: Rect::new(point2(0, 0), size2(1280, 800)),
         shape: None,
     };
     assert_recorded(&shape, &[0x44, 0x1009, 0, 0, 0x500, 0x320, 0]);
     let opacity = SetSurfaceOpacity {
-        wid: WID,
+        window: WID,
         surface: SURFACE,
         opaque: false,
     };
     assert_recorded(&opacity, &[0x44, 0x1009, 0]);
     let bind = BindSurface {
-        wid: WID,
+        window: WID,
         surface: SURFACE,
         content: SurfaceContent::LayerContext(ContextId(0x75ec_ef90)),
         unknown_44: 0,
     };
     assert_recorded(&bind, &[0x44, 0x1009, 4, 0, 0x75ec_ef90]);
     let order = OrderSurface {
-        wid: WID,
+        window: WID,
         surface: SURFACE,
         place: OrderMode::ABOVE,
-        relative: SurfaceId::NONE,
+        against: SurfaceId::NONE,
     };
     assert_recorded(&order, &[0x44, 0x1009, 1, 0]);
 }
@@ -74,7 +74,7 @@ fn a_surfaces_content_keeps_its_kind_and_id() {
         (other(u32::MAX, 7), u32::MAX, 7),
     ] {
         let bind = BindSurface {
-            wid: WID,
+            window: WID,
             surface: SURFACE,
             content,
             unknown_44: 0x10,
@@ -87,31 +87,31 @@ fn a_surfaces_content_keeps_its_kind_and_id() {
 fn a_surface_can_be_ordered_below_another_scaled_and_removed() {
     // No recording has these: the layouts are the stubs'.
     let below = OrderSurface {
-        wid: WID,
+        window: WID,
         surface: SURFACE,
         place: OrderMode::BELOW,
-        relative: SurfaceId(0x100a),
+        against: SurfaceId(0x100a),
     };
     assert_recorded(&below, &[0x44, 0x1009, u32::MAX, 0x100a]);
     let scale = SetSurfaceResolution {
-        wid: WID,
+        window: WID,
         surface: SURFACE,
         resolution: PixelScale::new(2.0),
     };
     assert_eq!(scale.encode().len(), 44);
     assert_recorded(&scale, &[0x44, 0x1009, 0x4000_0000]);
     let remove = RemoveSurface {
-        wid: WID,
+        window: WID,
         surface: SURFACE,
     };
     assert_recorded(&remove, &[0x44, 0x1009]);
-    assert_recorded(&RemoveAllSurfaces { wid: WID }, &[0x44]);
+    assert_recorded(&RemoveAllSurfaces { window: WID }, &[0x44]);
 }
 
 #[test]
 fn a_surfaces_shape_is_an_inline_region() {
     let shaped = ShapeSurfaceInline {
-        wid: WID,
+        window: WID,
         surface: SURFACE,
         bounds: Rect::new(point2(-4, 8), size2(20, 10)),
         shape: Some(Region::from_box(euclid::Box2D::from_origin_and_size(

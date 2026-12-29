@@ -14,7 +14,7 @@ pub use generated::*;
 #[derive(Clone, Debug, PartialEq)]
 pub struct FlushRegion {
     /// The window.
-    pub wid: WindowId,
+    pub window: WindowId,
     /// What was drawn, or `None` (no bytes) for the whole window.
     pub region: Option<Region<WindowLocal>>,
 }

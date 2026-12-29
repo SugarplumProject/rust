@@ -26,7 +26,7 @@ fn obscuring_the_cursor_and_spinning_are_one_word_each() {
             .concat()
     };
     let obscure = ObscureCursor {
-        cid: ConnectionId(0x3793),
+        connection: ConnectionId(0x3793),
     };
     let recorded = request(29818, 0x3793);
     assert_eq!(obscure.encode(), recorded);
@@ -89,17 +89,17 @@ pub(crate) fn assert_recorded<R: RequestMessage + PartialEq + std::fmt::Debug>(
 
 #[test]
 fn docks_connection_requests_are_as_recorded() {
-    let psn = ProcessSerialNumber {
+    let process = ProcessSerialNumber {
         high: 0,
         low: 0x3_8038,
     };
     let aux = SetAuxConn {
-        psn,
-        cid: ConnectionId(0x1_eb1b),
+        process,
+        connection: ConnectionId(0x1_eb1b),
     };
     assert_recorded(&aux, &[0, 0x3_8038, 0x1_eb1b]);
     let register = RegisterForKey {
-        psn,
+        psn: process,
         key: SpecialKey(2),
         register: WideBool(true),
     };
@@ -113,7 +113,7 @@ fn docks_connection_requests_are_as_recorded() {
     };
     assert_recorded(&exit, &[0x3e7]);
     let capture = SetEventCapture {
-        wid: WindowId::NONE,
+        window: WindowId::NONE,
         mask: EventMask::from_bits_retain(0x3fc0_10fe),
         options: EventCaptureOptions::from_bits_retain(1),
     };
@@ -146,9 +146,9 @@ fn the_whole_replies_that_are_ids_or_a_show_or_hide_request() {
         &[0x7ba0_6ee3],
     );
     let request = DequeueHideOrShowServiceReqReply {
-        op: 3,
+        operation: 3,
         id: ServiceRequestId(0xc),
-        psn: ProcessSerialNumber {
+        process: ProcessSerialNumber {
             high: 1,
             low: 0x2f02f,
         },

@@ -147,7 +147,7 @@ fn shape_window_and_new_connection_port_refuse_with_type_errors() {
         size2(232, 321),
     ));
     let mut resized = ShapeWindow {
-        wid: WindowId(1),
+        window: WindowId(1),
         shape,
         unknown_72: 1,
         unknown_76: 0,

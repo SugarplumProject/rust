@@ -6,7 +6,7 @@ use crate::tests::{assert_recorded, words};
 
 #[test]
 fn the_whole_reply_of_the_key_focus_process() {
-    let psn = ProcessSerialNumber {
+    let process = ProcessSerialNumber {
         high: 1,
         low: 0x34034,
     };
@@ -16,11 +16,19 @@ fn the_whole_reply_of_the_key_focus_process() {
             .concat()
     };
     assert_eq!(
-        GetKeyFocusProcessReply { psn, valid: true }.encode(),
+        GetKeyFocusProcessReply {
+            process,
+            valid: true
+        }
+        .encode(),
         bytes(0x34034, 1)
     );
     assert_eq!(
-        GetKeyFocusProcessReply { psn, valid: false }.encode(),
+        GetKeyFocusProcessReply {
+            process,
+            valid: false
+        }
+        .encode(),
         bytes(0x34034, 0)
     );
 }

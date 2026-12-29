@@ -129,20 +129,20 @@ impl Handler for SetHotKey {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let app = cx.app()?;
         tracing::debug!(
-            id = self.id.0,
+            id = self.number.0,
             key = ?self.key,
             options = self.options.bits(),
             "SetHotKey: kept, no event is sent for it"
         );
         if !self.has_valid_modifiers() {
-            return Err(Reason::HotKeyModifiers(self.id).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
+            return Err(Reason::HotKeyModifiers(self.number).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
         }
-        if !app.own_hot_keys.contains_key(&self.id)
+        if !app.own_hot_keys.contains_key(&self.number)
             && app.own_hot_keys.len() >= MAX_OWN_HOT_KEYS_PER_CONNECTION
         {
             return Err(Reason::Limit("hot keys per connection").with(ReturnCode::CG_FAILURE));
         }
-        app.own_hot_keys.insert(self.id, self);
+        app.own_hot_keys.insert(self.number, self);
         Ok(())
     }
 }
@@ -152,8 +152,8 @@ impl Handler for RemoveHotKey {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let removed = cx.app()?.own_hot_keys.remove(&self.id);
-        let removed = removed.ok_or(Reason::NoHotKey(self.id).with(ReturnCode::CG_RANGE_CHECK));
+        let removed = cx.app()?.own_hot_keys.remove(&self.number);
+        let removed = removed.ok_or(Reason::NoHotKey(self.number).with(ReturnCode::CG_RANGE_CHECK));
         removed.map(|_| ())
     }
 }

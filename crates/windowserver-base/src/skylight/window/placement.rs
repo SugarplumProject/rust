@@ -24,11 +24,11 @@ impl Handler for GetWindowSnappingRects2 {
             rect,
             edges: SnappingEdges::all(),
         };
-        let rects = cx.server.snapping_rects(self.wid);
+        let rects = cx.server.snapping_rects(self.window);
         let rects = rects.into_iter().flatten().map(snap).collect();
         let desktop = cx.server.desktop();
         let display = DesktopRect::new(0, 0, desktop.width, desktop.height);
-        let bounds = cx.server.find_window(self.wid).map(Window::rect);
+        let bounds = cx.server.find_window(self.window).map(Window::rect);
         Ok(GetWindowSnappingRects2Reply::new(
             &self,
             rects,
@@ -72,7 +72,7 @@ impl WindowHandler for SetWindowTransform {
                 "window transform",
                 cid = cx.client.0,
                 pid = cx.pid.0,
-                wid = self.wid.0,
+                wid = self.window.0,
                 matrix = ?self.transform.to_array(),
                 %error,
                 "window transform refused"
@@ -87,8 +87,8 @@ impl Handler for GetWindowMovementGroup {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let Some(key) = cx.server.find_window(self.wid).map(Window::key) else {
-            return Err(Reason::NoWindow(self.wid).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
+        let Some(key) = cx.server.find_window(self.window).map(Window::key) else {
+            return Err(Reason::NoWindow(self.window).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
         };
         let members = cx.server.scene.movement_group(key);
         Ok(MovementGroupReply {
@@ -103,7 +103,7 @@ impl Handler for AddWindowToWindowMovementGroup {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.server
-            .add_to_movement_group(cx.client, cx.pid, self.parent, self.wid);
+            .add_to_movement_group(cx.client, cx.pid, self.parent, self.window);
         Ok(())
     }
 }
@@ -114,7 +114,7 @@ impl Handler for RemoveWindowFromWindowMovementGroup {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.server
-            .remove_from_movement_group(cx.client, cx.pid, self.parent, self.wid);
+            .remove_from_movement_group(cx.client, cx.pid, self.parent, self.window);
         Ok(())
     }
 }
@@ -124,7 +124,8 @@ impl Handler for ClearWindowMovementGroup {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        cx.server.clear_movement_group(cx.client, cx.pid, self.wid);
+        cx.server
+            .clear_movement_group(cx.client, cx.pid, self.window);
         Ok(())
     }
 }
@@ -168,12 +169,12 @@ impl WindowHandler for SetWindowOriginRelativeToWindow {
         let to_desktop = window_to_desktop(from).cast::<f64>();
         let place = to_desktop.transform_point(self.offset.to_f64());
         let Some(origin) = place.round().try_cast() else {
-            return Err(Reason::OriginOffDesktop(self.wid).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
+            return Err(Reason::OriginOffDesktop(self.window).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
         };
         cx.server.move_window(key, origin, cx.fx);
         if self.attach.0 {
             cx.server
-                .add_to_movement_group(cx.client, cx.pid, self.reference, self.wid);
+                .add_to_movement_group(cx.client, cx.pid, self.reference, self.window);
         }
         cx.server.tell_clients(cx.fx);
         Ok(())

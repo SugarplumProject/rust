@@ -115,9 +115,9 @@ pub(crate) fn release(
     server: &mut WindowServer<SharedMemory>,
     client: ConnectionId,
     pid: u32,
-    wid: WindowId,
+    window: WindowId,
 ) -> Outgoing {
-    let request = TerminateWindow { wid }.encode();
+    let request = TerminateWindow { window }.encode();
     send(server, client, pid, 0, PortKind::Connection, &request)
 }
 
@@ -126,13 +126,13 @@ pub(crate) fn order(
     server: &mut WindowServer<SharedMemory>,
     client: ConnectionId,
     pid: u32,
-    wid: WindowId,
+    window: WindowId,
     place: OrderPlace,
 ) {
     let request = OrderWindow {
-        wid,
+        window,
         mode: place.into(),
-        relative: WindowId::NONE,
+        against: WindowId::NONE,
     };
     let _ = send(
         server,
@@ -170,11 +170,11 @@ pub(crate) fn shape_window(
     server: &mut WindowServer<SharedMemory>,
     client: ConnectionId,
     pid: u32,
-    wid: WindowId,
+    window: WindowId,
     (width, height): (i32, i32),
 ) {
     let shape = sugarplum_skylight_protocol::window::ShapeWindow {
-        wid,
+        window,
         shape: window_region(width, height),
         unknown_72: 1,
         unknown_76: 0,
@@ -291,17 +291,17 @@ pub(crate) fn reserve(
 /// The request to add a tracking region.
 pub(crate) const fn region(
     id: u64,
-    wid: WindowId,
+    window: WindowId,
     shape: sugarplum_skylight_protocol::formats::region::Region<sugarplum_models::WindowLocal>,
 ) -> AddStructuralRegionOfType {
     AddStructuralRegionOfType {
         kind: StructuralRegionType::TRACKING,
-        wid,
+        window,
         shape,
         parent: StructuralRegionId::NONE,
         layer_context: ContextId::NONE,
         y_points_up: false,
-        id: StructuralRegionId(id),
+        region: StructuralRegionId(id),
     }
 }
 
@@ -310,18 +310,18 @@ pub(crate) fn register_application(
     server: &mut WindowServer<SharedMemory>,
     client: ConnectionId,
     pid: u32,
-    psn: sugarplum_models::ProcessSerialNumber,
+    process: sugarplum_models::ProcessSerialNumber,
 ) {
     use sugarplum_skylight_protocol::session::{CreateApplication, ProcessNotificationMask};
     let create = CreateApplication {
-        psn,
+        process,
         pid: Pid(pid),
         name: "TextEdit".into(),
         session: 0,
         unknown_44: 0,
         unknown_48: 0,
         for_other: false,
-        cid: ConnectionId(0),
+        connection: ConnectionId(0),
         notifications: ProcessNotificationMask::empty(),
     };
     assert_eq!(status(server, client, pid, &create), 0);

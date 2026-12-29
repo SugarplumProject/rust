@@ -903,7 +903,7 @@ mod tests {
         fn resize(&mut self, size: PixelSize) {
             let end = euclid::point2(size.width as i32, size.height as i32);
             let request = ShapeWindow {
-                wid: self.window.1,
+                window: self.window.1,
                 shape: Region::from_box(WindowBox::new(euclid::point2(0, 0), end)).cast_unit(),
                 unknown_72: 1,
                 unknown_76: 0,

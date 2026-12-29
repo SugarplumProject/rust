@@ -8,7 +8,7 @@ use crate::tests::recorded_request;
 #[test]
 fn an_ordering_group_is_changed_and_listed_as_recorded() {
     let attach = AddWindowToWindowOrderingGroup {
-        wid: WindowId(0x4b),
+        window: WindowId(0x4b),
         place: GroupOrdering::Above,
         parent: WindowId(0x49),
     };
@@ -16,15 +16,15 @@ fn an_ordering_group_is_changed_and_listed_as_recorded() {
     assert_eq!(attach.encode(), bytes);
     let decoded = AddWindowToWindowOrderingGroup::decode(&Message::parse(&bytes).unwrap());
     assert_eq!(decoded, Ok(attach));
-    let wid = WindowId(0x47);
+    let window = WindowId(0x47);
     for (id, bytes) in [
         (
             GetWindowOrderingGroup::ID,
-            GetWindowOrderingGroup { wid }.encode(),
+            GetWindowOrderingGroup { window }.encode(),
         ),
         (
             RemoveWindowFromWindowOrderingGroup::ID,
-            RemoveWindowFromWindowOrderingGroup { wid }.encode(),
+            RemoveWindowFromWindowOrderingGroup { window }.encode(),
         ),
     ] {
         assert_eq!(bytes, recorded_request(id, &[0, 1, 0x47]));

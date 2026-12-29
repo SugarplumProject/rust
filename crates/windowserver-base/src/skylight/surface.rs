@@ -39,13 +39,13 @@ impl Handler for AddSurface {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let key = changeable(self.wid, cx)?;
+        let key = changeable(self.window, cx)?;
         let window = cx.server.window(key);
         let held = window.map_or(0, |window| window.surfaces().len());
         let added = (held < MAX_SURFACES_PER_WINDOW).then(|| cx.server.scene.add_surface(key));
         let Some(surface) = added.flatten() else {
             let reason = Reason::SurfaceLimit {
-                wid: self.wid,
+                wid: self.window,
                 held,
             };
             return Err(reason.with(ReturnCode::CG_FAILURE));
@@ -59,7 +59,7 @@ impl Handler for RemoveSurface {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let key = changeable(self.wid, cx)?;
+        let key = changeable(self.window, cx)?;
         cx.server.scene.remove_surface(key, self.surface);
         Ok(())
     }
@@ -69,7 +69,7 @@ impl Handler for RemoveAllSurfaces {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let key = changeable(self.wid, cx)?;
+        let key = changeable(self.window, cx)?;
         cx.server.scene.remove_surfaces(key);
         Ok(())
     }
@@ -80,7 +80,7 @@ impl Handler for BindSurface {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let key = changeable(self.wid, cx)?;
+        let key = changeable(self.window, cx)?;
         let refused = |reason: Reason| Err(reason.with(ReturnCode::CG_ILLEGAL_ARGUMENT));
         let content = match self.content {
             Asked::Window(wid) if cx.server.find_window(wid).is_none() => {
@@ -97,10 +97,10 @@ impl Handler for BindSurface {
             },
         };
         if !cx.server.scene.bind_surface(key, self.surface, content) {
-            let (wid, surface) = (self.wid, self.surface);
+            let (wid, surface) = (self.window, self.surface);
             return refused(Reason::NoSurface { wid, surface });
         }
-        tracing::debug!(wid = self.wid.0, request = ?self, "surface bound");
+        tracing::debug!(wid = self.window.0, request = ?self, "surface bound");
         Ok(())
     }
 }
@@ -110,13 +110,13 @@ impl Handler for OrderSurface {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let key = changeable_or_ignored(self.wid, cx);
+        let key = changeable_or_ignored(self.window, cx);
         if let (Some(key), Some(place)) = (key, OrderPlace::of(self.place)) {
             let ordered = cx
                 .server
                 .scene
-                .order_surface(key, self.surface, place, self.relative);
-            tracing::debug!(wid = self.wid.0, request = ?self, ordered, "surface order");
+                .order_surface(key, self.surface, place, self.against);
+            tracing::debug!(wid = self.window.0, request = ?self, ordered, "surface order");
         }
         Ok(())
     }
@@ -127,13 +127,13 @@ impl Handler for ShapeSurfaceInline {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        if let Some(key) = changeable_or_ignored(self.wid, cx) {
+        if let Some(key) = changeable_or_ignored(self.window, cx) {
             cx.server
                 .scene
                 .set_surface_bounds(key, self.surface, self.bounds);
             // The surface is drawn in all of its bounds: no app seen so far sends a shape.
             if let Some(shape) = &self.shape {
-                tracing::debug!(wid = self.wid.0, ?shape, "surface shape: not kept");
+                tracing::debug!(wid = self.window.0, ?shape, "surface shape: not kept");
             }
         }
         Ok(())
@@ -145,7 +145,7 @@ impl Handler for SetSurfaceOpacity {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        if let Some(key) = changeable_or_ignored(self.wid, cx) {
+        if let Some(key) = changeable_or_ignored(self.window, cx) {
             cx.server
                 .scene
                 .set_surface_opaque(key, self.surface, self.opaque);
@@ -159,12 +159,12 @@ impl Handler for SetSurfaceResolution {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let set = changeable_or_ignored(self.wid, cx).is_some_and(|key| {
+        let set = changeable_or_ignored(self.window, cx).is_some_and(|key| {
             cx.server
                 .scene
                 .set_surface_resolution(key, self.surface, self.resolution)
         });
-        tracing::debug!(wid = self.wid.0, request = ?self, set, "surface resolution");
+        tracing::debug!(wid = self.window.0, request = ?self, set, "surface resolution");
         Ok(())
     }
 }

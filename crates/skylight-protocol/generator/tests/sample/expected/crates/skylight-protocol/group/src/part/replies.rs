@@ -27,7 +27,7 @@ reply! {
 }
 
 reply! {
-    /// The reply to [`PlaceThing`](crate::PlaceThing): `old`, `new` and `id`.
+    /// The reply to [`PlaceThing`](crate::PlaceThing): `old`, `new` and `thing`.
     ///
     /// - **Layout:** 64 bytes, complex: the ports, then the other fields without a status.
     ///
@@ -45,7 +45,7 @@ reply! {
         /// The thing. *(recorded)*
         ///
         /// At 60, a `u32`.
-        id: ThingId,
+        thing: ThingId,
     }
 }
 

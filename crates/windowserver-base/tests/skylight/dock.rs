@@ -37,14 +37,14 @@ const FINDER: u32 = 1226;
 
 fn application(server: &mut Server, client: ConnectionId, pid: u32, low: u32) {
     let create = CreateApplication {
-        psn: ProcessSerialNumber { high: 0, low },
+        process: ProcessSerialNumber { high: 0, low },
         pid: Pid(pid),
         name: "App".into(),
         session: 0,
         unknown_44: 0,
         unknown_48: 0,
         for_other: false,
-        cid: ConnectionId(0),
+        connection: ConnectionId(0),
         notifications: ProcessNotificationMask::empty(),
     };
     assert_eq!(retcode(&ask(server, client, pid, 5, &create.encode())), 0);
@@ -136,13 +136,13 @@ fn docks_recorded_start_builds_its_windows_surfaces_and_spaces() {
             TransactionCommitAsync {
                 list: OperationList::write(&[
                     Operation::SetSystemLevel {
-                        wid: switcher_window,
+                        window: switcher_window,
                         level: WindowLevel::from(498),
                     },
                     Operation::OrderGroup {
-                        wid: switcher_window,
+                        window: switcher_window,
                         mode: OrderMode::ABOVE,
-                        relative: WindowId::NONE,
+                        against: WindowId::NONE,
                     },
                 ]),
             }
@@ -230,7 +230,7 @@ fn docks_recorded_start_builds_its_windows_surfaces_and_spaces() {
         .map(|told| (told.kind.0, told.sequence))
         .collect();
     assert_eq!(posted, [(1200, 1), (1201, 2), (1202, 3)]);
-    assert_eq!(told[0].payload, b"newo");
+    assert_eq!(told[0].rest, b"newo");
 
     // When Dock goes, so do its Spaces and its rectangle.
     let _ = server.disconnect(main);
@@ -292,7 +292,7 @@ fn a_broadcast_reaches_every_connection_and_wakes_those_that_want_it() {
     let expected = [1, 2].map(|sequence| NotificationRecord {
         kind: post.kind,
         sequence,
-        payload: post.payload.clone(),
+        rest: post.payload.clone(),
     });
     for (client, pid) in [(dock, DOCK), (anything, 60), (first, 62), (second, 62)] {
         assert_eq!(notifications(&mut server, client, pid), expected);
@@ -394,7 +394,7 @@ fn a_system_level_takes_the_place_of_a_windows_own_until_the_window_goes() {
     let (client, wid) = client_with_window(&mut server, DOCK);
     let commit = |level| TransactionCommitAsync {
         list: OperationList::write(&[Operation::SetSystemLevel {
-            wid,
+            window: wid,
             level: WindowLevel::from(level),
         }]),
     };
@@ -405,7 +405,7 @@ fn a_system_level_takes_the_place_of_a_windows_own_until_the_window_goes() {
     assert_eq!(status(&mut server, client, DOCK, &commit(498)), 0);
     assert_eq!(levels(&server), (498, 0));
     let own = SetWindowLevel {
-        wid,
+        window: wid,
         level: WindowLevel::DOCK,
     };
     assert_eq!(status(&mut server, client, DOCK, &own), 0);
@@ -418,7 +418,7 @@ fn a_system_level_takes_the_place_of_a_windows_own_until_the_window_goes() {
         client,
         DOCK,
         5,
-        &GetWindowLevel { wid }.encode(),
+        &GetWindowLevel { window: wid }.encode(),
     );
     assert_eq!(word(&level, 12), 20);
     // Another process cannot set one, and neither can the universal owner of another process.
@@ -434,10 +434,10 @@ fn the_connections_of_one_process_have_their_own_windows_and_events() {
     let (first, below) = shaped_client(&mut server, DOCK, 100, 100);
     let (second, above) = shaped_client(&mut server, DOCK, 100, 100);
     let presenting = presenter(&mut server, DOCK);
-    let order = |wid| OrderWindow {
-        wid,
+    let order = |window| OrderWindow {
+        window,
         mode: OrderMode::ABOVE,
-        relative: WindowId::NONE,
+        against: WindowId::NONE,
     };
     // Each connection orders its own window, and not the other's until it is the universal owner.
     assert_eq!(status(&mut server, first, DOCK, &order(below)), 0);
@@ -465,18 +465,18 @@ fn the_connections_of_one_process_have_their_own_windows_and_events() {
     assert_eq!(click(&mut server), [0, 0]);
 
     // The process's one presenter draws the windows of both connections.
-    for wid in [below, above] {
-        flush(&mut server, presenting, wid, 100, 100);
-        server.mark_presented((Pid(DOCK), wid));
+    for window in [below, above] {
+        flush(&mut server, presenting, window, 100, 100);
+        server.mark_presented((Pid(DOCK), window));
     }
     assert_eq!(click(&mut server), [0, 1], "only the owner is told");
 
     // The first connection goes with its window. The second, its window and the presenter stay.
     let left = server.disconnect(first);
-    let gone = |wid| {
+    let gone = |window| {
         left.deliveries.iter().any(|sent| {
             sent.to == presenting
-                && matches!(sent.message, ServerMessage::WindowGone { wid: gone } if gone == wid)
+                && matches!(sent.message, ServerMessage::WindowGone { wid: gone } if gone == window)
         })
     };
     assert!(gone(below) && !gone(above));

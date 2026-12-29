@@ -41,7 +41,7 @@ The tests in [`meta/tests/definitions/`](crates/skylight-protocol/meta/tests/def
    nix develop -c cargo test -p sugarplum-skylight-protocol --test definitions
    nix develop -c just check-quick
    ```
-   What can't agree yet goes in `exceptions.rs` there, with the reason. A field has its name from the definition, in a message written by hand too, unless `[names]` in `generate.toml` has another.
+   What can't agree yet goes in `exceptions.rs` there, with the reason. A field has its name from the definition, in a message written by hand too. Only one that Rust can't have, such as `type`, has another in `generate.toml`.
 3. Push the definitions, lock their commit here, check again without the variable, and commit `flake.lock` with the change:
    ```sh
    unset SUGARPLUM_HARNESS_MIG_DEFINITIONS

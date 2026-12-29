@@ -23,26 +23,26 @@ impl Handler for CreateApplication {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let reserved =
-            self.psn.high == 0 && self.psn.low <= ProcessSerialNumber::CURRENT_PROCESS.low;
+            self.process.high == 0 && self.process.low <= ProcessSerialNumber::CURRENT_PROCESS.low;
         if self.pid != cx.pid {
-            let (pid, psn) = (self.pid, self.psn);
+            let (pid, psn) = (self.pid, self.process);
             let reason = Reason::ApplicationOfOtherPid { pid, psn };
             return Err(reason.with(MigError::BadArguments));
         }
-        if self.psn == ProcessSerialNumber::default() {
-            return Err(Reason::ReservedProcess(self.psn).with(ReturnCode::MEM_FULL_ERR));
+        if self.process == ProcessSerialNumber::default() {
+            return Err(Reason::ReservedProcess(self.process).with(ReturnCode::MEM_FULL_ERR));
         }
         if reserved {
-            return Err(Reason::ReservedProcess(self.psn).with(MigError::BadArguments));
+            return Err(Reason::ReservedProcess(self.process).with(MigError::BadArguments));
         }
-        if cx.server.connections.application(self.psn).is_some() {
-            return Err(Reason::TakenProcess(self.psn).with(PARAM_ERR));
+        if cx.server.connections.application(self.process).is_some() {
+            return Err(Reason::TakenProcess(self.process).with(PARAM_ERR));
         }
         let pid = cx.pid;
         let app = cx.app()?;
-        tracing::info!(pid = pid.0, psn = %self.psn, name = %self.name, "Mach application");
+        tracing::info!(pid = pid.0, psn = %self.process, name = %self.name, "Mach application");
         app.application = Some(Application {
-            psn: self.psn,
+            psn: self.process,
             name: self.name.to_string(),
         });
         Ok(())
@@ -54,12 +54,12 @@ impl Handler for SetFrontProcess {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let target = if self.psn == ProcessSerialNumber::CURRENT_PROCESS {
+        let target = if self.process == ProcessSerialNumber::CURRENT_PROCESS {
             cx.pid
         } else {
-            let Some((_, target)) = cx.server.connections.application(self.psn) else {
+            let Some((_, target)) = cx.server.connections.application(self.process) else {
                 // `procNotFound` is the Carbon status for a psn nobody registered, not a MIG error.
-                return Err(Reason::NoFrontProcess(self.psn).with(PROC_NOT_FOUND));
+                return Err(Reason::NoFrontProcess(self.process).with(PROC_NOT_FOUND));
             };
             target
         };
@@ -79,9 +79,9 @@ impl Handler for GetNextToFrontProcess {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let mut behind = cx.server.focus.behind_front();
-        let psn = behind.find_map(|pid| cx.server.connections.psn_of(pid));
+        let process = behind.find_map(|pid| cx.server.connections.psn_of(pid));
         Ok(GetNextToFrontProcessReply {
-            psn: psn.unwrap_or_default(),
+            process: process.unwrap_or_default(),
         })
     }
 }
@@ -105,8 +105,8 @@ impl Handler for EventAppUnresponsiveStatus {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        if cx.server.connections.application(self.psn).is_none() {
-            return Err(Reason::NoProcess(self.psn).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
+        if cx.server.connections.application(self.process).is_none() {
+            return Err(Reason::NoProcess(self.process).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
         }
         Ok(EventAppUnresponsiveStatusReply::default())
     }
@@ -125,14 +125,14 @@ pub(super) mod tests {
 
     pub(crate) fn create_application(pid: u32, low: u32) -> CreateApplication {
         CreateApplication {
-            psn: ProcessSerialNumber { high: 0, low },
+            process: ProcessSerialNumber { high: 0, low },
             pid: Pid(pid),
             name: "Calculator".into(),
             session: 0x186a6,
             unknown_44: 0x2030,
             unknown_48: 3,
             for_other: false,
-            cid: ConnectionId(0),
+            connection: ConnectionId(0),
             notifications: ProcessNotificationMask::from_bits_retain(0x10),
         }
     }
@@ -168,7 +168,7 @@ pub(super) mod tests {
 
         assert_eq!(server.active_pid(), None);
         let front = SetFrontProcess {
-            psn: app.psn,
+            process: app.process,
             options: FrontOptions::empty(),
             window: WindowId::NONE,
         };
@@ -185,7 +185,7 @@ pub(super) mod tests {
         assert_eq!(server.active_pid(), Some(Pid(30)));
         // An unknown number is refused, and kCurrentProcess names the sender.
         let unknown = SetFrontProcess {
-            psn: ProcessSerialNumber { high: 0, low: 7 },
+            process: ProcessSerialNumber { high: 0, low: 7 },
             ..front
         };
         let reply = ask(&mut server, client, sender(30, 5), &unknown);
@@ -195,7 +195,7 @@ pub(super) mod tests {
             "procNotFound, a Carbon status"
         );
         let current = SetFrontProcess {
-            psn: ProcessSerialNumber::CURRENT_PROCESS,
+            process: ProcessSerialNumber::CURRENT_PROCESS,
             ..front
         };
         let _ = send(&mut server, other, sender(31, 6), &current);

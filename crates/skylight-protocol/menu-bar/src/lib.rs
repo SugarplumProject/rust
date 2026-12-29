@@ -28,10 +28,18 @@ pub use requests::*;
 /// A window that the app did not name is [`WindowId::NONE`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MenuBar {
-    /// `menuBarImageWindow` and its variants.
-    pub image: MenuBarImage,
-    /// `menuBarInactiveImageWindow` and its variants.
-    pub inactive_image: MenuBarImage,
+    /// `menuBarImageWindow`, the window that holds the titles.
+    pub image_window: WindowId,
+    /// `kSLMenuBarImageWindowLight`.
+    pub image_window_light: WindowId,
+    /// `kSLMenuBarImageWindowDark`.
+    pub image_window_dark: WindowId,
+    /// `menuBarInactiveImageWindow`.
+    pub inactive_image_window: WindowId,
+    /// `kSLMenuBarInactiveImageWindowLight`.
+    pub inactive_image_window_light: WindowId,
+    /// `kSLMenuBarInactiveImageWindowDark`.
+    pub inactive_image_window_dark: WindowId,
     /// `menuBarFlags`, as sent: its bits are not understood. 2 in every sample.
     pub flags: u32,
     /// `menuBarDisplayID`.
@@ -39,24 +47,15 @@ pub struct MenuBar {
     /// `menuBarSpaceID`, 0 if absent.
     pub space: SpaceId,
     /// `menuBarReveal`, or 1 or 0 for `kSLMenuBarIsRevealedKey`.
-    pub reveal: f32,
+    pub revealed: f32,
     /// `kSLMenuBarRevealDurationKey`, as sent. Its unit is not established: it is 0 in every sample.
     pub reveal_duration: f32,
     /// `menuBarStatusBarAvailableSpace`, `None` if absent, which is -1 on the wire. Any other number is as sent.
-    pub available_space: Option<DesktopLength>,
-    /// The highlighted titles, as sent; `CGRectNull` for none. The client fills the second only when there are exactly two.
-    pub titles: [MenuBarTitle; 2],
-}
-
-/// The windows that hold a bar's titles.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct MenuBarImage {
-    /// The window.
-    pub window: WindowId,
-    /// `kSLMenuBarImageWindowLight`.
-    pub light: WindowId,
-    /// `kSLMenuBarImageWindowDark`.
-    pub dark: WindowId,
+    pub status_bar_space: Option<DesktopLength>,
+    /// The highlighted title, as sent; `CGRectNull` for none.
+    pub title: MenuBarTitle,
+    /// The second one, as sent. The client fills it only when there are exactly two.
+    pub second_title: MenuBarTitle,
 }
 
 /// The attributes of [`SetMenuBars`].

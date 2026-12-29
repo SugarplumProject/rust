@@ -29,11 +29,11 @@ impl Handler for PlaceTap {
             return Err(Reason::ChangingTap.with(ReturnCode::CG_INVALID_CONNECTION));
         }
         let keys = EventMask::KEY_DOWN | EventMask::KEY_UP;
-        let mask = self.mask - keys;
-        if mask.is_empty() && self.mask.intersects(keys) {
+        let events = self.events - keys;
+        if events.is_empty() && self.events.intersects(keys) {
             return Err(Reason::KeyTap.with(ReturnCode::CG_RANGE_CHECK));
         }
-        let granted = Self { mask, ..self };
+        let granted = Self { events, ..self };
         let Some(id) = cx.server.event_taps.place(cx.client, cx.pid, &granted) else {
             return Err(Reason::EventTapLimit.with(ReturnCode::CG_FAILURE));
         };
@@ -41,10 +41,10 @@ impl Handler for PlaceTap {
             pid = cx.pid.0,
             tap = id.0,
             location = self.location.0,
-            mask = %format_args!("{:#x}", mask.bits()),
+            mask = %format_args!("{:#x}", events.bits()),
             "event tap placed, which no events are sent to yet"
         );
-        Ok(PlaceTapReply { id, mask })
+        Ok(PlaceTapReply { id, events })
     }
 }
 
@@ -54,8 +54,8 @@ impl Handler for ReleaseEventTap {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        if !cx.server.event_taps.release(self.id) {
-            return Err(Reason::NoEventTap(self.id).with(ReturnCode::CG_RANGE_CHECK));
+        if !cx.server.event_taps.release(self.tap) {
+            return Err(Reason::NoEventTap(self.tap).with(ReturnCode::CG_RANGE_CHECK));
         }
         Ok(())
     }
@@ -66,8 +66,8 @@ impl Handler for EnableEventTap {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        if !cx.server.event_taps.set_enabled(self.id, self.enable.0) {
-            return Err(Reason::NoEventTap(self.id).with(ReturnCode::CG_RANGE_CHECK));
+        if !cx.server.event_taps.set_enabled(self.tap, self.enable.0) {
+            return Err(Reason::NoEventTap(self.tap).with(ReturnCode::CG_RANGE_CHECK));
         }
         Ok(())
     }
@@ -78,11 +78,11 @@ impl Handler for EventTapIsEnabled {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        match cx.server.event_taps.get(self.id) {
+        match cx.server.event_taps.get(self.tap) {
             Some(tap) => Ok(EventTapIsEnabledReply {
                 enabled: WideBool(tap.enabled),
             }),
-            None => Err(Reason::NoEventTap(self.id).with(ReturnCode::CG_RANGE_CHECK)),
+            None => Err(Reason::NoEventTap(self.tap).with(ReturnCode::CG_RANGE_CHECK)),
         }
     }
 }
@@ -111,7 +111,7 @@ mod tests {
         priority: EventTapPriority(0),
         placement: EventTapPlacement::HEAD,
         options: EventTapOptions::LISTEN_ONLY,
-        mask: EventMask::from_bits_retain(0x1000),
+        events: EventMask::from_bits_retain(0x1000),
     };
 
     /// Place a tap for a process, through the relay's control socket. Returns its number and the events it gets.
@@ -144,14 +144,14 @@ mod tests {
             pid: Pid(PID),
             location: EventTapLocation::SESSION,
             priority: EventTapPriority(0),
-            mask: FLAGS_CHANGED.mask,
+            mask: FLAGS_CHANGED.events,
             enabled: true,
         };
         assert_eq!(server.event_taps().collect::<Vec<_>>(), [&tap]);
 
         let mut granted = |mask| {
             let request = PlaceTap {
-                mask: EventMask::from_bits_retain(mask),
+                events: EventMask::from_bits_retain(mask),
                 ..FLAGS_CHANGED
             };
             place(&mut server, relay, PID, &request).map(|tap| tap.1)
@@ -197,7 +197,7 @@ mod tests {
         // Another process may too.
         let who = sender(PID + 1, 3);
         let enabled = |server: &mut WindowServer<NoPixels>, id| {
-            let reply = ask(server, relay, who, &EventTapIsEnabled { id });
+            let reply = ask(server, relay, who, &EventTapIsEnabled { tap: id });
             let value = reply.get(36) == Some(&1);
             if retcode(&reply) == 0 {
                 let enabled = WideBool(value);
@@ -207,7 +207,7 @@ mod tests {
         };
         let enable = |server: &mut WindowServer<NoPixels>, id, on| {
             let enable = WideBool(false);
-            let mut payload = EnableEventTap { id, enable }.encode();
+            let mut payload = EnableEventTap { tap: id, enable }.encode();
             payload[36..].copy_from_slice(&u32::to_le_bytes(on));
             retcode(&call(server, relay, who, PortKind::Session, &payload))
         };
@@ -226,7 +226,7 @@ mod tests {
         }
 
         let release = |server: &mut WindowServer<NoPixels>, id| {
-            retcode(&ask(server, relay, who, &ReleaseEventTap { id }))
+            retcode(&ask(server, relay, who, &ReleaseEventTap { tap: id }))
         };
         assert_eq!(release(&mut server, first), 0);
         assert_eq!(release(&mut server, first), 1007);

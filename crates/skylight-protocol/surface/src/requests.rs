@@ -17,7 +17,7 @@ pub use generated::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BindSurface {
     /// The window.
-    pub wid: WindowId,
+    pub window: WindowId,
     /// The surface.
     pub surface: SurfaceId,
     /// What it shows. Its kind is before the flags on the wire, and its id after them.
@@ -30,7 +30,7 @@ pub struct BindSurface {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShapeSurfaceInline {
     /// The window.
-    pub wid: WindowId,
+    pub window: WindowId,
     /// The surface.
     pub surface: SurfaceId,
     /// Its bounds. The width and height are signed on the wire.

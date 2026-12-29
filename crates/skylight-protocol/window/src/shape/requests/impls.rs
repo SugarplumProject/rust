@@ -15,14 +15,14 @@ impl RequestMessage for ShapeWindow {
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
         let mut body = BodyReader::with_regions(message, 2)?;
-        let wid = body.value()?;
+        let window = body.value()?;
         let unknown_72 = body.value()?;
         let unknown_76 = body.value()?;
         let shape = body.region(1)?;
         let _second = body.region(1)?;
         body.finish()?;
         Ok(Self {
-            wid,
+            window,
             shape: Region::decode(shape).map_err(|_| MigError::BadArguments)?,
             unknown_72,
             unknown_76,
@@ -32,7 +32,7 @@ impl RequestMessage for ShapeWindow {
     fn encode(&self) -> Vec<u8> {
         MessageBuilder::request(Self::ID)
             .ndr()
-            .value(self.wid)
+            .value(self.window)
             .value(self.unknown_72)
             .value(self.unknown_76)
             .counted_region(&self.shape.encode(), 1)
@@ -52,12 +52,12 @@ impl RequestMessage for SetWindowCornerMask {
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
         let mut body = BodyReader::with_regions(message, 1)?;
-        let wid = body.value()?;
+        let window = body.value()?;
         let mask = body.region(1)?.to_vec();
         let parameters = body.fixed::<[u8; Self::PARAMETERS]>()?.to_vec();
         body.finish()?;
         Ok(Self {
-            wid,
+            window,
             parameters,
             mask,
         })
@@ -66,7 +66,7 @@ impl RequestMessage for SetWindowCornerMask {
     fn encode(&self) -> Vec<u8> {
         MessageBuilder::request(Self::ID)
             .ndr()
-            .value(self.wid)
+            .value(self.window)
             .counted_region(&self.mask, 1)
             .body(&self.parameters)
             .build()

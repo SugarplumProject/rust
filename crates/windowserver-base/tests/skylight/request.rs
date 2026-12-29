@@ -165,7 +165,7 @@ fn a_refusal_that_is_a_warning_warns_once_whatever_the_client_sends() {
         let client = connect(&mut server, 2500, "com.apple.calculator");
         for low in [0x5001, 0x6001] {
             let request = SetFrontProcess {
-                psn: ProcessSerialNumber { high: 0, low },
+                process: ProcessSerialNumber { high: 0, low },
                 options: FrontOptions::empty(),
                 window: WindowId::NONE,
             };
@@ -192,7 +192,9 @@ fn any_other_refusal_is_logged_at_debug() {
     let lines = refusals(|| {
         let mut server = server();
         let client = connect(&mut server, 2500, "com.apple.calculator");
-        let request = GetWindowLevel { wid: WindowId(99) };
+        let request = GetWindowLevel {
+            window: WindowId(99),
+        };
         let payload = request.encode();
         let _ = send(&mut server, client, 2500, 5, PortKind::Connection, &payload);
     });
@@ -350,7 +352,11 @@ fn an_unknown_process_and_a_full_queue_are_two_warnings_of_show_or_hide_requests
         register_application(&mut server, client, 2500, process(0x2f02f));
         let mut ask = |low| {
             let psn = process(low);
-            let payload = AppShowHideOp { op: 7, psn }.encode();
+            let payload = AppShowHideOp {
+                operation: 7,
+                process: psn,
+            }
+            .encode();
             let _ = send(&mut server, client, 2500, 5, PortKind::Connection, &payload);
         };
         for low in [0x5001, 0x6001] {

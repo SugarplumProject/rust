@@ -333,7 +333,7 @@ fn only_the_front_app_hides_the_cursor_and_only_until_the_pointer_moves() {
             server,
             app,
             PortKind::Session,
-            &ObscureCursor { cid: app.id },
+            &ObscureCursor { connection: app.id },
         )
         .redraw
     };

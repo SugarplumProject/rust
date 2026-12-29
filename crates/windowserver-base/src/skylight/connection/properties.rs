@@ -18,8 +18,8 @@ impl Handler for GetConnectionProperty {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let client = cx.client;
         let app = cx.app()?;
-        if self.cid != client {
-            return Err(Reason::OtherConnection(self.cid).with(ReturnCode::CG_FAILURE));
+        if self.connection != client {
+            return Err(Reason::OtherConnection(self.connection).with(ReturnCode::CG_FAILURE));
         }
         let key = self.key.as_str();
         let value = key.and_then(|key| app.properties.get(key)).cloned();
@@ -37,8 +37,8 @@ impl Handler for SetConnectionProperty {
         };
         let client = cx.client;
         let app = cx.app()?;
-        if self.cid != client {
-            return Err(Reason::OtherConnection(self.cid).with(ReturnCode::CG_FAILURE));
+        if self.connection != client {
+            return Err(Reason::OtherConnection(self.connection).with(ReturnCode::CG_FAILURE));
         }
         if self.value.len() > MAX_CONNECTION_PROPERTY_BYTES {
             return Err(Reason::Limit("connection property bytes").with(ReturnCode::CG_FAILURE));
@@ -57,7 +57,10 @@ impl Handler for SetAuxConn {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.app()?;
-        let Self { psn, cid } = self;
+        let Self {
+            process: psn,
+            connection: cid,
+        } = self;
         if cx.server.connections.application(psn).is_none() {
             return Err(Reason::NoProcess(psn).with(ReturnCode::PROC_NOT_FOUND));
         }

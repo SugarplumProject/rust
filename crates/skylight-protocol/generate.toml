@@ -573,40 +573,6 @@ ProcessNotificationMask = { doc = "There is a bit for each kind (`connection::ev
 RowBytes = { doc = "It is at least the row's pixels." }
 UpdateSeed = { doc = "What issues it is not understood; the ones Calculator sent in a recording only grow." }
 
-# --- Names ---
-
-# The usual name in Rust for a field of the definitions, where they differ. The tests in meta/tests/definitions/ get these too,
-# also for the messages that are written by hand.
-[names]
-against = "relative"
-connection = "cid"
-events = "mask"
-number = "id"
-operation = "op"
-process = "psn"
-region = "id"
-tap = "id"
-time = "event_time"
-type = "kind"
-window = "wid"
-
-# The names in Rust of the fields of a type or a format, where they differ. The names above are only for messages.
-[shared.MenuBar]
-image_window = "image.window"
-image_window_light = "image.light"
-image_window_dark = "image.dark"
-inactive_image_window = "inactive_image.window"
-inactive_image_window_light = "inactive_image.light"
-inactive_image_window_dark = "inactive_image.dark"
-revealed = "reveal"
-status_bar_space = "available_space"
-title = "titles[0]"
-second_title = "titles[1]"
-
-[shared.Notification]
-type = "kind"
-rest = "payload"
-
 # --- Types and formats that are described ---
 
 # The type of ours that has the documentation of a format. That of a type is the one above.
@@ -618,94 +584,6 @@ PropertyList = "Plist"
 Region = "Region"
 
 # --- Events ---
-
-# What the constants of `FieldId` are called, by the number of the field. Those of `EventType` have the names of the definition.
-[events.names]
-0 = "MOUSE_NUMBER"
-1 = "MOUSE_CLICK"
-2 = "MOUSE_PRESSURE"
-3 = "MOUSE_BUTTON_NUMBER"
-4 = "MOUSE_DELTA_X"
-5 = "MOUSE_DELTA_Y"
-6 = "MOUSE_INSTANT_MOUSER"
-7 = "MOUSE_SUBTYPE"
-8 = "KEY_AUTOREPEAT"
-9 = "KEY_CODE"
-10 = "KEY_KEYBOARD_TYPE"
-11 = "SCROLL_LINES_VERTICAL"
-12 = "SCROLL_LINES_HORIZONTAL"
-13 = "SCROLL_LINES_THIRD"
-39 = "TARGET_PSN"
-40 = "TARGET_PID"
-41 = "SOURCE_PID"
-42 = "SOURCE_USER_DATA"
-43 = "SOURCE_UID"
-44 = "SOURCE_GID"
-45 = "SOURCE_STATE"
-51 = "WINDOW"
-52 = "OWNER_CONNECTION"
-53 = "CONSTANT_3"
-54 = "ZERO_54"
-55 = "TYPE"
-56 = "LOCATION"
-57 = "WINDOW_LOCATION"
-58 = "TIMESTAMP"
-59 = "FLAGS"
-60 = "TRACKING_60"
-61 = "TRACKING_REGION"
-62 = "TRACKING_62"
-63 = "TRACKING_63"
-64 = "PROCESS_FLAGS"
-65 = "PROCESS_65"
-66 = "PROCESS_66"
-67 = "PROCESS_PSN_LOW"
-68 = "PROCESS_PSN_HIGH"
-69 = "PROCESS_REASON"
-70 = "PROCESS_70"
-71 = "PROCESS_71"
-72 = "PROCESS_72"
-73 = "PROCESS_PID"
-74 = "PROCESS_74"
-75 = "PROCESS_75"
-76 = "KEY_CHARACTER_SET"
-77 = "KEY_CHARACTER"
-78 = "KEY_PLAIN_CHARACTER"
-79 = "KEY_79"
-80 = "KEY_CONTENTS"
-81 = "KEY_DEAD_STATE"
-82 = "KEY_TEXT"
-83 = "SUBTYPE"
-84 = "KIT_DATA"
-85 = "RECEIVER_CONNECTION"
-87 = "DEVICE"
-88 = "SCROLL_CONTINUOUS"
-89 = "MOUSE_89"
-90 = "MOUSE_90"
-91 = "MOUSE_WINDOW"
-92 = "MOUSE_WINDOW_2"
-93 = "SCROLL_FIXED_LINES_VERTICAL"
-94 = "SCROLL_FIXED_LINES_HORIZONTAL"
-95 = "SCROLL_FIXED_LINES_THIRD"
-96 = "SCROLL_POINTS_VERTICAL"
-97 = "SCROLL_POINTS_HORIZONTAL"
-98 = "SCROLL_POINTS_THIRD"
-99 = "SCROLL_PHASE"
-100 = "SCROLL_COUNT"
-101 = "FIELD_101"
-102 = "FIELD_102"
-103 = "ZERO_103"
-104 = "ZERO_104"
-105 = "BACKGROUND"
-106 = "WINDOW_HEIGHT"
-107 = "DISPLAY_HEIGHT"
-108 = "MOUSE_BUTTON_DOWN"
-109 = "HID_EVENT"
-123 = "SCROLL_MOMENTUM_PHASE"
-127 = "KEY_127"
-128 = "KEY_128"
-137 = "SCROLL_INVERTED"
-169 = "TIMESTAMP_COPY"
-172 = "SOURCE_AUDIT_TOKEN"
 
 # What only we know about a field, such as a type for its values.
 [events.docs]
@@ -733,6 +611,10 @@ Region = "Region"
 [routines.AcceleratorForDisplayNumber.reply_fields]
 accelerator = { constant = "NULL" }
 
+[routines.AddStructuralRegionOfType.request]
+# `type` is a keyword in Rust.
+type = { name = "kind" }
+
 [routines.AddWindowToWindowOrderingGroup.request]
 # Every number but -1 is above here, and `OrderMode` has no others than its own.
 place = { type = "GroupOrdering" }
@@ -742,10 +624,6 @@ by_hand = "`content` is made from the kind and the id, and the flags are between
 
 [routines.BlockWindowOrdering]
 reply = "WordsReply<Self, 1>"
-
-[routines.BlockWindowOrdering.request]
-# Without a name of its own, `names` would call it `id`, which it is not.
-number = { name = "number" }
 
 [routines.ConnectionGetPIDAndVersion]
 name = "ConnectionGetPidAndVersion"
@@ -810,10 +688,6 @@ relation = { doc = "-1 is [`OrderPlace::Below`](sugarplum_models::OrderPlace::Be
 
 [routines.FlushRegion]
 by_hand = "a shape of no bytes is `None`, one that is no region gets another error than the codec has, and our server never sends a reply"
-
-[routines.FlushRegion.request]
-# Without a name of its own, `names` would call it `id`, which it is not.
-region = { name = "region" }
 
 [routines.GetCoreGraphicsServerVersion.reply_fields]
 session = { constant = "SESSION" }
@@ -919,8 +793,7 @@ connection = { constant = "CONNECTION" }
 id = { doc = "Our server chooses a number of its own, which is no port's name." }
 
 [routines.PlaceTap.request]
-# Without a name of its own, `names` would call it `id`, which it is not.
-tap = { name = "tap", doc = "It is the relay's handle, which is only valid until the request is answered." }
+tap = { doc = "It is the relay's handle, which is only valid until the request is answered." }
 
 [routines.PostBroadcastNotification]
 doc = "[`NotifyKind::BROADCASTS`](crate::NotifyKind::BROADCASTS) has these kinds."
@@ -941,12 +814,6 @@ watch = { doc = "Our server sends the relay's session port, because it dies with
 [routines.SetActiveMenuBarDisplayIdentifier.request]
 # The definition has a text. Our type knows which ones name a display.
 display = { type = "DisplayIdentifier", doc = "That is [`DisplayUuid::MAIN`](sugarplum_models::DisplayUuid::MAIN)." }
-# Without a name of its own, `names` would call it `event_time`, which it is not.
-time = { name = "time" }
-
-[routines.SetFrontProcess.request]
-# Without a name of its own, `names` would call it `wid`, and the messages about one window have that.
-window = { name = "window" }
 
 [routines.SetHotKey]
 doc = "[`Self::has_valid_modifiers`] checks the modifiers."
@@ -968,10 +835,6 @@ preferences = { doc = "[`Self::switches_on_activation`] reads it." }
 # Our type knows what is a valid configuration.
 configuration = { type = "PressureConfiguration" }
 
-[routines.SetProcessNotifyInterests.request]
-# Without a name of its own, `names` would call it `op`, which it is not.
-operation = { name = "operation" }
-
 [routines.SetSymbolicHotKeyEnabled]
 doc = "0xbd is [`LAST_SYMBOLIC_HOT_KEY`](crate::LAST_SYMBOLIC_HOT_KEY)."
 
@@ -981,10 +844,6 @@ by_hand = "the words and doubles after the mask's size are kept as the bytes the
 [routines.SetWindowProperty.request]
 # Our type knows the kinds of values that the server reads.
 value = { type = "PropertyValue" }
-
-[routines.SetWindowRegionInline.request]
-# Without a name of its own, `names` would call it `id`, which it is not.
-region = { name = "region" }
 
 [routines.ShapeSurfaceInline]
 by_hand = "a shape of no bytes is `None`, and one that is no region gets another error than the codec has"
@@ -997,6 +856,10 @@ reply_by_hand = "it has a text, which `reply!` can't have, and one that is too l
 
 [routines.SpaceCreate.request]
 attributes = { doc = "[`Self::new_space`] reads it." }
+
+[routines.SpaceGetType.reply_fields]
+# `type` is a keyword in Rust.
+type = { name = "kind" }
 
 [routines.SystemStatusBarGetWindowPreferredPosition]
 reply_by_hand = "no position is `None` in Rust, and the largest `f32` on the wire"

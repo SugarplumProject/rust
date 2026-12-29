@@ -20,15 +20,15 @@ impl Handler for OrderWindow {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let Self {
-            wid,
+            window,
             mode,
-            relative,
+            against: relative,
         } = self;
-        let ordered = if !cx.server.may_change_window(cx.client, cx.pid, wid) {
-            Err(Reason::OtherWindow(wid).with(ReturnCode::CG_FAILURE))
+        let ordered = if !cx.server.may_change_window(cx.client, cx.pid, window) {
+            Err(Reason::OtherWindow(window).with(ReturnCode::CG_FAILURE))
         } else if let Some(place) = OrderPlace::of(mode) {
             cx.server
-                .order_window((cx.pid, wid), place, relative, cx.fx);
+                .order_window((cx.pid, window), place, relative, cx.fx);
             cx.server.tell_clients(cx.fx);
             Ok(())
         } else {
@@ -36,7 +36,7 @@ impl Handler for OrderWindow {
         };
         tracing::debug!(
             pid = cx.pid.0,
-            wid = wid.0,
+            wid = window.0,
             mode = i32::from(mode),
             relative = relative.0,
             status = status(&ordered).0,
@@ -150,11 +150,11 @@ impl WindowHandler for DoDeferredOrdering {
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         tracing::debug!(
             pid = cx.pid.0,
-            wid = self.wid.0,
+            wid = self.window.0,
             psn = %self.psn,
             force = self.force.0,
             activate = self.activate.0,
-            event_time_ns = self.event_time.as_nanos(),
+            event_time_ns = self.time.as_nanos(),
             event_number = self.event_number.0,
             activation_number = self.activation_number,
             "deferred ordering"

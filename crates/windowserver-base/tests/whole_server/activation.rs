@@ -155,8 +155,8 @@ fn deferred_ordering(server: &mut Server, client: Client, window: WindowKey) -> 
         psn: ProcessSerialNumber::default(),
         force: WideBool(false),
         activate: WideBool(false),
-        wid: window.1,
-        event_time: HostTime::default(),
+        window: window.1,
+        time: HostTime::default(),
         event_number: EventNumber(0),
         activation_number: 0,
     };

@@ -14,7 +14,7 @@ impl ReplyMessage for FindWindowReply {
 
     fn encode(&self) -> Vec<u8> {
         let found = self.0.unwrap_or(FoundWindow {
-            wid: WindowId::NONE,
+            window: WindowId::NONE,
             owner: ConnectionId(0),
             point: WindowPoint::new(i32::MIN, i32::MIN),
         });
@@ -22,7 +22,7 @@ impl ReplyMessage for FindWindowReply {
             .ndr()
             .value(ReturnCode::SUCCESS.0)
             .value(found.point.to_array())
-            .value(found.wid)
+            .value(found.window)
             .value(found.owner)
             .build()
     }

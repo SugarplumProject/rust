@@ -82,7 +82,7 @@ impl WindowHandler for SetWindowProperty {
     }
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        tracing::debug!(wid = self.wid.0, key = %self.key, "SetWindowProperty");
+        tracing::debug!(wid = self.window.0, key = %self.key, "SetWindowProperty");
         let Some(name) = self.key.as_str() else {
             return Ok(());
         };
@@ -115,7 +115,7 @@ impl WindowHandler for DeleteWindowProperty {
     on_window!(Change, Stored);
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        tracing::debug!(wid = self.wid.0, key = %self.key, "DeleteWindowProperty");
+        tracing::debug!(wid = self.window.0, key = %self.key, "DeleteWindowProperty");
         let Some(name) = self.key.as_str() else {
             return Ok(());
         };

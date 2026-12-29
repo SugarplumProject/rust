@@ -20,9 +20,7 @@ use sugarplum_skylight_protocol::connection::event_stream::{
     EventRecord, FieldId, FieldValue, KitEvent, ProcessNotification, StreamRecord,
 };
 use sugarplum_skylight_protocol::formats::region::Region;
-use sugarplum_skylight_protocol::menu_bar::{
-    MenuBar, MenuBarAttributes, MenuBarImage, SetMenuBars,
-};
+use sugarplum_skylight_protocol::menu_bar::{MenuBar, MenuBarAttributes, SetMenuBars};
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::session::SessionUser;
 use sugarplum_skylight_protocol::session::{
@@ -204,15 +202,15 @@ impl Event {
         match event.event_type().expect("a type") {
             EventType::PROCESS_DEACTIVATED => Self::Activation(false),
             EventType::PROCESS_NOTIFICATION => Self::KeyFocus {
-                kind: ProcessNotification(int(FieldId::PROCESS_FLAGS)),
+                kind: ProcessNotification(int(FieldId::PROCESS_NOTIFICATION)),
                 holder: Pid(int(FieldId::PROCESS_PID)),
-                typing: int(FieldId::PROCESS_REASON) != 0,
+                typing: int(FieldId::UNKNOWN_69) != 0,
             },
             EventType::KIT_DEFINED => {
                 let moved = KitEvent::WindowMoved {
                     size: DesktopSize::default(),
                 };
-                if int(FieldId::SUBTYPE) == moved.subtype() {
+                if int(FieldId::KIT_SUBTYPE) == moved.subtype() {
                     Self::ItemPlaced(WindowId(int(FieldId::WINDOW)))
                 } else {
                     Self::Activation(true)
@@ -230,9 +228,9 @@ impl InputEvent {
             Some(FieldValue::Float(at)) => (at[0] as i32, at[1] as i32),
             other => panic!("no point: {other:?}"),
         };
-        let flags = EventFlags::from_bits_retain(int(FieldId::FLAGS));
-        let button = MouseButton::try_from(int(FieldId::MOUSE_BUTTON_NUMBER)).expect("a button");
-        let held = int(FieldId::MOUSE_BUTTON_DOWN) != 0;
+        let flags = EventFlags::from_bits_retain(int(FieldId::MODIFIERS));
+        let button = MouseButton::try_from(int(FieldId::MOUSE_BUTTON)).expect("a button");
+        let held = int(FieldId::IS_BUTTON_HELD) != 0;
         let action = match kind {
             EventType::MOUSE_ENTERED => InputAction::Entered,
             EventType::MOUSE_EXITED => InputAction::Exited,
@@ -242,7 +240,7 @@ impl InputEvent {
                 down: !flags.is_empty(),
             },
             EventType::SCROLL_WHEEL => {
-                InputAction::Scroll(int(FieldId::SCROLL_LINES_VERTICAL).cast_signed())
+                InputAction::Scroll(int(FieldId::SCROLL_LINES).cast_signed())
             }
             kind if kind.is_pointer_motion() => InputAction::Motion,
             kind => {
@@ -253,9 +251,9 @@ impl InputEvent {
         Self {
             action,
             wid: WindowId(int(FieldId::WINDOW)),
-            owner: ConnectionId(int(FieldId::OWNER_CONNECTION)),
+            owner: ConnectionId(int(FieldId::WINDOW_OWNER)),
             position: point(FieldId::LOCATION).into(),
-            window_position: point(FieldId::WINDOW_LOCATION).into(),
+            window_position: point(FieldId::LOCATION_IN_WINDOW).into(),
             modifiers: Modifiers::all()
                 .iter()
                 .filter(|modifier| flags.contains(modifier.event_flags()))
@@ -341,7 +339,7 @@ pub(crate) fn hit_test(
     let answer = send(server, anyone, &request).reply.expect("an answer");
     let [x, y, wid, owner] = [12, 16, 20, 24].map(|at| client::word(&answer, at));
     (wid != 0).then(|| FoundWindow {
-        wid: WindowId(wid),
+        window: WindowId(wid),
         owner: ConnectionId(owner),
         point: WindowPoint::new(x.cast_signed(), y.cast_signed()),
     })
@@ -398,21 +396,21 @@ pub(crate) fn connect(server: &mut Server, pid: u32) -> Client {
     if !first {
         return client;
     }
-    let psn = psn_of(client.pid);
+    let process = psn_of(client.pid);
     let application = CreateApplication {
-        psn,
+        process,
         pid: client.pid,
         name: "App".into(),
         session: 0,
         unknown_44: 0,
         unknown_48: 0,
         for_other: false,
-        cid: ConnectionId(0),
+        connection: ConnectionId(0),
         notifications: ProcessNotificationMask::empty(),
     };
     assert!(succeeded(&send(server, client, &application)));
     let every_change_of_the_keys = SetNotifications {
-        psn,
+        process,
         set: [
             ProcessNotification::KEY_FOCUS_TAKEN,
             ProcessNotification::KEY_FOCUS_RETURNED,
@@ -519,7 +517,7 @@ pub(crate) fn register_item(
     registration: StatusItemRegistration,
 ) -> Outcome {
     let operation = Operation::RegisterStatusItem {
-        wid: item.1,
+        window: item.1,
         display: None,
         registration,
     };
@@ -533,7 +531,7 @@ pub(crate) fn status_item(server: &mut Server, client: Client, item: WindowKey) 
 
 pub(crate) fn move_to(server: &mut Server, window: WindowKey, x: i32, y: i32) -> Outcome {
     let request = MoveWindowOnMatchingDisplayChangedSeed {
-        wid: window.1,
+        window: window.1,
         origin: DesktopPoint::new(x, y),
         seed: DisplayChangedSeed(4),
     };
@@ -542,7 +540,7 @@ pub(crate) fn move_to(server: &mut Server, window: WindowKey, x: i32, y: i32) ->
 
 pub(crate) fn resize(server: &mut Server, window: WindowKey, width: u32, height: u32) -> Outcome {
     let request = ShapeWindow {
-        wid: window.1,
+        window: window.1,
         shape: region(rect(0, 0, width, height)),
         unknown_72: 1,
         unknown_76: 0,
@@ -552,7 +550,7 @@ pub(crate) fn resize(server: &mut Server, window: WindowKey, width: u32, height:
 
 pub(crate) fn set_resolution(server: &mut Server, window: WindowKey, resolution: f64) -> Outcome {
     let request = SetWindowResolution {
-        wid: window.1,
+        window: window.1,
         resolution: PixelScale::new(resolution),
     };
     send_for(server, window, &request)
@@ -565,7 +563,7 @@ pub(crate) fn set_property(
     value: PropertyValue,
 ) -> Outcome {
     let request = SetWindowProperty {
-        wid: window.1,
+        window: window.1,
         key: key.into(),
         value,
     };
@@ -588,14 +586,14 @@ pub(crate) fn set_tags(server: &mut Server, window: WindowKey, tags: WindowTags)
 
 pub(crate) fn set_level(server: &mut Server, window: WindowKey, level: WindowLevel) -> Outcome {
     let request = SetWindowLevel {
-        wid: window.1,
+        window: window.1,
         level,
     };
     send_for(server, window, &request)
 }
 
 pub(crate) fn release(server: &mut Server, window: WindowKey) -> Outcome {
-    let request = TerminateWindow { wid: window.1 };
+    let request = TerminateWindow { window: window.1 };
     send_for(server, window, &request)
 }
 
@@ -624,7 +622,7 @@ pub(crate) fn request_front(
     options: FrontOptions,
 ) -> Outcome {
     let request = SetFrontProcess {
-        psn: psn_of(target),
+        process: psn_of(target),
         options,
         window: WindowId::NONE,
     };
@@ -752,12 +750,12 @@ pub(crate) fn order_against(
     server: &mut Server,
     window: WindowKey,
     place: OrderPlace,
-    relative: WindowId,
+    against: WindowId,
 ) -> Outcome {
     let request = OrderWindow {
-        wid: window.1,
+        window: window.1,
         mode: place.into(),
-        relative,
+        against,
     };
     send_for(server, window, &request)
 }
@@ -766,12 +764,12 @@ pub(crate) fn order_group(
     server: &mut Server,
     window: WindowKey,
     place: OrderPlace,
-    relative: WindowId,
+    against: WindowId,
 ) -> Outcome {
     let operation = Operation::OrderGroup {
-        wid: window.1,
+        window: window.1,
         mode: place.into(),
-        relative,
+        against,
     };
     let client = server.app_of(window);
     commit(server, client, operation)
@@ -784,7 +782,7 @@ pub(crate) fn attach(
     ordering: GroupOrdering,
 ) {
     let request = AddWindowToWindowOrderingGroup {
-        wid: child.1,
+        window: child.1,
         place: ordering,
         parent: parent.1,
     };
@@ -812,10 +810,6 @@ pub(crate) fn menu_bars(image: WindowKey, highlight: Option<f32>) -> MenuBarReco
 
 /// `SetMenuBars` with one bar, that says what `record` does.
 pub(crate) fn set_menu_bar(server: &mut Server, client: Client, record: MenuBarRecord) -> Outcome {
-    let image = |window| MenuBarImage {
-        window,
-        ..MenuBarImage::default()
-    };
     let null = MenuBarTitle::new(
         euclid::point2(f64::INFINITY, f64::INFINITY),
         euclid::Size2D::zero(),
@@ -828,15 +822,20 @@ pub(crate) fn set_menu_bar(server: &mut Server, client: Client, record: MenuBarR
     });
     let request = SetMenuBars {
         bars: vec![MenuBar {
-            image: image(record.image_window),
-            inactive_image: image(record.inactive_image_window),
+            image_window: record.image_window,
+            image_window_light: WindowId::NONE,
+            image_window_dark: WindowId::NONE,
+            inactive_image_window: record.inactive_image_window,
+            inactive_image_window_light: WindowId::NONE,
+            inactive_image_window_dark: WindowId::NONE,
             flags: record.flags,
             display: DisplayId::MAIN,
             space: SpaceId(0),
-            reveal: f32::from(u8::from(record.revealed)),
+            revealed: f32::from(u8::from(record.revealed)),
             reveal_duration: 0.0,
-            available_space: record.available_space,
-            titles: [title, null],
+            status_bar_space: record.available_space,
+            title,
+            second_title: null,
         }],
         attributes: MenuBarAttributes {
             full_screen_fill_window: WindowId::NONE,

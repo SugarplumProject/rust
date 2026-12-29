@@ -13,10 +13,6 @@ pub(crate) fn file(context: &Context<'_>, names: &Names) -> String {
         let ours = context.rust_name(theirs);
         (ours != *theirs).then(|| row(&[theirs, ours]))
     });
-    let mut everywhere = String::new();
-    for (theirs, ours) in context.settings.names.iter() {
-        everywhere += &row(&[theirs, ours.peek().as_str()]);
-    }
     let in_routine = names.renamed();
     let in_routine = in_routine.map(|(routine, theirs, ours)| row(&[routine, theirs, ours]));
     format!(
@@ -26,11 +22,7 @@ pub(crate) fn file(context: &Context<'_>, names: &Names) -> String {
 pub const ROUTINES: &[(&str, &str)] = &[
 {}];
 
-/// The definition's name of a field, and the type's, in every routine that has none of its own for it below.
-pub const EVERYWHERE: &[(&str, &str)] = &[
-{everywhere}];
-
-/// The same in one routine.
+/// A routine, the definition's name of a field, and the type's, if that is another.
 pub const IN_ROUTINE: &[(&str, &str, &str)] = &[
 {}];
 ",

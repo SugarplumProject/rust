@@ -263,7 +263,7 @@ fn the_windows_of_two_apps_stack_and_list_together() {
     let (first, below) = shaped_client(&mut server, 500, 232, 321);
     let (second, above) = shaped_client(&mut server, 600, 300, 200);
     let moved = MoveWindowOnMatchingDisplayChangedSeed {
-        wid: below,
+        window: below,
         origin: DesktopPoint::new(50, 60),
         seed: DisplayChangedSeed(4),
     };
@@ -285,7 +285,7 @@ fn the_windows_of_two_apps_stack_and_list_together() {
     }
     assert_eq!(owners(&server), [600, 500]);
     let level = SetWindowLevel {
-        wid: below,
+        window: below,
         level: WindowLevel::FLOATING,
     };
     assert_eq!(status(&mut server, first, 500, &level), 0);
@@ -303,7 +303,7 @@ fn a_connection_holds_a_bounded_number_of_windows() {
     use sugarplum_skylight_protocol::window::{CreateWindow, TerminateWindow};
     use sugarplum_windowserver_base::limits::MAX_WINDOWS_PER_CONNECTION;
     let mut server = server();
-    let (client, wid) = client_with_window(&mut server, 2400);
+    let (client, window) = client_with_window(&mut server, 2400);
     let create = CreateWindow {
         backing: BackingType::BUFFERED,
         shape: window_region(1, 1).cast_unit(),
@@ -319,7 +319,7 @@ fn a_connection_holds_a_bounded_number_of_windows() {
     let (sibling, _) = client_with_window(&mut server, 2400);
     assert_eq!(status(&mut server, sibling, 2400, &create), 0);
     assert_eq!(
-        status(&mut server, client, 2400, &TerminateWindow { wid }),
+        status(&mut server, client, 2400, &TerminateWindow { window }),
         0
     );
     assert_eq!(status(&mut server, client, 2400, &create), 0);
@@ -330,7 +330,7 @@ fn a_connection_holds_a_bounded_number_of_windows() {
 fn what_is_set_on_a_window_is_what_the_getters_return() {
     use sugarplum_skylight_protocol::window::*;
     let mut server = server();
-    let (client, wid) = client_with_window(&mut server, 700);
+    let (client, window) = client_with_window(&mut server, 700);
     let mut token = 10;
     let mut call = |server: &mut WindowServer<SharedMemory>, request: Vec<u8>| {
         token += 1;
@@ -345,25 +345,25 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
     };
     // Tags: set two bits, clear one.
     let set = SetWindowListTags {
-        windows: vec![wid],
+        windows: vec![window],
         tags: WindowTags::from_bits_retain(0x1_0000_0003),
         clear: false,
     };
     assert_eq!(retcode(&call(&mut server, set.encode())), 0);
     let clear = SetWindowListTags {
-        windows: vec![wid],
+        windows: vec![window],
         tags: WindowTags::from_bits_retain(0x1),
         clear: true,
     };
     assert_eq!(retcode(&call(&mut server, clear.encode())), 0);
-    let tags = call(&mut server, GetWindowTags { wid }.encode());
+    let tags = call(&mut server, GetWindowTags { window }.encode());
     assert_eq!((word(&tags, 12), word(&tags, 16)), (0x2, 0x1));
     // Level, resolution, alpha, color profile, event mask, one-shot.
     assert_eq!(
         retcode(&call(
             &mut server,
             SetWindowLevel {
-                wid,
+                window,
                 level: sugarplum_models::WindowLevel::FLOATING
             }
             .encode()
@@ -371,14 +371,14 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
         0
     );
     assert_eq!(
-        word(&call(&mut server, GetWindowLevel { wid }.encode()), 12),
+        word(&call(&mut server, GetWindowLevel { window }.encode()), 12),
         3
     );
     assert_eq!(
         retcode(&call(
             &mut server,
             SetWindowResolution {
-                wid,
+                window,
                 resolution: PixelScale::new(2.0)
             }
             .encode()
@@ -387,7 +387,7 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
     );
     assert_eq!(
         f32::from_bits(word(
-            &call(&mut server, GetWindowResolution { wid }.encode()),
+            &call(&mut server, GetWindowResolution { window }.encode()),
             12
         )),
         2.0
@@ -396,7 +396,7 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
         retcode(&call(
             &mut server,
             SetWindowHasAlpha {
-                wid,
+                window,
                 has_alpha: false
             }
             .encode()
@@ -404,14 +404,17 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
         0
     );
     assert_eq!(
-        word(&call(&mut server, GetWindowHasAlpha { wid }.encode()), 12) & 0xff,
+        word(
+            &call(&mut server, GetWindowHasAlpha { window }.encode()),
+            12
+        ) & 0xff,
         0
     );
     assert_eq!(
         retcode(&call(
             &mut server,
             SetWindowColorProfile {
-                wid,
+                window,
                 color_space: ColorSpaceId(0x1234)
             }
             .encode()
@@ -420,7 +423,7 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
     );
     assert_eq!(
         word(
-            &call(&mut server, GetWindowColorProfile { wid }.encode()),
+            &call(&mut server, GetWindowColorProfile { window }.encode()),
             12
         ),
         0x1234
@@ -429,7 +432,7 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
         retcode(&call(
             &mut server,
             SetWindowEventMask {
-                wid,
+                window,
                 mask: EventMask::from_bits_retain(0xee5c_ffde)
             }
             .encode()
@@ -440,14 +443,14 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
         retcode(&call(
             &mut server,
             SetWindowIsOneShot {
-                wid,
+                window,
                 one_shot: true
             }
             .encode()
         )),
         0
     );
-    let attributes = server.window((Pid(700), wid)).unwrap().attributes();
+    let attributes = server.window((Pid(700), window)).unwrap().attributes();
     assert_eq!(
         (
             attributes.event_mask.bits(),
@@ -458,7 +461,7 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
     );
     // A title is a property, which the server acts on: the window is listed with it.
     let title = SetWindowProperty {
-        wid,
+        window,
         key: "kCGSWindowTitle".into(),
         value: PropertyValue::String("Calculator".into()),
     };
@@ -466,26 +469,26 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
     assert_eq!(server.window_list().0["windows"][0]["title"], "Calculator");
     assert!(
         server
-            .window((Pid(700), wid))
+            .window((Pid(700), window))
             .unwrap()
             .attributes()
             .properties
             .contains_key("kCGSWindowTitle")
     );
     let fade = SetWindowProperty {
-        wid,
+        window,
         key: "FadeOnOrderOut".into(),
         value: PropertyValue::Bool(true),
     };
     assert_eq!(retcode(&call(&mut server, fade.encode())), 0);
     let delete = DeleteWindowProperty {
-        wid,
+        window,
         key: "kCGSWindowTitle".into(),
     };
     assert_eq!(retcode(&call(&mut server, delete.encode())), 0);
     assert!(
         !server
-            .window((Pid(700), wid))
+            .window((Pid(700), window))
             .unwrap()
             .attributes()
             .properties
@@ -493,13 +496,13 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
     );
     // The size comes from the shape, in window coordinates.
     let shape = ShapeWindow {
-        wid,
+        window,
         shape: window_region(232, 321),
         unknown_72: 1,
         unknown_76: 0,
     };
     assert_eq!(retcode(&call(&mut server, shape.encode())), 0);
-    let bounds = call(&mut server, GetWindowShapeBounds { wid }.encode());
+    let bounds = call(&mut server, GetWindowShapeBounds { window }.encode());
     assert_eq!(
         [12, 16, 20, 24].map(|at| word(&bounds, at)),
         [0, 0, 232, 321]
@@ -510,10 +513,10 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
 fn a_connection_cannot_touch_another_connections_window() {
     use sugarplum_skylight_protocol::window::SetWindowLevel;
     let mut server = server();
-    let (_, wid) = client_with_window(&mut server, 800);
+    let (_, window) = client_with_window(&mut server, 800);
     let other = connect(&mut server, 801, "com.apple.textedit");
     let level = SetWindowLevel {
-        wid,
+        window,
         level: sugarplum_models::WindowLevel::FLOATING,
     };
     let answered = reply(&send(
@@ -526,7 +529,7 @@ fn a_connection_cannot_touch_another_connections_window() {
     ));
     assert_ne!(retcode(&answered), 0);
     assert_eq!(
-        i32::from(server.window((Pid(800), wid)).unwrap().level()),
+        i32::from(server.window((Pid(800), window)).unwrap().level()),
         0
     );
 }
@@ -537,7 +540,7 @@ fn a_shape_after_a_move_keeps_the_windows_origin() {
         GetWindowShapeBounds, MoveWindowOnMatchingDisplayChangedSeed, ShapeWindow,
     };
     let mut server = server();
-    let (client, wid) = client_with_window(&mut server, 1100);
+    let (client, window) = client_with_window(&mut server, 1100);
     let mut token = 10;
     let mut call = |server: &mut WindowServer<SharedMemory>, request: Vec<u8>| {
         token += 1;
@@ -551,52 +554,52 @@ fn a_shape_after_a_move_keeps_the_windows_origin() {
         ))
     };
     let shape = |width, height| ShapeWindow {
-        wid,
+        window,
         shape: window_region(width, height),
         unknown_72: 5,
         unknown_76: 1,
     };
     assert_eq!(retcode(&call(&mut server, shape(326, 215).encode())), 0);
     let moved = MoveWindowOnMatchingDisplayChangedSeed {
-        wid,
+        window,
         origin: DesktopPoint::new(840, 60),
         seed: sugarplum_models::DisplayChangedSeed(4),
     };
     assert_eq!(retcode(&call(&mut server, moved.encode())), 0);
-    let bounds = call(&mut server, GetWindowShapeBounds { wid }.encode());
+    let bounds = call(&mut server, GetWindowShapeBounds { window }.encode());
     assert_eq!(
         [12, 16, 20, 24].map(|at| word(&bounds, at)),
         [840, 60, 326, 215]
     );
     // The later shape changes the size and not the position.
     assert_eq!(retcode(&call(&mut server, shape(232, 321).encode())), 0);
-    let bounds = call(&mut server, GetWindowShapeBounds { wid }.encode());
+    let bounds = call(&mut server, GetWindowShapeBounds { window }.encode());
     assert_eq!(
         [12, 16, 20, 24].map(|at| word(&bounds, at)),
         [840, 60, 232, 321]
     );
     // A move for a seed that is not current does nothing.
     let stale = MoveWindowOnMatchingDisplayChangedSeed {
-        wid,
+        window,
         origin: DesktopPoint::new(1, 2),
         seed: sugarplum_models::DisplayChangedSeed(99),
     };
     assert_eq!(retcode(&call(&mut server, stale.encode())), 0);
-    let bounds = call(&mut server, GetWindowShapeBounds { wid }.encode());
+    let bounds = call(&mut server, GetWindowShapeBounds { window }.encode());
     assert_eq!(
         [12, 16, 20, 24].map(|at| word(&bounds, at)),
         [840, 60, 232, 321]
     );
     // A shape whose corner does not fit in desktop points at the window's origin is refused and changes nothing.
     let far = MoveWindowOnMatchingDisplayChangedSeed {
-        wid,
+        window,
         origin: DesktopPoint::new(i32::MAX - 10, 0),
         seed: sugarplum_models::DisplayChangedSeed(4),
     };
     assert_eq!(retcode(&call(&mut server, far.encode())), 0);
     let refused = call(&mut server, shape(232, 321).encode());
     assert_eq!(retcode(&refused), -304);
-    let bounds = call(&mut server, GetWindowShapeBounds { wid }.encode());
+    let bounds = call(&mut server, GetWindowShapeBounds { window }.encode());
     assert_eq!(
         [12, 16, 20, 24].map(|at| word(&bounds, at)),
         [(i32::MAX - 10) as u32, 0, 232, 321]
@@ -628,7 +631,7 @@ fn window_zero_and_unknown_windows_are_answered_1000_and_change_nothing() {
     };
     for named in [WindowId::NONE, unknown] {
         let set = SetWindowLevel {
-            wid: named,
+            window: named,
             level: sugarplum_models::WindowLevel::FLOATING,
         };
         let answer = ask(&mut server, RequestMessage::encode(&set));
@@ -639,7 +642,7 @@ fn window_zero_and_unknown_windows_are_answered_1000_and_change_nothing() {
         );
         let get = ask(
             &mut server,
-            RequestMessage::encode(&GetWindowLevel { wid: named }),
+            RequestMessage::encode(&GetWindowLevel { window: named }),
         );
         assert_eq!(
             (get.len(), retcode(&get)),
@@ -648,7 +651,7 @@ fn window_zero_and_unknown_windows_are_answered_1000_and_change_nothing() {
         );
         let owner = ask(
             &mut server,
-            RequestMessage::encode(&GetWindowOwner { wid: named }),
+            RequestMessage::encode(&GetWindowOwner { window: named }),
         );
         assert_eq!(
             (owner.len(), retcode(&owner)),
@@ -656,7 +659,7 @@ fn window_zero_and_unknown_windows_are_answered_1000_and_change_nothing() {
             "GetWindowOwner on {named:?}"
         );
         let shape = sugarplum_skylight_protocol::window::ShapeWindow {
-            wid: named,
+            window: named,
             shape: window_region(50, 40),
             unknown_72: 1,
             unknown_76: 0,
@@ -685,7 +688,7 @@ fn the_alpha_of_a_window_that_does_not_exist_is_answered_no_with_status_0() {
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 815);
     for (token, named) in [(10, WindowId::NONE), (11, WindowId(wid.0 + 50))] {
-        let request = GetWindowHasAlpha { wid: named }.encode();
+        let request = GetWindowHasAlpha { window: named }.encode();
         let answer = ask(&mut server, client, 815, token, &request);
         assert_eq!((answer.len(), retcode(&answer)), (40, 0), "{named:?}");
         assert_eq!(answer[36], 0, "{named:?}");
@@ -732,16 +735,16 @@ fn a_list_of_tags_applies_to_each_owned_window_and_fails_if_it_owns_none() {
         &RequestMessage::encode(&list),
     ));
     assert_eq!(retcode(&answer), 0);
-    for wid in [first, second] {
+    for window in [first, second] {
         let tags = reply(&send(
             &mut server,
             client,
             820,
             5,
             PortKind::Connection,
-            &RequestMessage::encode(&GetWindowTags { wid }),
+            &RequestMessage::encode(&GetWindowTags { window }),
         ));
-        assert_eq!(word(&tags, 12) & 0x6, 0x6, "window {wid:?}");
+        assert_eq!(word(&tags, 12) & 0x6, 0x6, "window {window:?}");
     }
     // Another connection owns none of them.
     let answer = reply(&send(
@@ -759,7 +762,7 @@ fn a_list_of_tags_applies_to_each_owned_window_and_fails_if_it_owns_none() {
 fn an_empty_list_of_tags_succeeds_and_changes_nothing() {
     use sugarplum_skylight_protocol::window::{GetWindowTags, SetWindowListTags};
     let mut server = server();
-    let (client, wid) = client_with_window(&mut server, 822);
+    let (client, window) = client_with_window(&mut server, 822);
     let mut ask = |request: Vec<u8>| {
         reply(&send(
             &mut server,
@@ -770,14 +773,17 @@ fn an_empty_list_of_tags_succeeds_and_changes_nothing() {
             &request,
         ))
     };
-    let before = ask(RequestMessage::encode(&GetWindowTags { wid }));
+    let before = ask(RequestMessage::encode(&GetWindowTags { window }));
     let answer = ask(RequestMessage::encode(&SetWindowListTags {
         windows: vec![],
         tags: WindowTags::from_bits_retain(0x6),
         clear: false,
     }));
     assert_eq!((answer.len(), retcode(&answer)), (36, 0));
-    assert_eq!(ask(RequestMessage::encode(&GetWindowTags { wid })), before);
+    assert_eq!(
+        ask(RequestMessage::encode(&GetWindowTags { window })),
+        before
+    );
 }
 
 #[test]
@@ -789,14 +795,14 @@ fn window_properties_regions_and_titles_are_bounded() {
         MAX_NAMED_REGIONS_PER_WINDOW, MAX_PROPERTIES_PER_WINDOW, MAX_PROPERTY_BYTES,
     };
     let mut server = server();
-    let (client, wid) = client_with_window(&mut server, 1900);
+    let (client, window) = client_with_window(&mut server, 1900);
     let set = |server: &mut WindowServer<SharedMemory>, key: Text, value: PropertyValue| {
         retcode(&ask(
             server,
             client,
             1900,
             40,
-            &RequestMessage::encode(&SetWindowProperty { wid, key, value }),
+            &RequestMessage::encode(&SetWindowProperty { window, key, value }),
         ))
     };
     for index in 0..MAX_PROPERTIES_PER_WINDOW {
@@ -827,7 +833,7 @@ fn window_properties_regions_and_titles_are_bounded() {
         1000
     );
     let region = |name: Text| SetWindowRegionInline {
-        wid,
+        window,
         name,
         region: window_region(5, 5),
     };
@@ -852,10 +858,10 @@ fn window_properties_regions_and_titles_are_bounded() {
         1000
     );
     // A title is a property like the others: kept whole up to the limit, and refused past it.
-    let (client, wid) = client_with_window(&mut server, 1901);
+    let (client, window) = client_with_window(&mut server, 1901);
     let mut set_title = |title: &str| {
         let title = SetWindowProperty {
-            wid,
+            window,
             key: "kCGSWindowTitle".into(),
             value: PropertyValue::String(title.into()),
         };
@@ -871,7 +877,7 @@ fn window_properties_regions_and_titles_are_bounded() {
             .as_array()
             .unwrap()
             .iter()
-            .find(|w| w["number"].as_u64() == Some(u64::from(wid.0)))
+            .find(|w| w["number"].as_u64() == Some(u64::from(window.0)))
             .unwrap()["title"]
             .clone();
         (retcode(&answer), shown)
@@ -890,19 +896,19 @@ fn ordered_state_and_property_deletion_answer_as_the_recordings_show() {
         DeleteWindowProperty, OrderFrontConditionally, PropertyValue, SetWindowProperty,
     };
     let mut server = server();
-    let (client, wid) = shaped_client(&mut server, 2300, 100, 100);
+    let (client, window) = shaped_client(&mut server, 2300, 100, 100);
     let ordered = |server: &mut WindowServer<SharedMemory>| {
-        let request = sugarplum_skylight_protocol::window::WindowIsOrderedIn { wid };
+        let request = sugarplum_skylight_protocol::window::WindowIsOrderedIn { window };
         ask(server, client, 2300, 80, &RequestMessage::encode(&request))[36]
     };
     // A frame arrives before the app orders the window in: stored, not ordered in.
     let presenting = presenter(&mut server, 2300);
-    flush(&mut server, presenting, wid, 100, 100);
+    flush(&mut server, presenting, window, 100, 100);
     assert_eq!(ordered(&mut server), 0);
     let order = OrderFrontConditionally {
         psn: sugarplum_models::ProcessSerialNumber { high: 0, low: 1 },
-        wid,
-        event_time: HostTime::default(),
+        window,
+        time: HostTime::default(),
     };
     assert_eq!(
         retcode(&ask(
@@ -918,7 +924,7 @@ fn ordered_state_and_property_deletion_answer_as_the_recordings_show() {
     // Deleting a property the server acts on puts the state back: a fade set up and deleted does not fade the order-out.
     let set = |server: &mut WindowServer<SharedMemory>, key: &str, value| {
         let request = SetWindowProperty {
-            wid,
+            window,
             key: key.into(),
             value,
         };
@@ -942,7 +948,7 @@ fn ordered_state_and_property_deletion_answer_as_the_recordings_show() {
     );
     for key in ["FadeOnOrderOut", "FadeDuration", "kCGSWindowTitle"] {
         let delete = DeleteWindowProperty {
-            wid,
+            window,
             key: key.into(),
         };
         assert_eq!(
@@ -956,7 +962,7 @@ fn ordered_state_and_property_deletion_answer_as_the_recordings_show() {
             0
         );
     }
-    crate::support::order(&mut server, client, 2300, wid, OrderPlace::Out);
+    crate::support::order(&mut server, client, 2300, window, OrderPlace::Out);
     assert!(
         !server.fading(),
         "the fade properties are back to their defaults"
@@ -991,45 +997,45 @@ fn shapes_shadow_properties_and_corner_masks_are_bounded() {
         (
             "opaque shape",
             RequestMessage::encode(&SetWindowOpaqueShape {
-                wid,
+                window: wid,
                 shape: big.clone(),
             }),
             RequestMessage::encode(&SetWindowOpaqueShape {
-                wid,
+                window: wid,
                 shape: small.clone(),
             }),
         ),
         (
             "event shape",
             RequestMessage::encode(&SetWindowEventShape {
-                wid,
+                window: wid,
                 shape: big.clone(),
             }),
             RequestMessage::encode(&SetWindowEventShape {
-                wid,
+                window: wid,
                 shape: small.clone(),
             }),
         ),
         (
             "shadow properties",
             RequestMessage::encode(&WindowSetShadowProperties {
-                wid,
+                window: wid,
                 properties: vec![1; MAX_BLOB_BYTES + 1].into(),
             }),
             RequestMessage::encode(&WindowSetShadowProperties {
-                wid,
+                window: wid,
                 properties: vec![1; MAX_BLOB_BYTES].into(),
             }),
         ),
         (
             "corner mask",
             RequestMessage::encode(&SetWindowCornerMask {
-                wid,
+                window: wid,
                 parameters: vec![0; 44],
                 mask: vec![0; MAX_BLOB_BYTES],
             }),
             RequestMessage::encode(&SetWindowCornerMask {
-                wid,
+                window: wid,
                 parameters: vec![0; 44],
                 mask: vec![0; 1452],
             }),
@@ -1066,7 +1072,7 @@ fn a_new_windows_alpha_follows_the_creation_flags_the_recordings_show() {
             token,
             &RequestMessage::encode(&create),
         );
-        let wid = WindowId(u32::from_le_bytes(
+        let window = WindowId(u32::from_le_bytes(
             Message::parse(&created).unwrap().body[8..12]
                 .try_into()
                 .unwrap(),
@@ -1077,7 +1083,7 @@ fn a_new_windows_alpha_follows_the_creation_flags_the_recordings_show() {
             client,
             2600,
             token,
-            &RequestMessage::encode(&GetWindowHasAlpha { wid }),
+            &RequestMessage::encode(&GetWindowHasAlpha { window }),
         );
         assert_eq!(answer[36], has_alpha, "flags {flags:#x}");
     }
@@ -1095,13 +1101,13 @@ fn an_ordering_group_is_answered_as_recorded() {
     let mut window = || client_window(&mut server, client, 1200);
     let [first, second, sheet, menu] = [window(), window(), window(), window()];
     let attach = |wid, parent| AddWindowToWindowOrderingGroup {
-        wid,
+        window: wid,
         place: GroupOrdering::Above,
         parent,
     };
-    let detach = |wid| RemoveWindowFromWindowOrderingGroup { wid };
+    let detach = |wid| RemoveWindowFromWindowOrderingGroup { window: wid };
     let group = |server: &mut WindowServer<SharedMemory>, client, pid, wid| -> Vec<WindowId> {
-        let request = GetWindowOrderingGroup { wid }.encode();
+        let request = GetWindowOrderingGroup { window: wid }.encode();
         let answer = ask(server, client, pid, 5, &request);
         let message = Message::parse(&answer).unwrap();
         let words = message.region(0).unwrap().as_chunks().0.iter();
@@ -1140,7 +1146,9 @@ fn an_ordering_group_is_answered_as_recorded() {
         [menu, sheet, parent]
     );
     assert_eq!(group(&mut server, client, 1200, foreign), []);
-    let unknown = GetWindowOrderingGroup { wid: WindowId(999) };
+    let unknown = GetWindowOrderingGroup {
+        window: WindowId(999),
+    };
     assert_eq!(status(&mut server, client, 1200, &unknown), 1000);
 }
 
@@ -1157,11 +1165,17 @@ fn a_movement_group_is_answered_as_recorded_and_changed_only_by_its_owner() {
     let mut window = || client_window(&mut server, client, PID);
     let [first, second, sheet, menu] = [window(), window(), window(), window()];
     let (other, foreign) = client_with_window(&mut server, 1300);
-    let add = |parent, wid| AddWindowToWindowMovementGroup { parent, wid };
-    let remove = |parent, wid| RemoveWindowFromWindowMovementGroup { parent, wid };
+    let add = |parent, wid| AddWindowToWindowMovementGroup {
+        parent,
+        window: wid,
+    };
+    let remove = |parent, wid| RemoveWindowFromWindowMovementGroup {
+        parent,
+        window: wid,
+    };
     let group = |server: &mut WindowServer<SharedMemory>, wid| -> Vec<WindowId> {
         // Any client may ask.
-        let request = GetWindowMovementGroup { wid }.encode();
+        let request = GetWindowMovementGroup { window: wid }.encode();
         let answer = ask(server, other, 1300, 5, &request);
         let message = Message::parse(&answer).unwrap();
         assert_eq!(message.header.size, 56);
@@ -1169,7 +1183,7 @@ fn a_movement_group_is_answered_as_recorded_and_changed_only_by_its_owner() {
         words.map(|&id| WindowId(u32::from_le_bytes(id))).collect()
     };
     let tags = |server: &mut WindowServer<SharedMemory>, wid| {
-        let request = GetWindowTags { wid }.encode();
+        let request = GetWindowTags { window: wid }.encode();
         word(&ask(server, client, PID, 6, &request), 12)
     };
     assert_eq!(group(&mut server, parent), []);
@@ -1201,7 +1215,7 @@ fn a_movement_group_is_answered_as_recorded_and_changed_only_by_its_owner() {
         assert_eq!(status(&mut server, from, pid, &add(wid, member)), 0);
     }
     assert_eq!(status(&mut server, other, 1300, &remove(sheet, menu)), 0);
-    let clear = ClearWindowMovementGroup { wid: parent };
+    let clear = ClearWindowMovementGroup { window: parent };
     assert_eq!(status(&mut server, other, 1300, &clear), 0);
     assert_eq!(group(&mut server, foreign), []);
     assert_eq!(group(&mut server, parent), [first, second, sheet]);
@@ -1217,7 +1231,7 @@ fn a_movement_group_is_answered_as_recorded_and_changed_only_by_its_owner() {
     assert_eq!(status(&mut server, client, PID, &clear), 0);
     assert_eq!(group(&mut server, parent), []);
     assert_eq!(tags(&mut server, menu), 0);
-    let gone = GetWindowMovementGroup { wid: sheet };
+    let gone = GetWindowMovementGroup { window: sheet };
     assert_eq!(status(&mut server, client, PID, &gone), 1001);
 }
 
@@ -1236,7 +1250,7 @@ fn a_window_is_moved_relative_to_another_if_the_sender_may_change_it() {
     let (other, foreign) = client_with_window(&mut server, 1300);
     let place = |server: &mut WindowServer<SharedMemory>, from, pid, wid, x, y| {
         let request = MoveWindowOnMatchingDisplayChangedSeed {
-            wid,
+            window: wid,
             origin: DesktopPoint::new(x, y),
             seed: DisplayChangedSeed(4),
         };
@@ -1252,7 +1266,7 @@ fn a_window_is_moved_relative_to_another_if_the_sender_may_change_it() {
     assert_eq!(origin(&server, document), (118, 54));
     let relative = |reference, wid, x, y| SetWindowOriginRelativeToWindow {
         reference,
-        wid,
+        window: wid,
         offset: euclid::point2(x, y),
         attach: WideBool(false),
     };
@@ -1300,7 +1314,7 @@ fn a_window_is_moved_relative_to_another_if_the_sender_may_change_it() {
             client,
             PID,
             5,
-            &GetWindowMovementGroup { wid }.encode(),
+            &GetWindowMovementGroup { window: wid }.encode(),
         );
         let message = Message::parse(&answer).unwrap();
         message.region(0).unwrap_or(&[]).to_vec()
@@ -1332,22 +1346,22 @@ fn nothing_is_left_of_a_window_that_was_released_or_whose_connection_closed() {
     use sugarplum_skylight_protocol::window::SetWindowIsOneShot;
     const PID: u32 = 2500;
     let mut server = server();
-    let (client, wid) = client_with_window(&mut server, PID);
+    let (client, window) = client_with_window(&mut server, PID);
     let other = connect(&mut server, PID, "com.apple.calculator");
-    let key = |wid| (Pid(PID), wid);
-    let fresh = server.window(key(wid)).unwrap().attributes().clone();
-    let change = |server: &mut WindowServer<SharedMemory>, client, wid| {
+    let key = |window| (Pid(PID), window);
+    let fresh = server.window(key(window)).unwrap().attributes().clone();
+    let change = |server: &mut WindowServer<SharedMemory>, client, window| {
         let one_shot = SetWindowIsOneShot {
-            wid,
+            window,
             one_shot: true,
         };
         assert_eq!(status(server, client, PID, &one_shot), 0);
-        assert!(server.window(key(wid)).unwrap().attributes().one_shot);
+        assert!(server.window(key(window)).unwrap().attributes().one_shot);
     };
 
-    change(&mut server, client, wid);
-    let _ = release(&mut server, client, PID, wid);
-    assert!(server.window(key(wid)).is_none());
+    change(&mut server, client, window);
+    let _ = release(&mut server, client, PID, window);
+    assert!(server.window(key(window)).is_none());
 
     let second = client_window(&mut server, client, PID);
     assert_eq!(server.window(key(second)).unwrap().attributes(), &fresh);
@@ -1379,18 +1393,18 @@ fn what_a_window_is_asked_is_answered_with_these_whole_messages() {
     }
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 1900);
-    whole(&mut server, client, &GetWindowLevel { wid }, &[0]);
+    whole(&mut server, client, &GetWindowLevel { window: wid }, &[0]);
     // A level with a name, two without, and the least and the greatest number.
     for level in [i32::MIN + 25, 23, -7, i32::MIN, i32::MAX] {
         let set = SetWindowLevel {
-            wid,
+            window: wid,
             level: WindowLevel::from(level),
         };
         assert_eq!(status(&mut server, client, 1900, &set), 0);
         let words = [level.cast_unsigned()];
-        whole(&mut server, client, &GetWindowLevel { wid }, &words);
+        whole(&mut server, client, &GetWindowLevel { window: wid }, &words);
     }
-    whole(&mut server, client, &GetWindowTags { wid }, &[0, 0]);
+    whole(&mut server, client, &GetWindowTags { window: wid }, &[0, 0]);
     let set = SetWindowListTags {
         windows: vec![wid],
         tags: WindowTags::from_bits_retain(0x8000_0001_0009_0401),
@@ -1398,35 +1412,40 @@ fn what_a_window_is_asked_is_answered_with_these_whole_messages() {
     };
     assert_eq!(status(&mut server, client, 1900, &set), 0);
     let words = [0x0009_0401, 0x8000_0001];
-    whole(&mut server, client, &GetWindowTags { wid }, &words);
+    whole(&mut server, client, &GetWindowTags { window: wid }, &words);
     let default = [0xdf7d_28d9];
     whole(
         &mut server,
         client,
-        &GetWindowColorProfile { wid },
+        &GetWindowColorProfile { window: wid },
         &default,
     );
     let set = SetWindowColorProfile {
-        wid,
+        window: wid,
         color_space: ColorSpaceId(0x7ba0_6ee3),
     };
     assert_eq!(status(&mut server, client, 1900, &set), 0);
     let words = [0x7ba0_6ee3];
-    whole(&mut server, client, &GetWindowColorProfile { wid }, &words);
+    whole(
+        &mut server,
+        client,
+        &GetWindowColorProfile { window: wid },
+        &words,
+    );
     let right = WindowRight(4);
-    let holder = GetWindowRightHolder { wid, right };
+    let holder = GetWindowRightHolder { window: wid, right };
     whole(&mut server, client, &holder, &[client.0]);
     let owner = [client.0, 0x1_0000, 1];
-    whole(&mut server, client, &GetWindowOwner { wid }, &owner);
-    let display = CopyManagedDisplayForWindow { wid };
+    whole(&mut server, client, &GetWindowOwner { window: wid }, &owner);
+    let display = CopyManagedDisplayForWindow { window: wid };
     whole(&mut server, client, &display, &[u32::MAX; 4]);
     // The menu bar: nobody has it until an app is in front, and WindowServer owns it.
     let wid = WindowId::MENU_BAR;
-    whole(&mut server, client, &GetWindowLevel { wid }, &[24]);
-    let holder = GetWindowRightHolder { wid, right };
+    whole(&mut server, client, &GetWindowLevel { window: wid }, &[24]);
+    let holder = GetWindowRightHolder { window: wid, right };
     whole(&mut server, client, &holder, &[0]);
     let owner = [0, 0x1_0000, 1];
-    whole(&mut server, client, &GetWindowOwner { wid }, &owner);
+    whole(&mut server, client, &GetWindowOwner { window: wid }, &owner);
 }
 
 #[test]
@@ -1436,11 +1455,16 @@ fn a_window_has_no_property_with_a_key_that_is_not_utf_8() {
     let set = |wid, key: &str| {
         let value = PropertyValue::Bool(true);
         let key = key.into();
-        SetWindowProperty { wid, key, value }.encode()
+        SetWindowProperty {
+            window: wid,
+            key,
+            value,
+        }
+        .encode()
     };
     let delete = |wid| {
         let key = "n?me".into();
-        DeleteWindowProperty { wid, key }.encode()
+        DeleteWindowProperty { window: wid, key }.encode()
     };
     let mut ask = |request: &[u8]| retcode(&ask(&mut server, client, 700, 5, request));
     assert_eq!(ask(&set(wid, "name")), 0);
@@ -1461,12 +1485,12 @@ fn a_region_can_have_a_name_that_is_not_utf_8() {
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 700);
     let set = SetWindowRegionInline {
-        wid,
+        window: wid,
         name: "n?me".into(),
         region: window_region(5, 5),
     };
     let delete = DeleteWindowRegion {
-        wid,
+        window: wid,
         name: "n?me".into(),
     };
     for (request, held) in [(set.encode(), 1), (delete.encode(), 0)] {

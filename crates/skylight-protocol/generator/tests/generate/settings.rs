@@ -113,11 +113,6 @@ fn an_unknown_setting_is_refused() {
 fn a_setting_that_nothing_needs_is_left_over() {
     for (old, new, unused) in [
         (
-            "names = { thing",
-            "names = { flavor = \"taste\", thing",
-            "names.flavor",
-        ),
-        (
             "[\"String\", \"Vec\"]",
             "[\"String\", \"Vec\", \"Map\"]",
             "not.Copy.Map",
@@ -137,11 +132,7 @@ fn a_setting_that_nothing_needs_is_left_over() {
             "tap = { constant = \"NULL\", name = \"port\"",
             "routines.PlaceTHING.request.tap.constant",
         ),
-        (
-            "9 = \"TYPE\" }",
-            "9 = \"TYPE\", 10 = \"TEN\" }",
-            "events.names.10",
-        ),
+        ("docs = { 6", "docs = { 10 = \"Ours.\", 6", "events.docs.10"),
         (
             "\"EventStream\"]",
             "\"EventStream\", \"Gone\"]",
@@ -161,11 +152,6 @@ fn a_setting_that_nothing_needs_is_left_over() {
             "[events]",
             "[unsaid]\n\"types.Mode.summary\" = \"It is short.\"\n[events]",
             "unsaid.types.Mode.summary",
-        ),
-        (
-            "[events]",
-            "[shared.Pair]\ngone = 'top'\n[events]",
-            "shared.Pair.gone",
         ),
         (
             "[routines.CountThings]",
@@ -305,16 +291,9 @@ fn every_name_is_in_one_place() {
 
 #[test]
 fn an_event_needs_its_settings() {
-    for (old, new, wanted) in [
-        ("3 = \"THREE\", ", "", "events.names: field 3 has no name"),
-        (
-            "\"EventRecord\", \"FieldId\"",
-            "\"EventRecord\"",
-            "the crate connection can't name `FieldId`",
-        ),
-    ] {
-        assert_problem((SETTINGS, old, new), wanted);
-    }
+    let (old, new) = ("\"EventRecord\", \"FieldId\"", "\"EventRecord\"");
+    let wanted = "the crate connection can't name `FieldId`";
+    assert_problem((SETTINGS, old, new), wanted);
 }
 
 #[test]
@@ -346,16 +325,6 @@ fn the_requests_of_a_group_have_an_enum_of_their_own() {
         all.contains("\n        Group(GroupCall -> GroupReply),\n"),
         "{all}"
     );
-}
-
-#[test]
-fn a_type_has_the_names_of_rust() {
-    let shared = "[shared.Pair]\nhigh = 'top'\n[events]";
-    let text = file(
-        &[(SETTINGS, "[events]", shared)],
-        "crates/models/src/generated/Two.txt",
-    );
-    assert!(text.contains("- `top`: the high."), "{text}");
 }
 
 #[test]

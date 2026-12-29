@@ -32,7 +32,7 @@ impl WindowHandler for SetWindowListAlpha {
                 "window alpha",
                 cid = cx.client.0,
                 pid = cx.pid.0,
-                wid = self.wid.0,
+                wid = self.window.0,
                 alpha = self.opacity,
                 duration_secs = self.duration.as_sent(),
                 "window alpha refused: the opacity or the duration is no usable number"

@@ -3,7 +3,7 @@
 //!
 //! - `requests`: every recorded request decodes, and encodes back to the bytes it arrived as.
 //! - `layouts`: the fields of every request and reply are where the definition has them, take what it says, and have the name
-//!   that `names` gives for the one in the definition.
+//!   that the definition has, or the one that `names` gives for it.
 //! - `replies`: every recorded reply is what the reply's type encodes from the values in it.
 //!
 //! The definitions are in the folder that `SUGARPLUM_HARNESS_MIG_DEFINITIONS` names (`definitions`). The development shell sets

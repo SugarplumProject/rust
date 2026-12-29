@@ -14,7 +14,7 @@ impl Handler for GetOnScreenWindowCount {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let count = cx.server.windows_by_order(self.cid, true).count();
+        let count = cx.server.windows_by_order(self.connection, true).count();
         Ok(WordsReply::new([count as u32]))
     }
 }
@@ -27,7 +27,7 @@ impl Handler for GetWindowListWithTags {
         let (any_set, any_clear) = (self.any_set, self.any_clear);
         let windows = cx
             .server
-            .windows_by_order(self.cid, self.on_screen)
+            .windows_by_order(self.connection, self.on_screen)
             // An empty mask takes every window.
             .filter(|win| {
                 (any_set == WindowTags::empty() || win.tags().intersects(any_set))

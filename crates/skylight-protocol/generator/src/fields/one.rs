@@ -51,10 +51,9 @@ impl<'c> Reader<'_, 'c> {
         let own_kind = settings.and_then(|settings| words(settings.kind.as_ref()));
         let own_codec = settings.and_then(|settings| words(settings.codec.as_ref()));
 
-        let everywhere = &self.context.settings.names;
         let name = Usual {
-            value: Ok(everywhere.peek(theirs).unwrap_or(theirs).to_owned()),
-            rules: vec![(everywhere, theirs.to_owned())],
+            value: Ok(theirs.to_owned()),
+            rules: Vec::new(),
         };
         let name = choose(&path, "name", own_name, name)?;
         let kind = choose(&path, "type", own_kind, self.usual_type(field))?;

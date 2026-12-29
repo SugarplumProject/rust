@@ -45,7 +45,7 @@ impl Handler for SynchronizeWindowBackingStore {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let key = (cx.pid, self.wid);
+        let key = (cx.pid, self.window);
         let memory = &mut cx.server.memory;
         if memory.outstanding(cx.client) < 2 * MAX_BACKING_READS_PER_CONNECTION
             && let Some(rows) = memory.take_deferred(cx.client, key)
@@ -63,11 +63,11 @@ impl Handler for GetWindowBackingInfo {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let key = (cx.pid, self.wid);
+        let key = (cx.pid, self.window);
         let win = cx
             .server
             .owned_window(cx.client, key)
-            .ok_or(Reason::OtherWindow(self.wid).with(ReturnCode::CG_FAILURE))?;
+            .ok_or(Reason::OtherWindow(self.window).with(ReturnCode::CG_FAILURE))?;
         let size = win.pixel_size();
         let backing = win.client_backing;
         let info = match backing.info {
@@ -95,23 +95,23 @@ impl Handler for GetWindowBackingPort {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let key = (cx.pid, self.wid);
+        let key = (cx.pid, self.window);
         let win = cx
             .server
             .owned_window(cx.client, key)
-            .ok_or(Reason::OtherWindow(self.wid).with(ReturnCode::CG_FAILURE))?;
+            .ok_or(Reason::OtherWindow(self.window).with(ReturnCode::CG_FAILURE))?;
         let size = win.pixel_size();
         let has_alpha = win.has_alpha();
         let existing = win.client_backing.pixels;
         if size.is_empty() {
-            return Err(Reason::EmptyWindow(self.wid).with(ReturnCode::CG_FAILURE));
+            return Err(Reason::EmptyWindow(self.window).with(ReturnCode::CG_FAILURE));
         }
         let (row_bytes, bytes) = object_size(size);
         let held: u64 = cx
             .server
             .scene
             .iter()
-            .filter(|win| win.owner() == cx.client && win.wid() != self.wid)
+            .filter(|win| win.owner() == cx.client && win.wid() != self.window)
             .map(|win| win.client_backing)
             .filter(|backing| backing.pixels.is_some())
             .map(|backing| object_size(backing.size).1)
@@ -119,7 +119,7 @@ impl Handler for GetWindowBackingPort {
         if bytes > MAX_BACKING_BYTES_PER_WINDOW as u64
             || held.saturating_add(bytes) > MAX_BACKING_BYTES_PER_CONNECTION as u64
         {
-            let wid = self.wid;
+            let wid = self.window;
             return Err(Reason::BackingLimit { wid, bytes, held }.with(ReturnCode::CG_FAILURE));
         }
         let pixels = match existing {
@@ -150,11 +150,11 @@ impl Handler for FlushRegion {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let key = (cx.pid, self.wid);
+        let key = (cx.pid, self.window);
         let Some(win) = cx.server.owned_window(cx.client, key) else {
             tracing::debug!(
                 pid = cx.pid.0,
-                wid = self.wid.0,
+                wid = self.window.0,
                 "flush of no window of the sender"
             );
             return Ok(NoReply);
@@ -163,7 +163,7 @@ impl Handler for FlushRegion {
         if backing.presented {
             tracing::debug!(
                 pid = cx.pid.0,
-                wid = self.wid.0,
+                wid = self.window.0,
                 "flush ignored: the readback library presents this window"
             );
             return Ok(NoReply);
@@ -171,7 +171,7 @@ impl Handler for FlushRegion {
         if backing.pixels.is_none() {
             tracing::debug!(
                 pid = cx.pid.0,
-                wid = self.wid.0,
+                wid = self.window.0,
                 "flush of a window with no backing"
             );
             return Ok(NoReply);

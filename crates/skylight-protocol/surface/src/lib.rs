@@ -61,7 +61,7 @@ impl SurfaceContent {
     /// Its kind and its id.
     const fn words(self) -> (u32, u32) {
         match self {
-            Self::Window(wid) => (Self::WINDOW, wid.0),
+            Self::Window(window) => (Self::WINDOW, window.0),
             Self::Display(display) => (Self::DISPLAY, display.0),
             Self::LayerContext(context) => (Self::LAYER_CONTEXT, context.0),
             Self::Other { kind, id } => (kind, id),

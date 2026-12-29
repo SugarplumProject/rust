@@ -589,7 +589,7 @@ fn not_status_item(server: &mut Server, client: Client, item: WindowKey) -> Outc
     commit(
         server,
         client,
-        Operation::UnregisterStatusItem { wid: item.1 },
+        Operation::UnregisterStatusItem { window: item.1 },
     )
 }
 

@@ -127,7 +127,7 @@ mod imp {
             );
             let client = server.connect(None).unwrap();
             let mut session = Self { server, client };
-            let psn = ProcessSerialNumber { high: 0, low: 9 };
+            let process = ProcessSerialNumber { high: 0, low: 9 };
             session.ask(
                 PortKind::Session,
                 &NewConnectionPort {
@@ -141,21 +141,21 @@ mod imp {
             session.ask(
                 PortKind::Connection,
                 &CreateApplication {
-                    psn,
+                    process,
                     pid: Self::PID,
                     name: "Calculator".into(),
                     session: 0,
                     unknown_44: 0,
                     unknown_48: 0,
                     for_other: false,
-                    cid: ConnectionId(0),
+                    connection: ConnectionId(0),
                     notifications: ProcessNotificationMask::empty(),
                 },
             );
             session.ask(
                 PortKind::Connection,
                 &SetFrontProcess {
-                    psn,
+                    process,
                     options: FrontOptions::empty(),
                     window: WindowId::NONE,
                 },
@@ -201,12 +201,12 @@ mod imp {
 
     fn the_us_layout_gives_the_recorded_character_fields(us: Vec<u8>) {
         const CHARACTER_FIELDS: [FieldId; 7] = [
-            FieldId::KEY_CHARACTER_SET,
-            FieldId::KEY_CHARACTER,
-            FieldId::KEY_PLAIN_CHARACTER,
-            FieldId::KEY_79,
-            FieldId::KEY_CONTENTS,
-            FieldId::KEY_DEAD_STATE,
+            FieldId::IS_TRANSLATED,
+            FieldId::CHARACTER,
+            FieldId::PLAIN_CHARACTER,
+            FieldId::UNKNOWN_79,
+            FieldId::KEY_FLAGS,
+            FieldId::DEAD_KEY_STATE,
             FieldId::KEY_TEXT,
         ];
         let recorded = recorded_key_events();
@@ -220,7 +220,7 @@ mod imp {
                     Key::from_evdev(code).is_some_and(|key| u32::from(key.code.0) == virtual_code)
                 })
                 .unwrap();
-            let modifier = match theirs.get_int(FieldId::FLAGS).unwrap() {
+            let modifier = match theirs.get_int(FieldId::MODIFIERS).unwrap() {
                 0 => None,
                 0x2_0000 => Some(EvdevCode::from_key(KeyCode::KEY_LEFTSHIFT)),
                 0x10_0000 => Some(EvdevCode::from_key(KeyCode::KEY_LEFTMETA)),

@@ -10,7 +10,7 @@ An event. *(recorded)*
 # Mouse
 
 - [`FieldId::TYPE`](crate::event_stream::FieldId::TYPE): field 9.
-- [`FieldId::THREE`](crate::event_stream::FieldId::THREE): field 3.
+- [`FieldId::UNKNOWN_3`](crate::event_stream::FieldId::UNKNOWN_3): field 3.
 
 # Others
 

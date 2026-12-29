@@ -67,7 +67,7 @@ mod tests {
         check(FieldId::LOCATION, FieldValue::Float(vec![1.0, 2.0]));
         // The number of these is not fixed.
         check(FieldId::KEY_TEXT, FieldValue::Int(vec![]));
-        check(FieldId::HID_EVENT, FieldValue::Bytes(vec![0; 9]));
+        check(FieldId::DEVICE_EVENT, FieldValue::Bytes(vec![0; 9]));
     }
 
     #[test]
@@ -85,6 +85,6 @@ mod tests {
     #[test]
     #[should_panic(expected = "the values of field 39")]
     fn a_field_with_too_few_values_fails() {
-        check(FieldId::TARGET_PSN, FieldValue::Int(vec![1]));
+        check(FieldId::RECEIVER_PSN, FieldValue::Int(vec![1]));
     }
 }

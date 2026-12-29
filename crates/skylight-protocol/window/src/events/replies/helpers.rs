@@ -24,6 +24,6 @@ pub fn routing_records(found: &FoundWindow) -> Plist {
     ]);
     Plist::write(&dictionary(vec![
         ("Routing Records", Value::from(vec![owner])),
-        ("WindowID", Value::from(found.wid.0)),
+        ("WindowID", Value::from(found.window.0)),
     ]))
 }
