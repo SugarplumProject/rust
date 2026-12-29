@@ -297,7 +297,7 @@ fn windows_are_reassociated_by_a_list_out_of_line() {
 #[test]
 fn the_management_mode_is_eight_bytes() {
     let mode = GetSpaceManagementModeReply {
-        mode: 0x0807_0605_0403_0201,
+        mode: SpaceManagementMode(0x0807_0605_0403_0201),
     };
     assert_eq!(values(&mode.encode()), [1, 2, 3, 4, 5, 6, 7, 8]);
 }

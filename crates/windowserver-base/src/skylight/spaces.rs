@@ -17,8 +17,8 @@ use sugarplum_skylight_protocol::spaces::{
     ManagedSpace, NewSpace, ReassociateWindowsSpacesByGeometry,
     SetNotificationConnectionForWorkspaces, SetPreferencesForWorkspaces, ShowSpaces, SpaceCall,
     SpaceCopyManagedShape, SpaceCopyName, SpaceCopyNameReply, SpaceCreate, SpaceCreateOptions,
-    SpaceCreateReply, SpaceDestroy, SpaceGetType, SpaceGetTypeReply, SpaceReply, WindowListOptions,
-    managed_displays,
+    SpaceCreateReply, SpaceDestroy, SpaceGetType, SpaceGetTypeReply, SpaceManagementMode,
+    SpaceReply, WindowListOptions, managed_displays,
 };
 
 use crate::limits::{MAX_PROPERTY_BYTES, MAX_SPACES_PER_CONNECTION};
@@ -366,7 +366,9 @@ impl Handler for GetSpaceManagementMode {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
-        Ok(GetSpaceManagementModeReply { mode: 1 })
+        Ok(GetSpaceManagementModeReply {
+            mode: SpaceManagementMode::PER_DISPLAY,
+        })
     }
 }
 
@@ -394,7 +396,9 @@ mod tests {
         let reply = ask(&mut server, client, sender(30, 3), &GetSpaceManagementMode);
         assert_eq!(
             reply,
-            ReplyMessage::encode(&GetSpaceManagementModeReply { mode: 1 })
+            ReplyMessage::encode(&GetSpaceManagementModeReply {
+                mode: SpaceManagementMode::PER_DISPLAY,
+            })
         );
     }
 }

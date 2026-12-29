@@ -12,10 +12,10 @@ use sugarplum_skylight_protocol::formats::plist::{Dictionary, PropertyList, Valu
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::session::{
-    CreateApplication, DockFrame, GetDockRectWithReason, GetDockRectWithReasonReply,
-    InterestOperation, NotificationKind, PostBroadcastNotification, ProcessNotificationMask,
-    SetConnectionNotifyInterests, SetDockRectWithReason, SetProcessNotifyInterests,
-    SetUniversalOwner,
+    AuditSessionId, CreateApplication, DockFrame, GetDockRectWithReason,
+    GetDockRectWithReasonReply, InterestOperation, NotificationKind, PostBroadcastNotification,
+    ProcessNotificationMask, SetConnectionNotifyInterests, SetDockRectWithReason,
+    SetProcessNotifyInterests, SetUniversalOwner,
 };
 use sugarplum_skylight_protocol::spaces::{SpaceCreate, SpaceCreateOptions, SpaceDestroy};
 use sugarplum_skylight_protocol::transaction::{Operation, OperationList, TransactionCommitAsync};
@@ -40,7 +40,7 @@ fn application(server: &mut Server, client: ConnectionId, pid: u32, low: u32) {
         process: ProcessSerialNumber { high: 0, low },
         pid: Pid(pid),
         name: "App".into(),
-        session: 0,
+        session: AuditSessionId(0),
         unknown_44: 0,
         unknown_48: 0,
         for_other: false,

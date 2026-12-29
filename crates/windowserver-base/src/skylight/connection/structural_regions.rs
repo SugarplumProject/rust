@@ -1,6 +1,6 @@
 //! Structural regions: the hit-test and tracking areas clients add to their windows, and the ids they reserve for them.
 
-use sugarplum_models::{EventMask, ReturnCode, StructuralRegionType, WindowId};
+use sugarplum_models::{EventMask, ReturnCode, StructuralRegionType};
 use sugarplum_skylight_protocol::connection::{
     AddStructuralRegionOfType, RemoveStructuralRegion, ReserveStructuralRegionIDRange,
     ReserveStructuralRegionIDRangeReply, StructuralRegionSetClippedByWindow,
@@ -73,7 +73,7 @@ impl Handler for AddStructuralRegionOfType {
             kind,
             shape: self.shape,
             event_mask: EventMask::empty(),
-            clipped_by: WindowId::NONE,
+            clipped_by_word: 0,
             enabled: false,
         };
         let added = cx.server.structural_regions.insert(id, region);
@@ -120,10 +120,9 @@ impl Handler for TrackingRegionSetForceConfig {
     }
 }
 
-// That the word in `StructuralRegionSetClippedByWindow` is a window is a guess from the routine's name.
 stored_on_region! {
     StructuralRegionSetEventMask => |region, sent| region.event_mask = sent.mask;
-    StructuralRegionSetClippedByWindow => |region, sent| region.clipped_by = WindowId(sent.unknown_40);
+    StructuralRegionSetClippedByWindow => |region, sent| region.clipped_by_word = sent.unknown_40;
     StructuralRegionSetShape => |region, sent| region.shape = sent.shape;
     TrackingRegionSetIsEnabled => |region, sent| region.enabled = sent.enabled;
 }

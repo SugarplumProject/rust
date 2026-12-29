@@ -116,7 +116,7 @@ impl Handler for EventAppUnresponsiveStatus {
 pub(super) mod tests {
     use sugarplum_ipc::ServerMessage;
     use sugarplum_models::{ConnectionId, FrontOptions, Pid, PortHandle, WindowId};
-    use sugarplum_skylight_protocol::session::ProcessNotificationMask;
+    use sugarplum_skylight_protocol::session::{AuditSessionId, ProcessNotificationMask};
 
     use super::*;
     use crate::skylight::request::tests::{
@@ -128,7 +128,7 @@ pub(super) mod tests {
             process: ProcessSerialNumber { high: 0, low },
             pid: Pid(pid),
             name: "Calculator".into(),
-            session: 0x186a6,
+            session: AuditSessionId(0x186a6),
             unknown_44: 0x2030,
             unknown_48: 3,
             for_other: false,

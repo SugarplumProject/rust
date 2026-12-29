@@ -31,7 +31,6 @@ only_in_book = [
     "ScrollLines",
     "ScrollPhase",
     "StatusItemEvents",
-    "StreamRecordKind",
     "SurfaceContentKind",
     "Wakeup",
 ]
@@ -435,6 +434,7 @@ sugarplum_models = [
     "PortName",
     "ProcessSerialNumber",
     "RowBytes",
+    "ShowHideOperation",
     "SpaceId",
     "SpaceMask",
     "SpaceType",
@@ -443,6 +443,7 @@ sugarplum_models = [
     "SurfaceId",
     "TransformPlacement",
     "UpdateSeed",
+    "UserId",
     "VirtualKeycode",
     "WindowId",
     "WindowLevel",
@@ -476,12 +477,13 @@ sugarplum_skylight_protocol_connection = [
     "ServiceRequestId",
     "SpecialKey",
 ]
-"sugarplum_skylight_protocol_connection::event_stream" = ["EventRecord", "FieldId", "NotificationRecord", "ProcessNotification", "StreamRecord"]
+"sugarplum_skylight_protocol_connection::event_stream" = ["EventRecord", "FieldId", "NotificationRecord", "ProcessNotification", "StreamRecord", "StreamRecordKind"]
 sugarplum_skylight_protocol_displays = ["AcceleratorId"]
 "sugarplum_skylight_protocol_displays::display_state" = ["DisplayStateSeed", "DisplayUnit"]
 sugarplum_skylight_protocol_handshake = ["ServerVersion"]
 sugarplum_skylight_protocol_menu_bar = ["MenuBar"]
 sugarplum_skylight_protocol_session = [
+    "AuditSessionId",
     "DockFrame",
     "EventTapId",
     "EventTapLocation",
@@ -494,34 +496,30 @@ sugarplum_skylight_protocol_session = [
     "ProcessNotificationMask",
     "UnresponsiveFlags",
 ]
-sugarplum_skylight_protocol_spaces = ["SpaceCreateOptions", "WindowListOptions"]
-sugarplum_skylight_protocol_window = ["FadeTime", "PropertyValue", "SnapEdges", "WindowRight"]
+sugarplum_skylight_protocol_spaces = ["SpaceCreateOptions", "SpaceManagementMode", "WindowListOptions"]
+sugarplum_skylight_protocol_window = ["FadeTime", "PropertyValue", "SharingState", "SnapEdges", "WindowRight"]
 
 # The Rust type for a type of the definitions, if it is not one of the same name in `use`. `{number}` is the number that a field
 # gives with the type, or its usual one, and `{unit}` is what `units` has for the unit there. `Bool<u8>` is `bool`, because the
 # stubs read its low byte, and `Bool<u32>` is `WideBool`, of which they read the whole word.
 [types]
-AuditSessionId = "{number}"
-Bytes = "{number}"
-DebugOptions = "{number}"
-Fraction = "{number}"
 KeyCode = "VirtualKeycode" # `KeyCode` is a key of Linux, in the crate `evdev`.
 PixelsPerPoint = "PixelScale"
 Point = "Point2D<{number}, {unit}>"
 Rect = "Rect<{number}, {unit}>"
 Region = "Region<{unit}>"
 Seconds = "FadeTime"
-SharingState = "{number}"
-ShowHideOperation = "{number}"
 Size = "Size2D<{number}, {unit}>"
-SpaceManagementMode = "{number}"
 Transform = "Transform2D<{number}, {unit}, {unit}>"
-TransformOptions = "{number}"
-UserId = "{number}"
-Utf16Unit = "{number}"
-WindowAccess = "{number}"
 bytes = "Vec<u8>"
 str = "Text"
+# These stay bare numbers: the bits of the first three are not understood, and of the others the number is all there is to know.
+DebugOptions = "{number}"
+TransformOptions = "{number}"
+WindowAccess = "{number}"
+Bytes = "{number}"
+Fraction = "{number}"
+Utf16Unit = "{number}"
 
 # What euclid counts in for a unit of the definitions. A unit is here if it is one of a point, a rectangle or a region, and above if
 # a field is a number of it.
@@ -723,10 +721,10 @@ reply_by_hand = "it is a unit struct, which `reply!` can't make"
 
 [routines.GetSymbolicHotKeyRepresentation]
 reply_by_hand = "what its words are depends on the kind, and Rust has an enum for that"
-doc = "0xbd is [`LAST_SYMBOLIC_HOT_KEY`](crate::LAST_SYMBOLIC_HOT_KEY)."
+doc = "0xbd is [`HotKeyId::LAST`](sugarplum_models::HotKeyId::LAST)."
 
 [routines.GetSymbolicHotKeyValue]
-doc = "0xbd is [`LAST_SYMBOLIC_HOT_KEY`](crate::LAST_SYMBOLIC_HOT_KEY)."
+doc = "0xbd is [`HotKeyId::LAST`](sugarplum_models::HotKeyId::LAST)."
 
 [routines.GetSymbolicHotKeyValue.joined]
 # They are one in Rust because the server compares, keeps and sends them only together, as one `KeyEquivalent`.
@@ -734,7 +732,7 @@ key = { fields = ["character", "key", "modifiers"], each = ["Utf16Unit<u32>", "K
 
 [routines.GetSymbolicHotKeyValuesAndStates]
 reply_by_hand = "it has four lists, which `reply!` can't have, and Rust has one of `HotKeyState`"
-doc = "0xbd is [`LAST_SYMBOLIC_HOT_KEY`](crate::LAST_SYMBOLIC_HOT_KEY)."
+doc = "0xbd is [`HotKeyId::LAST`](sugarplum_models::HotKeyId::LAST)."
 
 [routines.GetWindowDepth]
 reply = "WordsReply<Self, 1>"
@@ -771,7 +769,7 @@ placement = { doc = "The main one is [`TransformPlacement::MAIN`]." }
 
 [routines.IsSymbolicHotKeyEnabled]
 reply = "WordsReply<Self, 1>"
-doc = "0xbd is [`LAST_SYMBOLIC_HOT_KEY`](crate::LAST_SYMBOLIC_HOT_KEY)."
+doc = "0xbd is [`HotKeyId::LAST`](sugarplum_models::HotKeyId::LAST)."
 
 [routines.ManagedDisplaySetRoleWindow.request]
 # The definition has a text. Our type knows which ones name a display.
@@ -828,7 +826,7 @@ preferences = { doc = "[`Self::switches_on_activation`] reads it." }
 configuration = { type = "PressureConfiguration" }
 
 [routines.SetSymbolicHotKeyEnabled]
-doc = "0xbd is [`LAST_SYMBOLIC_HOT_KEY`](crate::LAST_SYMBOLIC_HOT_KEY)."
+doc = "0xbd is [`HotKeyId::LAST`](sugarplum_models::HotKeyId::LAST)."
 
 [routines.SetWindowCornerMask]
 by_hand = "the words and doubles after the mask's size are kept as the bytes they are"

@@ -14,7 +14,7 @@ mod replies;
 mod requests;
 
 use sugarplum_models::{Pid, SpaceType};
-use sugarplum_skylight_protocol_base::wire;
+use sugarplum_skylight_protocol_base::{newtype, wire};
 
 pub use generated::*;
 pub use replies::*;
@@ -44,6 +44,13 @@ wire!(bitflags Field: WindowListOptions);
 include!(concat!(env!("OUT_DIR"), "/generated/SpaceCreateOptions.rs"));
 
 wire!(bitflags Field: SpaceCreateOptions);
+
+include!(concat!(
+    env!("OUT_DIR"),
+    "/generated/SpaceManagementMode.rs"
+));
+
+wire!(newtype u64: SpaceManagementMode);
 
 /// The Space a [`SpaceCreate`] asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]

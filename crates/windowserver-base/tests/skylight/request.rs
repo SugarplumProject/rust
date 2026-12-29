@@ -3,7 +3,8 @@
 use sugarplum_ipc::ClientMessage;
 use sugarplum_models::{
     BackingType, ConnectionId, FrontOptions, LayerContextId, MessageId, Pid, PortKind,
-    ProcessSerialNumber, StructuralRegionId, StructuralRegionType, WindowId, WindowTags,
+    ProcessSerialNumber, ShowHideOperation, StructuralRegionId, StructuralRegionType, WindowId,
+    WindowTags,
 };
 use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::message::Message;
@@ -353,7 +354,7 @@ fn an_unknown_process_and_a_full_queue_are_two_warnings_of_show_or_hide_requests
         let mut ask = |low| {
             let psn = process(low);
             let payload = AppShowHideOp {
-                operation: 7,
+                operation: ShowHideOperation(7),
                 process: psn,
             }
             .encode();

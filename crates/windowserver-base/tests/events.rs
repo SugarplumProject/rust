@@ -29,7 +29,7 @@ use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::session::SessionUser;
 use sugarplum_skylight_protocol::session::{
-    CreateApplication, ProcessNotificationMask, SetFrontProcess,
+    AuditSessionId, CreateApplication, ProcessNotificationMask, SetFrontProcess,
 };
 use sugarplum_skylight_protocol::shmem::GetEventShmem;
 use sugarplum_skylight_protocol::window::{
@@ -147,7 +147,7 @@ impl Rig {
             process: ProcessSerialNumber { high: 0, low },
             pid: Pid(pid),
             name: "Calculator".into(),
-            session: 0x186a6,
+            session: AuditSessionId(0x186a6),
             unknown_44: 0x2030,
             unknown_48: 3,
             for_other: false,
@@ -1127,7 +1127,7 @@ fn an_event_says_what_was_so_when_it_was_queued() {
         },
         pid: Pid(app.pid),
         name: "Calculator".into(),
-        session: 0,
+        session: AuditSessionId(0),
         unknown_44: 0,
         unknown_48: 0,
         for_other: false,

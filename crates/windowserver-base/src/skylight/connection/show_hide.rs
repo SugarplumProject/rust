@@ -1,6 +1,6 @@
 //! Show and hide requests between processes.
 
-use sugarplum_models::ReturnCode;
+use sugarplum_models::{ReturnCode, ShowHideOperation};
 use sugarplum_skylight_protocol::connection::{
     AppShowHideOp, CompleteServiceReq, DequeueHideOrShowServiceReq,
     DequeueHideOrShowServiceReqReply,
@@ -35,17 +35,17 @@ impl Handler for AppShowHideOp {
         // gets 2 to hide and 3 to show. Ours passes the others on to the named process as they are, which Big Sur doesn't: it
         // carries 4 and 6 out for every process concerned, and answers 5 and any other number with 0 and does nothing.
         let op = match self.operation {
-            7 => 3,
-            2 => 2,
+            ShowHideOperation(7) => ShowHideOperation::SHOW,
+            ShowHideOperation::HIDE => ShowHideOperation::HIDE,
             unrecorded => {
-                tracing::debug!(op = unrecorded, psn = %psn, "show or hide operation in no recording passed on as it is");
+                tracing::debug!(op = unrecorded.0, psn = %psn, "show or hide operation in no recording passed on as it is");
                 unrecorded
             }
         };
         let target = cx.server.connections.application(psn);
         let Some((target, _)) = target else {
             // Not a refusal: Big Sur answers 0 too for a process that does not exist.
-            peer_warn!(cx.server, cx.client, "show or hide request for an unknown process", op = self.operation, psn = %psn, "AppShowHideOp for an unknown process");
+            peer_warn!(cx.server, cx.client, "show or hide request for an unknown process", op = self.operation.0, psn = %psn, "AppShowHideOp for an unknown process");
             return Ok(());
         };
         let connections = &mut cx.server.connections;

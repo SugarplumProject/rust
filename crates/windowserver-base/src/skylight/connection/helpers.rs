@@ -6,9 +6,7 @@ use sugarplum_models::{
 };
 use sugarplum_skylight_protocol::body::Text;
 use sugarplum_skylight_protocol::connection::event_stream::ProcessNotification;
-use sugarplum_skylight_protocol::connection::{
-    AddStructuralRegionOfType, HotKeyRepresentation, LAST_SYMBOLIC_HOT_KEY,
-};
+use sugarplum_skylight_protocol::connection::{AddStructuralRegionOfType, HotKeyRepresentation};
 
 use crate::hot_keys::default_hot_key;
 use crate::skylight::refusal::{Reason, Refusal};
@@ -71,7 +69,7 @@ impl<B: Backings> WindowServer<B> {
         &self,
         hot_key: HotKeyId,
     ) -> Result<HotKeyRepresentation, Refusal> {
-        if hot_key > LAST_SYMBOLIC_HOT_KEY {
+        if hot_key > HotKeyId::LAST {
             return Err(Reason::NoSymbolicHotKey(hot_key).with(ReturnCode::CG_RANGE_CHECK));
         }
         default_hot_key(hot_key)

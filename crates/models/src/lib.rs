@@ -29,7 +29,7 @@ pub use id::{
     BufferId, ColorSpaceId, ConnectionId, DisplayChangedSeed, DisplayId, DisplayUuid, EventNumber,
     FrameNumber, GroupId, HotKeyId, LayerContextId, MessageId, Pid, PortHandle, PortName,
     ReturnCode, Seq, SessionId, SpaceId, SpaceUuid, StructuralRegionId, SurfaceId,
-    TransformPlacement, UpdateSeed, WindowId,
+    TransformPlacement, UpdateSeed, UserId, WindowId,
 };
 pub use input::{
     EvdevCode, EventFlags, EventMask, EventType, InputSnapshot, KEYBOARD_TYPE, KeyAction,
@@ -38,7 +38,7 @@ pub use input::{
 };
 pub use mach::{MemoryAccess, PortKind};
 pub use menu_bar::{MENU_BAR_HEIGHT, MenuBarLocal, MenuBarRecord, MenuBarRect, MenuBarTitle};
-pub use process::ProcessSerialNumber;
+pub use process::{ProcessSerialNumber, ShowHideOperation};
 pub use space::{SpaceMask, SpaceType};
 pub use status::{CgError, ScreenshotError, ScreenshotFlags};
 pub use status_item::{

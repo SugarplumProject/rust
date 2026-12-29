@@ -19,4 +19,6 @@ impl WindowRight {
     }
 }
 
-wire!(newtype Field: WindowRight);
+include!(concat!(env!("OUT_DIR"), "/generated/SharingState.rs"));
+
+wire!(newtype Field: WindowRight, SharingState);

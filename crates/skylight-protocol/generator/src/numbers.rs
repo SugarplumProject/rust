@@ -32,6 +32,14 @@ pub(crate) fn file(
     home: &str,
     mut docs: Vec<Paragraph>,
 ) -> Result<Text, Problem> {
+    /// Where the first sentence ends, which says what a value is.
+    fn first_sentence(text: &str) -> Option<usize> {
+        let ends = text.match_indices('.').map(|(at, _)| at);
+        let is_in_word = |next: char| next.is_alphanumeric() || next == '_';
+        ends.into_iter()
+            .find(|at| !text[at + 1..].starts_with(is_in_word))
+    }
+
     let problem = |message: String| Problem::new(format!("types.{name}: {message}"));
     let Some(Type {
         kind,
@@ -49,6 +57,27 @@ pub(crate) fn file(
             "it is not one number, so it needs `by_hand`".to_owned(),
         ));
     };
+    // What a value means, with Apple's name for it.
+    let value_docs = |constant: &str, value: &TypeValue<'_>| {
+        let none = FieldNames::default();
+        let mut text: Text = match &value.meaning {
+            Meaning::Known(text) | Meaning::Ignored(text) => context.text(text, home, &none)?,
+            Meaning::Unknown(text) => context.not_understood(text, home, &none)?,
+            Meaning::Untold => return Err(problem(format!("nobody knows what {constant} means"))),
+        };
+        if let Some(apple) = &value.apple {
+            let end = first_sentence(text.as_str());
+            let end =
+                end.ok_or_else(|| problem(format!("the meaning of {constant} is no sentence")))?;
+            let with_apple = |text: &str| {
+                let (start, rest) = text.split_at(end);
+                format!("{start} (`{}`){rest}", apple.as_str())
+            };
+            text = text.reworded(with_apple).showing_all(apple);
+        }
+        Ok(Paragraph::one(known(text, &value.evidence)))
+    };
+
     let settings = context.settings.numbers.get(name);
     if let Some(doc) = settings.and_then(|settings| words(settings.doc.as_ref())) {
         docs.push(Paragraph::one(doc));
@@ -60,10 +89,7 @@ pub(crate) fn file(
         let Some(constant) = value.name else {
             continue;
         };
-        constants.push(as_comment(
-            &[value_docs(context, name, value, home)?],
-            indent,
-        ));
+        constants.push(as_comment(&[value_docs(constant, value)?], indent));
         let line = match value.number {
             Number::Bit(bit) if is_flags => format!("        const {constant} = 1 << {bit};"),
             Number::Integer(number) if !is_flags => {
@@ -94,40 +120,4 @@ pub(crate) fn file(
         constants,
         "\n}\n"
     ))
-}
-
-/// What a value means, with Apple's name for it.
-fn value_docs(
-    context: &Context<'_>,
-    name: &str,
-    value: &TypeValue<'_>,
-    home: &str,
-) -> Result<Paragraph, Problem> {
-    /// Where the first sentence ends, which says what the value is.
-    fn first_sentence(text: &str) -> Option<usize> {
-        let ends = text.match_indices('.').map(|(at, _)| at);
-        let is_in_word = |next: char| next.is_alphanumeric() || next == '_';
-        ends.into_iter()
-            .find(|at| !text[at + 1..].starts_with(is_in_word))
-    }
-
-    let constant = value.name.unwrap_or_default();
-    let problem = |message: String| Problem::new(format!("types.{name}: {message}"));
-    let none = FieldNames::default();
-    let mut text: Text = match &value.meaning {
-        Meaning::Known(text) | Meaning::Ignored(text) => context.text(text, home, &none)?,
-        Meaning::Unknown(text) => context.not_understood(text, home, &none)?,
-        Meaning::Untold => return Err(problem(format!("nobody knows what {constant} means"))),
-    };
-    if let Some(apple) = &value.apple {
-        let end = first_sentence(text.as_str());
-        let end =
-            end.ok_or_else(|| problem(format!("the meaning of {constant} is no sentence")))?;
-        let with_apple = |text: &str| {
-            let (start, rest) = text.split_at(end);
-            format!("{start} (`{}`){rest}", apple.as_str())
-        };
-        text = text.reworded(with_apple).showing_all(apple);
-    }
-    Ok(Paragraph::one(known(text, &value.evidence)))
 }

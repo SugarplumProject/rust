@@ -1,7 +1,8 @@
 //! The session-level routines.
 
 use sugarplum_models::{
-    ConnectionId, DesktopSize, FrontOptions, GroupId, Pid, PortKind, ProcessSerialNumber, WindowId,
+    ConnectionId, DesktopSize, FrontOptions, GroupId, Pid, PortKind, ProcessSerialNumber, UserId,
+    WindowId,
 };
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
@@ -15,7 +16,7 @@ use crate::support::{
 #[test]
 fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() {
     use sugarplum_skylight_protocol::formats::plist::{PropertyList, Value};
-    use sugarplum_skylight_protocol::session::CopySessionClientDictionary;
+    use sugarplum_skylight_protocol::session::{AuditSessionId, CopySessionClientDictionary};
     let server = |long_name: &str| {
         let config = Config {
             desktop: DesktopSize::new(1280, 800),
@@ -32,8 +33,8 @@ fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() 
     let ask = |server: &mut WindowServer<SharedMemory>| {
         let socket = server.connect(None).unwrap();
         let request = CopySessionClientDictionary {
-            session: 100_006,
-            user: 501,
+            session: AuditSessionId(100_006),
+            user: UserId(501),
             unknown_40: 0,
         };
         let answer = reply(&send(
@@ -83,7 +84,9 @@ fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() 
 
 #[test]
 fn an_application_psn_must_be_neither_reserved_nor_registered_already() {
-    use sugarplum_skylight_protocol::session::{CreateApplication, ProcessNotificationMask};
+    use sugarplum_skylight_protocol::session::{
+        AuditSessionId, CreateApplication, ProcessNotificationMask,
+    };
     let mut server = server();
     let (first, _) = client_with_window(&mut server, 2200);
     let (second, _) = client_with_window(&mut server, 2201);
@@ -91,7 +94,7 @@ fn an_application_psn_must_be_neither_reserved_nor_registered_already() {
         process: sugarplum_models::ProcessSerialNumber { high: 0, low },
         pid: Pid(pid),
         name: "App".into(),
-        session: 0,
+        session: AuditSessionId(0),
         unknown_44: 0,
         unknown_48: 0,
         for_other: false,
@@ -139,12 +142,14 @@ fn an_application_psn_must_be_neither_reserved_nor_registered_already() {
 
 /// Register an application for a client, with the process serial number `0:low`.
 fn application(server: &mut WindowServer<SharedMemory>, client: ConnectionId, pid: u32, low: u32) {
-    use sugarplum_skylight_protocol::session::{CreateApplication, ProcessNotificationMask};
+    use sugarplum_skylight_protocol::session::{
+        AuditSessionId, CreateApplication, ProcessNotificationMask,
+    };
     let create = CreateApplication {
         process: psn(low),
         pid: Pid(pid),
         name: "App".into(),
-        session: 0,
+        session: AuditSessionId(0),
         unknown_44: 0,
         unknown_48: 0,
         for_other: false,

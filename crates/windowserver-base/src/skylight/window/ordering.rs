@@ -142,7 +142,7 @@ impl WindowHandler for OrderFrontConditionally {
 }
 
 /// Apple's server brings the window to the front if `force` is set or the event number is newer than the last one it handled,
-/// then activates the process if `activate` is set (`DoDeferredOrdering.toml` in skylight-protocol). Ours completes
+/// then activates the process if `activate` is set (`DoDeferredOrdering.sky` in skylight-protocol). Ours completes
 /// the pending click only and does not act on the two flags.
 impl WindowHandler for DoDeferredOrdering {
     on_window!(Change, Answered);

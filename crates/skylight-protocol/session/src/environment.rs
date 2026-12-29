@@ -4,9 +4,14 @@ mod replies;
 mod requests;
 
 use sugarplum_models::GroupId;
+use sugarplum_skylight_protocol_base::{newtype, wire};
 
 pub use replies::*;
 pub use requests::*;
+
+include!(concat!(env!("OUT_DIR"), "/generated/AuditSessionId.rs"));
+
+wire!(newtype Field: AuditSessionId);
 
 /// The user the server runs as, which the session dictionary names.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

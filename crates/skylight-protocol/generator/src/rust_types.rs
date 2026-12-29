@@ -4,7 +4,7 @@ use skylight_idl::layout::{ItemType, OnWire, number_size};
 use skylight_idl::words::{NumberType, TypeKind, Word};
 
 use crate::context::Context;
-use crate::model::{Type, Wire, Wired};
+use crate::model::{Wire, Wired};
 use crate::settings::{Setting, Table, Words};
 
 /// The places in a setting that take what a field says itself.
@@ -49,17 +49,6 @@ impl<'t> Argument<'t> {
     }
 }
 
-/// The number that a type usually is.
-const fn usual_number(definition: &Type<'_>) -> Option<NumberType> {
-    match &definition.wired {
-        Wired::Other {
-            wire: Wire::Numbers(OnWire::One(number)),
-            ..
-        } => Some(*number),
-        Wired::Other { .. } | Wired::Struct(_) | Wired::Varies => None,
-    }
-}
-
 impl<'c> Context<'c> {
     /// Our type for one item of a field, or why there is none.
     pub(crate) fn our_type(&self, ty: &ItemType<'_>) -> Result<RustType<'c>, String> {
@@ -93,7 +82,13 @@ impl<'c> Context<'c> {
         let mut rules = vec![(types, name.to_owned())];
         let mut ours = entry.to_owned();
 
-        let usual = definition.and_then(usual_number);
+        let usual = definition.and_then(|definition| match &definition.wired {
+            Wired::Other {
+                wire: Wire::Numbers(OnWire::One(number)),
+                ..
+            } => Some(*number),
+            Wired::Other { .. } | Wired::Struct(_) | Wired::Varies => None,
+        });
         if entry.contains(NUMBER) {
             let number = argument.number.or(usual);
             let number = number

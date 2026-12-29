@@ -2,7 +2,7 @@
 
 use skylight_idl::ast::NoneValue;
 use skylight_idl::definitions::Bytes;
-use skylight_idl::layout::{OnWire, number_size};
+use skylight_idl::layout::OnWire;
 use skylight_idl::value::Value;
 use skylight_idl::words::{Limit, NumberType, PlainType, Word};
 
@@ -199,7 +199,7 @@ pub(crate) fn seen(field: &Field<'_>) -> Result<Text, Problem> {
 }
 
 /// The value of a field that means that there is none, and what number it is.
-fn value_of_none(field: &Field<'_>) -> Option<(Value, NumberType)> {
+pub(crate) fn value_of_none(field: &Field<'_>) -> Option<(Value, NumberType)> {
     let none = field.none?.value;
     let Wire::Numbers(OnWire::One(number)) = field.wire else {
         return None;
@@ -227,25 +227,6 @@ fn value_of_none(field: &Field<'_>) -> Option<(Value, NumberType)> {
     Some((value, number))
 }
 
-/// The bits of the number that means that there is none, as a codec takes them.
-pub(crate) fn bits_of_none(field: &Field<'_>) -> Option<String> {
-    let (value, number) = value_of_none(field)?;
-    let bits = match value {
-        Value::Integer(integer) => {
-            let all = u64::MAX >> (64 - 8 * number_size(number));
-            u64::try_from(integer & i128::from(all)).ok()?
-        }
-        Value::Float(float) if number == NumberType::F32 => (float as f32).to_bits().into(),
-        Value::Float(float) => float.to_bits(),
-        Value::Text(_) | Value::List(_) => return None,
-    };
-    Some(if bits < 10 {
-        bits.to_string()
-    } else {
-        format!("{bits:#x}")
-    })
-}
-
 /// Which value of a field means that there is none, as a sentence, or nothing.
 pub(crate) fn none_of(field: &Field<'_>) -> Result<Text, Problem> {
     let Some(none) = field.none else {
@@ -257,11 +238,6 @@ pub(crate) fn none_of(field: &Field<'_>) -> Result<Text, Problem> {
     })?;
     let said = format!("{} means that there is none.", code(Some(field), &value)?);
     Ok(Text::from(said).showing(none.place))
-}
-
-/// Whether a field in the body is memory with a definition, and not only bytes.
-pub(crate) fn is_blob(field: &Field<'_>) -> bool {
-    field.wire == Wire::Bytes && field.kind != PlainType::Bytes.word()
 }
 
 /// Where a field of a message is, as it goes on after a name or starts a sentence.

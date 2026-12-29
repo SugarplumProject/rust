@@ -159,6 +159,20 @@ mod tests {
         assert_eq!(i32::from(GroupOrdering::Below), -1);
     }
 
+    /// The bits are from the disassembly of the `SLSSet…` functions, and not from the definitions.
+    #[test]
+    fn the_activation_tags_are_the_bits_of_big_surs_setters() {
+        for (tag, bits) in [
+            (WindowTags::AVOIDS_ACTIVATION, 0x8000),
+            (WindowTags::PREVENTS_ACTIVATION, 0x1_0000),
+            (WindowTags::DEFER_ORDERING, 0x8_0000),
+            (WindowTags::DEFER_ACTIVATION, 0x10_0000),
+            (WindowTags::IGNORE_AS_FRONT_WINDOW, 0x20_0000),
+        ] {
+            assert_eq!(tag.bits(), bits);
+        }
+    }
+
     #[test]
     fn a_tag_is_the_bit_of_its_number() {
         assert_eq!(WindowTags::bit(0).bits(), 1);

@@ -37,7 +37,7 @@ type Encode = fn() -> Vec<u8>;
 const REPLIES: &[(&str, Encode)] = &[
     ("EventAppUnresponsiveStatus.fine", || {
         EventAppUnresponsiveStatusReply {
-            seconds: Duration::ZERO,
+            unresponsive_for: Duration::ZERO,
             flags: UnresponsiveFlags::empty(),
         }
         .encode()

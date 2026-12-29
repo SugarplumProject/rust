@@ -1,8 +1,8 @@
 //! The window requests of the recordings, decoded by [`decode`] and encoded again, and their replies.
 
 use sugarplum_models::{
-    ColorSpaceId, ConnectionId, HostTime, MessageId, PortHandle, PortKind, SpaceMask,
-    TransformPlacement, WindowId, WindowLevel,
+    ColorSpaceId, ConnectionId, HostTime, MessageId, PortHandle, PortKind, ShowHideOperation,
+    SpaceMask, TransformPlacement, UserId, WindowId, WindowLevel,
 };
 use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::message::Message;
@@ -226,7 +226,7 @@ fn the_routines_the_fixture_lacks_round_trip_too() {
         AppShowHideOp, CompleteServiceReq, ConnectionCall, CopyColorSpace,
         DequeueHideOrShowServiceReq, ServiceRequestId,
     };
-    use sugarplum_skylight_protocol::session::CopySessionClientDictionary;
+    use sugarplum_skylight_protocol::session::{AuditSessionId, CopySessionClientDictionary};
     use sugarplum_skylight_protocol::spaces::{CopySpaces, CopySpacesForWindows, SpaceCall};
     let windows = [
         WindowCall::GetWindowOwner(GetWindowOwner {
@@ -266,7 +266,7 @@ fn the_routines_the_fixture_lacks_round_trip_too() {
     }
     let connection = [
         ConnectionCall::AppShowHideOp(AppShowHideOp {
-            operation: 7,
+            operation: ShowHideOperation(7),
             process: sugarplum_models::ProcessSerialNumber {
                 high: 0,
                 low: 0x33033,
@@ -310,8 +310,8 @@ fn the_routines_the_fixture_lacks_round_trip_too() {
         (
             PortKind::Session,
             Call::CopySessionClientDictionary(CopySessionClientDictionary {
-                session: 100_006,
-                user: 501,
+                session: AuditSessionId(100_006),
+                user: UserId(501),
                 unknown_40: 0,
             }),
         ),

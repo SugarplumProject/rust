@@ -7,7 +7,7 @@ use sugarplum_models::{ConnectionId, DesktopPoint, ReturnCode, TransformPlacemen
 use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::window::{
     FoundWindow, GetWindowOwnerReply, GetWindowRightHolder, GetWindowRightHolderReply,
-    GetWindowTransform, WindowRight, WindowTransformReply,
+    GetWindowTransform, SharingState, WindowRight, WindowTransformReply,
 };
 
 use crate::limits::MAX_BLOB_BYTES;
@@ -60,12 +60,12 @@ impl<B: Backings> WindowServer<B> {
 }
 
 /// The answer to `GetWindowOwner`. The access bits and the sharing state are the recorded constants
-/// (`GetWindowOwner.toml` in skylight-protocol): no sharing state is kept.
+/// (`GetWindowOwner.sky` in skylight-protocol): no sharing state is kept.
 pub(super) const fn window_owner(owner: ConnectionId) -> GetWindowOwnerReply {
     GetWindowOwnerReply {
         owner,
         access: 0x1_0000,
-        sharing: 1,
+        sharing: SharingState::READ_ONLY,
     }
 }
 

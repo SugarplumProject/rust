@@ -1088,7 +1088,7 @@ pub(crate) mod tests {
         use sugarplum_ipc::mach::FrontAppOutcome;
         use sugarplum_models::{FrontOptions, ProcessSerialNumber, ReturnCode};
         use sugarplum_skylight_protocol::session::{
-            CreateApplication, ProcessNotificationMask, SetFrontProcess,
+            AuditSessionId, CreateApplication, ProcessNotificationMask, SetFrontProcess,
         };
         let mut harness = Harness::new();
         let (_, control) = harness.connect();
@@ -1103,7 +1103,7 @@ pub(crate) mod tests {
             process: psn,
             pid: Pid(50),
             name: "Calculator".into(),
-            session: 0x186a6,
+            session: AuditSessionId(0x186a6),
             unknown_44: 0x2030,
             unknown_48: 3,
             for_other: false,

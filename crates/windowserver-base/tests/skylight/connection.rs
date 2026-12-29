@@ -3,8 +3,8 @@
 use euclid::{point2, size2};
 use sugarplum_ipc::ServerMessage;
 use sugarplum_models::{
-    ConnectionId, HotKeyId, LayerContextId, Pid, PortHandle, PortKind, StructuralRegionId,
-    StructuralRegionType, UpdateSeed, WindowBox, WindowId,
+    ConnectionId, HotKeyId, LayerContextId, Pid, PortHandle, PortKind, ShowHideOperation,
+    StructuralRegionId, StructuralRegionType, UpdateSeed, WindowBox, WindowId,
 };
 use sugarplum_skylight_protocol::body::Text;
 use sugarplum_skylight_protocol::connection::{
@@ -310,7 +310,9 @@ fn connection_state_is_bounded_and_keyed() {
 #[test]
 fn show_hide_requests_are_queued_only_for_an_application_and_only_so_many() {
     use sugarplum_skylight_protocol::connection::AppShowHideOp;
-    use sugarplum_skylight_protocol::session::{CreateApplication, ProcessNotificationMask};
+    use sugarplum_skylight_protocol::session::{
+        AuditSessionId, CreateApplication, ProcessNotificationMask,
+    };
     use sugarplum_windowserver_base::limits::MAX_SERVICE_REQUESTS_PER_TARGET;
     let mut server = server();
     let (client, _) = client_with_window(&mut server, 2100);
@@ -321,7 +323,7 @@ fn show_hide_requests_are_queued_only_for_an_application_and_only_so_many() {
         },
         pid: Pid(2100),
         name: "Calculator".into(),
-        session: 0,
+        session: AuditSessionId(0),
         unknown_44: 0,
         unknown_48: 0,
         for_other: false,
@@ -339,7 +341,7 @@ fn show_hide_requests_are_queued_only_for_an_application_and_only_so_many() {
         0
     );
     let hide = |low| AppShowHideOp {
-        operation: 7,
+        operation: ShowHideOperation(7),
         process: sugarplum_models::ProcessSerialNumber { high: 0, low },
     };
     tell(
@@ -377,7 +379,9 @@ fn show_hide_requests_are_queued_only_for_an_application_and_only_so_many() {
 #[test]
 fn a_show_or_hide_operation_reaches_the_target_as_big_sur_changes_it() {
     use sugarplum_skylight_protocol::connection::{AppShowHideOp, DequeueHideOrShowServiceReq};
-    use sugarplum_skylight_protocol::session::{CreateApplication, ProcessNotificationMask};
+    use sugarplum_skylight_protocol::session::{
+        AuditSessionId, CreateApplication, ProcessNotificationMask,
+    };
     let mut server = server();
     let (client, _) = client_with_window(&mut server, 2150);
     let process = sugarplum_models::ProcessSerialNumber {
@@ -388,7 +392,7 @@ fn a_show_or_hide_operation_reaches_the_target_as_big_sur_changes_it() {
         process,
         pid: Pid(2150),
         name: "TextEdit".into(),
-        session: 0,
+        session: AuditSessionId(0),
         unknown_44: 0,
         unknown_48: 0,
         for_other: false,
@@ -411,7 +415,7 @@ fn a_show_or_hide_operation_reaches_the_target_as_big_sur_changes_it() {
         // The request has a reply port in every sample: it is answered, with a status.
         let answer = call(
             AppShowHideOp {
-                operation: asked,
+                operation: ShowHideOperation(asked),
                 process,
             }
             .encode(),
@@ -685,6 +689,7 @@ fn ids_and_show_or_hide_requests_are_answered_with_these_whole_messages() {
     let nothing = words_reply::<DequeueHideOrShowServiceReq>(&[0; 4]);
     assert_eq!(ask(DequeueHideOrShowServiceReq.encode()), nothing);
     for (operation, words) in [(7, [3, 1, 0, 0x2f02f]), (2, [2, 2, 0, 0x2f02f])] {
+        let operation = ShowHideOperation(operation);
         ask(AppShowHideOp { operation, process }.encode());
         let expected = words_reply::<DequeueHideOrShowServiceReq>(&words);
         assert_eq!(ask(DequeueHideOrShowServiceReq.encode()), expected);
@@ -876,13 +881,13 @@ fn a_show_or_hide_request_is_refused_for_a_full_queue_but_not_for_an_unknown_pro
     };
     // Big Sur's status for a process that does not exist is 0.
     let unknown = AppShowHideOp {
-        operation: 2,
+        operation: ShowHideOperation::HIDE,
         process: process(0x999),
     };
     assert_eq!(status(&mut server, client, 2180, &unknown), 0);
     assert_eq!(waiting(&server), 0);
     let hide = AppShowHideOp {
-        operation: 2,
+        operation: ShowHideOperation::HIDE,
         process: psn,
     };
     for _ in 0..MAX_SERVICE_REQUESTS_PER_TARGET {

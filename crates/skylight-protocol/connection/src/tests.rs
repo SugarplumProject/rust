@@ -1,6 +1,6 @@
 use sugarplum_models::{
-    ColorSpaceId, ConnectionId, EventMask, HotKeyId, ProcessSerialNumber, StructuralRegionId,
-    WindowId,
+    ColorSpaceId, ConnectionId, EventMask, HotKeyId, ProcessSerialNumber, ShowHideOperation,
+    StructuralRegionId, WindowId,
 };
 use sugarplum_skylight_protocol_base::fields::WideBool;
 use sugarplum_skylight_protocol_base::formats::plist::{Dictionary, PropertyList, Value};
@@ -146,7 +146,7 @@ fn the_whole_replies_that_are_ids_or_a_show_or_hide_request() {
         &[0x7ba0_6ee3],
     );
     let request = DequeueHideOrShowServiceReqReply {
-        operation: 3,
+        operation: ShowHideOperation::SHOW,
         id: ServiceRequestId(0xc),
         process: ProcessSerialNumber {
             high: 1,

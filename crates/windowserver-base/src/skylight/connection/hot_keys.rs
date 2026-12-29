@@ -1,12 +1,12 @@
 //! Apple's hot key routines: the symbolic hot keys, which are the system's keyboard shortcuts, and the hot keys an app asks
 //! for itself.
 
-use sugarplum_models::ReturnCode;
+use sugarplum_models::{HotKeyId, ReturnCode};
 use sugarplum_skylight_protocol::connection::{
     ExitSpecialKeyMode, GetSymbolicHotKeyRepresentation, GetSymbolicHotKeyRepresentationReply,
     GetSymbolicHotKeyValue, GetSymbolicHotKeyValueReply, GetSymbolicHotKeyValuesAndStates,
     GetSymbolicHotKeyValuesAndStatesReply, HotKeyState, HotKeyTrigger, IsSymbolicHotKeyEnabled,
-    LAST_SYMBOLIC_HOT_KEY, RegisterForKey, RemoveHotKey, SetGlobalHotKeyOperatingMode, SetHotKey,
+    RegisterForKey, RemoveHotKey, SetGlobalHotKeyOperatingMode, SetHotKey,
     SetSymbolicHotKeyEnabled, SetSymbolicHotKeyWithOption, SpecialKey,
 };
 use sugarplum_skylight_protocol::fields::WideBool;
@@ -28,7 +28,7 @@ impl Handler for SetSymbolicHotKeyEnabled {
             hot_key,
             enabled: WideBool(enabled),
         } = self;
-        if hot_key > LAST_SYMBOLIC_HOT_KEY {
+        if hot_key > HotKeyId::LAST {
             return Err(Reason::NoSymbolicHotKey(hot_key).with(ReturnCode::CG_RANGE_CHECK));
         }
         let changed = cx.server.hot_keys.set_enabled(hot_key, enabled);
@@ -84,7 +84,7 @@ impl Handler for GetSymbolicHotKeyValuesAndStates {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let mut unknown = self.hot_keys.iter().copied();
-        if let Some(hot_key) = unknown.find(|&hot_key| hot_key > LAST_SYMBOLIC_HOT_KEY) {
+        if let Some(hot_key) = unknown.find(|&hot_key| hot_key > HotKeyId::LAST) {
             return Err(Reason::NoSymbolicHotKey(hot_key).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
         }
         let hot_keys = self

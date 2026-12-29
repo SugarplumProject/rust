@@ -95,7 +95,7 @@ fn the_whole_replies_of_the_getters_that_have_a_value_or_two() {
     let owner = GetWindowOwnerReply {
         owner: ConnectionId(0x3333),
         access: 0x1_0000,
-        sharing: 1,
+        sharing: SharingState::READ_ONLY,
     };
     whole(&owner, 29370, &[0x3333, 0x1_0000, 1]);
     let display = DisplayUuid::from_bytes(std::array::from_fn(|at| at as u8 + 1));

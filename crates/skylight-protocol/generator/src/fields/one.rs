@@ -1,12 +1,16 @@
 //! The name, the type and the codec of a field: the usual ones, or those that the settings have for it.
 
+use skylight_idl::layout::number_size;
+use skylight_idl::value::Value;
+use skylight_idl::words::{NumberType, PlainType, Word};
+
 use super::{FieldDocs, Reader, RustField};
 use crate::model::{Field, Wire};
 use crate::names::is_nameless;
 use crate::problem::Problem;
 use crate::rust_types::Rule;
 use crate::settings::words;
-use crate::wire::{bits_of_none, is_blob};
+use crate::wire::value_of_none;
 
 /// The places in a codec that take the most that a field can have, and the number that means that there is none.
 const MAX: &str = "{max}";
@@ -115,7 +119,8 @@ impl<'c> Reader<'_, 'c> {
             Wire::Text => "text",
             Wire::Memory if field.is_list => "memory_list",
             Wire::Memory => "memory",
-            Wire::Bytes if is_blob(field) => "blob",
+            // Memory with a definition, and not only bytes.
+            Wire::Bytes if field.kind != PlainType::Bytes.word() => "blob",
             Wire::Bytes => "bytes",
             _ if field.is_list => "list",
             _ if field.none.is_some() => "none",
@@ -139,7 +144,21 @@ impl<'c> Reader<'_, 'c> {
             filled = filled.replace(MAX, &max.to_string());
         }
         if codec.contains(NONE) {
-            let none = bits_of_none(field);
+            let bits = |(value, number)| match value {
+                Value::Integer(integer) => {
+                    let all = u64::MAX >> (64 - 8 * number_size(number));
+                    u64::try_from(integer & i128::from(all)).ok()
+                }
+                Value::Float(float) if number == NumberType::F32 => {
+                    Some((float as f32).to_bits().into())
+                }
+                Value::Float(float) => Some(float.to_bits()),
+                Value::Text(_) | Value::List(_) => None,
+            };
+            let none = value_of_none(field).and_then(bits).map(|bits| match bits {
+                0..10 => bits.to_string(),
+                _ => format!("{bits:#x}"),
+            });
             let none =
                 none.ok_or_else(|| format!("a `{NONE}`, and the definition has no `none`"))?;
             filled = filled.replace(NONE, &none);

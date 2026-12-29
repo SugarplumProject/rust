@@ -15,6 +15,7 @@ use sugarplum_skylight_protocol::routine::{Reply, ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::session::*;
 use sugarplum_skylight_protocol::spaces::{
     CopySpaces, CopySpacesForWindows, GetSpaceManagementMode, GetSpaceManagementModeReply,
+    SpaceManagementMode,
 };
 use zerocopy::IntoBytes;
 
@@ -394,7 +395,7 @@ fn create_application_and_set_front_process_decode_from_the_recording() {
     assert_eq!(app.name.as_str(), Some("Calculator"));
     assert_eq!(
         (app.session, app.unknown_44, app.unknown_48),
-        (0x186a6, 0x2030, 3)
+        (AuditSessionId(0x186a6), 0x2030, 3)
     );
     assert_eq!((app.for_other, app.connection), (false, ConnectionId(0)));
     assert_eq!(app.notifications.bits(), 0x10);
@@ -442,7 +443,9 @@ fn the_questions_answered_from_state_have_their_recorded_replies() {
             &pad[..],
         ),
         (
-            ReplyMessage::encode(&GetSpaceManagementModeReply { mode: 1 }),
+            ReplyMessage::encode(&GetSpaceManagementModeReply {
+                mode: SpaceManagementMode::PER_DISPLAY,
+            }),
             &recorded::SPACE_MODE_REPLY[..],
             &[][..],
         ),

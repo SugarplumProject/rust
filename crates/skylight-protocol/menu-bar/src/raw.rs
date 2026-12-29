@@ -53,7 +53,8 @@ struct RawAttributes {
 }
 const _: () = assert!(size_of::<RawAttributes>() == 56);
 
-/// The [`MenuBar::status_bar_space`] of a bar whose app did not give it.
+/// The [`MenuBar::status_bar_space`] of a bar whose app did not give it, as the definition of `MenuBar` has it. It is by hand, as
+/// all of this structure is, because the generator writes no array of structures.
 const NO_AVAILABLE_SPACE: i32 = -1;
 
 /// One element of the out-of-line array. Its fields are not naturally aligned.
@@ -113,17 +114,12 @@ impl From<&MenuBarAttributes> for RawAttributes {
     }
 }
 
-fn title(raw: [F64; 4]) -> MenuBarTitle {
-    let [x, y, width, height] = raw.map(F64::get);
-    MenuBarTitle::new(point2(x, y), size2(width, height))
-}
-
-fn raw_title(MenuBarTitle { origin, size }: MenuBarTitle) -> [F64; 4] {
-    [origin.x, origin.y, size.width, size.height].map(F64::new)
-}
-
 impl From<&RawBar> for MenuBar {
     fn from(raw: &RawBar) -> Self {
+        let title = |raw: [F64; 4]| {
+            let [x, y, width, height] = raw.map(F64::get);
+            MenuBarTitle::new(point2(x, y), size2(width, height))
+        };
         Self {
             image_window: WindowId(raw.image_window.get()),
             image_window_light: WindowId(raw.image_window_light.get()),
@@ -148,6 +144,9 @@ impl From<&RawBar> for MenuBar {
 
 impl From<&MenuBar> for RawBar {
     fn from(bar: &MenuBar) -> Self {
+        let title = |MenuBarTitle { origin, size }| {
+            [origin.x, origin.y, size.width, size.height].map(F64::new)
+        };
         Self {
             image_window: bar.image_window.0.into(),
             image_window_light: bar.image_window_light.0.into(),
@@ -164,8 +163,8 @@ impl From<&MenuBar> for RawBar {
                 .status_bar_space
                 .map_or(NO_AVAILABLE_SPACE, DesktopLength::get)
                 .into(),
-            title: raw_title(bar.title),
-            second_title: raw_title(bar.second_title),
+            title: title(bar.title),
+            second_title: title(bar.second_title),
         }
     }
 }

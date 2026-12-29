@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use sugarplum_models::{EventMask, HotKeyId, PortHandle, ProcessSerialNumber};
+use sugarplum_models::{EventMask, HotKeyId, PortHandle, ProcessSerialNumber, ShowHideOperation};
 use sugarplum_skylight_protocol::body::Text;
 use sugarplum_skylight_protocol::connection::{
     HotKeyMode, HotKeyNumber, ServiceRequestId, SetEventCapture, SetHotKey,
@@ -50,7 +50,7 @@ pub struct AppConnection {
     pub window_modification: bool,
     /// Whether the client asked for occlusion notifications.
     pub occlusion: bool,
-    /// `CoalesceEventsInMask`, as sent: which numbering its bits use is not understood.
+    /// The mask of `CoalesceEventsInMask`: the event types that may be merged. It is kept, and nothing here reads it yet.
     pub coalesce_mask: EventMask,
     /// `DisableUpdateForConnection` minus `ReenableUpdateForConnectionSync`: how many updates the client holds back.
     /// Nothing batches updates yet; the count is kept.
@@ -84,9 +84,9 @@ pub struct AppConnection {
 pub struct ServiceRequest {
     /// The request number the client completes it by.
     pub id: ServiceRequestId,
-    /// The operation as the target gets it: 2 to hide and 3 to show. The numbers of `AppShowHideOp` that Big Sur never gives to
-    /// a target are kept as they were sent.
-    pub op: u32,
+    /// The operation as the target gets it: [`HIDE`](ShowHideOperation::HIDE) or [`SHOW`](ShowHideOperation::SHOW). Those of
+    /// `AppShowHideOp` that Big Sur never gives to a target are kept as they were sent.
+    pub op: ShowHideOperation,
     /// The process that asked is not recorded; the target is the queue's owner.
     pub psn: ProcessSerialNumber,
 }

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use sugarplum_models::{ConnectionId, EventFlags, HotKeyId, ProcessSerialNumber, VirtualKeycode};
 use sugarplum_skylight_protocol::connection::{
-    HotKeyRepresentation, HotKeyTrigger, KeyEquivalent, LAST_SYMBOLIC_HOT_KEY, SpecialKey,
+    HotKeyRepresentation, HotKeyTrigger, KeyEquivalent, SpecialKey,
 };
 
 /// What clients said about the session's hot keys. Nothing here presses one yet.
@@ -30,7 +30,7 @@ impl HotKeys {
 
     /// Whether a symbolic hot key is on: every one the server knows of, until a client turns it off.
     pub fn is_enabled(&self, hot_key: HotKeyId) -> bool {
-        hot_key <= LAST_SYMBOLIC_HOT_KEY && !self.disabled.contains(&hot_key)
+        hot_key <= HotKeyId::LAST && !self.disabled.contains(&hot_key)
     }
 
     /// Give a special key to a process until `client`, the connection it asks with, closes. If the process has the key
@@ -190,6 +190,6 @@ mod tests {
         };
         assert_eq!(default.trigger, HotKeyTrigger::Key(key));
         assert_eq!(default.flags, 8);
-        assert_eq!(default_hot_key(LAST_SYMBOLIC_HOT_KEY), None);
+        assert_eq!(default_hot_key(HotKeyId::LAST), None);
     }
 }

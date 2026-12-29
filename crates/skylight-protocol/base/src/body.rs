@@ -56,9 +56,9 @@ use sugarplum_models::{
     AppearanceTheme, ColorSpaceId, ConnectionId, DesktopRect, DisplayChangedSeed, DisplayId,
     DisplayUuid, DockOrientation, DockReason, EventFlags, EventMask, EventNumber, FrontOptions,
     GroupOrdering, HostTime, HotKeyId, KeyFocusId, KeyFocusOptions, LayerContextId, OrderMode, Pid,
-    PixelScale, PortHandle, ProcessSerialNumber, RowBytes, SpaceId, SpaceMask, SpaceType,
-    StructuralRegionId, StructuralRegionType, SurfaceId, TransformPlacement, UpdateSeed,
-    VirtualKeycode, WindowId, WindowLevel, WindowRole, WindowTags,
+    PixelScale, PortHandle, ProcessSerialNumber, RowBytes, ShowHideOperation, SpaceId, SpaceMask,
+    SpaceType, StructuralRegionId, StructuralRegionType, SurfaceId, TransformPlacement, UpdateSeed,
+    UserId, VirtualKeycode, WindowId, WindowLevel, WindowRole, WindowTags,
 };
 use zerocopy::FromBytes;
 use zerocopy::little_endian::{F64, U32, U64};
@@ -343,7 +343,9 @@ wire!(newtype Field:
     StructuralRegionType,
     HotKeyId,
     RowBytes,
+    ShowHideOperation,
     TransformPlacement,
+    UserId,
     WindowId,
     WindowLevel,
 );

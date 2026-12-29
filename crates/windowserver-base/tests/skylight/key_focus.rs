@@ -13,7 +13,7 @@ use sugarplum_skylight_protocol::connection::{
 };
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::session::{
-    CreateApplication, ProcessNotificationMask, SetFrontProcess, SetNotifications,
+    AuditSessionId, CreateApplication, ProcessNotificationMask, SetFrontProcess, SetNotifications,
 };
 use sugarplum_windowserver_base::{Input, WindowServer, limits};
 
@@ -49,7 +49,7 @@ fn app(
         process: psn,
         pid: Pid(pid),
         name: "ControlCenter".into(),
-        session: 0x186a6,
+        session: AuditSessionId(0x186a6),
         unknown_44: 0x2030,
         unknown_48: 3,
         for_other: false,

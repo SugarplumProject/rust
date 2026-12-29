@@ -312,12 +312,14 @@ pub(crate) fn register_application(
     pid: u32,
     process: sugarplum_models::ProcessSerialNumber,
 ) {
-    use sugarplum_skylight_protocol::session::{CreateApplication, ProcessNotificationMask};
+    use sugarplum_skylight_protocol::session::{
+        AuditSessionId, CreateApplication, ProcessNotificationMask,
+    };
     let create = CreateApplication {
         process,
         pid: Pid(pid),
         name: "TextEdit".into(),
-        session: 0,
+        session: AuditSessionId(0),
         unknown_44: 0,
         unknown_48: 0,
         for_other: false,

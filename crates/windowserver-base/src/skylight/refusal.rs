@@ -5,8 +5,8 @@
 
 use sugarplum_models::{
     ColorSpaceId, ConnectionId, DesktopPoint, DisplayId, HotKeyId, KeyFocusId, OrderMode, Pid,
-    PortKind, ProcessSerialNumber, ReturnCode, SpaceId, SpaceType, StructuralRegionId,
-    StructuralRegionType, SurfaceId, WindowId,
+    PortKind, ProcessSerialNumber, ReturnCode, ShowHideOperation, SpaceId, SpaceType,
+    StructuralRegionId, StructuralRegionType, SurfaceId, WindowId,
 };
 use sugarplum_skylight_protocol::body::Text;
 use sugarplum_skylight_protocol::connection::{HotKeyNumber, SpecialKey};
@@ -103,7 +103,10 @@ pub(super) enum Reason {
     #[error("over the limit of event taps for the process")]
     EventTapLimit,
     #[error("over the limit of show and hide requests that wait for process {psn}: operation {op}")]
-    ShowHideLimit { op: u32, psn: ProcessSerialNumber },
+    ShowHideLimit {
+        op: ShowHideOperation,
+        psn: ProcessSerialNumber,
+    },
     #[error("over the limit of color spaces, with one of {bytes} bytes")]
     ColorSpaceLimit { bytes: usize },
 

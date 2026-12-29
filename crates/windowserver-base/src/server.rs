@@ -645,7 +645,7 @@ mod tests {
             kind: StructuralRegionType::TRACKING,
             shape: Region::default(),
             event_mask: EventMask::empty(),
-            clipped_by: WindowId::NONE,
+            clipped_by_word: 0,
             enabled: false,
         };
         assert_eq!(server.structural_regions.insert(id, region), Ok(()));

@@ -18,9 +18,7 @@ use sugarplum_models::{DesktopSize, EventType, WindowId};
 use sugarplum_skylight_protocol_base::newtype;
 use sugarplum_skylight_protocol_session::{NotificationKind, ProcessNotificationMask};
 
-/// The record kinds of a stream.
-const KIND_EVENT: u32 = 0;
-const KIND_NOTIFICATION: u32 = 1;
+include!(concat!(env!("OUT_DIR"), "/generated/StreamRecordKind.rs"));
 
 /// The most values one field can hold (the count is 16 bits).
 pub const MAX_FIELD_VALUES: usize = 0xffff;
@@ -480,10 +478,12 @@ impl StreamRecord {
                 .and_then(|len| start.checked_add(len))
                 .and_then(|end| bytes.get(start..end))
                 .ok_or(StreamError::RecordPastEnd { at, len })?;
-            records.push(match kind {
-                KIND_EVENT => Self::Event(decode_event(body, at)?),
-                KIND_NOTIFICATION => Self::Notification(NotificationRecord::decode(body, at)?),
-                kind => return Err(StreamError::UnknownKind { at, kind }),
+            records.push(match StreamRecordKind(kind) {
+                StreamRecordKind::EVENT => Self::Event(decode_event(body, at)?),
+                StreamRecordKind::NOTIFICATION => {
+                    Self::Notification(NotificationRecord::decode(body, at)?)
+                }
+                _ => return Err(StreamError::UnknownKind { at, kind }),
             });
             at = start + body.len();
         }
@@ -529,16 +529,16 @@ impl StreamRecord {
                         }
                     }
                 }
-                KIND_EVENT
+                StreamRecordKind::EVENT
             }
             Self::Notification(notification) => {
                 body = notification.encode();
-                KIND_NOTIFICATION
+                StreamRecordKind::NOTIFICATION
             }
         };
         let len = u32::try_from(body.len()).map_err(|_| EncodeError::TooLong)?;
         let mut bytes = Vec::with_capacity(8 + body.len());
-        bytes.extend(kind.to_le_bytes());
+        bytes.extend(kind.0.to_le_bytes());
         bytes.extend(len.to_le_bytes());
         bytes.extend(body);
         Ok(bytes)

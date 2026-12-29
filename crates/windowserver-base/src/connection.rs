@@ -5,7 +5,7 @@ mod app;
 use std::collections::BTreeMap;
 
 use rustc_hash::FxHashSet;
-use sugarplum_models::{ConnectionId, MessageId, Pid, ProcessSerialNumber};
+use sugarplum_models::{ConnectionId, MessageId, Pid, ProcessSerialNumber, ShowHideOperation};
 use sugarplum_skylight_protocol::connection::{EventCaptureOptions, ServiceRequestId};
 use sugarplum_skylight_protocol::session::{InterestOperation, NotificationKind};
 use sugarplum_skylight_protocol::transaction::Opcode;
@@ -194,7 +194,7 @@ impl Connections {
     pub fn queue_service_request(
         &mut self,
         target: ConnectionId,
-        op: u32,
+        op: ShowHideOperation,
         psn: ProcessSerialNumber,
     ) -> bool {
         let id = self.next_service_request;
@@ -274,15 +274,15 @@ mod tests {
             id
         });
         for app in apps {
-            assert!(connections.queue_service_request(app, 2, psn));
+            assert!(connections.queue_service_request(app, ShowHideOperation::HIDE, psn));
         }
         connections.next_service_request = ServiceRequestId(u32::MAX);
         for app in apps {
-            assert!(connections.queue_service_request(app, 2, psn));
+            assert!(connections.queue_service_request(app, ShowHideOperation::HIDE, psn));
         }
         // One that is no app's takes no number.
         let socket = connections.connect(None).unwrap();
-        assert!(!connections.queue_service_request(socket, 2, psn));
+        assert!(!connections.queue_service_request(socket, ShowHideOperation::HIDE, psn));
         assert_eq!(connections.next_service_request, ServiceRequestId(1));
         let numbers = apps.map(|app| {
             let requests = &connections.app(app).unwrap().service_requests;

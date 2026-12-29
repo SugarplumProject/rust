@@ -30,9 +30,9 @@ pub fn session_dictionary(
     let entries: Dictionary = [
         ("kCGSSessionOnConsoleKey", Value::from(true)),
         ("kCGSSessionIDKey", Value::from(SessionId::CONSOLE.0)),
-        ("kSCSecuritySessionID", Value::from(request.session)),
-        ("kCGSSessionAuditIDKey", Value::from(request.session)),
-        ("kCGSSessionUserIDKey", Value::from(request.user)),
+        ("kSCSecuritySessionID", Value::from(request.session.0)),
+        ("kCGSSessionAuditIDKey", Value::from(request.session.0)),
+        ("kCGSSessionUserIDKey", Value::from(request.user.0)),
         ("kCGSSessionGroupIDKey", Value::from(user.gid.0)),
         (
             "kCGSSessionUserNameKey",

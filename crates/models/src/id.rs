@@ -39,6 +39,7 @@ newtype! {
     /// It is the one of the Linux host.
     Pid(u32)
 }
+include!(concat!(env!("OUT_DIR"), "/generated/UserId.rs"));
 include!(concat!(env!("OUT_DIR"), "/generated/GroupId.rs"));
 include!(concat!(env!("OUT_DIR"), "/generated/EventNumber.rs"));
 include!(concat!(env!("OUT_DIR"), "/generated/WindowId.rs"));

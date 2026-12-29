@@ -31,7 +31,7 @@ mod imp {
     use sugarplum_skylight_protocol::routine::RequestMessage;
     use sugarplum_skylight_protocol::session::SessionUser;
     use sugarplum_skylight_protocol::session::{
-        CreateApplication, ProcessNotificationMask, SetFrontProcess,
+        AuditSessionId, CreateApplication, ProcessNotificationMask, SetFrontProcess,
     };
     use sugarplum_sys::hitoolbox::InputSource;
     use sugarplum_windowserver_base::{Backings, Config, Input, WindowKey, WindowServer};
@@ -144,7 +144,7 @@ mod imp {
                     process,
                     pid: Self::PID,
                     name: "Calculator".into(),
-                    session: 0,
+                    session: AuditSessionId(0),
                     unknown_44: 0,
                     unknown_48: 0,
                     for_other: false,

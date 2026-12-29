@@ -24,7 +24,7 @@ use sugarplum_skylight_protocol::menu_bar::{MenuBar, MenuBarAttributes, SetMenuB
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::session::SessionUser;
 use sugarplum_skylight_protocol::session::{
-    CreateApplication, ProcessNotificationMask, SetFrontProcess, SetNotifications,
+    AuditSessionId, CreateApplication, ProcessNotificationMask, SetFrontProcess, SetNotifications,
 };
 use sugarplum_skylight_protocol::transaction::{Operation, OperationList, TransactionCommitAsync};
 use sugarplum_skylight_protocol::window::{
@@ -401,7 +401,7 @@ pub(crate) fn connect(server: &mut Server, pid: u32) -> Client {
         process,
         pid: client.pid,
         name: "App".into(),
-        session: 0,
+        session: AuditSessionId(0),
         unknown_44: 0,
         unknown_48: 0,
         for_other: false,

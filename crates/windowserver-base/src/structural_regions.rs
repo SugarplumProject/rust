@@ -29,8 +29,9 @@ pub struct StructuralRegion {
     pub shape: Region<WindowLocal>,
     /// `StructuralRegionSetEventMask`.
     pub event_mask: EventMask,
-    /// `StructuralRegionSetClippedByWindow`: the window id, 0 for none.
-    pub clipped_by: WindowId,
+    /// The word of `StructuralRegionSetClippedByWindow` as it was sent, 0 before that. It is not understood: by the routine's
+    /// name it is probably a window id.
+    pub clipped_by_word: u32,
     /// `TrackingRegionSetIsEnabled`.
     pub enabled: bool,
 }
@@ -209,7 +210,7 @@ mod tests {
             kind: StructuralRegionType::TRACKING,
             shape: Region::default(),
             event_mask: EventMask::empty(),
-            clipped_by: WindowId::NONE,
+            clipped_by_word: 0,
             enabled: false,
         }
     }

@@ -14,7 +14,7 @@ impl ReplyMessage for EventAppUnresponsiveStatusReply {
         MessageBuilder::reply_to(EventAppUnresponsiveStatus::ID)
             .ndr()
             .value(ReturnCode::SUCCESS.0)
-            .value(self.seconds.as_secs_f32())
+            .value(self.unresponsive_for.as_secs_f32())
             .value(self.flags)
             .build()
     }
