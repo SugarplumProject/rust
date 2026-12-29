@@ -1,17 +1,19 @@
 //! The requests Calculator on Apple's SkyLight makes beyond its window setup: a window's backing from the request for it to
 //! the published frame, on-screen window counts and lists, symbolic hot keys, color spaces, deferred ordering and the menu bar.
 
+#[path = "support/shared_memory.rs"]
+mod shared_memory;
+
 use std::sync::{Arc, Mutex};
 
 use color::{AlphaColor, Rgba8};
-use rustc_hash::FxHashMap;
 use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_models::{
-    BackingType, BufferGeneration, ColorSpaceId, ConnectionId, DesktopLength, DesktopPoint,
-    DesktopSize, DisplayChangedSeed, DisplayId, DisplayScale, EvdevCode, EventType, FrameNumber,
-    HostTime, MemoryAccess, MenuBarRect, MenuBarTitle, OrderMode, OrderPlace, Pid, PixelScale,
-    PixelSize, PortHandle, PortKind, ProcessSerialNumber, Seq, SpaceId, Stride, SymbolicHotKey,
-    WindowBox, WindowId, WindowLevel, WindowLocal, WindowTags,
+    BackingType, ColorSpaceId, ConnectionId, DesktopLength, DesktopPoint, DesktopSize,
+    DisplayChangedSeed, DisplayId, DisplayScale, EvdevCode, EventType, HostTime, MemoryAccess,
+    MenuBarRect, MenuBarTitle, OrderMode, OrderPlace, Pid, PixelScale, PixelSize, PortHandle,
+    PortKind, ProcessSerialNumber, Seq, SpaceId, Stride, SymbolicHotKey, WindowBox, WindowId,
+    WindowLevel, WindowLocal, WindowTags,
 };
 use sugarplum_skylight_protocol::backing::{
     FlushRegion, GetWindowBackingInfo, GetWindowBackingPort, SynchronizeWindowBackingStore,
@@ -43,35 +45,9 @@ use sugarplum_windowserver_base::limits::{
 };
 use sugarplum_windowserver_base::{Backings, Config, Input, Outgoing, WindowKey, WindowServer};
 
-/// Backings as the compositor keeps them, in memory: stored rows, which a mapping or unmapping replaces.
-#[derive(Default)]
-struct Pixels(FxHashMap<WindowKey, (PixelSize, Vec<u8>)>);
+use shared_memory::{SharedMemory, present_frame};
 
-impl Backings for Pixels {
-    fn map(&mut self, key: WindowKey) {
-        self.0.remove(&key);
-    }
-    fn unmap(&mut self, key: WindowKey) {
-        self.0.remove(&key);
-    }
-    fn store(&mut self, key: WindowKey, size: PixelSize, first_row: u32, rows: &[u8]) {
-        let row = size.width as usize * 4;
-        let entry = self
-            .0
-            .entry(key)
-            .or_insert_with(|| (size, vec![0; row * size.height as usize]));
-        if entry.0 != size {
-            *entry = (size, vec![0; row * size.height as usize]);
-        }
-        let at = row * first_row as usize;
-        entry.1[at..at + rows.len()].copy_from_slice(rows);
-    }
-    fn pixels(&self, key: WindowKey) -> Option<&[u8]> {
-        self.0.get(&key).map(|(_, bytes)| bytes.as_slice())
-    }
-}
-
-type Server = WindowServer<Pixels>;
+type Server = WindowServer<SharedMemory>;
 
 fn server_at(scale: u32) -> Server {
     let config = Config {
@@ -79,7 +55,7 @@ fn server_at(scale: u32) -> Server {
         scale: DisplayScale::new(scale),
         hotkeys: false,
     };
-    WindowServer::new(config, SessionUser::default(), Pixels::default())
+    WindowServer::new(config, SessionUser::default(), SharedMemory::default())
 }
 
 /// A client: its socket and process. `token` numbers its requests.
@@ -773,18 +749,11 @@ fn a_frame_of_the_readback_library_wins_over_what_the_client_flushes() {
     let read = reads(&flush(&mut server, client, wid, None))[0];
     let presenter = socket(&mut server, client.pid.0);
     let _ = server.handle(presenter.id, ClientMessage::Present { pid: client.pid });
-    let frame = ClientMessage::Flush {
-        wid,
-        size: PixelSize::new(10, 4),
-        stride: Stride(40),
-        generation: BufferGeneration(1),
-        frame: FrameNumber(1),
-    };
-    let _ = server.handle(presenter.id, frame);
-    // The test's `map` drops what was stored, as opening the library's file does.
-    assert_eq!(server.backings().pixels(key), None);
+    let size = PixelSize::new(10, 4);
+    let _ = present_frame(&mut server, presenter.id, wid, size, &[7; 160]);
+    assert_eq!(server.backings().pixels(key), Some(&[7; 160][..]));
     assert!(!answer(&mut server, client, read, 0xff).redraw);
-    assert_eq!(server.backings().pixels(key), None);
+    assert_eq!(server.backings().pixels(key), Some(&[7; 160][..]));
     assert!(flush(&mut server, client, wid, None).deliveries.is_empty());
     // With the library gone the client's flushes count again.
     let _ = server.disconnect(presenter.id);

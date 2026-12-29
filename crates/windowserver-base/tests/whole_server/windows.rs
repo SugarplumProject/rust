@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use euclid::Transform2D;
 use sugarplum_models::{
-    BufferGeneration, DesktopPoint, FrameNumber, HostTime, OrderPlace, Pid, PixelScale, PixelSize,
-    Stride, TransformPlacement, WindowId, WindowLevel, WindowPoint,
+    DesktopPoint, HostTime, OrderPlace, Pid, PixelScale, PixelSize, TransformPlacement, WindowId,
+    WindowLevel, WindowPoint,
 };
 use sugarplum_skylight_protocol::window::{
     FadeTime, FoundWindow, PropertyValue, SetWindowHasAlpha, SetWindowListAlpha, SetWindowTransform,
@@ -14,7 +14,7 @@ use sugarplum_windowserver_base::WindowKey;
 
 use crate::support::{
     Client, HitStart, Server, add_window, add_window_quietly, connect, create, create_at, flush,
-    flush_frame, hit_test, move_to, order, rect, release, resize, send_for, server, set_level,
+    flush_pixels, hit_test, move_to, order, rect, release, resize, send_for, server, set_level,
     set_property, set_resolution, set_title, status_item,
 };
 
@@ -91,18 +91,8 @@ fn a_window_is_shown_while_it_is_ordered_in_and_never_because_of_a_frame() {
     let mut server = server();
     let app = connect(&mut server, 10);
     let window = create(&mut server, app, 50, 40);
-    let mut generation = BufferGeneration::default();
-    let mut draw = |server: &mut Server| {
-        generation = generation.next();
-        let size = PixelSize::new(50, 40);
-        assert!(flush_frame(
-            server,
-            window,
-            size,
-            Stride(0),
-            generation,
-            FrameNumber(generation.0)
-        ));
+    let draw = |server: &mut Server| {
+        assert!(flush(server, window, 50, 40));
         assert!(server.dirty_windows().any(|win| win.key() == window));
         server.mark_presented(window);
     };
@@ -503,8 +493,7 @@ fn a_window_snaps_to_the_windows_that_can_be_seen_up_to_its_level_and_to_the_doc
     let dock_at = rect(0, 700, 1280, 100);
     let key = add_window_quietly(&mut server, dock, "Dock", WindowLevel::Dock, dock_at);
     let frame = vec![255; 1280 * 100 * 4];
-    server.backings().staged.borrow_mut().insert(key, frame);
-    flush(&mut server, key, 1280, 100);
+    flush_pixels(&mut server, key, PixelSize::new(1280, 100), &frame);
     assert_eq!(server.dock_bounds(), dock_at);
     assert_eq!(snapping(&server).last(), Some(&dock_at));
     assert_eq!(snapping(&server).len(), 4);

@@ -9,7 +9,7 @@ use sugarplum_skylight_protocol::session::SessionUser;
 use sugarplum_windowserver_base::{Config, WindowServer};
 
 use crate::support::{
-    NoPixels, ask, client_with_window, connect, reply, retcode, send, server, status, word,
+    SharedMemory, ask, client_with_window, connect, reply, retcode, send, server, status, word,
 };
 
 #[test]
@@ -27,9 +27,9 @@ fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() 
             short_name: "tester".into(),
             long_name: long_name.into(),
         };
-        WindowServer::new(config, user, NoPixels::default())
+        WindowServer::new(config, user, SharedMemory::default())
     };
-    let ask = |server: &mut WindowServer<NoPixels>| {
+    let ask = |server: &mut WindowServer<SharedMemory>| {
         let socket = server.connect(None).unwrap();
         let request = CopySessionClientDictionary {
             audit_session: 100_006,
@@ -134,7 +134,7 @@ fn an_application_psn_must_be_neither_reserved_nor_registered_already() {
 }
 
 /// Register an application for a client, with the process serial number `0:low`.
-fn application(server: &mut WindowServer<NoPixels>, client: ConnectionId, pid: u32, low: u32) {
+fn application(server: &mut WindowServer<SharedMemory>, client: ConnectionId, pid: u32, low: u32) {
     use sugarplum_skylight_protocol::session::{CreateApplication, Word};
     let create = CreateApplication {
         psn: psn(low),
@@ -391,7 +391,7 @@ fn a_processs_interests_change_on_all_its_connections_as_the_operation_says() {
         };
         status(server, client, 50, &request)
     };
-    let kept = |server: &WindowServer<NoPixels>, client| {
+    let kept = |server: &WindowServer<SharedMemory>, client| {
         let app = server.app_connection(client).unwrap();
         app.process_interests().map(<[_]>::to_vec)
     };

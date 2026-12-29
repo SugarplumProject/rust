@@ -59,8 +59,23 @@ const RECORDED_MOUSE_DOWN: &str = "000000009801000000000003354001000300000036400
 struct NoPixels;
 
 impl Backings for NoPixels {
-    fn map(&mut self, _: WindowKey) {}
-    fn unmap(&mut self, _: WindowKey) {}
+    fn make_buffer(
+        &mut self,
+        _: sugarplum_models::BufferId,
+        _: usize,
+    ) -> std::io::Result<std::os::fd::OwnedFd> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+    fn drop_buffer(&mut self, _: sugarplum_models::BufferId) {}
+    fn copy_rows(
+        &mut self,
+        _: WindowKey,
+        _: sugarplum_models::PixelSize,
+        _: sugarplum_models::BufferId,
+        _: sugarplum_models::Rows,
+    ) {
+    }
+    fn forget(&mut self, _: WindowKey) {}
     fn store(&mut self, _: WindowKey, _: sugarplum_models::PixelSize, _: u32, _: &[u8]) {}
     fn pixels(&self, _: WindowKey) -> Option<&[u8]> {
         None

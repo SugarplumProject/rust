@@ -1863,6 +1863,7 @@ name = "sugarplum-ipc"
 version = "0.1.0"
 dependencies = [
  "postcard",
+ "rustix 1.1.7",
  "serde",
  "serde_bytes",
  "sugarplum-models",
@@ -2196,7 +2197,6 @@ dependencies = [
  "sugarplum-ipc",
  "sugarplum-keyboard",
  "sugarplum-models",
- "sugarplum-paths",
  "sugarplum-skylight-protocol",
  "sugarplum-sys",
  "thiserror 2.0.27",

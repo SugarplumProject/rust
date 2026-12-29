@@ -16,18 +16,18 @@ use sugarplum_skylight_protocol::window::TerminateWindow;
 use sugarplum_windowserver_base::{Outgoing, WindowServer, limits};
 
 use crate::support::{
-    NoPixels, ask, client_with_window, connect, region, region_of_bands, register_application,
+    SharedMemory, ask, client_with_window, connect, region, region_of_bands, register_application,
     reply, reserve, retcode, send, server, status, window_region, word, words_reply,
 };
 
 /// Send a request that has no reply port, as the relay forwards it (token 0): nothing comes back.
-fn tell(server: &mut WindowServer<NoPixels>, client: ConnectionId, pid: u32, request: &[u8]) {
+fn tell(server: &mut WindowServer<SharedMemory>, client: ConnectionId, pid: u32, request: &[u8]) {
     let fx = send(server, client, pid, 0, PortKind::Connection, request);
     assert!(fx.deliveries.is_empty());
 }
 
 fn add_region(
-    server: &mut WindowServer<NoPixels>,
+    server: &mut WindowServer<SharedMemory>,
     client: ConnectionId,
     pid: u32,
     wid: WindowId,
@@ -47,7 +47,7 @@ fn structural_regions_need_a_reserved_id_and_the_senders_window_and_die_with_the
     let other_range = reserve(&mut server, other, 1701, 100);
     let other_first = u64::from(word(&other_range, 12)) | (u64::from(word(&other_range, 16)) << 32);
     assert!(other_first >= first + 100, "ranges do not overlap");
-    let count = |server: &WindowServer<NoPixels>| server.structural_regions().count();
+    let count = |server: &WindowServer<SharedMemory>| server.structural_regions().count();
     // An id inside the range, on the sender's window, and in a layer context without a window: kept.
     add_region(&mut server, client, 1700, wid, first);
     let in_context = AddStructuralRegionOfType {
@@ -435,7 +435,7 @@ fn reenabling_updates_signals_the_clients_semaphore_once() {
         let client = connect(&mut server, pid, "com.apple.calculator");
         (client, pid, PortHandle(handle))
     });
-    let held_back = |server: &WindowServer<NoPixels>, client| {
+    let held_back = |server: &WindowServer<SharedMemory>, client| {
         server.app_connection(client).unwrap().updates_disabled
     };
     // Every delivery, as who it is for and the handle to signal: the requests are one-way, so nothing else is sent.
@@ -490,7 +490,7 @@ fn reenabling_updates_signals_the_clients_semaphore_once() {
 
 /// Whether a client is told that a cursor name is registered.
 fn cursor_is_registered(
-    server: &mut WindowServer<NoPixels>,
+    server: &mut WindowServer<SharedMemory>,
     client: ConnectionId,
     pid: u32,
     name: &str,
@@ -611,7 +611,7 @@ fn ids_and_show_or_hide_requests_are_answered_with_these_whole_messages() {
 /// Add regions with the ids of the connection's one range, and expect a status for each. Requests are changed to have the
 /// next id, so that none is refused for one that was used.
 struct Regions {
-    server: WindowServer<NoPixels>,
+    server: WindowServer<SharedMemory>,
     next_id: u64,
 }
 
@@ -783,7 +783,7 @@ fn a_show_or_hide_request_is_refused_for_a_full_queue_but_not_for_an_unknown_pro
     let process = |low| ProcessSerialNumber { high: 0, low };
     let psn = process(0x2f02f);
     register_application(&mut server, client, 2180, psn);
-    let waiting = |server: &WindowServer<NoPixels>| {
+    let waiting = |server: &WindowServer<SharedMemory>| {
         let app = server.app_connection(client).unwrap();
         app.service_requests.len()
     };

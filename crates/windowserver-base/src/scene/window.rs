@@ -8,8 +8,8 @@ use euclid::{Point2D, Rect, Transform2D};
 use sugarplum_models::display::BYTES_PER_PIXEL;
 use sugarplum_models::display::backing_size;
 use sugarplum_models::{
-    Bitmap, BufferGeneration, ConnectionId, Desktop, DesktopBox, DesktopOffset, DesktopRect,
-    DesktopSize, HostTime, Pid, PixelMap, PixelOffset, PixelScale, PixelSize, PortHandle, Stride,
+    Bitmap, ConnectionId, Desktop, DesktopBox, DesktopOffset, DesktopRect, DesktopSize, HostTime,
+    Pid, PixelMap, PixelOffset, PixelScale, PixelSize, PortHandle, Rows, Stride,
     TransformPlacement, WindowId, WindowLevel, WindowLocal, WindowTags,
 };
 
@@ -33,8 +33,6 @@ pub struct Window {
     pub(super) owner: ConnectionId,
     pub(super) rect: DesktopRect,
     pub(crate) backing_size: PixelSize,
-    pub(crate) generation: BufferGeneration,
-    pub(crate) stride: Stride,
     /// Written only by `Scene::change_level`, which keeps the stack sorted by it.
     pub(super) level: WindowLevel,
     /// Whether the window is ordered in, and so on screen once it has a frame.
@@ -43,7 +41,8 @@ pub struct Window {
     pub(super) resolution: PixelScale,
     pub(crate) tags: WindowTags,
     pub(crate) title: String,
-    pub(crate) dirty: bool,
+    /// The rows that changed since the renderer last had the frame.
+    pub(crate) dirty: Rows,
     /// Set after the renderer's first successful texture import.
     pub(crate) presented: bool,
     /// A status item the bar has no room for: it is neither drawn nor hit.
@@ -113,15 +112,13 @@ impl Window {
             owner: ConnectionId::default(),
             rect: DesktopRect::default(),
             backing_size: PixelSize::default(),
-            generation: BufferGeneration::default(),
-            stride: Stride(0),
             level: WindowLevel::default(),
             ordered: false,
             opaque: true,
             resolution: PixelScale::new(1.0),
             tags: WindowTags::default(),
             title: String::new(),
-            dirty: false,
+            dirty: Rows::NONE,
             presented: false,
             status_hidden: false,
             fade_on_order_out: false,
@@ -308,20 +305,20 @@ impl Window {
         self.surfaces.as_slice()
     }
 
-    /// Size of the latest flushed backing buffer, in pixels.
+    /// Size of the latest frame, in pixels.
     pub const fn backing_size(&self) -> PixelSize {
         self.backing_size
     }
 
-    /// Bytes per row of its pixels.
+    /// Bytes per row of its pixels, which are packed.
     pub const fn stride(&self) -> Stride {
-        self.stride
+        Stride::packed(self.backing_size.width)
     }
 
     /// The latest frame in `pixels`, what [`Backings::pixels`](crate::Backings::pixels) has for the window. `None` if it
     /// has no frame or `pixels` does not hold all of it.
     pub fn bitmap<'a>(&self, pixels: &'a [u8]) -> Option<Bitmap<'a>> {
-        Bitmap::new(pixels, self.backing_size, self.stride)
+        Bitmap::new(pixels, self.backing_size, self.stride())
     }
 
     /// Whether the window has an alpha channel: its pixels' alpha counts.
@@ -334,12 +331,21 @@ impl Window {
         self.ordered
     }
 
-    /// Take a new frame of `size` pixels, `stride` bytes a row. It is drawn from the next redraw on while the window is
+    /// The rows that changed since [`WindowServer::mark_presented`](crate::WindowServer::mark_presented): all of them if the
+    /// frame has another size than the one before.
+    pub const fn dirty_rows(&self) -> Rows {
+        self.dirty
+    }
+
+    /// Take a new frame of `size` pixels, in which `rows` changed. It is drawn from the next redraw on while the window is
     /// ordered in.
-    pub(crate) const fn take_frame(&mut self, size: PixelSize, stride: Stride) {
+    pub(crate) fn take_frame(&mut self, size: PixelSize, rows: Rows) {
+        self.dirty = if self.backing_size == size {
+            self.dirty.union(rows)
+        } else {
+            Rows::all(size)
+        };
         self.backing_size = size;
-        self.stride = stride;
-        self.dirty = true;
     }
 
     pub(crate) fn is_dock(&self) -> bool {

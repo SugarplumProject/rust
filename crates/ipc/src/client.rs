@@ -2,8 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 use sugarplum_models::{
-    BufferGeneration, FrameNumber, MessageId, Pid, PixelSize, PortKind, ScreenshotFlags, Seq,
-    Stride, WindowId,
+    BufferId, FrameNumber, MessageId, Pid, PixelSize, PortKind, Rows, ScreenshotFlags, Seq,
+    WindowId,
 };
 
 use crate::mach::FrontAppOutcome;
@@ -11,32 +11,48 @@ use crate::mach::FrontAppOutcome;
 /// A message to WindowServer from the Mach relay, an app's readback library or one of the harness's tools.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ClientMessage {
-    /// This connection is the **presenter** of a process: it fills the buffers of windows that process's Mach connection
-    /// made (Apple's SkyLight owns the windows; a small library in the app reads its layers back and publishes them). Not an
-    /// app: no registration, activation or events. After it the connection may send [`Flush`](Self::Flush) for windows of
-    /// that process that a Mach connection of it owns, and nothing else. A connection presents once, for one process, and a
-    /// process has one presenter; the presenter goes with the process's last Mach connection. Answered with
+    /// This connection is the **presenter** of a process: it draws the windows that process's Mach connections made (Apple's
+    /// SkyLight owns the windows; a small library in the app reads its layers back). Not an app: no registration, activation or
+    /// events. After it the connection may send [`RequestBuffers`](Self::RequestBuffers) and [`Flush`](Self::Flush) for the
+    /// windows of that process, and nothing else. A connection presents once, for one process, and a process has one
+    /// presenter; the presenter goes with the process's last Mach connection. Answered with
     /// [`PresenterAttached`](crate::ServerMessage::PresenterAttached) or
-    /// [`PresenterRefused`](crate::ServerMessage::PresenterRefused). An attached presenter is then sent
-    /// [`FrameAccepted`](crate::ServerMessage::FrameAccepted) for each frame taken and
-    /// [`WindowGone`](crate::ServerMessage::WindowGone) for each window that goes (and for a `Flush` of one that does not
-    /// exist).
+    /// [`PresenterRefused`](crate::ServerMessage::PresenterRefused). An attached presenter is then sent the answers to those
+    /// two messages, and [`WindowGone`](crate::ServerMessage::WindowGone) for each window that goes.
     Present {
         /// The process it presents for, which must be the one that opened the socket.
         pid: Pid,
     },
-    /// Publish a frame for the current window size.
+    /// Ask for shared buffers to draw a window of the presenter's process into. Answered with
+    /// [`WindowBuffers`](crate::ServerMessage::WindowBuffers), with
+    /// [`BuffersRefused`](crate::ServerMessage::BuffersRefused), or with
+    /// [`WindowGone`](crate::ServerMessage::WindowGone) for a window that does not exist.
+    ///
+    /// The buffers replace the pair the window has, which the server drops at once. A refused request changes nothing.
+    RequestBuffers {
+        /// The window.
+        wid: WindowId,
+        /// The size of a frame, which has to be the size in pixels that the server expects of the window now.
+        size: PixelSize,
+    },
+    /// Show the frame that the presenter wrote to a buffer. From here on the buffer is the server's, and the presenter must
+    /// not write to it until [`BufferReleased`](crate::ServerMessage::BufferReleased) gives it back. If it does, only the
+    /// pixels of its own window are spoiled.
+    ///
+    /// Every one that names a live buffer is answered with exactly one `BufferReleased`. A buffer is live from its
+    /// [`WindowBuffers`](crate::ServerMessage::WindowBuffers) until the server drops the pair. One that names a dropped
+    /// buffer, which it can if it crossed the message that says so, is ignored. So the presenter forgets what it presented in
+    /// buffers that are [dropped](crate::ServerMessage::BuffersDropped) or replaced by a new pair, and presents the window
+    /// again. One for a window that does not exist is answered with [`WindowGone`](crate::ServerMessage::WindowGone).
     Flush {
         /// The window.
         wid: WindowId,
-        /// The size of the published pixels.
-        size: PixelSize,
-        /// Bytes per row; zero means tightly packed.
-        stride: Stride,
-        /// Changes whenever the producer replaces the shared file, even at the same size.
-        generation: BufferGeneration,
-        /// The producer's frame counter.
+        /// The buffer, which holds the whole frame.
+        buffer: BufferId,
+        /// The presenter's frame counter.
         frame: FrameNumber,
+        /// Every row that differs from the last frame of the window that the server took.
+        rows: Rows,
     },
     /// A Mach message the relay received on one of its ports.
     MachRequest {

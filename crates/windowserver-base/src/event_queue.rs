@@ -905,12 +905,8 @@ impl<B: Backings> WindowServer<B> {
             app.events.wake_pending = true;
             // One line per wakeup, which the apple-skylight runner counts.
             tracing::debug!("mach event wake pid={} cid={}", pid.0, to.0);
-            out.push(Delivery {
-                to,
-                message: ServerMessage::MachWake {
-                    port: app.event_port,
-                },
-            });
+            let port = app.event_port;
+            out.push(Delivery::new(to, ServerMessage::MachWake { port }));
         }
     }
 }

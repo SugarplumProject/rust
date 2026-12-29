@@ -1,24 +1,23 @@
-//! What both backends share: the server state, the client sockets, the window
-//! mappings and the screenshot requests waiting for a renderer.
+//! What both backends share: the server state, the client sockets, the windows' pixels and the screenshot requests waiting for
+//! a renderer.
 
-use std::fs::{self, File};
+use std::fs;
 use std::io;
 use std::os::fd::OwnedFd;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use calloop::generic::Generic;
 use calloop::{InsertError, Interest, Mode};
-use memmap2::Mmap;
 use rustc_hash::FxHashMap;
-use sugarplum_models::{HostTime, PixelSize, ScreenshotError, Stride};
-use sugarplum_paths as paths;
+use sugarplum_models::{BufferId, HostTime, PixelSize, Rows, ScreenshotError, Stride};
 use sugarplum_windowserver_base::{
     Backings, Input, Outgoing, ScreenshotRequest, ScrollReport, Scroller, WindowKey,
     WindowListRequest, WindowServer,
 };
 
 use crate::ipc::IpcServer;
+use crate::shared_buffer::SharedBuffer;
 
 /// How long the screen may go without being drawn again.
 pub const IDLE_REDRAW: Duration = Duration::from_millis(250);
@@ -29,75 +28,81 @@ fn host_time() -> HostTime {
     HostTime::new(Duration::new(time.tv_sec as u64, time.tv_nsec as u32))
 }
 
-/// Where a window's pixels are.
-enum Pixels {
-    /// A read-only mapping of the file the app's side draws into.
-    Mapped(Mmap),
-    /// The server's own copy of what a Mach client flushed from its backing ([`Backings::store`]), `size` pixels.
-    Owned { size: PixelSize, bytes: Vec<u8> },
+/// The server's own copy of a window's pixels, in packed rows: of the frames in the window's shared buffers
+/// ([`Backings::copy_rows`]), or of what a Mach client flushed from its backing ([`Backings::store`]).
+struct Pixels {
+    size: PixelSize,
+    bytes: Vec<u8>,
 }
 
-/// The windows' pixels: mappings of shared files, and buffers for what was read out of a Mach client's backing.
+/// The windows' pixels, and the shared buffers that apps draw them into.
 #[derive(Default)]
-pub struct Mappings(FxHashMap<WindowKey, Pixels>);
+pub struct Mappings {
+    windows: FxHashMap<WindowKey, Pixels>,
+    buffers: FxHashMap<BufferId, SharedBuffer>,
+}
+
+impl Mappings {
+    /// The copy of a window's `size` pixels. It is transparent if there was none of that size.
+    fn owned(
+        windows: &mut FxHashMap<WindowKey, Pixels>,
+        key: WindowKey,
+        size: PixelSize,
+    ) -> &mut [u8] {
+        let blank = || Pixels {
+            size,
+            bytes: vec![0; Rows::all(size).bytes(Stride::packed(size.width)).len()],
+        };
+        let pixels = windows.entry(key).or_insert_with(blank);
+        if pixels.size != size {
+            *pixels = blank();
+        }
+        &mut pixels.bytes
+    }
+}
 
 impl Backings for Mappings {
-    fn map(&mut self, key: WindowKey) {
-        match self.0.get(&key) {
-            Some(Pixels::Mapped(_)) => return,
-            // A frame published through a file wins over the server's own copy, whether or not the file can be opened.
-            Some(Pixels::Owned { .. }) => {
-                self.0.remove(&key);
-            }
-            None => {}
-        }
-        let Ok(file) = File::open(paths::backing(key.0, key.1).into_path_buf()) else {
-            return;
+    fn make_buffer(&mut self, buffer: BufferId, bytes: usize) -> io::Result<OwnedFd> {
+        let (made, descriptor) = SharedBuffer::make(bytes)?;
+        self.buffers.insert(buffer, made);
+        Ok(descriptor)
+    }
+
+    fn drop_buffer(&mut self, buffer: BufferId) {
+        self.buffers.remove(&buffer);
+    }
+
+    fn copy_rows(&mut self, key: WindowKey, size: PixelSize, buffer: BufferId, rows: Rows) {
+        let started = Instant::now();
+        let range = rows.bytes(Stride::packed(size.width));
+        let at = range.start;
+        let target = Self::owned(&mut self.windows, key, size).get_mut(range);
+        let copied = match (self.buffers.get(&buffer), target) {
+            (Some(source), Some(target)) => source.copy_to(at, target),
+            _ => false,
         };
-        // SAFETY: the read-only mapping lets texture uploads use the shared
-        // pixels without copying each frame first. This relies on the local
-        // SkyLight producer keeping the backing valid while the compositor
-        // reads it. A flush announces a frame but does not synchronize later
-        // writes or prevent truncation while a mapping is in use.
-        let mapping = unsafe { Mmap::map(&file) };
-        if let Ok(mapping) = mapping {
-            self.0.insert(key, Pixels::Mapped(mapping));
+        // The server checks both before it asks.
+        if !copied {
+            tracing::error!(pid = key.0.0, wid = key.1.0, ?size, %buffer, ?rows, "rows that are in no buffer not copied");
+            return;
         }
+        tracing::debug!(
+            pid = key.0.0,
+            wid = key.1.0,
+            width = size.width,
+            rows = rows.count,
+            copy_us = started.elapsed().as_micros() as u64,
+            "frame copied"
+        );
     }
 
-    fn unmap(&mut self, key: WindowKey) {
-        self.0.remove(&key);
-    }
-
-    /// The window's buffer file belongs to the app's readback library, which learns the window is gone only from
-    /// `WindowGone`, so the file is removed here at once. A tick that ran before the news can make it again; the library
-    /// removes it once more when it drops the window.
-    fn discard(&mut self, key: WindowKey) {
-        self.0.remove(&key);
-        let path = paths::backing(key.0, key.1).into_path_buf();
-        match fs::remove_file(&path) {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => {
-                tracing::debug!(path = %path.display(), %error, "window buffer not removed");
-            }
-        }
+    fn forget(&mut self, key: WindowKey) {
+        self.windows.remove(&key);
     }
 
     fn store(&mut self, key: WindowKey, size: PixelSize, first_row: u32, rows: &[u8]) {
-        let row = Stride::packed(size.width).bytes();
-        let blank = || Pixels::Owned {
-            size,
-            bytes: vec![0; row * size.height as usize],
-        };
-        let pixels = self.0.entry(key).or_insert_with(blank);
-        if !matches!(pixels, Pixels::Owned { size: held, .. } if *held == size) {
-            *pixels = blank();
-        }
-        let Pixels::Owned { bytes, .. } = pixels else {
-            return;
-        };
-        let at = row * first_row as usize;
+        let bytes = Self::owned(&mut self.windows, key, size);
+        let at = Stride::packed(size.width).bytes() * first_row as usize;
         match bytes.get_mut(at..at + rows.len()) {
             Some(target) => target.copy_from_slice(rows),
             None => tracing::debug!(
@@ -111,10 +116,7 @@ impl Backings for Mappings {
     }
 
     fn pixels(&self, key: WindowKey) -> Option<&[u8]> {
-        match self.0.get(&key)? {
-            Pixels::Mapped(mapping) => Some(mapping),
-            Pixels::Owned { bytes, .. } => Some(bytes),
-        }
+        self.windows.get(&key).map(|pixels| pixels.bytes.as_slice())
     }
 }
 
@@ -261,35 +263,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_discarded_window_loses_its_file_and_an_unmapped_one_keeps_it() {
-        // The file's name has this test process's pid, which no app has.
-        let key: WindowKey = (Pid(std::process::id()), WindowId(77));
-        let path = paths::backing(key.0, key.1).into_path_buf();
-        paths::create_runtime_dirs(paths::runtime_dir()).unwrap();
-        fs::write(&path, [7u8; 64]).unwrap();
+    fn a_window_keeps_its_own_copy_of_what_was_in_a_buffer() {
+        let key: WindowKey = (Pid(1), WindowId(1));
+        let size = PixelSize::new(1, 3);
+        let buffer = BufferId(1);
         let mut mappings = Mappings::default();
-        mappings.map(key);
-        assert_eq!(mappings.pixels(key).map(<[u8]>::len), Some(64));
-        // `unmap` is what a resize does: the file stays, and maps again.
-        mappings.unmap(key);
-        assert!(mappings.pixels(key).is_none());
-        assert!(path.exists());
-        mappings.map(key);
-        assert!(mappings.pixels(key).is_some());
-        // `discard` drops the mapping and the file; a file that is already gone is not an error.
-        mappings.discard(key);
-        assert!(mappings.pixels(key).is_none());
-        assert!(!path.exists());
-        mappings.discard(key);
+        let descriptor = mappings.make_buffer(buffer, 12).unwrap();
+        let draw = |byte: u8| {
+            assert_eq!(rustix::io::pwrite(&descriptor, &[byte; 12], 0), Ok(12));
+        };
+        draw(1);
+        mappings.copy_rows(key, size, buffer, Rows::all(size));
+        // The app draws on, and only the rows that are asked for are copied.
+        draw(2);
+        assert_eq!(mappings.pixels(key), Some(&[1; 12][..]));
+        mappings.copy_rows(key, size, buffer, Rows { first: 1, count: 1 });
+        let mixed = [1, 1, 1, 1, 2, 2, 2, 2, 1, 1, 1, 1];
+        assert_eq!(mappings.pixels(key), Some(&mixed[..]));
+        // It stays when the buffer goes, and rows of a buffer that is gone or too small change nothing.
+        mappings.drop_buffer(buffer);
+        mappings.copy_rows(key, size, buffer, Rows::all(size));
+        assert_eq!(mappings.pixels(key), Some(&mixed[..]));
+        let short = BufferId(2);
+        let _descriptor = mappings.make_buffer(short, 8).unwrap();
+        mappings.copy_rows(key, size, short, Rows::all(size));
+        assert_eq!(mappings.pixels(key), Some(&mixed[..]));
     }
 
     #[test]
-    fn stored_rows_are_kept_in_a_buffer_of_the_windows_size_until_a_file_replaces_it() {
-        // A window number of its own: the file is shared with no other test.
-        let key: WindowKey = (Pid(std::process::id()), WindowId(78));
-        let path = paths::backing(key.0, key.1).into_path_buf();
-        paths::create_runtime_dirs(paths::runtime_dir()).unwrap();
-        let _ = fs::remove_file(&path);
+    fn stored_rows_are_kept_in_a_copy_of_the_windows_size() {
+        let key: WindowKey = (Pid(1), WindowId(1));
         let mut mappings = Mappings::default();
         let size = PixelSize::new(2, 3);
         // One row of three: the others are transparent.
@@ -306,18 +309,8 @@ mod tests {
         // Another size starts again.
         mappings.store(key, PixelSize::new(1, 1), 0, &[5; 4]);
         assert_eq!(mappings.pixels(key), Some(&[5; 4][..]));
-        // Mapping drops the buffer even when there is no file yet, and maps the file when there is one.
-        mappings.map(key);
+        // A window that is forgotten has no pixels.
+        mappings.forget(key);
         assert!(mappings.pixels(key).is_none());
-        mappings.store(key, size, 0, &[3; 24]);
-        fs::write(&path, [7u8; 64]).unwrap();
-        mappings.map(key);
-        assert_eq!(mappings.pixels(key), Some(&[7u8; 64][..]));
-        // Stored rows replace a mapping, and leave the file.
-        mappings.store(key, size, 0, &[2; 8]);
-        assert_eq!(mappings.pixels(key).map(<[u8]>::len), Some(24));
-        assert!(path.exists());
-        mappings.discard(key);
-        assert!(mappings.pixels(key).is_none() && !path.exists());
     }
 }

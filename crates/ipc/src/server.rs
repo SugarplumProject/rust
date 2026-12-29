@@ -2,9 +2,12 @@
 
 use serde::{Deserialize, Serialize};
 use sugarplum_models::{
-    BufferGeneration, DisplayConfig, FrameNumber, MemoryAccess, PixelSize, PortHandle,
-    ProcessSerialNumber, ScreenshotError, Seq, WindowId,
+    BufferId, DisplayConfig, FrameNumber, MemoryAccess, PixelSize, PortHandle, ProcessSerialNumber,
+    ScreenshotError, Seq, Stride, WindowId,
 };
+
+/// How many shared buffers a window has: the app draws the next frame into one while the server may still read the other.
+pub const BUFFERS_PER_WINDOW: usize = 2;
 
 /// A message from WindowServer to a client.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,18 +94,59 @@ pub enum ServerMessage {
         /// Names the answer.
         token: Seq,
     },
-    /// The server took a presenter's frame (`ClientMessage::Flush` on a presenter connection) for a window. With
-    /// [`ServerMessage::WindowGone`] and the answer to its `Present`, all that a presenter is ever sent.
-    FrameAccepted {
+    /// The shared buffers for a window, in answer to a [`ClientMessage::RequestBuffers`](crate::ClientMessage::RequestBuffers).
+    /// The message comes with one descriptor for each buffer, in the same order
+    /// ([`send_with_descriptors`](crate::send_with_descriptors)): memory of `size.height * stride` bytes, all zero, that can be
+    /// neither shrunk nor grown.
+    ///
+    /// The pair takes the place of the one the window had. The server has dropped that one already, so the presenter does too,
+    /// also what it has presented in it and was not told of: the server does not have those frames for sure.
+    ///
+    /// The server drops a pair when it drops the window's contents ([`BuffersDropped`](Self::BuffersDropped) says so), when the
+    /// window goes ([`WindowGone`](Self::WindowGone)), and when the presenter's connection closes.
+    WindowBuffers {
         /// The window.
         wid: WindowId,
-        /// The buffer generation of the frame.
-        generation: BufferGeneration,
-        /// The presenter's frame counter.
+        /// The size of a frame.
+        size: PixelSize,
+        /// Bytes per row: those of the pixels, and none after them.
+        stride: Stride,
+        /// The buffers.
+        buffers: [BufferId; BUFFERS_PER_WINDOW],
+    },
+    /// The window gets no buffers of this size: it is not the size the server expects of the window now, or there is no
+    /// memory left, or the contents of the process's windows take as much as they may, or the presenter has not taken the
+    /// last buffers it was sent. The pair the window had stays.
+    BuffersRefused {
+        /// The window.
+        wid: WindowId,
+        /// The size that was asked for.
+        size: PixelSize,
+    },
+    /// The server does not read a buffer any more, so the presenter may write to it again. Answers one
+    /// [`ClientMessage::Flush`](crate::ClientMessage::Flush).
+    BufferReleased {
+        /// The window.
+        wid: WindowId,
+        /// The buffer.
+        buffer: BufferId,
+        /// The frame that was in it.
         frame: FrameNumber,
+        /// Whether the server took the frame. It does not if the window has another size by now or the buffer does not have the
+        /// rows, and then the next frame has to name the rows of this one too.
+        taken: bool,
+    },
+    /// The server dropped a window's pair, because the contents it had of the window went with a new size or resolution. It
+    /// drops the buffers for a size that the window no longer has too. The window may have its old size again by now, so the
+    /// presenter asks for new buffers and presents the window whole, also if nothing in it changed.
+    BuffersDropped {
+        /// The window.
+        wid: WindowId,
+        /// The pair. If the presenter has another one by now, there is nothing to do.
+        buffers: [BufferId; BUFFERS_PER_WINDOW],
     },
     /// A window of a presenter's process does not exist in the server: it was released, or the Mach connection that owned
-    /// it went away, or the presenter flushed a window the server never had. The presenter, which cannot see the window
+    /// it went away, or the presenter named a window the server never had. The presenter, which cannot see the window
     /// go (that happens over Mach, inside Apple's SkyLight), drops everything it keeps for `wid` and stops sending it.
     WindowGone {
         /// The window.
@@ -113,4 +157,15 @@ pub enum ServerMessage {
     /// Answers [`ClientMessage::WindowList`](crate::ClientMessage::WindowList): how many windows are in the list that was
     /// written.
     WindowList(Result<u32, ScreenshotError>),
+}
+
+impl ServerMessage {
+    /// How many descriptors the message comes with ([`send_with_descriptors`](crate::send_with_descriptors)).
+    #[must_use]
+    pub const fn descriptors(&self) -> usize {
+        match self {
+            Self::WindowBuffers { .. } => BUFFERS_PER_WINDOW,
+            _ => 0,
+        }
+    }
 }

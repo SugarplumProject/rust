@@ -195,7 +195,7 @@ mod tests {
 
     #[test]
     fn pixels_live_until_core_graphics_releases_the_context() {
-        let pixels = Arc::new(Pixels::private(4 * 4 * 3));
+        let pixels = Arc::new(Pixels::new(4 * 4 * 3));
         let weak = Arc::downgrade(&pixels);
         let context = Context::bitmap(&pixels, 4, 3).expect("bitmap context");
         // AppKit can keep the context after the window drops its pixels.
@@ -208,7 +208,7 @@ mod tests {
 
     #[test]
     fn a_context_never_outgrows_its_pixels() {
-        let pixels = Arc::new(Pixels::private(4 * 4 * 3));
+        let pixels = Arc::new(Pixels::new(4 * 4 * 3));
         for (width, height) in [(4, 4), (5, 3), (usize::MAX, 1)] {
             let context = Context::bitmap(&pixels, width, height);
             assert!(context.is_none(), "{width}x{height}");
@@ -218,7 +218,7 @@ mod tests {
     #[test]
     fn a_lease_is_returned_only_once() {
         let lease = Arc::new(Lease {
-            _pixels: Arc::new(Pixels::private(16)),
+            _pixels: Arc::new(Pixels::new(16)),
             returned: AtomicBool::new(false),
         });
         let info: Raw = Arc::into_raw(lease.clone()).cast_mut().cast();
@@ -239,7 +239,7 @@ mod tests {
             context_get_base_ctm = c"CGContextGetBaseCTM": unsafe extern "C" fn(Raw) -> CGAffineTransform;
         }
 
-        let pixels = Arc::new(Pixels::private(4 * 4 * 4));
+        let pixels = Arc::new(Pixels::new(4 * 4 * 4));
         let context = Context::bitmap(&pixels, 4, 4).expect("bitmap context");
         context.scale(PixelScale::new(2.0));
         context.set_base_scale(PixelScale::new(2.0));
@@ -256,8 +256,7 @@ mod tests {
         CGContext::fill_rect(graphics, rect);
         context.flush();
 
-        let mut bytes = Vec::new();
-        pixels.write_to(&mut bytes).expect("pixels");
+        let bytes = pixels.to_vec();
         let opaque = bytes
             .as_chunks::<4>()
             .0

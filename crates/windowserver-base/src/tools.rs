@@ -20,10 +20,7 @@ pub struct ScreenshotRequest {
 impl ScreenshotRequest {
     /// The answer: the size of the image that was written, or why there is none.
     pub const fn answer(&self, result: Result<PixelSize, ScreenshotError>) -> Delivery {
-        Delivery {
-            to: self.client,
-            message: ServerMessage::Screenshot(result),
-        }
+        Delivery::new(self.client, ServerMessage::Screenshot(result))
     }
 
     /// Whether to draw the cursor.
@@ -53,10 +50,8 @@ pub struct WindowListRequest {
 impl WindowListRequest {
     /// The answer, once the file is written or could not be.
     pub fn answer(&self, result: Result<(), ScreenshotError>) -> Delivery {
-        Delivery {
-            to: self.client,
-            message: ServerMessage::WindowList(result.map(|()| self.count)),
-        }
+        let answer = ServerMessage::WindowList(result.map(|()| self.count));
+        Delivery::new(self.client, answer)
     }
 }
 

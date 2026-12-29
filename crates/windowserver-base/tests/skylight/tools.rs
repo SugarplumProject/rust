@@ -2,8 +2,7 @@
 
 use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_models::{
-    BufferGeneration, ConnectionId, FrameNumber, Pid, PixelSize, ScreenshotError, ScreenshotFlags,
-    Stride,
+    BufferId, ConnectionId, FrameNumber, Pid, PixelSize, Rows, ScreenshotError, ScreenshotFlags,
 };
 use sugarplum_windowserver_base::{Delivery, Outgoing};
 
@@ -25,7 +24,7 @@ fn window_list(name: &str) -> ClientMessage {
 /// The one message in the effects, which must be for the tool and answer its request.
 fn refusal(fx: &Outgoing, tool: ConnectionId) -> ScreenshotError {
     assert!(fx.screenshots.is_empty() && fx.window_lists.is_empty());
-    let [Delivery { to, message }] = &fx.deliveries[..] else {
+    let [Delivery { to, message, .. }] = &fx.deliveries[..] else {
         panic!("one answer expected: {:?}", fx.deliveries)
     };
     assert_eq!(*to, tool);
@@ -92,10 +91,9 @@ fn a_presenter_may_not_ask_and_a_frame_of_no_presenter_is_dropped() {
     for sender in [app, stranger] {
         let frame = ClientMessage::Flush {
             wid,
-            size: PixelSize::new(1, 1),
-            stride: Stride(4),
-            generation: BufferGeneration(1),
+            buffer: BufferId(1),
             frame: FrameNumber(1),
+            rows: Rows::NONE,
         };
         let fx = server.handle(sender, frame);
         assert!(fx.deliveries.is_empty() && !fx.redraw);

@@ -1,6 +1,9 @@
 //! The pixels of a window.
 
 use std::borrow::Cow;
+use std::ops::Range;
+
+use serde::{Deserialize, Serialize};
 
 use crate::display::BYTES_PER_PIXEL;
 use crate::geometry::{PixelSize, Stride};
@@ -72,9 +75,108 @@ impl<'a> Bitmap<'a> {
     }
 }
 
+/// Whole rows of a window's pixels, one after the other: what changed from one frame to the next.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rows {
+    /// The first one, counted from the top.
+    pub first: u32,
+    /// How many there are.
+    pub count: u32,
+}
+
+impl Rows {
+    /// No rows.
+    pub const NONE: Self = Self { first: 0, count: 0 };
+
+    /// Every row of a frame of `size` pixels.
+    #[must_use]
+    pub const fn all(size: PixelSize) -> Self {
+        Self {
+            first: 0,
+            count: size.height,
+        }
+    }
+
+    /// Whether there are none.
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        self.count == 0
+    }
+
+    /// The row after the last one. It can be past the largest `u32` if the rows are what another process said.
+    #[must_use]
+    pub const fn end(self) -> u64 {
+        self.first as u64 + self.count as u64
+    }
+
+    /// Whether there are any and a frame of `size` pixels has them all.
+    #[must_use]
+    pub const fn fit(self, size: PixelSize) -> bool {
+        !self.is_empty() && self.end() <= size.height as u64
+    }
+
+    /// The smallest span that has these rows and `other`, with the rows between them.
+    #[must_use]
+    pub fn union(self, other: Self) -> Self {
+        if self.is_empty() {
+            return other;
+        }
+        if other.is_empty() {
+            return self;
+        }
+        let first = self.first.min(other.first);
+        let count = self.end().max(other.end()) - u64::from(first);
+        Self {
+            first,
+            count: u32::try_from(count).unwrap_or(u32::MAX),
+        }
+    }
+
+    /// Where the rows are in a buffer with `stride` bytes for each row.
+    #[must_use]
+    pub const fn bytes(self, stride: Stride) -> Range<usize> {
+        let start = (self.first as usize).saturating_mul(stride.bytes());
+        start..(self.end() as usize).saturating_mul(stride.bytes())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const fn rows(first: u32, count: u32) -> Rows {
+        Rows { first, count }
+    }
+
+    #[test]
+    fn the_union_of_rows_has_both_and_what_is_between_them() {
+        for (a, b, both) in [
+            (rows(2, 3), rows(8, 1), rows(2, 7)),
+            (rows(2, 7), rows(3, 1), rows(2, 7)),
+            (rows(2, 3), rows(4, 3), rows(2, 5)),
+            // No rows add nothing, wherever they are.
+            (rows(5, 2), rows(90, 0), rows(5, 2)),
+            (Rows::NONE, Rows::NONE, Rows::NONE),
+        ] {
+            assert_eq!((a.union(b), b.union(a)), (both, both), "{a:?} {b:?}");
+        }
+    }
+
+    #[test]
+    fn rows_fit_only_a_frame_that_has_them_all() {
+        let size = PixelSize::new(3, 10);
+        assert!(Rows::all(size).fit(size) && rows(9, 1).fit(size));
+        for outside in [
+            rows(9, 2),
+            rows(10, 1),
+            rows(0, 0),
+            rows(0, 11),
+            rows(u32::MAX, u32::MAX),
+        ] {
+            assert!(!outside.fit(size), "{outside:?}");
+        }
+        assert_eq!(rows(2, 3).bytes(Stride(12)), 24..60);
+    }
 
     /// Two rows of one pixel, each with four bytes of padding.
     const PADDED: [u8; 16] = [1, 2, 3, 4, 90, 91, 92, 93, 5, 6, 7, 8, 94, 95, 96, 97];
@@ -100,7 +202,7 @@ mod tests {
 
     #[test]
     fn a_buffer_may_be_longer_than_the_frame() {
-        // A mapping is as long as its file. What follows the frame is not part of it.
+        // What follows the frame is not part of it.
         let bitmap = Bitmap::new(&PADDED, SIZE, Stride(4)).unwrap();
         assert!(matches!(bitmap.packed(), Cow::Borrowed(bytes) if bytes == &PADDED[..8]));
         assert_eq!(bitmap.row(2), None);

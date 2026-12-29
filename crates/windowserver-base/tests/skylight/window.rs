@@ -17,9 +17,9 @@ use sugarplum_windowserver_base::WindowServer;
 
 use crate::replay::{KnownDifference, Replies};
 use crate::support::{
-    NoPixels, ask, client_window, client_with_window, connect, flush, order, presenter, recorded,
-    region_of_bands, release, reply, retcode, send, server, shaped_client, status, window_region,
-    word, words_reply,
+    SharedMemory, ask, client_window, client_with_window, connect, flush, order, presenter,
+    recorded, region_of_bands, release, reply, retcode, send, server, shaped_client, status,
+    window_region, word, words_reply,
 };
 
 /// Where a routine's body keeps the window id: after the NDR record, except for `SetWindowListTags` (the number of
@@ -265,13 +265,13 @@ fn the_windows_of_two_apps_stack_and_list_together() {
     assert_eq!(status(&mut server, first, 500, &moved), 0);
     order(&mut server, first, 500, below, OrderPlace::Above);
     order(&mut server, second, 600, above, OrderPlace::Above);
-    let listed = |server: &WindowServer<NoPixels>| {
+    let listed = |server: &WindowServer<SharedMemory>| {
         let (list, count) = server.window_list();
         let windows = list["windows"].as_array().unwrap().clone();
         assert_eq!(count as usize, windows.len());
         windows
     };
-    let owners = |server: &WindowServer<NoPixels>| -> Vec<_> {
+    let owners = |server: &WindowServer<SharedMemory>| -> Vec<_> {
         let pid = |window: &serde_json::Value| window["owner_pid"].as_u64().unwrap();
         listed(server).iter().map(pid).collect()
     };
@@ -327,7 +327,7 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 700);
     let mut token = 10;
-    let mut call = |server: &mut WindowServer<NoPixels>, request: Vec<u8>| {
+    let mut call = |server: &mut WindowServer<SharedMemory>, request: Vec<u8>| {
         token += 1;
         reply(&send(
             server,
@@ -534,7 +534,7 @@ fn a_shape_after_a_move_keeps_the_windows_origin() {
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 1100);
     let mut token = 10;
-    let mut call = |server: &mut WindowServer<NoPixels>, request: Vec<u8>| {
+    let mut call = |server: &mut WindowServer<SharedMemory>, request: Vec<u8>| {
         token += 1;
         reply(&send(
             server,
@@ -610,7 +610,7 @@ fn window_zero_and_unknown_windows_are_answered_1000_and_change_nothing() {
     let (client, wid) = client_with_window(&mut server, 810);
     let unknown = WindowId(wid.0 + 50);
     let mut token = 10;
-    let mut ask = |server: &mut WindowServer<NoPixels>, request: Vec<u8>| {
+    let mut ask = |server: &mut WindowServer<SharedMemory>, request: Vec<u8>| {
         token += 1;
         reply(&send(
             server,
@@ -785,7 +785,7 @@ fn window_properties_regions_and_titles_are_bounded() {
     };
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 1900);
-    let set = |server: &mut WindowServer<NoPixels>, key: String, value: PropertyValue| {
+    let set = |server: &mut WindowServer<SharedMemory>, key: String, value: PropertyValue| {
         retcode(&ask(
             server,
             client,
@@ -886,7 +886,7 @@ fn ordered_state_and_property_deletion_answer_as_the_recordings_show() {
     };
     let mut server = server();
     let (client, wid) = shaped_client(&mut server, 2300, 100, 100);
-    let ordered = |server: &mut WindowServer<NoPixels>| {
+    let ordered = |server: &mut WindowServer<SharedMemory>| {
         let request = sugarplum_skylight_protocol::window::WindowIsOrderedIn { wid };
         ask(server, client, 2300, 80, &RequestMessage::encode(&request))[36]
     };
@@ -911,7 +911,7 @@ fn ordered_state_and_property_deletion_answer_as_the_recordings_show() {
     );
     assert_eq!(ordered(&mut server), 1);
     // Deleting a property the server acts on puts the state back: a fade set up and deleted does not fade the order-out.
-    let set = |server: &mut WindowServer<NoPixels>, key: &str, value| {
+    let set = |server: &mut WindowServer<SharedMemory>, key: &str, value| {
         let request = SetWindowProperty {
             wid,
             key: key.into(),
@@ -975,7 +975,7 @@ fn shapes_shadow_properties_and_corner_masks_are_bounded() {
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 2400);
     let mut token = 100;
-    let mut status = |server: &mut WindowServer<NoPixels>, request: Vec<u8>| {
+    let mut status = |server: &mut WindowServer<SharedMemory>, request: Vec<u8>| {
         token += 1;
         retcode(&ask(server, client, 2400, token, &request))
     };
@@ -1095,7 +1095,7 @@ fn an_ordering_group_is_answered_as_recorded() {
         parent,
     };
     let detach = |wid| RemoveWindowFromWindowOrderingGroup { wid };
-    let group = |server: &mut WindowServer<NoPixels>, client, pid, wid| -> Vec<WindowId> {
+    let group = |server: &mut WindowServer<SharedMemory>, client, pid, wid| -> Vec<WindowId> {
         let request = GetWindowOrderingGroup { wid }.encode();
         let answer = ask(server, client, pid, 5, &request);
         let message = Message::parse(&answer).unwrap();
@@ -1154,7 +1154,7 @@ fn a_movement_group_is_answered_as_recorded_and_changed_only_by_its_owner() {
     let (other, foreign) = client_with_window(&mut server, 1300);
     let add = |wid, member| AddWindowToWindowMovementGroup { wid, member };
     let remove = |wid, member| RemoveWindowFromWindowMovementGroup { wid, member };
-    let group = |server: &mut WindowServer<NoPixels>, wid| -> Vec<WindowId> {
+    let group = |server: &mut WindowServer<SharedMemory>, wid| -> Vec<WindowId> {
         // Any client may ask.
         let request = GetWindowMovementGroup { wid }.encode();
         let answer = ask(server, other, 1300, 5, &request);
@@ -1163,7 +1163,7 @@ fn a_movement_group_is_answered_as_recorded_and_changed_only_by_its_owner() {
         let words = message.region(0).unwrap().as_chunks().0.iter();
         words.map(|&id| WindowId(u32::from_le_bytes(id))).collect()
     };
-    let tags = |server: &mut WindowServer<NoPixels>, wid| {
+    let tags = |server: &mut WindowServer<SharedMemory>, wid| {
         let request = GetWindowTags { wid }.encode();
         word(&ask(server, client, PID, 6, &request), 12)
     };
@@ -1229,7 +1229,7 @@ fn a_window_is_moved_relative_to_another_if_the_sender_may_change_it() {
     let sheet = client_window(&mut server, client, PID);
     let menu = client_window(&mut server, client, PID);
     let (other, foreign) = client_with_window(&mut server, 1300);
-    let place = |server: &mut WindowServer<NoPixels>, from, pid, wid, x, y| {
+    let place = |server: &mut WindowServer<SharedMemory>, from, pid, wid, x, y| {
         let request = MoveWindowOnMatchingDisplayChangedSeed {
             wid,
             point: DesktopPoint::new(x, y),
@@ -1240,7 +1240,7 @@ fn a_window_is_moved_relative_to_another_if_the_sender_may_change_it() {
     place(&mut server, client, PID, document, 118, 54);
     place(&mut server, other, 1300, foreign, -20, 300);
     place(&mut server, client, PID, menu, 7, 8);
-    let origin = |server: &WindowServer<NoPixels>, wid| {
+    let origin = |server: &WindowServer<SharedMemory>, wid| {
         let origin = server.find_window(wid).unwrap().rect().origin;
         (origin.x, origin.y)
     };
@@ -1282,14 +1282,14 @@ fn a_window_is_moved_relative_to_another_if_the_sender_may_change_it() {
 
     // The flag also attaches the window, if the sender may change both. The windows attached to it stay where they are.
     // Anything but 0 is true, also a word whose low byte is 0.
-    let attached = |server: &mut WindowServer<NoPixels>,
+    let attached = |server: &mut WindowServer<SharedMemory>,
                     request: SetWindowOriginRelativeToWindow,
                     flag: u32| {
         let mut payload = request.encode();
         payload[48..].copy_from_slice(&flag.to_le_bytes());
         retcode(&ask(server, client, PID, 5, &payload))
     };
-    let group = |server: &mut WindowServer<NoPixels>, wid| {
+    let group = |server: &mut WindowServer<SharedMemory>, wid| {
         let answer = ask(
             server,
             client,
@@ -1331,7 +1331,7 @@ fn nothing_is_left_of_a_window_that_was_released_or_whose_connection_closed() {
     let other = connect(&mut server, PID, "com.apple.calculator");
     let key = |wid| (Pid(PID), wid);
     let fresh = server.window(key(wid)).unwrap().attributes().clone();
-    let change = |server: &mut WindowServer<NoPixels>, client, wid| {
+    let change = |server: &mut WindowServer<SharedMemory>, client, wid| {
         let one_shot = SetWindowIsOneShot {
             wid,
             one_shot: true,
@@ -1364,7 +1364,7 @@ fn what_a_window_is_asked_is_answered_with_these_whole_messages() {
         SetWindowListTags, WindowRight,
     };
     fn whole<R: RequestMessage>(
-        server: &mut WindowServer<NoPixels>,
+        server: &mut WindowServer<SharedMemory>,
         client: ConnectionId,
         request: &R,
         words: &[u32],

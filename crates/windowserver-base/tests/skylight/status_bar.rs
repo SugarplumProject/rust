@@ -27,11 +27,11 @@ use sugarplum_skylight_protocol::transaction::{Operation, OperationList, Transac
 use sugarplum_windowserver_base::{Outgoing, WindowServer};
 
 use crate::support::{
-    NoPixels, ask, client_window, connect, fetch, reply, retcode, send, server, shape_window,
+    SharedMemory, ask, client_window, connect, fetch, reply, retcode, send, server, shape_window,
     shaped_client, status, woken,
 };
 
-type Server = WindowServer<NoPixels>;
+type Server = WindowServer<SharedMemory>;
 
 /// The two apps of the recording, and the one that has the menu bar.
 const SYSTEM_UI: u32 = 100;

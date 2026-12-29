@@ -1,20 +1,19 @@
 //! The server, its clients and what they do, for the tests of every module. A client is an app of Apple's SkyLight: it sends
 //! the messages such an app does, and what it is told is what it finds in its event stream.
 
-use std::cell::RefCell;
 use std::ops::{Deref, DerefMut};
 
 use color::{AlphaColor, Rgba8};
 use euclid::Box2D;
 use rustc_hash::FxHashMap;
-use sugarplum_ipc::{ClientMessage, ServerMessage};
+use sugarplum_ipc::{BUFFERS_PER_WINDOW, ClientMessage, ServerMessage};
 use sugarplum_models::{
-    BackingType, BufferGeneration, ConnectionId, DesktopLength, DesktopPoint, DesktopRect,
-    DesktopSize, DisplayChangedSeed, DisplayId, DisplayScale, EvdevCode, EventFlags, EventMask,
-    EventType, FrameNumber, FrontOptions, GroupOrdering, HostTime, MenuBarRecord, MenuBarRect,
-    MenuBarTitle, Modifiers, MouseButton, MouseButtons, OrderMode, OrderPlace, Pid, PixelScale,
-    PixelSize, PortKind, ProcessSerialNumber, SpaceId, StatusItemRegistration, Stride, WindowId,
-    WindowLevel, WindowPoint, WindowTags, XkbKeycode,
+    BackingType, BufferId, ConnectionId, DesktopLength, DesktopPoint, DesktopRect, DesktopSize,
+    DisplayChangedSeed, DisplayId, DisplayScale, EvdevCode, EventFlags, EventMask, EventType,
+    FrontOptions, GroupOrdering, HostTime, MenuBarRecord, MenuBarRect, MenuBarTitle, Modifiers,
+    MouseButton, MouseButtons, OrderMode, OrderPlace, Pid, PixelScale, PixelSize, PortKind,
+    ProcessSerialNumber, SpaceId, StatusItemRegistration, WindowId, WindowLevel, WindowPoint,
+    WindowTags, XkbKeycode,
 };
 use sugarplum_skylight_protocol::connection::SetBackgroundEventMaskAndShape;
 use sugarplum_skylight_protocol::connection::event_stream::{
@@ -36,51 +35,26 @@ use sugarplum_skylight_protocol::window::{
     SetWindowListTags, SetWindowProperty, SetWindowResolution, ShapeWindow, TerminateWindow,
 };
 use sugarplum_windowserver_base::{
-    Backings, Config, Hotkey, Input, Outgoing, Scroll, ScrollPhase, WindowKey, WindowServer,
+    Config, Delivery, Hotkey, Input, Outgoing, Scroll, ScrollPhase, WindowKey, WindowServer,
 };
 
 use crate::client;
+use crate::shared_memory::{SharedMemory, present_frame};
 
 /// A time that only matters by its order among a test's others: `nanos` nanoseconds on the host's clock.
 pub(crate) const fn at(nanos: u64) -> HostTime {
     HostTime::from_nanos(nanos)
 }
 
-/// Window pixels held in memory. A test stages a window's next frame, and the
-/// server maps it on the flush, as it would an app's shared memory.
-#[derive(Default)]
-pub(crate) struct Memory {
-    pub(crate) staged: RefCell<FxHashMap<WindowKey, Vec<u8>>>,
-    pub(crate) mapped: FxHashMap<WindowKey, Vec<u8>>,
-}
-
-impl Backings for Memory {
-    fn map(&mut self, key: WindowKey) {
-        if let Some(pixels) = self.staged.get_mut().remove(&key) {
-            self.mapped.insert(key, pixels);
-        }
-    }
-
-    fn unmap(&mut self, key: WindowKey) {
-        self.mapped.remove(&key);
-    }
-
-    fn store(&mut self, _: WindowKey, _: sugarplum_models::PixelSize, _: u32, _: &[u8]) {}
-
-    fn pixels(&self, key: WindowKey) -> Option<&[u8]> {
-        self.mapped.get(&key).map(Vec::as_slice)
-    }
-}
-
 /// The server, the clients that have connected, and what presents the frames of each process.
 pub(crate) struct Server {
-    inner: WindowServer<Memory>,
+    inner: WindowServer<SharedMemory>,
     clients: Vec<Client>,
     presenters: FxHashMap<Pid, ConnectionId>,
 }
 
 impl Deref for Server {
-    type Target = WindowServer<Memory>;
+    type Target = WindowServer<SharedMemory>;
 
     fn deref(&self) -> &Self::Target {
         &self.inner
@@ -96,7 +70,7 @@ impl DerefMut for Server {
 impl Server {
     pub(crate) fn new(config: Config) -> Self {
         Self {
-            inner: WindowServer::new(config, SessionUser::default(), Memory::default()),
+            inner: WindowServer::new(config, SessionUser::default(), SharedMemory::default()),
             clients: Vec::new(),
             presenters: FxHashMap::default(),
         }
@@ -121,12 +95,21 @@ impl Server {
             let records = client::fetch(&mut self.inner, to, pid.0);
             events.extend(records.iter().map(|record| (to, Event::read(record))));
         }
+        let dropped = |sent: &Delivery| match sent.message {
+            ServerMessage::BuffersDropped { wid, buffers } => {
+                let (&pid, _) = self.presenters.iter().find(|(_, to)| **to == sent.to)?;
+                Some(((pid, wid), buffers))
+            }
+            _ => None,
+        };
+        let buffers_dropped = fx.deliveries.iter().filter_map(dropped).collect();
         let replied = |message: &ServerMessage| matches!(message, ServerMessage::MachReply { .. });
         let replied = fx.deliveries.iter().any(|sent| replied(&sent.message));
         Outcome {
             events,
             redraw: fx.redraw,
             hotkey: fx.hotkey,
+            buffers_dropped,
             reply: replied.then(|| client::reply(&fx)),
         }
     }
@@ -155,6 +138,8 @@ pub(crate) struct Outcome {
     pub(crate) events: Vec<(ConnectionId, Event)>,
     pub(crate) redraw: bool,
     pub(crate) hotkey: Option<Hotkey>,
+    /// The pairs that the presenter of their window's process was told are gone.
+    pub(crate) buffers_dropped: Vec<(WindowKey, [BufferId; BUFFERS_PER_WINDOW])>,
     /// The answer to a message that has one.
     pub(crate) reply: Option<Vec<u8>>,
 }
@@ -426,11 +411,7 @@ pub(crate) fn connect(server: &mut Server, pid: u32) -> Client {
         clear: ProcessNotificationMask::empty(),
     };
     assert!(succeeded(&send(server, client, &every_change_of_the_keys)));
-    let presenter = server.connect(Some(client.pid)).unwrap();
-    let _ = server
-        .inner
-        .handle(presenter, ClientMessage::Present { pid: client.pid });
-    server.presenters.insert(client.pid, presenter);
+    open_presenter(server, client.pid);
     client
 }
 
@@ -474,35 +455,47 @@ pub(crate) fn create_at(server: &mut Server, client: Client, bounds: DesktopRect
     window
 }
 
-/// Present a new frame. Returns whether the screen changed.
-pub(crate) fn flush(server: &mut Server, window: WindowKey, width: u32, height: u32) -> bool {
-    flush_frame(
-        server,
-        window,
-        PixelSize::new(width, height),
-        Stride(0),
-        BufferGeneration(1),
-        FrameNumber(1),
-    )
+/// Send a message of what presents a process's frames.
+pub(crate) fn tell_from_presenter(
+    server: &mut Server,
+    pid: Pid,
+    message: ClientMessage,
+) -> Outgoing {
+    let presenter = server.presenters[&pid];
+    let fx = server.inner.handle(presenter, message);
+    assert!(fx.deliveries.iter().all(|sent| sent.to == presenter));
+    fx
 }
 
-pub(crate) fn flush_frame(
+/// The connection that presents a process's frames, closed.
+pub(crate) fn close_presenter(server: &mut Server, pid: Pid) {
+    let presenter = server.presenters.remove(&pid).expect("a presenter");
+    let _ = server.inner.disconnect(presenter);
+}
+
+/// A new connection that presents a process's frames.
+pub(crate) fn open_presenter(server: &mut Server, pid: Pid) {
+    let presenter = server.connect(Some(pid)).unwrap();
+    let _ = server
+        .inner
+        .handle(presenter, ClientMessage::Present { pid });
+    server.presenters.insert(pid, presenter);
+}
+
+/// Present a new frame, which is transparent. Returns whether the screen changed.
+pub(crate) fn flush(server: &mut Server, window: WindowKey, width: u32, height: u32) -> bool {
+    flush_pixels(server, window, PixelSize::new(width, height), &[])
+}
+
+/// Present a new frame of which these are the first pixels. Returns whether the screen changed.
+pub(crate) fn flush_pixels(
     server: &mut Server,
     (pid, wid): WindowKey,
     size: PixelSize,
-    stride: Stride,
-    generation: BufferGeneration,
-    frame: FrameNumber,
+    pixels: &[u8],
 ) -> bool {
-    let message = ClientMessage::Flush {
-        wid,
-        size,
-        stride,
-        generation,
-        frame,
-    };
     let presenter = server.presenters[&pid];
-    server.inner.handle(presenter, message).redraw
+    present_frame(&mut server.inner, presenter, wid, size, pixels).redraw
 }
 
 pub(crate) fn register_item(

@@ -1,5 +1,5 @@
 //! The windows whose layers are read back, and what the tick and the surface pass decide about them. No I/O and no
-//! Objective-C: the context of a window (`C`) and its buffer (`B`) are type parameters, so the rules are tested with plain
+//! Objective-C: the context of a window (`C`) and its bitmap (`B`) are type parameters, so the rules are tested with plain
 //! values.
 
 use std::collections::BTreeMap;
@@ -7,11 +7,9 @@ use std::time::{Duration, Instant};
 
 use euclid::Rect;
 use sugarplum_models::{
-    BufferGeneration, ConnectionId, ContextId, FrameNumber, OrderPlace, PixelSize, Stride,
-    SurfaceId, Surfaces, WindowId, WindowLocal,
+    ConnectionId, ContextId, FrameNumber, OrderPlace, SurfaceId, Surfaces, WindowId, WindowLocal,
 };
 
-use crate::present::Sent;
 use crate::{ACTIVE_FOR, ACTIVE_TICK, IDLE_TICK};
 
 /// The `CAContext` that a surface shows.
@@ -34,32 +32,20 @@ pub struct Window<C, B> {
     surfaces: Surfaces<Option<Bound<C>>>,
     /// The digest of the last drawing without shadows, of a window with surfaces.
     fast: Option<u64>,
-    /// Whether the drawing of that digest was drawn with its shadows since.
-    complete: bool,
-    /// The window's current buffer, until a new context or a new size replaces it.
-    pub buffer: Option<B>,
-    /// The generation of the current buffer: only ever increases for this window, see [`Table::record`].
-    generation: BufferGeneration,
+    /// What to do if the next drawing without shadows has that digest too.
+    next: Compared,
+    /// The bitmap the window is drawn in, until a new context or a new size replaces it.
+    pub bitmap: Option<B>,
+    /// The pairs of shared buffers counted so far; only ever increases for this window.
+    pairs: u32,
     /// The frames counted so far; only ever increases for this window.
     frames: FrameNumber,
-    /// The last frame sent, which the tick sends again until the compositor takes it.
-    sent: Option<Sent>,
     /// When the window's pixels last changed (or its context was set), which keeps the tick fast for a while.
     changed_at: Instant,
 }
 
-/// What one tick drew of a window, for [`Table::record`].
-#[derive(Debug)]
-pub struct Drawn<B> {
-    /// The buffer made on this tick, if the old one was missing or the wrong size: a new file, so a new generation.
-    pub new_buffer: Option<B>,
-    /// Whether the pixels differ from the last frame (always so for a new buffer), and a frame is to be sent.
-    pub changed: bool,
-    /// The buffer's size in pixels.
-    pub size: PixelSize,
-    /// Bytes per row.
-    pub stride: Stride,
-}
+/// A window for the tick to draw: its id, its context and its bitmap.
+pub type TickWork<C, B> = (WindowId, C, Option<B>);
 
 /// What to do on one tick, from [`Table::begin_tick`].
 #[derive(Debug)]
@@ -67,8 +53,8 @@ pub struct Begin<C, B> {
     /// Contexts of windows the compositor says are gone. The caller drops them **outside any lock**: releasing a
     /// `CAContext` may call back into SkyLight.
     pub removed: Vec<C>,
-    /// The windows to draw: the id, its context and its buffer.
-    pub work: Vec<(WindowId, C, Option<B>)>,
+    /// The windows to draw.
+    pub work: Vec<TickWork<C, B>>,
 }
 
 /// A window with surfaces to draw, from [`Table::surface_work`].
@@ -82,8 +68,8 @@ pub struct SurfaceWork<C, B> {
     pub context: Option<C>,
     /// Where each surface is, in points from the top left of the window, and its context, the lowest first.
     pub surfaces: Vec<(Rect<i32, WindowLocal>, C)>,
-    /// The window's current buffer.
-    pub buffer: Option<B>,
+    /// The window's current bitmap.
+    pub bitmap: Option<B>,
 }
 
 /// What a drawing without shadows of a window with surfaces says to do, from [`Table::compare`].
@@ -114,9 +100,8 @@ impl<C, B> Default for Table<C, B> {
 }
 
 impl<C: Clone, B: Clone> Table<C, B> {
-    /// The window `wid` now reads back `context`. A window that had a context keeps its counters (the next buffer gets
-    /// a higher generation, never a repeated one) and loses its buffer and its unacknowledged frame, which belong to the
-    /// old context.
+    /// The window `wid` now reads back `context`. A window that had a context keeps its counters and loses its bitmap, which
+    /// belongs to the old context, and the shared buffers with it.
     ///
     /// Returns the replaced context, to be dropped outside any lock.
     pub fn set(&mut self, cid: ConnectionId, wid: WindowId, context: C, now: Instant) -> Option<C> {
@@ -124,8 +109,7 @@ impl<C: Clone, B: Clone> Table<C, B> {
             .windows
             .entry(wid)
             .or_insert_with(|| Window::new(cid, now));
-        window.buffer = None;
-        window.sent = None;
+        window.bitmap = None;
         window.changed_at = now;
         window.context.replace(context)
     }
@@ -142,16 +126,20 @@ impl<C: Clone, B: Clone> Table<C, B> {
     /// when to start one).
     pub fn begin_tick(&mut self, gone: &[WindowId]) -> Begin<C, B> {
         let removed = self.remove(gone);
-        let work: Vec<_> = self
-            .windows
-            .iter()
-            .filter(|(_, window)| window.is_ticked())
-            .filter_map(|(&wid, window)| {
-                Some((wid, window.context.clone()?, window.buffer.clone()))
-            })
-            .collect();
+        let work = self.tick_work(|_| true);
         self.ticking = !work.is_empty();
         Begin { removed, work }
+    }
+
+    /// The windows for the tick to draw, of those whose bitmap is `wanted`. A window may have none yet.
+    pub fn tick_work(&self, wanted: impl Fn(Option<&B>) -> bool) -> Vec<TickWork<C, B>> {
+        let windows = self.windows.iter();
+        windows
+            .filter(|(_, window)| window.is_ticked() && wanted(window.bitmap.as_ref()))
+            .filter_map(|(&wid, window)| {
+                Some((wid, window.context.clone()?, window.bitmap.clone()))
+            })
+            .collect()
     }
 
     /// Forget the windows in `gone`. Returns their contexts, to be dropped outside any lock.
@@ -281,71 +269,74 @@ impl<C: Clone, B: Clone> Table<C, B> {
                     .rev()
                     .filter_map(|(bounds, bound)| Some((bounds, bound.context.clone()?)))
                     .collect(),
-                buffer: window.buffer.clone(),
+                bitmap: window.bitmap.clone(),
             })
             .collect()
     }
 
-    /// Say what to do with a drawing without shadows of `wid`, from its `digest` and whether it is in a `new_buffer`.
+    /// Say what to do with a drawing without shadows of `wid`, from its `digest`, and whether the compositor `misses` the last
+    /// frame of the window.
     ///
     /// It is compared with the last drawing without shadows, not with the frame that is shown: that one may have shadows, and
     /// a window with any would never settle.
-    pub fn compare(&mut self, wid: WindowId, digest: u64, new_buffer: bool) -> Compared {
+    pub fn compare(&mut self, wid: WindowId, digest: u64, misses: bool) -> Compared {
         let Some(window) = self.windows.get_mut(&wid) else {
             return Compared::Complete;
         };
-        if window.fast.replace(digest) != Some(digest) || new_buffer {
-            window.complete = false;
-            return Compared::Changed;
+        if window.fast.replace(digest) != Some(digest) {
+            window.next = Compared::Changed;
         }
-        if std::mem::replace(&mut window.complete, true) {
-            Compared::Complete
-        } else {
-            Compared::Settled
+        match window.next {
+            Compared::Complete if misses => Compared::Settled,
+            next => next,
         }
     }
 
-    /// Fold in what was drawn for `wid`, and return the frame to send for it, if any: a new frame if the pixels
-    /// changed, else the last frame again if it is not `acknowledged` and has waited [`crate::present::RESEND_AFTER`].
-    /// `None` also if the window went in the meantime.
-    ///
-    /// A new buffer is a new file, and always raises the window's generation first, whatever came before it (an earlier
-    /// buffer, another context, a rebuilt bitmap): the compositor remaps a window's file when a frame's size or
-    /// generation differs from the last, so a new file with a repeated generation would be read from the old one.
-    pub fn record(
-        &mut self,
-        wid: WindowId,
-        drawn: Drawn<B>,
-        now: Instant,
-        acknowledged: impl Fn(&Sent) -> bool,
-    ) -> Option<Sent> {
-        let window = self.windows.get_mut(&wid)?;
-        if let Some(buffer) = drawn.new_buffer {
-            window.generation = window.generation.next();
-            window.buffer = Some(buffer);
-            window.sent = None;
+    /// What [`Table::compare`] said to draw is with the compositor. Until this is said, the next drawing that looks the same
+    /// gets the same answer.
+    pub fn shown(&mut self, wid: WindowId, compared: Compared) {
+        if let Some(window) = self.windows.get_mut(&wid) {
+            window.next = match compared {
+                Compared::Changed => Compared::Settled,
+                Compared::Settled | Compared::Complete => Compared::Complete,
+            };
+        }
+    }
+
+    /// The window `wid` is drawn in a new bitmap from now on, of which nothing was shown yet.
+    pub fn set_bitmap(&mut self, wid: WindowId, bitmap: B, now: Instant) {
+        if let Some(window) = self.windows.get_mut(&wid) {
+            window.bitmap = Some(bitmap);
+            window.next = Compared::Changed;
             window.changed_at = now;
         }
-        if drawn.changed {
+    }
+
+    /// The window `wid` got a pair of shared buffers. Returns its bitmap, which they are for, and which of the window's pairs
+    /// this is, counted from 1. `None` if there is no such window, or no bitmap yet.
+    pub fn count_pair(&mut self, wid: WindowId) -> Option<(B, u32)> {
+        let window = self.windows.get_mut(&wid)?;
+        let bitmap = window.bitmap.clone()?;
+        window.pairs = window.pairs.wrapping_add(1);
+        Some((bitmap, window.pairs))
+    }
+
+    /// The bitmap of `wid`, if there is one.
+    pub fn bitmap(&self, wid: WindowId) -> Option<B> {
+        self.windows.get(&wid)?.bitmap.clone()
+    }
+
+    /// The number of the next frame of `wid`, if the window is still read back.
+    pub fn next_frame(&self, wid: WindowId) -> Option<FrameNumber> {
+        Some(self.windows.get(&wid)?.frames.next())
+    }
+
+    /// The [next frame](Self::next_frame) of `wid` was presented, so the window's pixels changed.
+    pub fn count_frame(&mut self, wid: WindowId, now: Instant) {
+        if let Some(window) = self.windows.get_mut(&wid) {
             window.frames = window.frames.next();
             window.changed_at = now;
-            let sent = Sent {
-                wid,
-                size: drawn.size,
-                stride: drawn.stride,
-                generation: window.generation,
-                frame: window.frames,
-                at: now,
-            };
-            window.sent = Some(sent);
-            return Some(sent);
         }
-        let sent = window.sent.as_mut()?;
-        if sent.due(acknowledged(sent), now) {
-            sent.at = now;
-            return Some(*sent);
-        }
-        None
     }
 }
 
@@ -362,12 +353,10 @@ impl<C, B> Table<C, B> {
         self.windows.values().any(Window::shows_surfaces)
     }
 
-    /// Whether the last frame sent of any window with surfaces is not `acknowledged`.
-    pub fn surface_frame_waits(&self, acknowledged: impl Fn(&Sent) -> bool) -> bool {
-        self.windows
-            .values()
-            .filter(|window| window.shows_surfaces())
-            .any(|window| window.sent.as_ref().is_some_and(|sent| !acknowledged(sent)))
+    /// Whether any window with a surface that is shown has a bitmap that is `wanted`. A window may have none yet.
+    pub fn any_with_surfaces(&self, wanted: impl Fn(Option<&B>) -> bool) -> bool {
+        let mut windows = self.windows.values();
+        windows.any(|window| window.shows_surfaces() && wanted(window.bitmap.as_ref()))
     }
 
     /// The window `wid`, if it is read back.
@@ -406,11 +395,10 @@ impl<C, B> Window<C, B> {
             context: None,
             surfaces: Surfaces::default(),
             fast: None,
-            complete: false,
-            buffer: None,
-            generation: BufferGeneration(0),
+            next: Compared::Changed,
+            bitmap: None,
+            pairs: 0,
             frames: FrameNumber(0),
-            sent: None,
             changed_at: now,
         }
     }
@@ -434,141 +422,46 @@ impl<C, B> Window<C, B> {
     fn is_ticked(&self) -> bool {
         self.context.is_some() && !self.shows_surfaces()
     }
-
-    /// The generation of the current buffer.
-    #[must_use]
-    pub const fn generation(&self) -> BufferGeneration {
-        self.generation
-    }
-
-    /// The last frame sent, until a new buffer replaces it.
-    #[must_use]
-    pub const fn sent(&self) -> Option<&Sent> {
-        self.sent.as_ref()
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::present::RESEND_AFTER;
 
     type TestTable = Table<&'static str, u8>;
-
-    fn drawn(new_buffer: Option<u8>, changed: bool) -> Drawn<u8> {
-        Drawn {
-            new_buffer,
-            changed,
-            size: PixelSize::new(4, 4),
-            stride: Stride(16),
-        }
-    }
 
     const CID: ConnectionId = ConnectionId(5);
     const WID: WindowId = WindowId(7);
 
-    fn never(_: &Sent) -> bool {
-        false
-    }
-
     #[test]
-    fn generations_and_frames_only_increase_across_new_contexts_and_buffers() {
+    fn pairs_and_frames_only_increase_across_new_contexts_and_bitmaps() {
         let t0 = Instant::now();
         let mut table = TestTable::default();
         table.set(CID, WID, "first", t0);
-        let one = table.record(WID, drawn(Some(1), true), t0, never).unwrap();
-        assert_eq!(
-            (one.generation, one.frame),
-            (BufferGeneration(1), FrameNumber(1))
-        );
-        // A frame of the same buffer counts up.
-        let two = table.record(WID, drawn(None, true), t0, never).unwrap();
-        assert_eq!(
-            (two.generation, two.frame),
-            (BufferGeneration(1), FrameNumber(2))
-        );
-        // The app sets another context for the same window: the entry keeps its counters, so the new buffer is
-        // generation 2 (before, it restarted at 1 and the compositor kept the old file mapped) and the frame is 3.
+        assert_eq!(table.count_pair(WID), None, "there is no bitmap for it yet");
+        table.set_bitmap(WID, 1, t0);
+        assert_eq!(table.count_pair(WID), Some((1, 1)));
+        assert_eq!(table.next_frame(WID), Some(FrameNumber(1)));
+        table.count_frame(WID, t0);
+        assert_eq!(table.next_frame(WID), Some(FrameNumber(2)));
+        // The app sets another context for the same window: the bitmap goes, the counters stay.
         assert_eq!(table.set(CID, WID, "second", t0), Some("first"));
-        assert!(table.get(WID).unwrap().sent().is_none());
-        let three = table.record(WID, drawn(Some(2), true), t0, never).unwrap();
-        assert_eq!(
-            (three.generation, three.frame),
-            (BufferGeneration(2), FrameNumber(3))
-        );
-        // A rebuilt bitmap (a new size) raises it again.
-        let four = table.record(WID, drawn(Some(3), true), t0, never).unwrap();
-        assert_eq!(
-            (four.generation, four.frame),
-            (BufferGeneration(3), FrameNumber(4))
-        );
-        assert_eq!(table.get(WID).unwrap().generation(), BufferGeneration(3));
+        assert_eq!(table.bitmap(WID), None);
+        table.set_bitmap(WID, 2, t0);
+        assert_eq!(table.count_pair(WID), Some((2, 2)));
+        assert_eq!(table.next_frame(WID), Some(FrameNumber(2)));
+        assert_eq!(table.next_frame(WindowId(99)), None);
     }
 
     #[test]
-    fn a_new_buffer_with_nothing_to_send_still_raises_the_generation() {
-        // A blank new bitmap is not published, but it is a new file: the next frame must not repeat the old generation.
-        let t0 = Instant::now();
-        let mut table = TestTable::default();
-        table.set(CID, WID, "context", t0);
-        let first = table.record(WID, drawn(Some(1), true), t0, never).unwrap();
-        assert!(
-            table
-                .record(WID, drawn(Some(2), false), t0, never)
-                .is_none()
-        );
-        let next = table.record(WID, drawn(None, true), t0, never).unwrap();
-        assert!(next.generation > first.generation);
-    }
-
-    #[test]
-    fn an_unacknowledged_frame_is_sent_again_after_the_resend_delay_until_it_is_acknowledged() {
-        let t0 = Instant::now();
-        let mut table = TestTable::default();
-        table.set(CID, WID, "context", t0);
-        let sent = table.record(WID, drawn(Some(1), true), t0, never).unwrap();
-        // Unchanged pixels: nothing before the delay, the same frame after it, with the clock restarted.
-        assert!(
-            table
-                .record(WID, drawn(None, false), t0 + RESEND_AFTER / 2, never)
-                .is_none()
-        );
-        let again = table
-            .record(WID, drawn(None, false), t0 + RESEND_AFTER, never)
-            .unwrap();
-        assert_eq!(
-            (again.generation, again.frame),
-            (sent.generation, sent.frame)
-        );
-        assert!(
-            table
-                .record(
-                    WID,
-                    drawn(None, false),
-                    t0 + RESEND_AFTER + RESEND_AFTER / 2,
-                    never
-                )
-                .is_none()
-        );
-        // Acknowledged: never again.
-        assert!(
-            table
-                .record(WID, drawn(None, false), t0 + RESEND_AFTER * 10, |_| true)
-                .is_none()
-        );
-    }
-
-    #[test]
-    fn a_window_the_compositor_says_is_gone_is_dropped_and_never_resent_and_the_tick_stops_with_the_last_window()
-     {
+    fn a_window_the_compositor_says_is_gone_is_dropped_and_the_tick_stops_with_the_last_window() {
         let t0 = Instant::now();
         let mut table = TestTable::default();
         table.set(CID, WindowId(1), "one", t0);
         assert!(table.start_tick(), "the first window starts the tick");
         table.set(CID, WindowId(2), "two", t0);
         assert!(!table.start_tick());
-        table.record(WindowId(1), drawn(Some(1), true), t0, never);
-        // Window 1 is gone: its context comes back to be dropped outside the lock, and nothing is drawn or sent for it.
+        // Window 1 is gone: its context comes back to be dropped outside the lock, and nothing is drawn for it.
         let begin = table.begin_tick(&[WindowId(1), WindowId(99)]);
         assert_eq!(begin.removed, ["one"]);
         assert_eq!(
@@ -576,16 +469,7 @@ mod tests {
             [WindowId(2)]
         );
         assert!(table.ticking());
-        assert!(
-            table
-                .record(
-                    WindowId(1),
-                    drawn(None, false),
-                    t0 + RESEND_AFTER * 4,
-                    never
-                )
-                .is_none()
-        );
+        assert_eq!(table.next_frame(WindowId(1)), None);
         // The last window goes: the tick stops, and the next context starts one again.
         let begin = table.begin_tick(&[WindowId(2)]);
         assert_eq!(begin.removed, ["two"]);
@@ -603,14 +487,10 @@ mod tests {
         let t0 = Instant::now();
         let mut table = TestTable::default();
         table.set(CID, WID, "old", t0);
-        table.record(WID, drawn(Some(1), true), t0, never);
+        table.count_frame(WID, t0);
         table.begin_tick(&[WID]);
         table.set(CID, WID, "new", t0);
-        let sent = table.record(WID, drawn(Some(1), true), t0, never).unwrap();
-        assert_eq!(
-            (sent.generation, sent.frame),
-            (BufferGeneration(1), FrameNumber(1))
-        );
+        assert_eq!(table.next_frame(WID), Some(FrameNumber(1)));
     }
 
     #[test]
@@ -627,20 +507,12 @@ mod tests {
             ACTIVE_TICK
         );
         assert_eq!(table.next_delay(t0 + ACTIVE_FOR), IDLE_TICK);
-        // Unchanged pixels do not extend it; a changed frame does.
-        table.record(
-            WID,
-            drawn(Some(1), true),
-            t0 + Duration::from_secs(2),
-            |_| true,
-        );
+        // A frame extends it.
+        table.count_frame(WID, t0 + Duration::from_secs(2));
         assert_eq!(
             table.next_delay(t0 + Duration::from_secs(2) + ACTIVE_FOR / 2),
             ACTIVE_TICK
         );
-        table.record(WID, drawn(None, false), t0 + Duration::from_secs(3), |_| {
-            true
-        });
         assert_eq!(table.next_delay(t0 + Duration::from_secs(3)), IDLE_TICK);
         // One busy window among idle ones is enough.
         table.set(CID, WindowId(8), "other", t0 + Duration::from_secs(3));
@@ -719,29 +591,57 @@ mod tests {
 
     #[test]
     fn a_window_that_stops_changing_is_drawn_with_its_shadows_once() {
+        use Compared::{Changed, Complete, Settled};
         let mut table = TestTable::default();
         show(&mut table, 1, 10, Some("one"));
-        use Compared::{Changed, Complete, Settled};
-        let compared = [1, 2, 2, 2, 3, 3].map(|digest| table.compare(WID, digest, false));
+        let show = |table: &mut TestTable, digest| {
+            let compared = table.compare(WID, digest, false);
+            table.shown(WID, compared);
+            compared
+        };
+        let compared = [1, 2, 2, 2, 3, 3].map(|digest| show(&mut table, digest));
         assert_eq!(
             compared,
             [Changed, Changed, Settled, Complete, Changed, Settled]
         );
-        // A new buffer has nothing in it yet.
-        assert_eq!(table.compare(WID, 3, true), Changed);
-        assert_eq!(table.compare(WID, 3, false), Settled);
+        // The compositor lost the last frame, which had shadows.
+        assert_eq!(table.compare(WID, 3, true), Settled);
+        assert_eq!(table.compare(WID, 3, false), Complete);
+        // A new bitmap has nothing in it yet.
+        table.set_bitmap(WID, 1, Instant::now());
+        assert_eq!(table.compare(WID, 3, false), Changed);
     }
 
     #[test]
-    fn a_frame_waits_until_it_is_acknowledged() {
-        let t0 = Instant::now();
+    fn a_drawing_that_could_not_be_shown_is_drawn_again() {
+        use Compared::{Changed, Complete, Settled};
         let mut table = TestTable::default();
-        table.set(CID, WindowId(8), "ticked", t0);
-        table.record(WindowId(8), drawn(Some(1), true), t0, never);
         show(&mut table, 1, 10, Some("one"));
-        assert!(!table.surface_frame_waits(never));
-        table.record(WID, drawn(Some(1), true), t0, never);
-        assert!(table.surface_frame_waits(never));
-        assert!(!table.surface_frame_waits(|_| true));
+        for _ in 0..2 {
+            assert_eq!(table.compare(WID, 1, false), Changed);
+        }
+        table.shown(WID, Changed);
+        for _ in 0..2 {
+            assert_eq!(table.compare(WID, 1, false), Settled);
+        }
+        table.shown(WID, Settled);
+        assert_eq!(table.compare(WID, 1, false), Complete);
+    }
+
+    #[test]
+    fn work_can_be_chosen_by_the_bitmap() {
+        let mut table = TestTable::default();
+        for wid in [7, 8] {
+            table.set(CID, WindowId(wid), "ticked", Instant::now());
+            table.set_bitmap(WindowId(wid), wid as u8, Instant::now());
+        }
+        let wanted = |bitmap: Option<&u8>| bitmap == Some(&7);
+        let work = table.tick_work(wanted);
+        assert_eq!(work, [(WID, "ticked", Some(7))]);
+        assert!(!table.any_with_surfaces(wanted));
+        show(&mut table, 1, 10, Some("one"));
+        assert!(table.tick_work(wanted).is_empty());
+        assert!(table.any_with_surfaces(wanted));
+        assert!(!table.any_with_surfaces(|bitmap| bitmap == Some(&8)));
     }
 }

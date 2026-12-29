@@ -1,5 +1,7 @@
 //! What the server has the compositor do after a call.
 
+use std::os::fd::OwnedFd;
+
 use sugarplum_ipc::ServerMessage;
 use sugarplum_models::ConnectionId;
 
@@ -12,6 +14,19 @@ pub struct Delivery {
     pub to: ConnectionId,
     /// The message.
     pub message: ServerMessage,
+    /// The descriptors that the message comes with ([`ServerMessage::descriptors`]).
+    pub descriptors: Vec<OwnedFd>,
+}
+
+impl Delivery {
+    /// A message that comes with no descriptors, as all do but [`ServerMessage::WindowBuffers`].
+    pub(crate) const fn new(to: ConnectionId, message: ServerMessage) -> Self {
+        Self {
+            to,
+            message,
+            descriptors: Vec::new(),
+        }
+    }
 }
 
 /// What the caller has to do after a call.
@@ -28,6 +43,9 @@ pub struct Outgoing {
     pub window_lists: Vec<WindowListRequest>,
     /// What is on screen changed.
     pub redraw: bool,
+    /// How many bytes of window contents were copied out of a shared buffer. The caller bounds with it what it does for one
+    /// client at a time.
+    pub copied: usize,
     /// The pointer moved, which only matters to a caller that draws the cursor.
     pub moved: bool,
     /// A compositor shortcut was pressed.
@@ -37,6 +55,6 @@ pub struct Outgoing {
 impl Outgoing {
     /// Add a message.
     pub(crate) fn send(&mut self, to: ConnectionId, message: ServerMessage) {
-        self.deliveries.push(Delivery { to, message });
+        self.deliveries.push(Delivery::new(to, message));
     }
 }

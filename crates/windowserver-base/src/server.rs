@@ -4,7 +4,8 @@
 use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_models::{
     ConnectionId, DesktopPoint, DesktopSize, DisplayConfig, DisplayScale, DisplayUuid, HostTime,
-    Pid, RefreshRate, SpaceId, SpaceMask, SpaceType, StructuralRegionId, WindowId, WindowRole,
+    Pid, RefreshRate, Rows, SpaceId, SpaceMask, SpaceType, StructuralRegionId, WindowId,
+    WindowRole,
 };
 use sugarplum_skylight_protocol::session::SessionUser;
 
@@ -24,6 +25,7 @@ use crate::pointer::Pointer;
 use crate::scene::Scene;
 use crate::scroll_gesture::ScrollGesture;
 use crate::session::SessionState;
+use crate::shared_buffers::SharedBuffers;
 use crate::spaces::Spaces;
 use crate::status_items::StatusItems;
 use crate::structural_regions::{StructuralRegion, StructuralRegions};
@@ -64,6 +66,8 @@ impl Config {
 pub struct WindowServer<B> {
     pub(crate) config: Config,
     pub(crate) backings: B,
+    /// The buffers that apps draw their windows into.
+    pub(crate) shared_buffers: SharedBuffers,
     /// The windows and their order.
     pub(crate) scene: Scene,
     pub(crate) spaces: Spaces,
@@ -106,6 +110,7 @@ impl<B: Backings> WindowServer<B> {
         Self {
             config,
             backings,
+            shared_buffers: SharedBuffers::default(),
             scene: Scene::default(),
             spaces: Spaces::default(),
             pointer: Pointer::default(),
@@ -166,14 +171,14 @@ impl<B: Backings> WindowServer<B> {
                     tools::request_screenshot(client, name, flags)
                 }
                 ClientMessage::WindowList { name } => self.request_window_list(client, name),
-                ClientMessage::Flush { wid, .. } => {
+                ClientMessage::Flush { wid, .. } | ClientMessage::RequestBuffers { wid, .. } => {
                     peer_warn!(
                         self,
                         client,
-                        "frame of no presenter",
+                        "window of no presenter",
                         cid = client.0,
                         wid = wid.0,
-                        "frame of a connection that is no presenter dropped"
+                        "window message of a connection that is no presenter dropped"
                     );
                     Outgoing::default()
                 }
@@ -202,7 +207,7 @@ impl<B: Backings> WindowServer<B> {
             background,
             scroll_gesture,
             // These also change what clients are told or what is drawn, so `front_report_client_left`,
-            // `client_backing_presenter_left` and `remove_connection` see to them.
+            // `presenter_left` and `remove_connection` see to them.
             front_reports: _,
             connections: _,
             focus: _,
@@ -210,6 +215,7 @@ impl<B: Backings> WindowServer<B> {
             scene: _,
             status_items: _,
             backings: _,
+            shared_buffers: _,
             // What these hold stays when a connection closes.
             config: _,
             pointer: _,
@@ -228,7 +234,7 @@ impl<B: Backings> WindowServer<B> {
         background.remove_client(client);
         scroll_gesture.forget_connection(client);
         if let Some(presenting) = self.connections.presents_for(client) {
-            self.client_backing_presenter_left(presenting);
+            self.presenter_left(presenting);
         }
         self.remove_connection(client, &mut fx);
         self.tell_clients(&mut fx);
@@ -437,7 +443,7 @@ impl<B: Backings> WindowServer<B> {
     /// Windows whose latest frame has not been presented.
     pub fn dirty_windows(&self) -> impl Iterator<Item = &Window> {
         self.scene.iter().filter(|win| {
-            win.dirty && !win.rect().size.is_empty() && !win.backing_size().is_empty()
+            !win.dirty.is_empty() && !win.rect().size.is_empty() && !win.backing_size().is_empty()
         })
     }
 
@@ -446,7 +452,7 @@ impl<B: Backings> WindowServer<B> {
     pub fn mark_presented(&mut self, key: WindowKey) {
         if let Some(win) = self.scene.get_mut(key) {
             win.presented = true;
-            win.dirty = false;
+            win.dirty = Rows::NONE;
         }
     }
 

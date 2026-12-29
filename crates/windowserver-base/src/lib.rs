@@ -47,6 +47,7 @@ mod scroll;
 mod scroll_gesture;
 mod server;
 mod session;
+mod shared_buffers;
 mod skylight;
 mod spaces;
 mod status_items;

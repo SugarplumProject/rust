@@ -13,7 +13,7 @@ use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_windowserver_base::WindowServer;
 
 use crate::support::{
-    NoPixels, ask, client_with_window, reply, retcode, send, server, status, word,
+    SharedMemory, ask, client_with_window, reply, retcode, send, server, status, word,
 };
 
 /// The display every client is told of, and one that there is not.
@@ -30,7 +30,7 @@ fn the_display_state_is_sent_to_a_client_that_has_none_and_withheld_from_one_tha
     };
     let mut server = server();
     let (client, _) = client_with_window(&mut server, 900);
-    let ask = |server: &mut WindowServer<NoPixels>, seed: u64, token: u32| {
+    let ask = |server: &mut WindowServer<SharedMemory>, seed: u64, token: u32| {
         let request = RequestMessage::encode(&GetDisplaySystemState {
             seed: DisplayStateSeed(seed),
         });

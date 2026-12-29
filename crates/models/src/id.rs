@@ -67,9 +67,8 @@ newtype! {
     Seq(u32)
 }
 newtype! {
-    /// Which of a window's buffer files a frame is in: the library in the app that draws the windows raises it whenever it
-    /// replaces the file, even with one of the same size.
-    BufferGeneration(u32)
+    /// One of the two shared buffers that WindowServer makes for a window. The server chooses it, and never uses one again.
+    BufferId(u64)
 }
 newtype! {
     /// The number of a window's frame, which the library in the app that draws the windows counts.
@@ -122,14 +121,6 @@ impl SessionId {
     /// The one session this server has, the console session. 257 is the id of the console session on the Big Sur reference
     /// VM, a recorded constant.
     pub const CONSOLE: Self = Self(257);
-}
-
-impl BufferGeneration {
-    /// The one after this. Wraps around.
-    #[must_use]
-    pub const fn next(self) -> Self {
-        Self(self.0.wrapping_add(1))
-    }
 }
 
 impl EventNumber {

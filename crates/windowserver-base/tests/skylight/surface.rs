@@ -14,10 +14,10 @@ use sugarplum_skylight_protocol::window::CreateWindow;
 use sugarplum_windowserver_base::{SurfaceContent, WindowServer};
 
 use crate::support::{
-    NoPixels, ask, client_with_window, connect, retcode, server, window_region, word,
+    SharedMemory, ask, client_with_window, connect, retcode, server, window_region, word,
 };
 
-type Server = WindowServer<NoPixels>;
+type Server = WindowServer<SharedMemory>;
 
 /// Another window of a client.
 fn window(server: &mut Server, client: ConnectionId, pid: u32) -> WindowId {

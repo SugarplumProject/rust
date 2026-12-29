@@ -7,7 +7,7 @@ set -euo pipefail
 usage() { echo 'Usage: check-linux.sh clippy | test [CARGO-TEST-ARGUMENTS...]' >&2; exit 2; }
 
 # Without `sugarplum-skylight-protocol-generator`, which is no part of the compositor. Its tests need Git and its sample files.
-packages=(-p sugarplum-windowserver -p sugarplum-windowserver-base -p sugarplum-keyboard -p sugarplum-skylight-protocol
+packages=(-p sugarplum-windowserver -p sugarplum-windowserver-base -p sugarplum-keyboard -p sugarplum-ipc -p sugarplum-skylight-protocol
     -p 'sugarplum-skylight-protocol-[!g]*' -p sugarplum-logging)
 target=x86_64-unknown-linux-gnu
 

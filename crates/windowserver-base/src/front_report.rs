@@ -129,10 +129,10 @@ impl<B: Backings> WindowServer<B> {
             records: EventQueue::new(),
         });
         tracing::debug!(pid = pid.0, %psn, %token, "reporting the front app");
-        out.push(Delivery {
-            to: relay,
-            message: ServerMessage::MachFrontApp { psn, token },
-        });
+        out.push(Delivery::new(
+            relay,
+            ServerMessage::MachFrontApp { psn, token },
+        ));
     }
 
     /// The relay has answered a report. Only the newest one still holds anything.

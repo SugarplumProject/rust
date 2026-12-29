@@ -4,7 +4,7 @@
 
 #![allow(
     unsafe_code,
-    reason = "mapping a client's pixel file and making Smithay's EGL display and renderer are unsafe calls"
+    reason = "mapping and reading the shared buffers and making Smithay's EGL display and renderer are unsafe calls"
 )]
 
 mod compositor;
@@ -15,6 +15,7 @@ mod ipc;
 mod peer;
 mod scene;
 mod screenshot;
+mod shared_buffer;
 mod tools;
 mod winit;
 

@@ -8,16 +8,15 @@
 use std::time::{Duration, Instant};
 
 use euclid::{Rect, point2, size2};
-use sugarplum_models::{
-    ConnectionId, ContextId, DisplayConfig, OrderPlace, PixelScale, SurfaceId, WindowId,
-    WindowLocal,
-};
+use sugarplum_models::{ConnectionId, ContextId, OrderPlace, SurfaceId, WindowId, WindowLocal};
+use sugarplum_sys::darwin;
 use sugarplum_sys::quartzcore::CaContext;
-use sugarplum_sys::{darwin, skylight};
 
 use crate::bitmap::{Bitmap, Detail};
+use crate::buffers::Difference;
 use crate::present::plan;
-use crate::readback::{Library, Rendering, buffer_for, library, started};
+use crate::presenter::Attached;
+use crate::readback::{Library, Rendering, library, started};
 use crate::table::{Bound, Compared, SurfaceWork};
 
 /// The run-loop order of the observer. QuartzCore's, which commits the layers, has 2,000,000.
@@ -160,38 +159,35 @@ impl Library {
         let Some(due) = due else {
             return;
         };
-        let run = move || {
-            let begun = self.state().pacing.begin(due, Instant::now());
+        self.main_after(due.duration_since(now), move |library| {
+            let begun = library.state().pacing.begin(due, Instant::now());
             if begun {
-                self.with_logging(|| darwin::autorelease_pool(|| self.surface_pass()));
+                library.surface_pass();
             }
-        };
-        darwin::main_after(run, due.duration_since(now));
+        });
     }
 
     /// Draw every window with a surface that is shown.
-    fn surface_pass(&'static self) {
-        let gone = self.take_gone();
-        let removed = self.state().table.remove(&gone);
-        // Released after the lock: deallocating a `CAContext` may call back into SkyLight.
-        drop(removed);
+    pub(crate) fn surface_pass(&'static self) {
+        self.forget_gone();
         self.resolve_surfaces();
 
-        let display = self.presenter.display();
+        let attached = self.presenter.attached();
         let work = self.state().table.surface_work();
         let (mut rendered, mut published) = (0, 0);
         for window in work {
-            let pass = self.draw_surfaces(window, display);
+            let pass = self.draw_surfaces(window, attached);
             rendered += u32::from(pass != Pass::Skipped);
             published += u32::from(pass == Pass::Published);
         }
         let (interval, summary) = {
             let mut state = self.state();
-            // Without the display there is nothing to draw for, and a frame that is not acknowledged is sent again.
-            let unfinished = display.is_none()
-                || state
-                    .table
-                    .surface_frame_waits(|sent| self.is_accepted(sent));
+            // Without the display there is nothing to draw for. A frame that the compositor does not have is presented as soon
+            // as there is a buffer, but what the compositor refused has to be tried again.
+            let unfinished = attached.is_none()
+                || state.table.any_with_surfaces(|bitmap| {
+                    bitmap.is_some_and(|bitmap| bitmap.buffers().unfinished())
+                });
             let summary = state.pacing.end(published, unfinished, Instant::now());
             (state.pacing.interval(), summary)
         };
@@ -225,7 +221,7 @@ impl Library {
                     "found the context of a surface"
                 );
                 let left = self.state().table.resolve_surface(wid, sid, id, context);
-                // Released after the lock, as above.
+                // Released after the lock: deallocating a `CAContext` may call back into SkyLight.
                 drop(left);
             }
         }
@@ -238,7 +234,7 @@ impl Library {
     fn draw_surfaces(
         &self,
         window: SurfaceWork<CaContext, Bitmap>,
-        display: Option<DisplayConfig>,
+        attached: Option<Attached>,
     ) -> Pass {
         let Some(_rendering) = Rendering::start() else {
             return Pass::Skipped;
@@ -248,24 +244,18 @@ impl Library {
             cid,
             context,
             surfaces,
-            buffer,
+            bitmap,
         } = window;
         if context.is_none() && surfaces.is_empty() {
             return Pass::Skipped;
         }
-        let bounds = match skylight::window_bounds(cid, wid) {
-            Ok(bounds) => bounds,
-            Err(error) => {
-                tracing::debug!(wid = wid.0, %error, "no bounds of a window with surfaces");
-                return Pass::Skipped;
-            }
+        let Some((size, resolution)) = (self.geometry)(cid, wid) else {
+            return Pass::Skipped;
         };
-        let resolution = skylight::window_resolution(cid, wid).unwrap_or_else(|error| {
-            tracing::debug!(wid = wid.0, %error, "no resolution of a window with surfaces");
-            PixelScale::new(1.0)
-        });
-        let Some((bitmap, replaced)) = plan(display, bounds.size, resolution)
-            .and_then(|plan| buffer_for(wid, plan, buffer, display))
+        let display = attached.map(|attached| attached.display);
+        let Some((bitmap, _)) = attached
+            .zip(plan(display, size, resolution))
+            .and_then(|(attached, plan)| self.bitmap_for(wid, plan, bitmap, attached))
         else {
             return Pass::Skipped;
         };
@@ -279,38 +269,45 @@ impl Library {
         draw(Detail::Fast);
         let started = Instant::now();
         let digest = bitmap.digest();
-        let compared = self.state().table.compare(wid, digest, replaced);
+        let misses = bitmap.buffers().owes(started);
+        let compared = self.state().table.compare(wid, digest, misses);
         compare += started.elapsed();
         let detail = match compared {
-            Compared::Changed => Some(Detail::Fast),
+            Compared::Changed => Detail::Fast,
             Compared::Settled => {
                 draw(Detail::Full);
-                Some(Detail::Full)
+                Detail::Full
             }
-            Compared::Complete => None,
+            Compared::Complete => return Pass::Unchanged,
         };
         let started = Instant::now();
-        let changed = detail.is_some() && bitmap.changed();
+        let difference = bitmap.compare();
         compare += started.elapsed();
         let started = Instant::now();
-        let published = changed && bitmap.publish(wid);
-        if published {
-            tracing::debug!(
-                wid = wid.0,
-                width = bitmap.size.width,
-                height = bitmap.size.height,
-                ?detail,
-                render_us = render.as_micros(),
-                compare_us = compare.as_micros(),
-                publish_us = started.elapsed().as_micros(),
-                "frame timing"
-            );
+        let published = match difference {
+            Difference::None | Difference::Blank => false,
+            Difference::Changed(changes) => {
+                if !self.show(wid, &bitmap, changes) {
+                    // The next pass draws the same again, for the buffer that there is by then.
+                    return Pass::Unchanged;
+                }
+                true
+            }
+        };
+        self.state().table.shown(wid, compared);
+        if !published {
+            return Pass::Unchanged;
         }
-        self.submit(wid, &bitmap, replaced, published);
-        if published {
-            Pass::Published
-        } else {
-            Pass::Unchanged
-        }
+        tracing::debug!(
+            wid = wid.0,
+            width = bitmap.size.width,
+            height = bitmap.size.height,
+            ?detail,
+            render_us = render.as_micros(),
+            compare_us = compare.as_micros(),
+            publish_us = started.elapsed().as_micros(),
+            "frame timing"
+        );
+        Pass::Published
     }
 }

@@ -5,14 +5,16 @@
 //! `fixtures/calculator-menu.txt` has the recorded requests of the first menu of `goal27-mig-menu3`, in the same form as
 //! `calculator-windows.txt`.
 
+#[path = "support/shared_memory.rs"]
+mod shared_memory;
+
 use rustc_hash::FxHashMap;
 use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_models::{
-    BackingType, BufferGeneration, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed,
-    DisplayId, DisplayScale, DisplayUuid, EventFlags, FrameNumber, HostTime, MessageId, OrderMode,
-    OrderPlace, Pid, PixelSize, PortHandle, PortKind, ProcessSerialNumber, Seq, SpaceId, Stride,
-    SymbolicHotKey, TransformPlacement, VirtualKeycode, WindowBox, WindowId, WindowLevel,
-    WindowRole, WindowTags,
+    BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, DisplayId,
+    DisplayScale, DisplayUuid, EventFlags, HostTime, MessageId, OrderMode, OrderPlace, Pid,
+    PixelSize, PortHandle, PortKind, ProcessSerialNumber, Seq, SpaceId, SymbolicHotKey,
+    TransformPlacement, VirtualKeycode, WindowBox, WindowId, WindowLevel, WindowRole, WindowTags,
 };
 use sugarplum_skylight_protocol::connection::{
     ConnectionSetSpinning, ForceWaitCursorActive, GetSymbolicHotKeyRepresentation,
@@ -48,22 +50,11 @@ use sugarplum_skylight_protocol::window::{
 };
 use sugarplum_windowserver_base::limits::MAX_OPERATIONS;
 use sugarplum_windowserver_base::limits::MAX_OWN_HOT_KEYS_PER_CONNECTION;
-use sugarplum_windowserver_base::{Backings, Config, Input, Outgoing, WindowKey, WindowServer};
+use sugarplum_windowserver_base::{Config, Input, Outgoing, WindowServer};
 
-/// Backings with no pixels.
-#[derive(Default)]
-struct NoPixels;
+use shared_memory::{SharedMemory, present_frame};
 
-impl Backings for NoPixels {
-    fn map(&mut self, _: WindowKey) {}
-    fn unmap(&mut self, _: WindowKey) {}
-    fn store(&mut self, _: WindowKey, _: PixelSize, _: u32, _: &[u8]) {}
-    fn pixels(&self, _: WindowKey) -> Option<&[u8]> {
-        None
-    }
-}
-
-type Server = WindowServer<NoPixels>;
+type Server = WindowServer<SharedMemory>;
 
 fn server() -> Server {
     let config = Config {
@@ -71,7 +62,7 @@ fn server() -> Server {
         scale: DisplayScale::new(1),
         hotkeys: false,
     };
-    WindowServer::new(config, SessionUser::default(), NoPixels)
+    WindowServer::new(config, SessionUser::default(), SharedMemory::default())
 }
 
 /// A client's socket and process.
@@ -252,14 +243,8 @@ fn window(
 }
 
 fn draw(server: &mut Server, presenter: Client, wid: WindowId, width: u32, height: u32) {
-    let frame = ClientMessage::Flush {
-        wid,
-        size: PixelSize::new(width, height),
-        stride: Stride(width * 4),
-        generation: BufferGeneration(1),
-        frame: FrameNumber(1),
-    };
-    let _ = server.handle(presenter.id, frame);
+    let size = PixelSize::new(width, height);
+    let _ = present_frame(server, presenter.id, wid, size, &[]);
     server.mark_presented((presenter.pid, wid));
 }
 
