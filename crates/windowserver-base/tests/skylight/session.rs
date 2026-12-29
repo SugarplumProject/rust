@@ -21,7 +21,6 @@ fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() 
             desktop: DesktopSize::new(1280, 800),
             scale: sugarplum_models::DisplayScale::new(1),
             hotkeys: false,
-            render_server: false,
         };
         let user = SessionUser {
             gid: Gid(20),

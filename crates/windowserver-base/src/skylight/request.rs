@@ -225,7 +225,6 @@ pub(crate) mod tests {
             desktop: DesktopSize::new(1280, 800),
             scale: sugarplum_models::DisplayScale::default(),
             hotkeys: false,
-            render_server: false,
         };
         WindowServer::new(config, SessionUser::default(), NoPixels)
     }

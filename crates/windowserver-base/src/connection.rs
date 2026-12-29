@@ -17,11 +17,40 @@ pub use app::{AppConnection, Application, ServiceRequest};
 /// The first connection ID handed out.
 const FIRST_CONNECTION: ConnectionId = ConnectionId(0x10001);
 
+/// The process that opened a client's socket, as the transport found out. What the client says does not count.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Peer {
+    /// The transport could not tell.
+    #[default]
+    Unknown,
+    /// Some process, by the pid that it has for itself.
+    Process(Pid),
+    /// The program that this session trusts to be its render server, by the same pid.
+    RenderServer(Pid),
+}
+
+impl Peer {
+    /// The process, if the transport knows it.
+    pub(crate) const fn pid(self) -> Option<Pid> {
+        match self {
+            Self::Unknown => None,
+            Self::Process(pid) | Self::RenderServer(pid) => Some(pid),
+        }
+    }
+}
+
+/// A process of which only the pid is known, or not even that.
+impl From<Option<Pid>> for Peer {
+    fn from(pid: Option<Pid>) -> Self {
+        pid.map_or(Self::Unknown, Self::Process)
+    }
+}
+
 /// One open connection: an app's, the relay's control socket, a presenter's or a tool's.
 #[derive(Default)]
 pub(crate) struct Connection {
-    /// The process that opened the socket, if the transport knows it. The relay opens those of the apps.
-    peer: Option<Pid>,
+    /// The process that opened the socket. The relay opens those of the apps.
+    peer: Peer,
     /// Written only by [`Connections::register`].
     pid: Option<Pid>,
     /// What an app has said about itself, from its `NewConnectionPort` on.
@@ -65,7 +94,7 @@ impl Default for Connections {
 }
 
 impl Connections {
-    pub fn connect(&mut self, peer: Option<Pid>) -> Option<ConnectionId> {
+    pub fn connect(&mut self, peer: Peer) -> Option<ConnectionId> {
         let id = self.next;
         self.next = ConnectionId(id.0.checked_add(1)?);
         let connection = Connection {
@@ -109,9 +138,9 @@ impl Connections {
             .map(|(&id, _)| id)
     }
 
-    /// The process that opened a connection's socket, if the transport knows it.
-    pub fn peer_of(&self, id: ConnectionId) -> Option<Pid> {
-        self.by_id.get(&id)?.peer
+    /// The process that opened a connection's socket.
+    pub fn peer_of(&self, id: ConnectionId) -> Peer {
+        self.by_id.get(&id).map_or(Peer::Unknown, |open| open.peer)
     }
 
     pub fn pid_of(&self, id: ConnectionId) -> Option<Pid> {
@@ -263,7 +292,7 @@ mod tests {
     #[test]
     fn an_operation_that_is_not_read_is_new_once_for_each_connection() {
         let mut connections = Connections::default();
-        let [a, b] = [(); 2].map(|()| connections.connect(None).unwrap());
+        let [a, b] = [(); 2].map(|()| connections.connect(Peer::Unknown).unwrap());
         let mut first = |id, opcode| connections.first_unread(id, Opcode(opcode));
         assert!(first(a, 0x50));
         assert!(!first(a, 0x50));
@@ -277,7 +306,7 @@ mod tests {
         let mut connections = Connections::default();
         let psn = ProcessSerialNumber { high: 0, low: 1 };
         let apps = [(); 2].map(|()| {
-            let id = connections.connect(None).unwrap();
+            let id = connections.connect(Peer::Unknown).unwrap();
             let app = AppConnection::new("com.apple.finder".into(), PortHandle::NULL);
             connections.get_mut(id).unwrap().app = Some(app);
             id
@@ -290,7 +319,7 @@ mod tests {
             assert!(connections.queue_service_request(app, 2, psn));
         }
         // One that is no app's takes no number.
-        let socket = connections.connect(None).unwrap();
+        let socket = connections.connect(Peer::Unknown).unwrap();
         assert!(!connections.queue_service_request(socket, 2, psn));
         assert_eq!(connections.next_service_request, ServiceRequestId(1));
         let numbers = apps.map(|app| {

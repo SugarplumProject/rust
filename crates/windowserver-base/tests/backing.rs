@@ -43,7 +43,9 @@ use sugarplum_skylight_protocol::window::{GetOnScreenWindowCount, GetWindowListW
 use sugarplum_windowserver_base::limits::{
     MAX_BACKING_READS_PER_CONNECTION, MAX_COLOR_SPACE_BYTES, MAX_COLOR_SPACES,
 };
-use sugarplum_windowserver_base::{Backings, Config, Input, Outgoing, WindowKey, WindowServer};
+use sugarplum_windowserver_base::{
+    Backings, Config, Input, Outgoing, Peer, WindowKey, WindowServer,
+};
 
 use shared_memory::{SharedMemory, present_frame};
 
@@ -54,7 +56,6 @@ fn server_at(scale: u32) -> Server {
         desktop: DesktopSize::new(1280, 800),
         scale: DisplayScale::new(scale),
         hotkeys: false,
-        render_server: true,
     };
     WindowServer::new(config, SessionUser::default(), SharedMemory::default())
 }
@@ -772,8 +773,9 @@ fn the_readback_library_keeps_a_window_that_the_render_server_lets_go_of() {
         let _ = call(server, client, &request);
     };
     set_context(&mut server, 7);
-    let render_server = socket(&mut server, 900);
-    let _ = server.handle(render_server.id, ClientMessage::PresentLayerContexts);
+    let render_server = server.connect(Peer::RenderServer(Pid(900))).unwrap();
+    let _ = server.handle(render_server, ClientMessage::PresentLayerContexts);
+    assert!(server.is_presenter(render_server));
     let library = socket(&mut server, client.pid.0);
     let _ = server.handle(library.id, ClientMessage::Present { pid: client.pid });
     let size = PixelSize::new(10, 4);
@@ -782,7 +784,7 @@ fn the_readback_library_keeps_a_window_that_the_render_server_lets_go_of() {
     set_context(&mut server, 0);
     assert!(flush(&mut server, client, wid, None).deliveries.is_empty());
     set_context(&mut server, 7);
-    let _ = server.disconnect(render_server.id);
+    let _ = server.disconnect(render_server);
     assert!(flush(&mut server, client, wid, None).deliveries.is_empty());
     let _ = server.disconnect(library.id);
     assert_eq!(reads(&flush(&mut server, client, wid, None)).len(), 1);

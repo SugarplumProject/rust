@@ -10,27 +10,30 @@ use sugarplum_skylight_protocol::session::SessionUser;
 use sugarplum_skylight_protocol::window::{
     SetWindowLayerContext, SetWindowResolution, ShapeWindow,
 };
-use sugarplum_windowserver_base::{Backings, Config, Outgoing, WindowServer};
+use sugarplum_windowserver_base::{Backings, Config, Outgoing, Peer, WindowServer};
 
 use crate::support::{
-    SharedMemory, connect, present_frame, presenter, release, send, server, shaped_client,
-    window_region,
+    SharedMemory, connect, present_frame, presenter, release, send, shaped_client, window_region,
 };
 
-/// A session that takes a render server, on a display with two pixels per point.
-fn hosting_server() -> WindowServer<SharedMemory> {
+/// A session on a display with two pixels per point.
+fn retina_server() -> WindowServer<SharedMemory> {
     let config = Config {
         desktop: DesktopSize::new(1280, 800),
         scale: DisplayScale::new(2),
         hotkeys: false,
-        render_server: true,
     };
     WindowServer::new(config, SessionUser::default(), SharedMemory::default())
 }
 
-/// Say on a new connection that it is the render server.
+/// Say on a new connection that it is the render server, which it is.
 fn attach(server: &mut WindowServer<SharedMemory>) -> (ConnectionId, Outgoing) {
-    let socket = server.connect(Some(Pid(900))).unwrap();
+    claim(server, Peer::RenderServer(Pid(900)))
+}
+
+/// Say on a new connection of this process that it is the render server.
+fn claim(server: &mut WindowServer<SharedMemory>, peer: Peer) -> (ConnectionId, Outgoing) {
+    let socket = server.connect(peer).unwrap();
     let fx = server.handle(socket, ClientMessage::PresentLayerContexts);
     (socket, fx)
 }
@@ -99,13 +102,43 @@ fn taken(fx: &Outgoing, client: ConnectionId) -> bool {
 }
 
 #[test]
-fn a_session_takes_one_render_server_and_only_if_it_was_started_to() {
-    let mut without = server();
-    let (socket, fx) = attach(&mut without);
-    assert_eq!(told(&fx, socket), [ServerMessage::PresenterRefused]);
-    assert!(!without.is_presenter(socket));
+fn only_the_program_that_the_session_trusts_becomes_the_render_server() {
+    let mut server = retina_server();
+    let (client, wid) = shaped_client(&mut server, 1000, 50, 40);
+    let _ = set_context(&mut server, client, 1000, wid, 7);
+    // Neither while there is none nor beside the real one, and none of them takes its place or hears of a window.
+    let impostors = [
+        Peer::Unknown,
+        Peer::Process(Pid(900)),
+        Peer::Process(Pid(1000)),
+    ];
+    let refuse_all = |server: &mut WindowServer<SharedMemory>| {
+        for peer in impostors {
+            let (socket, fx) = claim(server, peer);
+            assert_eq!(told(&fx, socket), [ServerMessage::PresenterRefused]);
+            assert!(!server.is_presenter(socket));
+            let fx = present_frame(server, socket, wid, PixelSize::new(100, 80), &[1]);
+            assert!(told(&fx, socket).is_empty());
+        }
+    };
+    refuse_all(&mut server);
+    let (renderer, fx) = attach(&mut server);
+    assert_eq!(
+        told(&fx, renderer)[1..],
+        [context_of(wid, 7, (100, 80), 2.0)]
+    );
+    refuse_all(&mut server);
+    assert!(server.is_presenter(renderer));
+    let _ = server.disconnect(renderer);
+    refuse_all(&mut server);
+    // The one that launchd starts again.
+    let (next, fx) = claim(&mut server, Peer::RenderServer(Pid(901)));
+    assert_eq!(told(&fx, next)[1..], [context_of(wid, 7, (100, 80), 2.0)]);
+}
 
-    let mut server = hosting_server();
+#[test]
+fn a_session_has_one_render_server_at_a_time() {
+    let mut server = retina_server();
     let (first, fx) = attach(&mut server);
     assert!(matches!(
         told(&fx, first)[..],
@@ -136,7 +169,7 @@ fn a_session_takes_one_render_server_and_only_if_it_was_started_to() {
 
 #[test]
 fn it_is_told_of_each_window_with_a_context_and_of_what_changes_there() {
-    let mut server = hosting_server();
+    let mut server = retina_server();
     let (client, early) = shaped_client(&mut server, 1000, 232, 321);
     let (other_client, other) = shaped_client(&mut server, 1001, 50, 40);
     let _ = set_context(&mut server, client, 1000, early, 7);
@@ -179,7 +212,7 @@ fn it_is_told_of_each_window_with_a_context_and_of_what_changes_there() {
 
 #[test]
 fn a_new_size_or_resolution_is_told_after_the_buffers_are_dropped() {
-    let mut server = hosting_server();
+    let mut server = retina_server();
     let (client, wid) = shaped_client(&mut server, 1000, 50, 40);
     let _ = set_context(&mut server, client, 1000, wid, 7);
     let (renderer, _) = attach(&mut server);
@@ -207,7 +240,7 @@ fn a_new_size_or_resolution_is_told_after_the_buffers_are_dropped() {
 
 #[test]
 fn it_presents_the_windows_of_every_process_that_have_a_context_and_no_others() {
-    let mut server = hosting_server();
+    let mut server = retina_server();
     let (client, with) = shaped_client(&mut server, 1000, 50, 40);
     let (_, without) = shaped_client(&mut server, 1001, 50, 40);
     let _ = set_context(&mut server, client, 1000, with, 7);
@@ -248,7 +281,7 @@ fn it_presents_the_windows_of_every_process_that_have_a_context_and_no_others() 
 
 #[test]
 fn a_window_has_the_buffers_of_the_presenter_that_asked_last() {
-    let mut server = hosting_server();
+    let mut server = retina_server();
     let (client, wid) = shaped_client(&mut server, 1000, 50, 40);
     let _ = set_context(&mut server, client, 1000, wid, 7);
     let (renderer, _) = attach(&mut server);
@@ -269,7 +302,7 @@ fn a_window_has_the_buffers_of_the_presenter_that_asked_last() {
 
 #[test]
 fn its_windows_keep_their_last_frames_when_it_leaves() {
-    let mut server = hosting_server();
+    let mut server = retina_server();
     let (client, wid) = shaped_client(&mut server, 1000, 50, 40);
     let _ = set_context(&mut server, client, 1000, wid, 7);
     let (_, plain) = shaped_client(&mut server, 1001, 50, 40);

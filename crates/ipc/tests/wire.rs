@@ -196,6 +196,15 @@ fn a_message_is_its_length_and_its_bytes_after_what_was_there() {
     assert_eq!(out, [7, 3, 0, 0, 0, 0, 0xac, 2]);
 }
 
+/// The harness's impostor of the render server has these bytes too (`harness/tests/sugarplum-vm-render-restart.sh`).
+#[test]
+fn a_render_servers_hello_and_its_refusal_have_these_bytes() {
+    let hello = encoded(&ClientMessage::PresentLayerContexts);
+    assert_eq!(hello, [1, 0, 0, 0, 8]);
+    let refused = encoded(&ServerMessage::PresenterRefused);
+    assert_eq!(refused, [1, 0, 0, 0, 1]);
+}
+
 #[test]
 fn a_frame_and_its_answer_have_these_bytes() {
     let frame = ClientMessage::Flush {

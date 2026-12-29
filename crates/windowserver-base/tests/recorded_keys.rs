@@ -119,7 +119,6 @@ mod imp {
                     desktop: DesktopSize::new(1280, 800),
                     scale: DisplayScale::new(1),
                     hotkeys: false,
-                    render_server: false,
                 },
                 SessionUser::default(),
                 NoPixels,

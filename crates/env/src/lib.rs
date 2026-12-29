@@ -132,7 +132,8 @@ pub mod windowserver {
     /// it has no function here.
     pub const SCALE: &str = "SUGARPLUM_WINDOWSERVER_SCALE";
 
-    /// Whether WindowServer lets a render server draw the windows that have a layer context. Clap reads it too.
+    /// The program that WindowServer trusts to be the render server, as the kernel names it. Unset, it takes none. Clap reads it
+    /// too.
     pub const RENDER_SERVER: &str = "SUGARPLUM_WINDOWSERVER_RENDER_SERVER";
 
     variables! {

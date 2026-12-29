@@ -56,7 +56,7 @@ mod tools;
 mod window_list;
 
 pub use backing::Backings;
-pub use connection::{AppConnection, Application, ServiceRequest};
+pub use connection::{AppConnection, Application, Peer, ServiceRequest};
 pub use event_taps::EventTap;
 pub use front_report::FRONT_REPORT_TIMEOUT;
 pub use input::{Hotkey, Input, is_modifier};

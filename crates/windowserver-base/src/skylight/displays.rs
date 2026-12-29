@@ -192,7 +192,6 @@ mod tests {
             desktop: DesktopSize::new(1440, 900),
             scale: DisplayScale::new(2),
             hotkeys: false,
-            render_server: false,
         };
         let first = server.display();
         server.config = config;

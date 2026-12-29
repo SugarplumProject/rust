@@ -60,16 +60,24 @@ struct Args {
     /// Backing pixels per desktop point (1 or 2). Defaults to 2 on HiDPI outputs, else 1.
     #[arg(long, env = env::windowserver::SCALE, value_parser = clap::value_parser!(u32).range(1..=2))]
     scale: Option<u32>,
-    /// Let a render server draw the windows that have a layer context. Nothing checks yet who says it is one, so any program
-    /// that can open the socket could draw them (SugarplumProject/sugarplum#254).
-    #[arg(long, env = env::windowserver::RENDER_SERVER, value_parser = clap::builder::FalseyValueParser::new())]
-    render_server: bool,
+    /// The program that draws the windows that have a layer context, if Darling's launchd started it: its absolute path as the
+    /// kernel has it in `/proc/PID/maps`, so without links. By default there is none, and whoever says to be it is refused.
+    #[arg(long, value_name = "PROGRAM", env = env::windowserver::RENDER_SERVER, value_parser = absolute_path)]
+    render_server: Option<PathBuf>,
     /// Where the desktop is shown.
     #[arg(long, value_enum, default_value_t = Backend::Winit)]
     backend: Backend,
     /// Where screenshots are written [default: next to the log file].
     #[arg(long)]
     screenshot_dir: Option<PathBuf>,
+}
+
+/// A path that can be one of the kernel's.
+fn absolute_path(value: &str) -> Result<PathBuf, &'static str> {
+    let path = PathBuf::from(value);
+    path.is_absolute()
+        .then_some(path)
+        .ok_or("it has to be an absolute path")
 }
 
 /// Where screenshots go by default: next to the active log file.
@@ -110,14 +118,16 @@ fn main() -> anyhow::Result<ExitCode> {
     if let Err(error) = paths::create_runtime_dirs(paths::runtime_dir()) {
         tracing::warn!(%error, "could not create the runtime directory");
     }
-    let ipc = IpcServer::bind(&args.socket)
+    if let Some(program) = &args.render_server {
+        tracing::info!(program = %program.display(), "this program may be the render server");
+    }
+    let ipc = IpcServer::bind(&args.socket, args.render_server)
         .with_context(|| format!("could not listen on {}", args.socket.display()))?;
     let config = Config {
         desktop: DesktopSize::new(args.width, args.height),
         scale: DisplayScale::default(),
         // Only the DRM backend owns the keyboard, so only it has shortcuts.
         hotkeys: args.backend == Backend::Drm,
-        render_server: args.render_server,
     };
 
     match signals {
@@ -176,14 +186,16 @@ mod tests {
         assert_eq!(args.backend, Backend::Winit);
         assert_eq!((args.width, args.height), (1280, 800));
         assert_eq!(args.scale, None);
-        assert!(!args.render_server);
+        assert!(args.render_server.is_none());
         assert!(args.screenshot_dir.is_none());
         assert!(args.tool.is_none());
     }
 
     #[test]
-    fn takes_a_render_server_if_asked_to() {
-        assert!(parse(&["--render-server"]).unwrap().render_server);
+    fn takes_the_path_of_a_render_server() {
+        let program = "/home/a b/prefix/usr/local/libexec/sugarplum-render-server";
+        let args = parse(&["--render-server", program]).unwrap();
+        assert_eq!(args.render_server.as_deref(), Some(Path::new(program)));
     }
 
     #[test]
@@ -238,6 +250,9 @@ mod tests {
             &["--scale", "3"],
             &["--scale", "two"],
             &["--socket"],
+            &["--render-server"],
+            &["--render-server", ""],
+            &["--render-server", "bin/sugarplum-render-server"],
             &["screenshot", "/tmp/x.sock"],
             &["window-list", "/tmp/x.sock", "w.json", "--cursor"],
             &["window-list", "/tmp/x.sock", "w.json", "--timeout", "-1"],

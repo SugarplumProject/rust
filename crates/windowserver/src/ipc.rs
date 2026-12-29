@@ -370,6 +370,8 @@ impl<T: Transport> Clients<T> {
 pub struct IpcServer {
     listener: UnixListener,
     socket_path: PathBuf,
+    /// The program that is trusted to be the render server ([`peer::identify`]).
+    render_server: Option<PathBuf>,
     poller: OwnedFd,
     /// An event count that is not zero while a client sent more than the last poll handled. It ends the wait of the event loop,
     /// which knows only what is left in the sockets.
@@ -386,7 +388,7 @@ fn watch_input(poller: &OwnedFd, source: impl AsFd) -> io::Result<()> {
 }
 
 impl IpcServer {
-    pub fn bind(socket_path: &Path) -> io::Result<Self> {
+    pub fn bind(socket_path: &Path, render_server: Option<PathBuf>) -> io::Result<Self> {
         if socket_path.exists() {
             let _ = fs::remove_file(socket_path);
         }
@@ -404,6 +406,7 @@ impl IpcServer {
         Ok(Self {
             listener,
             socket_path: socket_path.to_path_buf(),
+            render_server,
             poller,
             unhandled,
             accepting: true,
@@ -427,7 +430,8 @@ impl IpcServer {
                         .and_then(|()| watch_input(&self.poller, &stream));
                     match ready {
                         Ok(()) => {
-                            if let Some(id) = server.connect(peer::pid(&stream)) {
+                            let peer = peer::identify(&stream, self.render_server.as_deref());
+                            if let Some(id) = server.connect(peer) {
                                 self.clients.add(id, stream);
                             }
                         }
@@ -502,7 +506,7 @@ pub(crate) mod tests {
     use sugarplum_skylight_protocol::session::SessionUser;
     use sugarplum_skylight_protocol::shmem::GetEventShmem;
     use sugarplum_skylight_protocol::window::{CreateWindow, OrderWindow};
-    use sugarplum_windowserver_base::{Config, Input, WindowKey, WindowServer};
+    use sugarplum_windowserver_base::{Config, Input, Peer, WindowKey, WindowServer};
 
     use super::*;
     use crate::compositor::Mappings;
@@ -672,7 +676,6 @@ pub(crate) mod tests {
                 desktop: DesktopSize::new(1280, 800),
                 scale: DisplayScale::default(),
                 hotkeys: false,
-                render_server: false,
             };
             Self {
                 server: WindowServer::new(config, SessionUser::default(), Mappings::default()),
@@ -682,11 +685,11 @@ pub(crate) mod tests {
 
         /// A connection that reads everything it is sent.
         fn connect(&mut self) -> (ConnectionId, Pipe) {
-            self.connect_from(None)
+            self.connect_from(Peer::Unknown)
         }
 
-        /// The same from a process that the transport knows.
-        fn connect_from(&mut self, peer: Option<Pid>) -> (ConnectionId, Pipe) {
+        /// The same from a process that the transport found out about.
+        fn connect_from(&mut self, peer: impl Into<Peer>) -> (ConnectionId, Pipe) {
             let id = self.server.connect(peer).unwrap();
             let pipe = Pipe::default();
             pipe.set_room(usize::MAX);
@@ -1217,7 +1220,7 @@ pub(crate) mod tests {
     #[test]
     fn the_socket_accepts_and_answers() {
         let path = socket_path("answers");
-        let mut ipc = IpcServer::bind(&path).expect("bind");
+        let mut ipc = IpcServer::bind(&path, None).expect("bind");
         let mut harness = Harness::new();
         let poller = ipc.readiness_fd().unwrap();
         let ready = || {
@@ -1341,7 +1344,7 @@ pub(crate) mod tests {
     /// The server on a socket of its own, and a client of this process, connected but not accepted yet.
     fn on_a_socket(name: &str) -> (Harness, IpcServer, UnixStream) {
         let path = socket_path(name);
-        let ipc = IpcServer::bind(&path).expect("bind");
+        let ipc = IpcServer::bind(&path, None).expect("bind");
         let client = UnixStream::connect(&path).unwrap();
         (Harness::new(), ipc, client)
     }

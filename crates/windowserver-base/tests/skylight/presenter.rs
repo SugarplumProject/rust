@@ -121,7 +121,6 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
         desktop: DesktopSize::new(1280, 800),
         scale: sugarplum_models::DisplayScale::new(2),
         hotkeys: false,
-        render_server: false,
     };
     let mut server = WindowServer::new(config, SessionUser::default(), SharedMemory::default());
     let pid = 87;

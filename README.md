@@ -8,7 +8,7 @@ The WindowServer replacement of [Sugarplum](https://github.com/SugarplumProject/
 | [`crates/skylight-protocol`](crates/skylight-protocol/) | Those messages as Rust types. What they mean is described in [`skylight-protocol`](https://github.com/SugarplumProject/skylight-protocol). |
 | [`crates/mach-relay`](crates/mach-relay/) | `sugarplum-mach-relay`, which runs inside Darling and passes Mach messages to the compositor over a socket |
 | [`crates/layer-readback`](crates/layer-readback/) | A library that is inserted into each app and copies its windows' pixels into shared memory |
-| [`crates/render-server`](crates/render-server/) | `sugarplum-render-server`, which runs Apple's CoreAnimation render server inside Darling and draws the windows of all apps with it, in place of the library above. It is new and off by default. |
+| [`crates/render-server`](crates/render-server/) | `sugarplum-render-server`, which runs Apple's CoreAnimation render server inside Darling and draws the windows of all apps with it, in place of the library above. A desktop session starts it, but so far only test runs have apps drawn by it. |
 | The other crates | What these share: types, paths, the socket protocol, how frames are presented, keyboard layouts, logging, bindings to macOS |
 
 The [API documentation](https://sugarplumproject.github.io/rust/) of all crates, private items included, is built from `main`. [`docs/IPC_CONTRACT.md`](docs/IPC_CONTRACT.md) says how the parts talk to each other, and [`docs/RUST_STYLE.md`](docs/RUST_STYLE.md) how the code is written.

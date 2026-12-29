@@ -30,8 +30,8 @@ use crate::spaces::Spaces;
 use crate::status_items::StatusItems;
 use crate::structural_regions::{StructuralRegion, StructuralRegions};
 use crate::{
-    AppConnection, Backings, Event, EventTap, Input, MenuBarView, Outgoing, Window, WindowKey,
-    tools,
+    AppConnection, Backings, Event, EventTap, Input, MenuBarView, Outgoing, Peer, Window,
+    WindowKey, tools,
 };
 
 /// How often a fade wants a new frame: about 34 ms, as Big Sur's WindowServer steps its fades.
@@ -47,9 +47,6 @@ pub struct Config {
     /// Report Ctrl+Alt+F1..F12 and Ctrl+Alt+Backspace as [`Hotkey`](crate::Hotkey)s instead of
     /// forwarding them.
     pub hotkeys: bool,
-    /// Let a client draw the windows that have a layer context (`ClientMessage::PresentLayerContexts`). Nothing checks who it is
-    /// yet (SugarplumProject/sugarplum#254), so this is off unless the session has a render server.
-    pub render_server: bool,
 }
 
 impl Config {
@@ -139,11 +136,11 @@ impl<B: Backings> WindowServer<B> {
 
     /// Add a client socket, which the process `peer` opened. `None` once connection IDs run out.
     ///
-    /// `peer` is what the caller found out about the socket itself, not what the client says, and `None` if it couldn't. A
-    /// client presents frames for that process only (`ClientMessage::Present`), so one of an unknown process for none. The render
-    /// server is the exception ([`Config::render_server`]).
-    pub fn connect(&mut self, peer: Option<Pid>) -> Option<ConnectionId> {
-        self.connections.connect(peer)
+    /// `peer` is what the caller found out about the socket itself, not what the client says. A client presents frames for that
+    /// process only (`ClientMessage::Present`), so one of an unknown process for none. Only a [`Peer::RenderServer`] presents
+    /// the windows that have a layer context (`ClientMessage::PresentLayerContexts`).
+    pub fn connect(&mut self, peer: impl Into<Peer>) -> Option<ConnectionId> {
+        self.connections.connect(peer.into())
     }
 
     /// Handle one message from a client.

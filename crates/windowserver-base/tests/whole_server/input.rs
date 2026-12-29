@@ -65,7 +65,6 @@ fn hotkeys_are_reported_and_never_forwarded() {
         desktop: DesktopSize::new(1280, 800),
         scale: DisplayScale::new(1),
         hotkeys: true,
-        render_server: false,
     };
     let mut server = Server::new(config);
     let a = connect(&mut server, 10);

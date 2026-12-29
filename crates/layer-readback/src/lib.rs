@@ -1,8 +1,8 @@
 //! Software readback of the `CAContext` layers of an app that runs on Apple's SkyLight.
 //!
 //! Under Apple's SkyLight an app's windows live in WindowServer over Mach, but its pixels do not: Apple's QuartzCore
-//! sends layer trees to `com.apple.CARenderServer`, which this project does not provide. Two SkyLight calls are taken
-//! over on the client side, `SLSCreateLayerContext` and `SLSSetWindowLayerContext`, and the
+//! sends layer trees to `com.apple.CARenderServer`. `sugarplum-render-server` provides that, but an app with this library
+//! does not use it. Two SkyLight calls are taken over on the client side, `SLSCreateLayerContext` and `SLSSetWindowLayerContext`, and the
 //! layers are drawn with `renderInContext:` into a bitmap of this process. What changed is copied to memory that the
 //! compositor shares with it, and announced on a **presenter** connection ([`sugarplum_presenter`]). Nothing else of SkyLight is replaced:
 //! the connection, windows, ordering and events stay Apple's, over Mach.

@@ -6,7 +6,18 @@ use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_models::{ConnectionId, Pid, Stride, WindowId};
 
 use crate::connection::PresentsFor;
-use crate::{Backings, Delivery, Outgoing, Window, WindowKey, WindowServer};
+use crate::{Backings, Delivery, Outgoing, Peer, Window, WindowKey, WindowServer};
+
+/// Why a client does not become the presenter of the windows that have a layer context. The harness looks for these texts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+enum RenderServerRefusal {
+    #[error("it is not this session's render server")]
+    Impostor,
+    #[error("it is an app or a presenter already")]
+    Taken,
+    #[error("a render server is attached already")]
+    Second,
+}
 
 impl<B: Backings> WindowServer<B> {
     /// Make `client` the presenter of process `pid`'s windows. Refused (and the connection left as it is) unless that
@@ -14,7 +25,7 @@ impl<B: Backings> WindowServer<B> {
     /// presenter is bound once, to one pid), and no other connection presents for that process.
     pub(crate) fn attach_presenter(&mut self, client: ConnectionId, pid: Pid) -> Outgoing {
         let mut fx = Outgoing::default();
-        let peer = self.connections.peer_of(client);
+        let peer = self.connections.peer_of(client).pid();
         if pid != Pid::default()
             && peer == Some(pid)
             && self.is_connected(pid)
@@ -45,35 +56,52 @@ impl<B: Backings> WindowServer<B> {
         fx
     }
 
-    /// Make `client` the presenter of the windows that have a layer context, and tell it of those there are. Refused (and the
-    /// connection left as it is) unless the session takes a render server and has none, and if `client` is registered as an app
-    /// or is a presenter already.
+    /// Whether `client` may become the presenter of the windows that have a layer context: only the program that the transport
+    /// found to be the session's render server, once, and one at a time.
+    fn check_render_server(&self, client: ConnectionId) -> Result<(), RenderServerRefusal> {
+        let connections = &self.connections;
+        if !matches!(connections.peer_of(client), Peer::RenderServer(_)) {
+            return Err(RenderServerRefusal::Impostor);
+        }
+        if self.pid_of(client).is_some() || connections.presents_for(client).is_some() {
+            return Err(RenderServerRefusal::Taken);
+        }
+        if connections
+            .presenter_of(PresentsFor::LayerContexts)
+            .is_some()
+        {
+            return Err(RenderServerRefusal::Second);
+        }
+        Ok(())
+    }
+
+    /// Make `client` the presenter of the windows that have a layer context, and tell it of those there are. If it may not be
+    /// that, the connection is left as it is.
     pub(crate) fn attach_render_server(&mut self, client: ConnectionId) -> Outgoing {
         let mut fx = Outgoing::default();
-        let windows = PresentsFor::LayerContexts;
-        if self.config.render_server
-            && self.pid_of(client).is_none()
-            && self.connections.presents_for(client).is_none()
-            && self.connections.presenter_of(windows).is_none()
-            && let Some(connection) = self.connections.get_mut(client)
-        {
-            connection.presents_for = Some(windows);
-            tracing::info!(cid = client.0, "render server attached");
-            let display = self.display();
-            fx.send(client, ServerMessage::PresenterAttached { display });
-            let keys = self.scene.iter().map(Window::key);
-            for message in keys.filter_map(|key| self.layer_context_message(key)) {
-                fx.send(client, message);
-            }
-        } else {
+        let peer = self.connections.peer_of(client).pid().map(|peer| peer.0);
+        if let Err(reason) = self.check_render_server(client) {
             peer_warn!(
                 self,
                 client,
                 "render server refused",
                 cid = client.0,
+                ?peer,
+                %reason,
                 "render server refused"
             );
             fx.send(client, ServerMessage::PresenterRefused);
+            return fx;
+        }
+        if let Some(connection) = self.connections.get_mut(client) {
+            connection.presents_for = Some(PresentsFor::LayerContexts);
+        }
+        tracing::info!(cid = client.0, ?peer, "render server attached");
+        let display = self.display();
+        fx.send(client, ServerMessage::PresenterAttached { display });
+        let keys = self.scene.iter().map(Window::key);
+        for message in keys.filter_map(|key| self.layer_context_message(key)) {
+            fx.send(client, message);
         }
         fx
     }
@@ -167,6 +195,10 @@ impl<B: Backings> WindowServer<B> {
     /// `client` presents nothing any more. Its windows still show their last frames, but what their Mach clients flush counts
     /// again, and the shared buffers go: a presenter that attaches later asks for new ones.
     pub(crate) fn presenter_left(&mut self, client: ConnectionId, presenting: PresentsFor) {
+        if presenting == PresentsFor::LayerContexts {
+            // The harness looks for this text.
+            tracing::info!(cid = client.0, "render server left");
+        }
         self.client_backing_presenter_left(client, presenting);
         let buffers = self.shared_buffers.forget_presenter(client);
         self.drop_buffers(buffers);

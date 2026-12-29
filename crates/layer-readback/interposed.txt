@@ -17,9 +17,9 @@
 # watched.
 # The library also asks SkyLight for a window's bounds and resolution (SLSGetWindowBounds, SLSGetWindowResolution). It finds
 # those two with dlsym, so they are not listed here.
-SLSCreateLayerContext: QuartzCore's `-[CAContext initWithCGSConnection:options:]` calls it as a probe (NULL out pointers) to see whether it can use the render server, and otherwise to make the context; Apple's answers over Mach with a render server port nothing here serves. Failing the probe keeps QuartzCore local, and the replacement gives the context an id and no port.
-SLSSetWindowLayerContext: AppKit calls it to say which CAContext fills a window. Apple's sends the context id to WindowServer, which has no render server to take the layers from; the replacement keeps the CAContext for the readback instead.
-SLSAddSurface: Dock draws its windows in surfaces, layers of a window that each show a CAContext. WindowServer keeps them but has no render server to draw them, so the readback draws them into the window's frame and has to know them. This call gives a surface its number.
+SLSCreateLayerContext: QuartzCore's `-[CAContext initWithCGSConnection:options:]` calls it as a probe (NULL out pointers) to see whether it can use the render server, and otherwise to make the context; Apple's answers over Mach with a render server port that nothing behind our WindowServer serves. Failing the probe keeps QuartzCore local, and the replacement gives the context an id and no port.
+SLSSetWindowLayerContext: AppKit calls it to say which CAContext fills a window. Apple's sends the context id to WindowServer, but with this library in the app no render server has its layers; the replacement keeps the CAContext for the readback instead.
+SLSAddSurface: Dock draws its windows in surfaces, layers of a window that each show a CAContext. WindowServer keeps them, but our render server does not draw surfaces yet, so the readback draws them into the window's frame and has to know them. This call gives a surface its number.
 SLSRemoveSurface: as above; the surface goes.
 SLSSetSurfaceBounds: as above; where the surface is in its window.
 SLSBindSurface: as above; which CAContext the surface shows (kind 4), by the number the replacement of SLSCreateLayerContext gave it.
