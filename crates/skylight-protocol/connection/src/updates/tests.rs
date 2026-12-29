@@ -29,7 +29,7 @@ fn updates_are_reenabled_as_recorded() {
         let request = ReenableUpdateForConnectionSync {
             coalescing_port: PortHandle::NULL,
             semaphore,
-            seed: UpdateSeed(seed),
+            seed: (seed != 0).then_some(UpdateSeed(seed)),
         };
         let decoded = ReenableUpdateForConnectionSync::decode(&Message::parse(&payload).unwrap());
         assert_eq!(decoded, Ok(request));
@@ -45,7 +45,7 @@ fn a_reenable_request_keeps_its_two_ports_apart() {
     let request = ReenableUpdateForConnectionSync {
         coalescing_port: PortHandle(4),
         semaphore: PortHandle(7),
-        seed: UpdateSeed(0x25),
+        seed: Some(UpdateSeed(0x25)),
     };
     let bytes = RequestMessage::encode(&request);
     assert_eq!(bytes.len(), 64);

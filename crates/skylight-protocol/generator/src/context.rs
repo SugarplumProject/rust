@@ -5,16 +5,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use indexmap::IndexMap;
 use skylight_idl::definitions::Way;
 
-use crate::model::{At, Field, Format, Model, Routine, Type, Wire, Wired};
+use crate::model::{Field, Format, Model, Routine, Type};
 use crate::problem::Problem;
+use crate::rust_types::NUMBER;
 use crate::settings::{RoutineSettings, Settings, words};
+use crate::shared::crate_of;
 use crate::wire::is_number;
 
 /// The crates that each crate depends on, all as Rust names them.
 pub(crate) type Reach = BTreeMap<String, BTreeSet<String>>;
 
 /// The names that need no `use`.
-const BUILT_IN: [&str; 4] = ["bool", "Self", "String", "Vec"];
+const BUILT_IN: [&str; 5] = ["bool", "Option", "Self", "String", "Vec"];
 
 pub(crate) struct Context<'c> {
     pub(crate) model: &'c Model<'c>,
@@ -49,8 +51,9 @@ pub(crate) fn names_in<'k>(kinds: impl IntoIterator<Item = &'k str>) -> BTreeSet
     let words = kinds
         .into_iter()
         .flat_map(|kind| kind.split(move |letter| !is_in_word(letter)));
-    let names = words.map(|word| word.trim_start_matches(|letter: char| letter.is_ascii_digit()));
-    names.filter(|name| !name.is_empty()).collect()
+    let is_number = |word: &str| word.starts_with(|letter: char| letter.is_ascii_digit());
+    let names = words.filter(|word| !word.is_empty() && !is_number(word));
+    names.collect()
 }
 
 /// A type without its parameters.
@@ -119,50 +122,6 @@ impl<'c> Context<'c> {
         self.definition(kind).map_or(&[], |kind| &kind.fields)
     }
 
-    /// The fields of a structure that Rust has no type for, each as a field of the message, or nothing if it is not `split`.
-    pub(crate) fn members(
-        &self,
-        routine: &str,
-        way: Way,
-        field: &Field<'c>,
-    ) -> Result<Vec<Field<'c>>, Problem> {
-        let settings = self.settings.routine(routine);
-        let split = settings
-            .map(|settings| fields_setting(settings, way))
-            .and_then(|fields| fields.get(&field.name)?.split.as_ref());
-        if !split.is_some_and(|split| *split.peek()) {
-            return Ok(Vec::new());
-        }
-        let members = self.fields_of(field.kind);
-        if members.is_empty() {
-            let message = format!(
-                "routines.{routine}.{}.{}.split: `{}` is no structure",
-                setting_name(way),
-                field.name,
-                field.kind
-            );
-            return Err(Problem::new(message));
-        }
-        let members = members.iter().map(|member| Field {
-            name: format!("{}.{}", field.name, member.name),
-            at: At {
-                offset: field.at.offset + member.at.offset,
-                after: member.at.after.clone(),
-            },
-            wire: self.wire_of(member.kind),
-            ..member.clone()
-        });
-        Ok(members.collect())
-    }
-
-    /// What a type is on the wire, as the member of a structure. Another structure has only its name.
-    fn wire_of(&self, kind: &str) -> Wire {
-        match self.definition(kind).map(|definition| &definition.wired) {
-            Some(Wired::Other { wire, .. }) => wire.clone(),
-            Some(Wired::Struct(_)) | None => Wire::of_word(kind),
-        }
-    }
-
     // --- Rust ---
 
     pub(crate) fn rust_name(&self, routine: &'c str) -> &'c str {
@@ -171,12 +130,28 @@ impl<'c> Context<'c> {
         name.unwrap_or(routine)
     }
 
-    /// The Rust type for one of the definitions, without its parameters.
+    /// The Rust type for one of the definitions, without its parameters. That of a unit is what euclid counts in, if it has one.
     pub(crate) fn rust_type<'k>(&self, kind: &'k str) -> &'k str
     where
         'c: 'k,
     {
-        without_parameters(self.settings.types.peek(kind).unwrap_or(kind))
+        let Settings { types, units, .. } = self.settings;
+        without_parameters(units.peek(kind).or(types.peek(kind)).unwrap_or(kind))
+    }
+
+    /// Whether a type of the definitions is one that no crate of ours has, such as a number or one of euclid's. The documentation of
+    /// such a type is not ours either, so only the book has what is known about it.
+    pub(crate) fn is_foreign(&self, name: &str) -> bool {
+        let Some(entry) = self.settings.types.peek(name) else {
+            return false;
+        };
+        let is_ours = |module| crate_of(module).is_some();
+        !self.settings.units.contains(name)
+            && (is_number(entry)
+                || entry == NUMBER
+                || self
+                    .module(without_parameters(entry))
+                    .is_some_and(|module| !is_ours(module)))
     }
 
     /// The module of one of our types.

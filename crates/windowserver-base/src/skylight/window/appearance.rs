@@ -104,8 +104,10 @@ stored! {
     WindowSetShadowProperties => |held, sent| held.shadow_properties = sent.plist,
         limit (sent.plist.len() > MAX_BLOB_BYTES).then_some("shadow properties bytes");
     SetWindowColorProfile => |held, sent| held.color_space = sent.color_space;
-    SetWindowShadowParametersWithStretch => |held, sent| held.shadow_parameters =
-        [sent.w0, sent.w1, sent.w2, sent.w3, sent.w4, sent.w5, sent.w6];
+    SetWindowShadowParametersWithStretch => |held, sent| {
+        let [a, b, c, d, e, f] = sent.unknown_36;
+        held.shadow_parameters = [a, b, c, d, e, f, sent.unknown_60];
+    };
     WindowSetActiveShadowLegacy => |held, sent| held.active_shadow = sent.active;
     SetWindowHasKeyAppearance => |held, sent| held.key_appearance = sent.key;
     SetWindowHasMainAppearance => |held, sent| held.main_appearance = sent.main;

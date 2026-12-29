@@ -497,7 +497,7 @@ mod tests {
                 activate: WideBool(true),
                 wid: WindowId(0x3f),
                 event_time: sugarplum_models::HostTime::from_nanos(0x0f_91aa_c8cb),
-                event_number: 0,
+                event_number: sugarplum_models::EventNumber(0),
                 activation_number: 10,
             }))
         );

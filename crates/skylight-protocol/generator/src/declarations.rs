@@ -4,13 +4,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use indexmap::IndexMap;
 use skylight_idl::definitions::Way;
-use skylight_idl::words::Right;
+use skylight_idl::layout::ItemType;
+use skylight_idl::words::{NumberType, Right};
 
 use crate::context::{Context, without_parameters};
 use crate::fields::{Declared, Port, RustField, declared};
 use crate::links::crate_of_subject;
 use crate::messages::{Docs, Reply, call_by_hand, is_shared};
-use crate::model::{Field, Message};
+use crate::model::{Field, Message, Wire};
 use crate::names::{FieldNames, Names};
 use crate::problem::Problem;
 use crate::settings::words;
@@ -85,7 +86,7 @@ fn reply_type<'c>(context: &Context<'c>, name: &'c str) -> Result<ReplyType<'c>,
     /// The type of a reply without a setting.
     fn usual_reply<'c>(context: &Context<'c>, name: &'c str) -> Result<ReplyType<'c>, Problem> {
         let is_yes_or_no = |field: &Field<'_>| {
-            field.kind == "u8"
+            field.ty == Some(ItemType::Bool(NumberType::U8))
                 && field.times.is_none()
                 && !matches!(field.meaning, crate::model::Meaning::Unknown(_))
         };
@@ -175,8 +176,10 @@ impl<'c> Writer<'_, 'c> {
         };
         for (way, module) in [(Way::Request, "requests"), (Way::Reply, "replies")] {
             let mut blocks = Vec::new();
-            let mut imports = BTreeSet::from([format!("{BASE}::{way}")]);
+            let mut limits = Vec::new();
+            let mut imports = BTreeSet::new();
             for name in names {
+                limits.extend(self.limits(name, way)?);
                 let Some(messages) = self.messages.get(name) else {
                     continue;
                 };
@@ -196,11 +199,19 @@ impl<'c> Writer<'_, 'c> {
                 }) = declaration.transpose()?
                 {
                     blocks.push(text);
+                    imports.insert(format!("{BASE}::{way}"));
                     imports.extend(needed);
                 }
             }
+            blocks.extend(limits);
             if !blocks.is_empty() {
-                let start = format!("{HEADER}\n\n{}\n\n", grouped(&imports));
+                let uses = grouped(&imports);
+                let uses = if uses.is_empty() {
+                    uses
+                } else {
+                    format!("{uses}\n\n")
+                };
+                let start = format!("{HEADER}\n\n{uses}");
                 let text = said!(start, Text::joined(blocks, "\n\n"), "\n");
                 add_file(files, format!("{folder}/{module}/generated.rs"), text)?;
             }
@@ -221,6 +232,43 @@ impl<'c> Writer<'_, 'c> {
             }
         }
         Ok(())
+    }
+
+    /// The limits of a message that is written by hand. The codecs of a declared one have them.
+    fn limits(&self, name: &'c str, way: Way) -> Result<Option<Text>, Problem> {
+        let context = self.docs.context;
+        if !is_by_hand(context, name, way) {
+            return Ok(None);
+        }
+        let message = context.routine(name)?.fields(way);
+        let limits = message.iter().filter_map(|field| {
+            let most = field.most(message)?;
+            let theirs = &field.name;
+            let of = match field.wire {
+                Wire::Text => format!("bytes that `{theirs}` has, with its NUL"),
+                Wire::Bytes => format!("bytes that `{theirs}` has"),
+                _ if field.is_list => format!("items that `{theirs}` has on the wire"),
+                _ => return None,
+            };
+            let constant = format!("MAX_{}", theirs.to_uppercase());
+            Some(format!(
+                "    /// The most {of}.\n    pub const {constant}: usize = {most};"
+            ))
+        });
+        let limits: Vec<_> = limits.collect();
+        if limits.is_empty() {
+            return Ok(None);
+        }
+        let reply;
+        let kind = match way {
+            Way::Request => context.rust_name(name),
+            Way::Reply => {
+                reply = reply_type(context, name)?;
+                reply.as_str()
+            }
+        };
+        let limits = limits.join("\n");
+        Ok(Some(format!("impl crate::{kind} {{\n{limits}\n}}").into()))
     }
 
     /// The type of a reply with its path, which `use` has if many routines share it.
@@ -327,6 +375,9 @@ impl<'c> Writer<'_, 'c> {
             return Err(cannot());
         }
         let Declared { ports, body } = declared;
+        if body.iter().any(|field| field.codec.is_some()) {
+            return Err(cannot());
+        }
         let is_fixed = |port: &&Port<'_>| port.constant.is_some();
         let fixed = ports.iter().take_while(is_fixed).count();
         let (fixed, others) = ports.split_at(fixed);
@@ -422,7 +473,9 @@ impl<'c> Fields<'_, 'c> {
         {
             let docs = docs.paragraphs(self.context, self.message, self.home, self.names)?;
             lines.push(as_comment(&docs, 8));
-            let codec = codec.map_or_else(String::new, |codec| format!(" as {codec}"));
+            let codec = codec
+                .as_ref()
+                .map_or_else(String::new, |codec| format!(" as {codec}"));
             lines.push(format!("        {name}: {kind}{codec},").into());
         }
         Ok(lines)
@@ -445,7 +498,7 @@ impl<'c> Fields<'_, 'c> {
     /// The paths of the types and the codecs.
     fn imports(&self, body: &[RustField<'c>]) -> Result<BTreeSet<String>, Problem> {
         let kinds = body.iter().map(|field| &*field.kind);
-        let codecs = body.iter().filter_map(|field| field.codec);
+        let codecs = body.iter().filter_map(|field| field.codec.as_deref());
         self.context.paths(self.home, kinds.chain(codecs))
     }
 }

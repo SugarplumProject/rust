@@ -155,7 +155,7 @@ impl WindowHandler for DoDeferredOrdering {
             force = self.force.0,
             activate = self.activate.0,
             event_time_ns = self.event_time.as_nanos(),
-            event_number = self.event_number,
+            event_number = self.event_number.0,
             activation_number = self.activation_number,
             "deferred ordering"
         );

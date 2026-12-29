@@ -19,9 +19,9 @@ keys! {
         book: Table<Setting<Words>>,
         modules "use": Table<Names>,
         types: Table<Setting<Words>>,
+        units: Table<Setting<Words>>,
         codecs: Table<Setting<Words>>,
         names: Table<Setting<Words>>,
-        joined: Table<Setting<Join>>,
         not: Table<Names>,
         events: Option<Events>,
         routines: Table<RoutineSettings>,
@@ -42,14 +42,12 @@ keys! {
     /// What the documentation of an event needs.
     Events {
         names: Table<Setting<Words>>,
-        groups: Table<Setting<Words>>,
         docs: Table<Setting<Words>>,
     }
 
     /// The settings of one routine.
     RoutineSettings {
         name: Option<Setting<Words>>,
-        client: Option<Setting<Words>>,
         by_hand: Option<Setting<Words>>,
         reply_by_hand: Option<Setting<Words>>,
         reply: Option<Setting<Words>>,
@@ -62,12 +60,9 @@ keys! {
     /// The settings of one field.
     FieldSettings {
         name: Option<Setting<Words>>,
-        names: Option<Setting<Vec<String>>>,
         kind "type": Option<Setting<Words>>,
         codec: Option<Setting<Words>>,
         doc: Option<Setting<Words>>,
-        /// Whether the fields of a structure are in its place.
-        split: Option<Setting<bool>>,
         /// The port that our server always sends.
         constant: Option<Setting<Words>>,
     }
@@ -78,32 +73,17 @@ keys! {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Join {
     pub(crate) fields: Vec<String>,
-    each: Each,
+    /// The type of each, as the definition writes it.
+    each: Vec<String>,
     #[serde(rename = "type")]
     pub(crate) kind: Words,
     pub(crate) doc: Option<Words>,
 }
 
-/// The types of the fields: one for all, or a list.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(
-    untagged,
-    expecting = "`each` is a type, or a list with the type of each field"
-)]
-enum Each {
-    One(String),
-    List(Vec<String>),
-}
-
 impl Join {
     /// Whether these are the types that the fields should have.
-    pub(crate) fn has_types<'k>(&self, kinds: impl ExactSizeIterator<Item = &'k str>) -> bool {
-        match &self.each {
-            Each::One(kind) => {
-                kinds.len() == self.fields.len() && kinds.into_iter().all(|each| each == kind)
-            }
-            Each::List(all) => kinds.eq(all),
-        }
+    pub(crate) fn has_types(&self, types: impl Iterator<Item = String>) -> bool {
+        types.eq(self.each.iter().cloned())
     }
 }
 
@@ -119,31 +99,16 @@ impl Settings {
     }
 
     fn check(&self) -> Result<(), Problem> {
-        let mut joins: Vec<_> = self
-            .joined
-            .iter()
-            .map(|(name, join)| (format!("joined.{name}"), join))
-            .collect();
-        for (routine, settings) in self.routines.iter() {
-            for (name, join) in settings.joined.iter() {
-                joins.push((format!("routines.{routine}.joined.{name}"), join));
+        let routines = self.routines.iter();
+        let mut joins = routines.flat_map(|(routine, settings)| {
+            let joins = settings.joined.iter();
+            joins.map(move |(name, join)| (routine, name, join))
+        });
+        match joins.find(|(.., join)| join.peek().fields.is_empty()) {
+            Some((routine, name, _)) => {
+                let path = format!("routines.{routine}.joined.{name}");
+                Err(Problem::new(format!("{path}: it needs `fields`")))
             }
-            let tables = [
-                ("request", &settings.request),
-                ("reply_fields", &settings.reply_fields),
-            ];
-            for (table, fields) in tables {
-                for (field, settings) in fields.iter() {
-                    if settings.name.is_some() && settings.names.is_some() {
-                        let path = format!("routines.{routine}.{table}.{field}");
-                        let message = "it can't have both `name` and `names`";
-                        return Err(Problem::new(format!("{path}: {message}")));
-                    }
-                }
-            }
-        }
-        match joins.iter().find(|(_, join)| join.peek().fields.is_empty()) {
-            Some((path, _)) => Err(Problem::new(format!("{path}: it needs `fields`"))),
             None => Ok(()),
         }
     }

@@ -20,6 +20,7 @@
 //! | Codec | Field | On the wire |
 //! | --- | --- | --- |
 //! | [`Plain`] | [`Words`] | its words |
+//! | [`NoneIs`] | [`Option`] of [`Words`] | its words, or the number that means that there is none |
 //! | [`Text`], [`Name`] | [`String`] | an inline string, refused if it is not UTF-8 |
 //! | [`ArgumentName`] | [`String`] | the same, refused with `kCGErrorIllegalArgument` |
 //! | [`LossyText`] | [`String`] | an inline string, with U+FFFD for what is not UTF-8 |
@@ -50,12 +51,12 @@
 //! [`BodyReader::finish`]. The rules are from the disassembly of the server stubs in SkyLight 20G1443;
 //! `meta/tests/stub_errors.rs` names the stubs and tests each rule.
 
-use euclid::{Rect, Size2D, Transform2D, Vector2D};
+use euclid::{Point2D, Rect, Size2D, Transform2D};
 use sugarplum_models::{
-    AppearanceTheme, ColorSpaceId, ConnectionId, ContextId, DesktopPoint, DesktopRect,
-    DisplayChangedSeed, DisplayId, DisplayUuid, DockOrientation, DockReason, EventFlags, EventMask,
-    GroupOrdering, HostTime, KeyFocusId, KeyFocusOptions, OrderMode, Pid, PixelScale, PortHandle,
-    ProcessSerialNumber, SpaceId, SpaceMask, SpaceType, Stride, StructuralRegionId,
+    AppearanceTheme, ColorSpaceId, ConnectionId, ContextId, DesktopRect, DisplayChangedSeed,
+    DisplayId, DisplayUuid, DockOrientation, DockReason, EventFlags, EventMask, EventNumber,
+    FrontOptions, GroupOrdering, HostTime, KeyFocusId, KeyFocusOptions, OrderMode, Pid, PixelScale,
+    PortHandle, ProcessSerialNumber, SpaceId, SpaceMask, SpaceType, Stride, StructuralRegionId,
     StructuralRegionType, SurfaceId, SymbolicHotKey, TransformPlacement, UpdateSeed,
     VirtualKeycode, WindowId, WindowLevel, WindowRole, WindowTags,
 };
@@ -123,10 +124,10 @@ impl<T: Field, const N: usize> Words for [T; N] {
 }
 
 /// A point: x, then y.
-impl Words for DesktopPoint {
-    const RUNS: &'static [Run] = <[i32; 2]>::RUNS;
+impl<T: Field, U> Words for Point2D<T, U> {
+    const RUNS: &'static [Run] = <[T; 2]>::RUNS;
     fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
-        body.value::<[i32; 2]>().map(Self::from)
+        body.value::<[T; 2]>().map(Self::from)
     }
     fn write(self, message: MessageBuilder) -> MessageBuilder {
         message.value(self.to_array())
@@ -146,17 +147,6 @@ impl<T: Field, U> Words for Rect<T, U> {
     fn write(self, message: MessageBuilder) -> MessageBuilder {
         let Self { origin, size } = self;
         message.value([origin.x, origin.y, size.width, size.height])
-    }
-}
-
-/// An offset: x, then y.
-impl<T: Field, U> Words for Vector2D<T, U> {
-    const RUNS: &'static [Run] = <[T; 2]>::RUNS;
-    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
-        body.value::<[T; 2]>().map(Self::from)
-    }
-    fn write(self, message: MessageBuilder) -> MessageBuilder {
-        message.value(self.to_array())
     }
 }
 
@@ -376,6 +366,7 @@ impl Field for DockOrientation {
 }
 wire!(newtype Field:
     AppearanceTheme,
+    EventNumber,
     Pid,
     ConnectionId,
     DisplayId,
@@ -391,7 +382,7 @@ wire!(newtype Field:
     TransformPlacement,
     WindowId,
 );
-wire!(bitflags Field: EventFlags, EventMask, KeyFocusOptions, SpaceMask);
+wire!(bitflags Field: EventFlags, EventMask, FrontOptions, KeyFocusOptions, SpaceMask);
 impl Field for StructuralRegionType {
     const NUMBER: Number = Number::U32;
     fn from_word(word: u32) -> Self {
@@ -814,6 +805,44 @@ impl<T: Words + Copy> Codec<T> for Plain {
     }
 }
 
+/// [`Codec`] of one number, of which `NONE` means that there is none. `NONE` has the number's bits, those of a float too, and no
+/// more bits than the number.
+pub enum NoneIs<const NONE: u64> {}
+
+impl<T: Words + Copy, const NONE: u64> Codec<Option<T>> for NoneIs<NONE> {
+    const SHAPE: Shape = {
+        assert!(
+            matches!(T::RUNS, [Run { times: 1, .. }]),
+            "it is not one number"
+        );
+        Shape::Fixed(T::RUNS)
+    };
+    fn read(body: &mut BodyReader<'_>) -> Result<Option<T>, MigError> {
+        let mut ahead = body.clone();
+        let is_none = match T::RUNS {
+            [
+                Run {
+                    number: Number::U8, ..
+                },
+            ] => u64::from(ahead.value::<u8>()?) == NONE,
+            _ if T::WORDS == 1 => u64::from(ahead.value::<u32>()?) == NONE,
+            _ => ahead.value::<u64>()? == NONE,
+        };
+        if is_none {
+            *body = ahead;
+            return Ok(None);
+        }
+        body.value().map(Some)
+    }
+    fn write(value: &Option<T>, message: MessageBuilder) -> MessageBuilder {
+        match value {
+            Some(value) => message.value(*value),
+            None if T::WORDS == 1 => message.value(NONE as u32),
+            None => message.value(NONE),
+        }
+    }
+}
+
 /// [`Codec`] of an inline string of at most `MAX` bytes with its NUL, which must be UTF-8 ([`BodyReader::text`]).
 pub enum Text<const MAX: usize> {}
 
@@ -1011,6 +1040,38 @@ mod tests {
     /// An inline string field with this offset word, count and bytes.
     fn string(offset: u32, count: u32, bytes: &[u8]) -> Vec<u8> {
         [&offset.to_le_bytes(), &count.to_le_bytes(), bytes].concat()
+    }
+
+    #[test]
+    fn one_number_can_mean_that_there_is_none() {
+        fn check<const NONE: u64, T: Words + Copy + PartialEq + std::fmt::Debug>(
+            bytes: &[u8],
+            value: Option<T>,
+        ) {
+            let back = read(bytes, NoneIs::<NONE>::read);
+            assert_eq!(back, Ok(value));
+            let fields = written(|message| NoneIs::<NONE>::write(&value, message));
+            assert_eq!(fields, bytes);
+        }
+        check::<0, u32>(&[0; 4], None);
+        check::<0, WindowId>(&[7, 0, 0, 0], Some(WindowId(7)));
+        check::<0xffff_ffff, i32>(&[0xff; 4], None);
+        check::<0xffff_ffff, i32>(&[0; 4], Some(0));
+        check::<0xff, u8>(&[0xff, 0, 0, 0], None);
+        check::<0x7f7f_ffff, f32>(&f32::MAX.to_le_bytes(), None);
+        check::<0x7f7f_ffff, f32>(&1.5f32.to_le_bytes(), Some(1.5));
+        // Both words count.
+        check::<0, u64>(&[0; 8], None);
+        check::<0, u64>(&[0, 0, 0, 0, 1, 0, 0, 0], Some(1 << 32));
+        // Of a byte, what is behind it does not.
+        let flag = read(&[0, 9, 9, 9], |body| {
+            <NoneIs<0> as Codec<Option<u8>>>::read(body)
+        });
+        assert_eq!(flag, Ok(None));
+        let short = read(&[0; 4], |body| {
+            <NoneIs<0> as Codec<Option<u64>>>::read(body)
+        });
+        assert_eq!(short, Err(MigError::BadArguments));
     }
 
     #[test]

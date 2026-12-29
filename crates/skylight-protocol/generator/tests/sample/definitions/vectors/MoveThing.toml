@@ -1,0 +1,10 @@
+[[vector]]
+name = "one"
+title = "one"
+from = "recorded"
+recording = "one-1"
+no_reply = true
+request = """
+00120000 3c000000 00000000 00000000 00000000 0b000000 00000000 01000000
+0000803f 00000040 ffffffff 04000000 01000000 01000000 07000000
+"""

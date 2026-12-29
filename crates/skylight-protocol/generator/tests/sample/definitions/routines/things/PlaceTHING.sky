@@ -5,8 +5,8 @@ routine PlaceTHING = 6 on connection {
         #[recorded] tap: Port<MOVE_SEND>,
         #[tested] frame: Frame,
         #[recorded] state: State,
-        #[recorded] one: u32,
-        #[recorded] two: u32,
+        #[recorded, plain] one: u32,
+        #[recorded, plain] two: u32,
     }
 
     reply {

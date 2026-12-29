@@ -9,7 +9,7 @@ use sugarplum_skylight_protocol_base::wire;
 pub use requests::*;
 
 bitflags! {
-    /// How [`SetEventCapture`] captures events. Read from the server's binary, which knows four bits; the name is ours.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/EventCaptureOptions.txt"))]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct EventCaptureOptions: u32 {
         /// No other connection may capture events meanwhile.

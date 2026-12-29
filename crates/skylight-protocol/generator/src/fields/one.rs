@@ -1,177 +1,156 @@
 //! The name, the type and the codec of a field: the usual ones, or those that the settings have for it.
 
-use std::borrow::Cow;
-
-use super::{FieldDocs, Part, Reader, RustField};
+use super::{FieldDocs, Reader, RustField};
 use crate::model::{Field, Wire};
 use crate::names::is_nameless;
 use crate::problem::Problem;
-use crate::settings::{Setting, Table, Words, words};
-use crate::wire::is_number;
+use crate::rust_types::Rule;
+use crate::settings::words;
+use crate::wire::{bits_of_none, is_blob};
 
-/// The most bytes of a text that the codec `Name` takes.
-const NAME_MAX: i128 = 128;
+/// The places in a codec that take the most that a field can have, and the number that means that there is none.
+const MAX: &str = "{max}";
+const NONE: &str = "{none}";
 
-/// What a field usually has, and the setting that says so. It counts as needed only if the field has none of its own.
+/// What a field usually has, or why it has none, and the settings that say so. They count as needed only if the field has none of
+/// its own.
 struct Usual<'c> {
-    value: Option<Cow<'c, str>>,
-    rule: Option<(&'c Table<Setting<Words>>, String)>,
+    value: Result<String, String>,
+    rules: Vec<Rule<'c>>,
 }
 
 impl<'c> Reader<'_, 'c> {
-    /// One field of a definition, which is several in Rust if it has `names`.
-    pub(super) fn one(&mut self, part: &Part<'c>) -> Result<Vec<RustField<'c>>, Problem> {
+    /// One field of a definition.
+    pub(super) fn one(&mut self, field: &'c Field<'c>) -> Result<RustField<'c>, Problem> {
         /// The field's own value or the usual one, which it can't have as its own.
-        fn choose<'c>(
+        fn choose(
             path: &str,
             key: &str,
-            own: Option<&'c str>,
-            usual: Usual<'c>,
-        ) -> Result<Option<Cow<'c, str>>, Problem> {
-            let Usual { value, rule } = usual;
+            own: Option<&str>,
+            usual: Usual<'_>,
+        ) -> Result<String, Problem> {
+            let Usual { value, rules } = usual;
             let Some(own) = own else {
-                if let Some((table, name)) = rule {
+                for (table, name) in rules {
                     table.words(&name);
                 }
-                return Ok(value);
+                let missing = |why| Problem::new(format!("{path}: it needs a `{key}`: {why}"));
+                return value.map_err(missing);
             };
-            if value.as_deref() == Some(own) {
+            if value.is_ok_and(|value| value == own) {
                 let message = format!("{path}.{key}: that is what it would be anyway");
                 return Err(Problem::new(message));
             }
-            Ok(Some(Cow::Borrowed(own)))
+            Ok(own.to_owned())
         }
 
-        let field = &*part.field;
         let theirs = field.name.as_str();
         let settings = self.settings(theirs);
         let path = self.path(theirs);
         let own_name = settings.and_then(|settings| words(settings.name.as_ref()));
-        let own_names = settings.and_then(|settings| settings.names.as_ref());
-        let own_names = own_names.map(Setting::get);
         let own_kind = settings.and_then(|settings| words(settings.kind.as_ref()));
         let own_codec = settings.and_then(|settings| words(settings.codec.as_ref()));
 
         let everywhere = &self.context.settings.names;
         let name = Usual {
-            value: match everywhere.peek(theirs) {
-                Some(name) => Some(Cow::Borrowed(name)),
-                None if is_nameless(theirs) => None,
-                None => Some(Cow::Owned(theirs.to_owned())),
-            },
-            rule: Some((everywhere, theirs.to_owned())),
+            value: Ok(everywhere.peek(theirs).unwrap_or(theirs).to_owned()),
+            rules: vec![(everywhere, theirs.to_owned())],
         };
         let name = choose(&path, "name", own_name, name)?;
-        let name = match (name, own_names) {
-            (None, None) => return Err(Problem::new(format!("{path}: it needs a `name`"))),
-            (name, _) => name,
-        };
-        let (kind, codec) = self.usual(field);
-        let kind = choose(&path, "type", own_kind, kind)?.ok_or_else(|| {
-            let message = format!(
-                "{path}: no rule says its `type`, which is `{}` in the definitions",
-                field.kind
-            );
-            Problem::new(message)
-        })?;
-        let codec = match codec {
-            Some(codec) => {
-                let codec = choose(&path, "codec", own_codec, codec)?;
-                let codec = codec.and_then(|codec| match codec {
-                    Cow::Borrowed(codec) => Some(codec),
-                    Cow::Owned(_) => None,
-                });
-                Some(codec.ok_or_else(|| Problem::new(format!("{path}: it needs a `codec`")))?)
-            }
+        let kind = choose(&path, "type", own_kind, self.usual_type(field))?;
+        let usual = self.usual_codec(field);
+        // A setting can have the limit of the definition too.
+        let own_codec = own_codec.map(|codec| self.with_limits(field, codec));
+        let own_codec = own_codec.transpose();
+        let own_codec =
+            own_codec.map_err(|why| Problem::new(format!("{path}.codec: it has {why}")))?;
+        let codec = match usual {
+            Some(usual) => Some(choose(&path, "codec", own_codec.as_deref(), usual)?),
             None => own_codec,
         };
-
-        let names = match (own_names, &name) {
-            (Some(names), _) => names.clone(),
-            (None, Some(name)) => vec![name.to_string()],
-            (None, None) => Vec::new(),
-        };
-        let times = field.times.unwrap_or(1);
-        if u64::try_from(names.len()) != Ok(times) {
-            let message = format!("{path}: it is {times} numbers, and needs as many `names`");
-            return Err(Problem::new(message));
-        }
         if is_nameless(theirs) {
-            self.names
-                .call_nameless(self.routine, theirs, names.clone());
+            self.names.call_nameless(self.routine, theirs, &name);
         } else {
-            let name = name.as_deref().unwrap_or(theirs);
             self.names
-                .call(self.routine, theirs, name, own_name.is_some())?;
-            for (at, member) in self.context.fields_of(field.kind).iter().enumerate() {
-                let theirs = format!("{theirs}.{}", member.name);
-                let ours = format!("{name}.{at}");
-                self.names.call(self.routine, &theirs, &ours, true)?;
-            }
+                .call(self.routine, theirs, &name, own_name.is_some())?;
         }
         let docs = FieldDocs::One {
-            part: Box::new(part.clone()),
+            field,
             kind: Some(kind.clone()),
             doc: settings.and_then(|settings| words(settings.doc.as_ref())),
         };
-        let fields = names.into_iter().map(|name| RustField {
+        Ok(RustField {
             name,
-            kind: kind.clone(),
+            kind,
             codec,
-            docs: docs.clone(),
-        });
-        Ok(fields.collect())
+            docs,
+        })
     }
 
-    /// The usual type of a field, and its codec if it needs one. The most that a list or bytes in the body can hold is part of the
-    /// codec, so there is no usual one for them.
-    fn usual(&self, field: &Field<'c>) -> (Usual<'c>, Option<Usual<'c>>) {
-        let settings = self.context.settings;
-        let of_type = settings.types.peek(field.kind);
-        let is_ours = is_number(field.kind) || self.context.module(field.kind).is_some();
-        let kind = Usual {
-            value: of_type
-                .or_else(|| is_ours.then_some(field.kind))
-                .map(Cow::Borrowed),
-            rule: Some((&settings.types, field.kind.to_owned())),
-        };
-        let codec = |name: Option<&str>| Usual {
-            value: name
-                .and_then(|name| settings.codecs.peek(name))
-                .map(Cow::Borrowed),
-            rule: name.map(|name| (&settings.codecs, name.to_owned())),
-        };
+    fn usual_type(&self, field: &Field<'c>) -> Usual<'c> {
         if field.wire == Wire::Text {
-            let kind = Usual {
-                value: Some(Cow::Borrowed("String")),
-                rule: None,
+            return Usual {
+                value: Ok("String".to_owned()),
+                rules: Vec::new(),
             };
-            return (
-                kind,
-                Some(codec((field.max == Some(NAME_MAX)).then_some("text"))),
-            );
         }
-        let codec = if field.is_memory() {
-            codec(Some(if field.is_list {
-                "memory_list"
-            } else {
-                "memory"
-            }))
-        } else if field.is_list || field.wire == Wire::Bytes {
-            codec(None)
-        } else {
-            return (kind, None);
+        let ty = field.ty.as_ref().ok_or_else(|| "it has none".to_owned());
+        let item = match ty.and_then(|ty| self.context.our_type(ty)) {
+            Ok(item) => item,
+            Err(why) => {
+                return Usual {
+                    value: Err(why),
+                    rules: Vec::new(),
+                };
+            }
         };
-        let kind = Usual {
-            value: kind.value.map(|kind| {
-                if field.is_list {
-                    Cow::Owned(format!("Vec<{kind}>"))
-                } else {
-                    kind
-                }
+        let name = item.name;
+        Usual {
+            value: Ok(match field.times {
+                Some(times) => format!("[{name}; {times}]"),
+                None if field.is_list => format!("Vec<{name}>"),
+                None if field.none.is_some() => format!("Option<{name}>"),
+                None => name,
             }),
-            ..kind
+            rules: item.rules,
+        }
+    }
+
+    /// The usual codec of a field that needs one.
+    fn usual_codec(&self, field: &Field<'c>) -> Option<Usual<'c>> {
+        let key = match &field.wire {
+            Wire::Text => "text",
+            Wire::Memory if field.is_list => "memory_list",
+            Wire::Memory => "memory",
+            Wire::Bytes if is_blob(field) => "blob",
+            Wire::Bytes => "bytes",
+            _ if field.is_list => "list",
+            _ if field.none.is_some() => "none",
+            _ => return None,
         };
-        (kind, Some(codec))
+        let codecs = &self.context.settings.codecs;
+        let codec = codecs.peek(key);
+        let codec = codec.ok_or_else(|| format!("`codecs` has no `{key}`"));
+        Some(Usual {
+            value: codec.and_then(|codec| self.with_limits(field, codec)),
+            rules: vec![(codecs, key.to_owned())],
+        })
+    }
+
+    /// A codec with the numbers of the definition in it.
+    fn with_limits(&self, field: &Field<'c>, codec: &str) -> Result<String, String> {
+        let mut filled = codec.to_owned();
+        if codec.contains(MAX) {
+            let max = field.most(self.message);
+            let max = max.ok_or_else(|| format!("a `{MAX}`, and the definition has no `max`"))?;
+            filled = filled.replace(MAX, &max.to_string());
+        }
+        if codec.contains(NONE) {
+            let none = bits_of_none(field);
+            let none =
+                none.ok_or_else(|| format!("a `{NONE}`, and the definition has no `none`"))?;
+            filled = filled.replace(NONE, &none);
+        }
+        Ok(filled)
     }
 }

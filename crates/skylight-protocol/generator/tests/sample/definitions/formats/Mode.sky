@@ -3,7 +3,7 @@ encoding Mode from server, client {
     /// Two words.
     layout "A mode" {
         /// A word.
-        #[recorded, seen = "3"] word: Be<u32>,
+        #[recorded, plain, seen = "3"] word: Be<u32>,
         /// The rest.
         #[recorded, note = "Often none."] rest: ["Each bit"],
     }

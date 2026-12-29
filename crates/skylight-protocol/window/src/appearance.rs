@@ -11,7 +11,7 @@ use sugarplum_skylight_protocol_base::layout::Number;
 pub use replies::*;
 pub use requests::*;
 
-/// How long a fade takes, which is an `f32` of seconds on the wire.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/FadeTime.txt"))]
 ///
 /// It keeps the number as sent beside the time, and is encoded from it: a [`Duration`] rounds to nanoseconds, and cannot hold
 /// every `f32`.

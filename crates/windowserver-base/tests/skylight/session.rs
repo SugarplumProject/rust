@@ -1,7 +1,7 @@
 //! The session-level routines.
 
 use sugarplum_models::{
-    ConnectionId, DesktopSize, Gid, Pid, PortKind, ProcessSerialNumber, WindowId,
+    ConnectionId, DesktopSize, FrontOptions, Gid, Pid, PortKind, ProcessSerialNumber, WindowId,
 };
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
@@ -83,7 +83,7 @@ fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() 
 
 #[test]
 fn an_application_psn_must_be_neither_reserved_nor_registered_already() {
-    use sugarplum_skylight_protocol::session::{CreateApplication, Word};
+    use sugarplum_skylight_protocol::session::{CreateApplication, ProcessNotificationMask};
     let mut server = server();
     let (first, _) = client_with_window(&mut server, 2200);
     let (second, _) = client_with_window(&mut server, 2201);
@@ -91,8 +91,12 @@ fn an_application_psn_must_be_neither_reserved_nor_registered_already() {
         psn: sugarplum_models::ProcessSerialNumber { high: 0, low },
         pid: Pid(pid),
         name: "App".into(),
-        constants: [Word(0); 3],
-        trailer: [Word(0); 3],
+        session: 0,
+        unknown_44: 0,
+        unknown_48: 0,
+        for_other: false,
+        cid: ConnectionId(0),
+        notifications: ProcessNotificationMask::empty(),
     };
     // The reserved numbers (kNoProcess, kSystemProcess, kCurrentProcess) are no application's.
     for (low, code) in [(0, -108), (1, -304), (2, -304)] {
@@ -135,13 +139,17 @@ fn an_application_psn_must_be_neither_reserved_nor_registered_already() {
 
 /// Register an application for a client, with the process serial number `0:low`.
 fn application(server: &mut WindowServer<SharedMemory>, client: ConnectionId, pid: u32, low: u32) {
-    use sugarplum_skylight_protocol::session::{CreateApplication, Word};
+    use sugarplum_skylight_protocol::session::{CreateApplication, ProcessNotificationMask};
     let create = CreateApplication {
         psn: psn(low),
         pid: Pid(pid),
         name: "App".into(),
-        constants: [Word(0); 3],
-        trailer: [Word(0); 3],
+        session: 0,
+        unknown_44: 0,
+        unknown_48: 0,
+        for_other: false,
+        cid: ConnectionId(0),
+        notifications: ProcessNotificationMask::empty(),
     };
     let answer = ask(server, client, pid, 70, &create.encode());
     assert_eq!(retcode(&answer), 0);
@@ -153,7 +161,7 @@ const fn psn(low: u32) -> ProcessSerialNumber {
 
 #[test]
 fn the_next_app_is_the_one_that_was_in_front_last_and_is_still_there() {
-    use sugarplum_skylight_protocol::session::{GetNextToFrontProcess, SetFrontProcess, Word};
+    use sugarplum_skylight_protocol::session::{GetNextToFrontProcess, SetFrontProcess};
     let mut server = server();
     let clients = [60, 61, 62, 63].map(|pid| connect(&mut server, pid, "com.apple.app"));
     let [dock, finder, calculator, unregistered] = clients;
@@ -163,7 +171,7 @@ fn the_next_app_is_the_one_that_was_in_front_last_and_is_still_there() {
     let front = |server: &mut _, client, pid| {
         let request = SetFrontProcess {
             psn: ProcessSerialNumber::CURRENT_PROCESS,
-            options: Word(0),
+            options: FrontOptions::empty(),
             window: WindowId::NONE,
         };
         let _ = ask(server, client, pid, 72, &request.encode());

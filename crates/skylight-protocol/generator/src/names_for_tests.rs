@@ -17,13 +17,6 @@ pub(crate) fn file(context: &Context<'_>, names: &Names) -> String {
     for (theirs, ours) in context.settings.names.iter() {
         everywhere += &row(&[theirs, ours.peek().as_str()]);
     }
-    for name in &names.joined_anywhere {
-        let join = context.settings.joined.get(name);
-        let fields = join.map_or(&[][..], |join| &join.get().fields);
-        for (at, theirs) in fields.iter().enumerate() {
-            everywhere += &row(&[theirs, &format!("{name}.{at}")]);
-        }
-    }
     let in_routine = names.renamed();
     let in_routine = in_routine.map(|(routine, theirs, ours)| row(&[routine, theirs, ours]));
     format!(

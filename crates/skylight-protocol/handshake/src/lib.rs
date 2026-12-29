@@ -24,7 +24,7 @@ pub struct UnknownWord(pub u32);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UnknownByte(pub u8);
 
-/// The version of the server, which `GetCoreGraphicsServerVersion` reports.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/ServerVersion.txt"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ServerVersion(pub u32);
 

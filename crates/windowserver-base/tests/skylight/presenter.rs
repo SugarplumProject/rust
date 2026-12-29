@@ -181,7 +181,7 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
     );
     let moved = MoveWindowOnMatchingDisplayChangedSeed {
         wid,
-        point: DesktopPoint::new(840, 60),
+        origin: DesktopPoint::new(840, 60),
         seed: sugarplum_models::DisplayChangedSeed(4),
     };
     let _ = call(

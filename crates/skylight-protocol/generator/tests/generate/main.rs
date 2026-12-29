@@ -43,7 +43,7 @@ impl Repository {
         );
         for name in ["group", "connection"] {
             let manifest = format!(
-                "[package]\nname = \"sugarplum-skylight-protocol-{name}\"\n[dependencies]\nsugarplum-models = {{}}\n"
+                "[package]\nname = \"sugarplum-skylight-protocol-{name}\"\n[dependencies]\nsugarplum-models = {{}}\neuclid = {{}}\n"
             );
             let folder = root.join("crates/skylight-protocol").join(name);
             fs::create_dir_all(&folder).expect("a folder");
@@ -121,7 +121,7 @@ fn everything_is_written_as_expected() {
         let wanted = wanted.unwrap_or_else(|error| panic!("{path}: {error}"));
         assert_eq!(*text, wanted, "{path}");
     }
-    assert_eq!(generated.files.len(), 15);
+    assert_eq!(generated.files.len(), 18);
 }
 
 #[test]

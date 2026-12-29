@@ -3,8 +3,8 @@
 
 use euclid::{Rect, point2, size2};
 use sugarplum_models::{
-    AppearanceTheme, DockOrientation, DockReason, Pid, PortHandle, PortKind, ProcessSerialNumber,
-    ReturnCode, WindowId,
+    AppearanceTheme, ConnectionId, DockOrientation, DockReason, FrontOptions, Pid, PortHandle,
+    PortKind, ProcessSerialNumber, ReturnCode, WindowId,
 };
 use sugarplum_skylight_protocol::displays::display_state::DisplayStateSeed;
 use sugarplum_skylight_protocol::displays::{DisplayCall, GetDisplaySystemState};
@@ -389,8 +389,12 @@ fn create_application_and_set_front_process_decode_from_the_recording() {
     );
     assert_eq!(app.pid, Pid(0x3ca));
     assert_eq!(app.name, "Calculator");
-    assert_eq!(app.constants, [Word(0x186a6), Word(0x2030), Word(3)]);
-    assert_eq!(app.trailer, [Word(0), Word(0), Word(0x10)]);
+    assert_eq!(
+        (app.session, app.unknown_44, app.unknown_48),
+        (0x186a6, 0x2030, 3)
+    );
+    assert_eq!((app.for_other, app.cid), (false, ConnectionId(0)));
+    assert_eq!(app.notifications.bits(), 0x10);
     // The typed request encodes to the recorded bytes, apart from the header bits that carry dispositions.
     let mut want = forwarded(&recorded::CREATE_APPLICATION);
     let ours = RequestMessage::encode(&app);
@@ -407,7 +411,10 @@ fn create_application_and_set_front_process_decode_from_the_recording() {
             low: 0x3_4034
         }
     );
-    assert_eq!((front.options, front.window), (Word(0), WindowId::NONE));
+    assert_eq!(
+        (front.window, front.options),
+        (WindowId::NONE, FrontOptions::empty())
+    );
 }
 
 #[test]
@@ -588,10 +595,10 @@ fn the_occlusion_switch_and_the_display_system_state_decode_from_the_recording()
     else {
         panic!("wrong routine");
     };
-    assert_eq!(state.seed, DisplayStateSeed(0));
+    assert_eq!(state.seed, None);
     // The seed is one little-endian number, low word first, right after the NDR.
     let ask = GetDisplaySystemState {
-        seed: DisplayStateSeed(0x0807_0605_0403_0201),
+        seed: Some(DisplayStateSeed(0x0807_0605_0403_0201)),
     };
     let bytes = RequestMessage::encode(&ask);
     assert_eq!(bytes.len(), 40);
@@ -636,9 +643,11 @@ fn whole_replies_the_recordings_do_not_pin() {
     assert_eq!(watch.encode(), payload(expected));
 
     let dock = GetDockRectWithReasonReply {
-        rect: Rect::new(point2(-1.0, 2.0), size2(3.0, 4.0)),
-        reason: DockReason(5),
-        orientation: DockOrientation::Other(6),
+        dock: DockFrame {
+            frame: Rect::new(point2(-1.0, 2.0), size2(3.0, 4.0)),
+            reason: DockReason(5),
+            orientation: DockOrientation::Other(6),
+        },
     };
     #[rustfmt::skip]
     let expected = [

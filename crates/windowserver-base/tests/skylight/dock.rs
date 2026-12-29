@@ -13,9 +13,10 @@ use sugarplum_skylight_protocol::formats::plist::{Dictionary, Plist, Value};
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::session::{
-    CreateApplication, GetDockRectWithReason, GetDockRectWithReasonReply, InterestOperation,
-    NotifyKind, PostBroadcastNotification, SetConnectionNotifyInterests, SetDockRectWithReason,
-    SetProcessNotifyInterests, SetUniversalOwner, Word,
+    CreateApplication, DockFrame, GetDockRectWithReason, GetDockRectWithReasonReply,
+    InterestOperation, NotifyKind, PostBroadcastNotification, ProcessNotificationMask,
+    SetConnectionNotifyInterests, SetDockRectWithReason, SetProcessNotifyInterests,
+    SetUniversalOwner,
 };
 use sugarplum_skylight_protocol::spaces::{SpaceCreate, SpaceCreateOptions, SpaceDestroy};
 use sugarplum_skylight_protocol::transaction::{Operation, OperationList, TransactionCommitAsync};
@@ -40,8 +41,12 @@ fn application(server: &mut Server, client: ConnectionId, pid: u32, low: u32) {
         psn: ProcessSerialNumber { high: 0, low },
         pid: Pid(pid),
         name: "App".into(),
-        constants: [Word(0); 3],
-        trailer: [Word(0); 3],
+        session: 0,
+        unknown_44: 0,
+        unknown_48: 0,
+        for_other: false,
+        cid: ConnectionId(0),
+        notifications: ProcessNotificationMask::empty(),
     };
     assert_eq!(retcode(&ask(server, client, pid, 5, &create.encode())), 0);
 }
@@ -315,17 +320,14 @@ fn the_docks_rectangle_is_returned_as_it_was_set_until_its_connection_closes() {
     let ask_rect =
         |server: &mut Server| ask(server, finder, FINDER, 5, &GetDockRectWithReason.encode());
     let before = ask_rect(&mut server);
-    let set = SetDockRectWithReason {
-        rect: Rect::new(point2(42.5, 730.0), size2(1192.25, 70.0)),
+    let place = DockFrame {
+        frame: Rect::new(point2(42.5, 730.0), size2(1192.25, 70.0)),
         reason: DockReason(5),
         orientation: DockOrientation::Bottom,
     };
+    let set = SetDockRectWithReason { dock: place };
     assert_eq!(status(&mut server, dock, DOCK, &set), 0);
-    let expected = GetDockRectWithReasonReply {
-        rect: set.rect,
-        reason: set.reason,
-        orientation: set.orientation,
-    };
+    let expected = GetDockRectWithReasonReply { dock: place };
     assert_eq!(ask_rect(&mut server), expected.encode());
     // Windows snap to it, in whole points.
     let snaps = server.snapping_rects(wid).unwrap();
@@ -334,8 +336,10 @@ fn the_docks_rectangle_is_returned_as_it_was_set_until_its_connection_closes() {
     // No number a client can send is a problem.
     for bad in [f32::NAN, f32::INFINITY, -1e30] {
         let odd = SetDockRectWithReason {
-            rect: Rect::new(point2(bad, 0.0), size2(bad, 10.0)),
-            ..set
+            dock: DockFrame {
+                frame: Rect::new(point2(bad, 0.0), size2(bad, 10.0)),
+                ..place
+            },
         };
         assert_eq!(status(&mut server, dock, DOCK, &odd), 0);
         let _ = server.dock_bounds();

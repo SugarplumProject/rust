@@ -304,7 +304,7 @@ fn connection_state_is_bounded_and_keyed() {
 #[test]
 fn show_hide_requests_are_queued_only_for_an_application_and_only_so_many() {
     use sugarplum_skylight_protocol::connection::AppShowHideOp;
-    use sugarplum_skylight_protocol::session::CreateApplication;
+    use sugarplum_skylight_protocol::session::{CreateApplication, ProcessNotificationMask};
     use sugarplum_windowserver_base::limits::MAX_SERVICE_REQUESTS_PER_TARGET;
     let mut server = server();
     let (client, _) = client_with_window(&mut server, 2100);
@@ -315,8 +315,12 @@ fn show_hide_requests_are_queued_only_for_an_application_and_only_so_many() {
         },
         pid: Pid(2100),
         name: "Calculator".into(),
-        constants: [sugarplum_skylight_protocol::session::Word(0); 3],
-        trailer: [sugarplum_skylight_protocol::session::Word(0); 3],
+        session: 0,
+        unknown_44: 0,
+        unknown_48: 0,
+        for_other: false,
+        cid: ConnectionId(0),
+        notifications: ProcessNotificationMask::empty(),
     };
     assert_eq!(
         retcode(&ask(
@@ -367,7 +371,7 @@ fn show_hide_requests_are_queued_only_for_an_application_and_only_so_many() {
 #[test]
 fn a_show_or_hide_operation_reaches_the_target_as_big_sur_changes_it() {
     use sugarplum_skylight_protocol::connection::{AppShowHideOp, DequeueHideOrShowServiceReq};
-    use sugarplum_skylight_protocol::session::{CreateApplication, Word};
+    use sugarplum_skylight_protocol::session::{CreateApplication, ProcessNotificationMask};
     let mut server = server();
     let (client, _) = client_with_window(&mut server, 2150);
     let psn = sugarplum_models::ProcessSerialNumber {
@@ -378,8 +382,12 @@ fn a_show_or_hide_operation_reaches_the_target_as_big_sur_changes_it() {
         psn,
         pid: Pid(2150),
         name: "TextEdit".into(),
-        constants: [Word(0); 3],
-        trailer: [Word(0); 3],
+        session: 0,
+        unknown_44: 0,
+        unknown_48: 0,
+        for_other: false,
+        cid: ConnectionId(0),
+        notifications: ProcessNotificationMask::empty(),
     };
     let mut call = |payload: Vec<u8>| {
         reply(&send(
@@ -455,7 +463,7 @@ fn reenabling_updates_signals_the_clients_semaphore_once() {
         RequestMessage::encode(&ReenableUpdateForConnectionSync {
             coalescing_port: PortHandle::NULL,
             semaphore,
-            seed: UpdateSeed(1),
+            seed: Some(UpdateSeed(1)),
         })
     };
     let port = PortKind::Connection;

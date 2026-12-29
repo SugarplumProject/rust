@@ -1,6 +1,6 @@
 //! The application a client registers, the front process and the universal owner.
 
-use sugarplum_models::{FrontOptions, ProcessSerialNumber, ReturnCode};
+use sugarplum_models::{ProcessSerialNumber, ReturnCode};
 use sugarplum_skylight_protocol::message::MigError;
 use sugarplum_skylight_protocol::session::{
     CreateApplication, EventAppUnresponsiveStatus, EventAppUnresponsiveStatusReply,
@@ -63,8 +63,8 @@ impl Handler for SetFrontProcess {
             };
             target
         };
-        let options = FrontOptions::from_bits_retain(self.options.0);
-        cx.server.request_activation(cx.pid, target, options, cx.fx);
+        cx.server
+            .request_activation(cx.pid, target, self.options, cx.fx);
         cx.server.tell_clients(cx.fx);
         Ok(())
     }
@@ -115,8 +115,8 @@ impl Handler for EventAppUnresponsiveStatus {
 #[cfg(test)]
 pub(super) mod tests {
     use sugarplum_ipc::ServerMessage;
-    use sugarplum_models::{Pid, PortHandle, WindowId};
-    use sugarplum_skylight_protocol::session::Word;
+    use sugarplum_models::{ConnectionId, FrontOptions, Pid, PortHandle, WindowId};
+    use sugarplum_skylight_protocol::session::ProcessNotificationMask;
 
     use super::*;
     use crate::skylight::request::tests::{
@@ -128,8 +128,12 @@ pub(super) mod tests {
             psn: ProcessSerialNumber { high: 0, low },
             pid: Pid(pid),
             name: "Calculator".into(),
-            constants: [Word(0x186a6), Word(0x2030), Word(3)],
-            trailer: [Word(0), Word(0), Word(0x10)],
+            session: 0x186a6,
+            unknown_44: 0x2030,
+            unknown_48: 3,
+            for_other: false,
+            cid: ConnectionId(0),
+            notifications: ProcessNotificationMask::from_bits_retain(0x10),
         }
     }
 
@@ -165,7 +169,7 @@ pub(super) mod tests {
         assert_eq!(server.active_pid(), None);
         let front = SetFrontProcess {
             psn: app.psn,
-            options: Word(0),
+            options: FrontOptions::empty(),
             window: WindowId::NONE,
         };
         let fx = send(&mut server, client, sender(30, 4), &front);

@@ -1,0 +1,9 @@
+Dots on a screen. *(recorded)*
+
+- **On the wire:** the number that is with it in each field.
+
+# Used by
+
+`MoveThing`.
+
+In the book: [Dots](https://sugarplumproject.github.io/macos-internals/reference/types.html#dots).

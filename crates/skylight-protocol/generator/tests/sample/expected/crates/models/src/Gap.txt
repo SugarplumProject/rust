@@ -1,0 +1,9 @@
+Steps from one thing to the next. *(recorded)*
+
+- **On the wire:** the number that is with it in each field.
+
+# Used by
+
+`MoveThing`.
+
+In the book: [Steps](https://sugarplumproject.github.io/macos-internals/reference/types.html#steps).

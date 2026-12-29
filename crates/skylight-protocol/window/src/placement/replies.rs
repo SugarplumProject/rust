@@ -3,7 +3,6 @@
 mod generated {
     include!(concat!(env!("OUT_DIR"), "/placement/replies/generated.rs"));
 }
-mod helpers;
 mod impls;
 
 use euclid::Transform2D;
@@ -12,7 +11,6 @@ use sugarplum_models::{Desktop, DesktopRect, WindowId, WindowLocal};
 use super::SnappingEdges;
 
 pub use generated::*;
-pub use helpers::*;
 
 #[doc = include_str!(concat!(env!("OUT_DIR"), "/placement/generated/WindowTransformReply.txt"))]
 #[derive(Clone, Copy, Debug, PartialEq)]

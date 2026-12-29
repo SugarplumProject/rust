@@ -10,10 +10,10 @@ use color::{AlphaColor, Rgba8};
 use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_models::{
     BackingType, ColorSpaceId, ConnectionId, DesktopLength, DesktopPoint, DesktopSize,
-    DisplayChangedSeed, DisplayId, DisplayScale, EvdevCode, EventType, HostTime, MemoryAccess,
-    MenuBarRect, MenuBarTitle, OrderMode, OrderPlace, Pid, PixelScale, PixelSize, PortHandle,
-    PortKind, ProcessSerialNumber, Seq, SpaceId, Stride, SymbolicHotKey, WindowBox, WindowId,
-    WindowLevel, WindowLocal, WindowTags,
+    DisplayChangedSeed, DisplayId, DisplayScale, EvdevCode, EventNumber, EventType, FrontOptions,
+    HostTime, MemoryAccess, MenuBarRect, MenuBarTitle, OrderMode, OrderPlace, Pid, PixelScale,
+    PixelSize, PortHandle, PortKind, ProcessSerialNumber, Seq, SpaceId, Stride, SymbolicHotKey,
+    WindowBox, WindowId, WindowLevel, WindowLocal, WindowTags,
 };
 use sugarplum_skylight_protocol::backing::{
     FlushRegion, GetWindowBackingInfo, GetWindowBackingPort, SynchronizeWindowBackingStore,
@@ -33,7 +33,7 @@ use sugarplum_skylight_protocol::menu_bar::{
 use sugarplum_skylight_protocol::message::{Descriptor, Message};
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::session::SessionUser;
-use sugarplum_skylight_protocol::session::{SetFrontProcess, Word};
+use sugarplum_skylight_protocol::session::SetFrontProcess;
 use sugarplum_skylight_protocol::window::{
     CreateWindow, DoDeferredOrdering, GetWindowHasAlpha, MoveWindowOnMatchingDisplayChangedSeed,
     OrderWindow, SetWindowHasAlpha, SetWindowLevel, SetWindowListTags, SetWindowResolution,
@@ -231,7 +231,7 @@ fn order_against(
 fn activate(server: &mut Server, client: Client) {
     let request = SetFrontProcess {
         psn: ProcessSerialNumber::CURRENT_PROCESS,
-        options: Word(0),
+        options: FrontOptions::empty(),
         window: WindowId::NONE,
     };
     let _ = tell(server, client, &request);
@@ -1180,7 +1180,7 @@ fn deferred_ordering_completes_the_owners_pending_click_and_no_one_elses() {
     for (client, wid, x) in [(front, front_window, 600), (back, back_window, 100)] {
         let moved = MoveWindowOnMatchingDisplayChangedSeed {
             wid,
-            point: DesktopPoint::new(x, 100),
+            origin: DesktopPoint::new(x, 100),
             seed: DisplayChangedSeed(4),
         };
         let _ = tell(&mut server, client, &moved);
@@ -1208,7 +1208,7 @@ fn deferred_ordering_completes_the_owners_pending_click_and_no_one_elses() {
         activate: WideBool(true),
         wid,
         event_time: HostTime::from_nanos(0x0f_91aa_c8cb),
-        event_number: 0,
+        event_number: EventNumber(0),
         activation_number: 10,
     };
     // Another connection's window, and one that does not exist: nothing changes, and nothing is replied.

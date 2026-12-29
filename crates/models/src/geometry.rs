@@ -1,19 +1,19 @@
 //! Integer geometry with the origin at the top left, in two units the type
 //! system keeps apart: desktop points and backing pixels.
 
-/// The unit of top-left desktop coordinates: logical points. A window's
-/// geometry, stacking and input are all in points.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/Desktop.txt"))]
 #[derive(Clone, Copy, Debug)]
 pub enum Desktop {}
 
-/// The unit of backing pixels: the dots in a window bitmap or on the output.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/Pixel.txt"))]
+///
 /// Convert from points with a [`PixelScale`].
 #[derive(Clone, Copy, Debug)]
 pub enum Pixel {}
 
-/// The unit of window-local coordinates: points with the origin at the window's top-left corner. `ShapeWindow`'s regions
-/// and a window's structural regions are in this unit; add the window's origin ([`window_to_desktop`]) to get desktop
-/// points.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/WindowLocal.txt"))]
+///
+/// Add the window's origin ([`window_to_desktop`]) to get desktop points.
 #[derive(Clone, Copy, Debug)]
 pub enum WindowLocal {}
 
@@ -46,7 +46,7 @@ pub const fn window_to_desktop(
     euclid::Translation2D::new(origin.x, origin.y)
 }
 
-/// Backing pixels per desktop point.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/PixelScale.txt"))]
 pub type PixelScale = euclid::Scale<f64, Desktop, Pixel>;
 
 /// A size in backing pixels.
@@ -55,7 +55,9 @@ pub type PixelSize = euclid::Size2D<u32, Pixel>;
 /// A length in desktop points.
 pub type DesktopLength = euclid::Length<i32, Desktop>;
 
-/// Bytes from the start of one row of a pixel buffer to the start of the next (`bytesPerRow`). At least the row's pixels.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/Stride.txt"))]
+///
+/// It is at least the row's pixels.
 #[derive(
     Clone,
     Copy,

@@ -1,21 +1,21 @@
 # What the tests change is found by its text, so each part that they change is here once.
-only_in_book = ["Page", "State", "Frame", "EventStream"]
-subjects = { "group/part" = ["GetThing", "SetThings", "HasThing", "CopyThings", "CountThings", "PlaceTHING", "DrawThing", "GetEvents", "ListThings"] }
+only_in_book = ["Page", "State", "EventStream"]
+subjects = { "group/part" = ["GetThing", "SetThings", "HasThing", "CopyThings", "CountThings", "PlaceTHING", "DrawThing", "MoveThing", "GetEvents", "ListThings"] }
 book = { "group/part" = "page", SetThings = "other", Mode = "formats/modes", Event = "formats/events" }
 formats = { Mode = "WireMode", Event = "EventRecord" }
-types = { Mode = "WireMode", Pair = "Two", State = "u32", bytes = "Vec<u8>" }
-codecs = { memory_list = "Outside", text = "Name" }
+types = { Mode = "WireMode", Pair = "Two", Frame = "Box", Place = "Point2D<{number}, {unit}>", Steps = "Gap", State = "{number}", bytes = "Vec<u8>" }
+units = { Dots = "Dot" }
+codecs = { memory_list = "Outside", text = "Text<{max}>", none = "NoneIs<{none}>" }
 topics = { "note:things" = "notes.html#things", "note:mode" = "modes.html" }
 names = { thing = "id" }
-joined = { point = { fields = ["x", "y"], each = "i32", type = "Point", doc = "A place." } }
 
 [events]
 names = { 3 = "THREE", 5 = "TEXT", 6 = "BLOB", 7 = "PLACE", 8 = "PHASE", 9 = "TYPE" }
-groups = { Mouse = "mouse events" }
 docs = { 6 = "Ours." }
 
 [use]
-sugarplum_models = ["ArrayReply", "Inline", "Outside", "Name", "EventType", "Place", "Point", "ThingId", "Two", "WordsReply"]
+euclid = ["Point2D"]
+sugarplum_models = ["ArrayReply", "Box", "Dot", "EventType", "Gap", "Inline", "NoneIs", "Outside", "Point", "Text", "ThingId", "Two", "WideBool", "WordsReply"]
 sugarplum_skylight_protocol_group = ["WireMode"]
 "sugarplum_skylight_protocol_connection::event_stream" = ["EventRecord", "FieldId"]
 
@@ -27,7 +27,6 @@ Eq = ["Two"]
 reply = "WordsReply<Self, 1>"
 
 [routines.ListThings]
-client = "`SLSListThings`"
 by_hand = "it has none"
 reply_by_hand = "it has a list"
 reply_fields = { things = { name = "items" } }
@@ -37,9 +36,12 @@ mask = { codec = "Inline" }
 
 [routines.PlaceTHING]
 name = "PlaceThing"
-joined = { place = { fields = ["frame.left", "frame.mode"], each = ["i32", "Mode"], type = "Place", doc = "Where it is." }, both = { fields = ["one", "two"], each = "u32", type = "[u32; 2]", doc = "Two." } }
-request = { tap = { name = "port" }, frame = { split = true }, "frame.size" = { name = "size" } }
+joined = { both = { fields = ["one", "two"], each = ["u32", "u32"], type = "[u32; 2]", doc = "Two." } }
+request = { tap = { name = "port" } }
 reply_fields = { old = { constant = "NULL" } }
+
+[routines.GetThing.joined]
+point = { fields = ["x", "y"], each = ["i32", "i32"], type = "Point", doc = "A place." }
 
 [routines.GetThing.reply_fields]
 color = { name = "hue" }
@@ -47,4 +49,4 @@ unknown_48 = { name = "mode", doc = "Ours." }
 
 [routines.SetThings.request]
 list = { name = "things" }
-unknown_92 = { names = ["a", "b"] }
+unknown_92 = { name = "rest" }

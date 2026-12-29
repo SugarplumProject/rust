@@ -3,7 +3,6 @@
 mod generated {
     include!(concat!(env!("OUT_DIR"), "/shape/requests/generated.rs"));
 }
-mod helpers;
 mod impls;
 
 use sugarplum_models::{WindowId, WindowLocal};

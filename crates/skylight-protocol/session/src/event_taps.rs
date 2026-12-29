@@ -9,7 +9,7 @@ use sugarplum_skylight_protocol_base::wire;
 pub use replies::*;
 pub use requests::*;
 
-/// The number of an event tap, which the server chooses. The three recorded ones look random.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/EventTapId.txt"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EventTapId(pub u32);
 
@@ -18,7 +18,7 @@ impl EventTapId {
     pub const ALL: Self = Self(0);
 }
 
-/// Where on its way an event reaches a tap (`CGEventTapLocation`).
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/EventTapLocation.txt"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EventTapLocation(pub u32);
 
@@ -37,11 +37,11 @@ impl EventTapLocation {
     }
 }
 
-/// How early a tap gets an event among those with its location: a higher number comes first.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/EventTapPriority.txt"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct EventTapPriority(pub u32);
 
-/// Where a tap goes among those with its location and priority (`CGEventTapPlacement`). Any number but 0 is the end.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/EventTapPlacement.txt"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EventTapPlacement(pub u32);
 
@@ -55,7 +55,7 @@ impl EventTapPlacement {
 wire!(newtype Field: EventTapId, EventTapLocation, EventTapPriority, EventTapPlacement);
 
 bitflags! {
-    /// What a tap may do with the events (`CGEventTapOptions`).
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/EventTapOptions.txt"))]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct EventTapOptions: u32 {
         /// It only sees them. A tap without this bit can change them and hold them back.

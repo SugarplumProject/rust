@@ -12,9 +12,10 @@ use rustc_hash::FxHashMap;
 use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, DisplayId,
-    DisplayScale, DisplayUuid, EventFlags, HostTime, MessageId, OrderMode, OrderPlace, Pid,
-    PixelSize, PortHandle, PortKind, ProcessSerialNumber, Seq, SpaceId, SymbolicHotKey,
-    TransformPlacement, VirtualKeycode, WindowBox, WindowId, WindowLevel, WindowRole, WindowTags,
+    DisplayScale, DisplayUuid, EventFlags, FrontOptions, HostTime, MessageId, OrderMode,
+    OrderPlace, Pid, PixelSize, PortHandle, PortKind, ProcessSerialNumber, Seq, SpaceId,
+    SymbolicHotKey, TransformPlacement, VirtualKeycode, WindowBox, WindowId, WindowLevel,
+    WindowRole, WindowTags,
 };
 use sugarplum_skylight_protocol::connection::{
     ConnectionSetSpinning, ForceWaitCursorActive, GetSymbolicHotKeyRepresentation,
@@ -34,7 +35,7 @@ use sugarplum_skylight_protocol::menu_bar::{
 use sugarplum_skylight_protocol::message::{Descriptor, Message};
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::session::SessionUser;
-use sugarplum_skylight_protocol::session::{SetFrontProcess, SetUniversalOwner, Word};
+use sugarplum_skylight_protocol::session::{SetFrontProcess, SetUniversalOwner};
 use sugarplum_skylight_protocol::spaces::{
     CopyWindowsWithOptionsAndTags, ManagedDisplayCurrentSpaceAllowsWindow,
     ManagedDisplayGetCurrentSpace, ManagedDisplaySetRoleWindow, SpaceCopyManagedShape,
@@ -112,7 +113,7 @@ fn presenter(server: &mut Server, client: Client) -> Client {
 fn activate(server: &mut Server, client: Client) {
     let front = SetFrontProcess {
         psn: ProcessSerialNumber::CURRENT_PROCESS,
-        options: Word(0),
+        options: FrontOptions::empty(),
         window: WindowId::NONE,
     };
     assert_eq!(status(&call(server, client, &front)), 0);
@@ -234,7 +235,7 @@ fn window(
     assert_eq!(status(&call(server, client, &shape)), 0);
     let place = MoveWindowOnMatchingDisplayChangedSeed {
         wid,
-        point: DesktopPoint::new(x, y),
+        origin: DesktopPoint::new(x, y),
         seed: DisplayChangedSeed(4),
     };
     let _ = call(server, client, &place);
@@ -268,8 +269,8 @@ fn find(server: &mut Server, client: Client, x: i32, y: i32, start: (WindowId, i
         start: start.0,
         relation: start.1.into(),
         point: DesktopPoint::new(x, y),
-        flag_a: true,
-        flag_b: false,
+        flag_a: 1,
+        flag_b: 0,
     };
     let [0, x, y, wid, owner] = words(&call(server, client, &request))[..] else {
         panic!("not a FindWindow reply")
@@ -474,7 +475,7 @@ fn the_menu_bar_window_has_an_owner_a_level_and_a_transform_and_nothing_else() {
     // The transform follows the window, and a window at the desktop's edge has no -0 either.
     let place = MoveWindowOnMatchingDisplayChangedSeed {
         wid: main,
-        point: DesktopPoint::new(-7, 0),
+        origin: DesktopPoint::new(-7, 0),
         seed: DisplayChangedSeed(4),
     };
     let _ = call(&mut server, app, &place);

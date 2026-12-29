@@ -152,7 +152,7 @@ fn a_snapping_reply_counts_what_it_has_no_room_for() {
             rect: DesktopRect::new(0, 0, 10, 10),
             edges: SnappingEdges::all(),
         };
-        MAX_SNAPPING_RECTS + 1
+        GetWindowSnappingRects2Reply::MAX_RECTANGLES + 1
     ];
     let screens = vec![DesktopRect::new(0, 0, 1280, 800)];
     let reply = |max_rects, max_screens| {
@@ -163,7 +163,11 @@ fn a_snapping_reply_counts_what_it_has_no_room_for() {
         };
         GetWindowSnappingRects2Reply::new(&request, rects.clone(), screens.clone(), None)
     };
-    for (max, count) in [(0, 0), (3, 3), (u64::MAX, MAX_SNAPPING_RECTS)] {
+    for (max, count) in [
+        (0, 0),
+        (3, 3),
+        (u64::MAX, GetWindowSnappingRects2Reply::MAX_RECTANGLES),
+    ] {
         let reply = reply(max, max);
         assert_eq!(
             (reply.rects.len(), reply.total_rects),

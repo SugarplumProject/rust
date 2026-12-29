@@ -10,11 +10,6 @@ use super::NewConnectionPort;
 use crate::ClientFlags;
 use crate::replies::NewConnectionPortReply;
 
-impl NewConnectionPort {
-    /// The longest bundle identifier, with its NUL, that the stub takes: `cmp r14d, 0x400; ja` in `__XNewConnectionPort`.
-    const MAX_BUNDLE: usize = 0x400;
-}
-
 impl RequestMessage for NewConnectionPort {
     /// The one request the relay treats specially: arriving on the session port, it makes the relay open
     /// a new socket and forward the request there instead of on its control socket. The reply decides

@@ -1084,8 +1084,10 @@ pub(crate) mod tests {
     #[test]
     fn a_front_app_report_goes_to_the_control_socket_and_its_answer_comes_back() {
         use sugarplum_ipc::mach::FrontAppOutcome;
-        use sugarplum_models::{ProcessSerialNumber, ReturnCode};
-        use sugarplum_skylight_protocol::session::{CreateApplication, SetFrontProcess, Word};
+        use sugarplum_models::{FrontOptions, ProcessSerialNumber, ReturnCode};
+        use sugarplum_skylight_protocol::session::{
+            CreateApplication, ProcessNotificationMask, SetFrontProcess,
+        };
         let mut harness = Harness::new();
         let (_, control) = harness.connect();
         control.write_in(&get_session_port(50, 1));
@@ -1099,12 +1101,16 @@ pub(crate) mod tests {
             psn,
             pid: Pid(50),
             name: "Calculator".into(),
-            constants: [Word(0x186a6), Word(0x2030), Word(3)],
-            trailer: [Word(0), Word(0), Word(0x10)],
+            session: 0x186a6,
+            unknown_44: 0x2030,
+            unknown_48: 3,
+            for_other: false,
+            cid: ConnectionId(0),
+            notifications: ProcessNotificationMask::from_bits_retain(0x10),
         };
         let front = SetFrontProcess {
             psn,
-            options: Word(0),
+            options: FrontOptions::empty(),
             window: WindowId::NONE,
         };
         for request in [

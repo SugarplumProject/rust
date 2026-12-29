@@ -7,7 +7,7 @@ use crate::{DesktopLength, WindowId};
 /// The height of the menu bar, in desktop points.
 pub const MENU_BAR_HEIGHT: u32 = 24;
 
-/// The unit of a menu bar's own coordinates: points with the origin at the bar's top left corner.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/MenuBarLocal.txt"))]
 #[derive(Clone, Copy, Debug)]
 pub enum MenuBarLocal {}
 

@@ -301,13 +301,17 @@ pub(crate) fn register_application(
     pid: u32,
     psn: sugarplum_models::ProcessSerialNumber,
 ) {
-    use sugarplum_skylight_protocol::session::{CreateApplication, Word};
+    use sugarplum_skylight_protocol::session::{CreateApplication, ProcessNotificationMask};
     let create = CreateApplication {
         psn,
         pid: Pid(pid),
         name: "TextEdit".into(),
-        constants: [Word(0); 3],
-        trailer: [Word(0); 3],
+        session: 0,
+        unknown_44: 0,
+        unknown_48: 0,
+        for_other: false,
+        cid: ConnectionId(0),
+        notifications: ProcessNotificationMask::empty(),
     };
     assert_eq!(status(server, client, pid, &create), 0);
 }

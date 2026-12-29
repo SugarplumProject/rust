@@ -19,8 +19,8 @@ mod imp {
     use sugarplum_ipc::{ClientMessage, ServerMessage};
     use sugarplum_keyboard::Key;
     use sugarplum_models::{
-        ConnectionId, DesktopSize, DisplayScale, EvdevCode, EventType, HostTime, Pid, PixelSize,
-        PortHandle, PortKind, ProcessSerialNumber, Seq, WindowId,
+        ConnectionId, DesktopSize, DisplayScale, EvdevCode, EventType, FrontOptions, HostTime, Pid,
+        PixelSize, PortHandle, PortKind, ProcessSerialNumber, Seq, WindowId,
     };
     use sugarplum_skylight_protocol::connection::event_stream::{
         EventRecord, FieldId, StreamRecord, shapes,
@@ -30,7 +30,9 @@ mod imp {
     use sugarplum_skylight_protocol::message::Message;
     use sugarplum_skylight_protocol::routine::RequestMessage;
     use sugarplum_skylight_protocol::session::SessionUser;
-    use sugarplum_skylight_protocol::session::{CreateApplication, SetFrontProcess, Word};
+    use sugarplum_skylight_protocol::session::{
+        CreateApplication, ProcessNotificationMask, SetFrontProcess,
+    };
     use sugarplum_sys::hitoolbox::InputSource;
     use sugarplum_windowserver_base::{Backings, Config, Input, WindowKey, WindowServer};
 
@@ -140,15 +142,19 @@ mod imp {
                     psn,
                     pid: Self::PID,
                     name: "Calculator".into(),
-                    constants: [Word(0); 3],
-                    trailer: [Word(0); 3],
+                    session: 0,
+                    unknown_44: 0,
+                    unknown_48: 0,
+                    for_other: false,
+                    cid: ConnectionId(0),
+                    notifications: ProcessNotificationMask::empty(),
                 },
             );
             session.ask(
                 PortKind::Connection,
                 &SetFrontProcess {
                     psn,
-                    options: Word(0),
+                    options: FrontOptions::empty(),
                     window: WindowId::NONE,
                 },
             );

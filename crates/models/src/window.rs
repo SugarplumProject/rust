@@ -54,7 +54,9 @@ pub enum WindowLevel {
     Other(i32),
 }
 
-/// What a window is to a display (`SLSManagedDisplaySetRoleWindow`). A display has at most one window of a role.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/WindowRole.txt"))]
+///
+/// A display has at most one window of a role.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, num_enum::FromPrimitive, num_enum::IntoPrimitive)]
 #[repr(u64)]
 pub enum WindowRole {
@@ -267,8 +269,8 @@ impl From<BackingType> for i32 {
 }
 
 bitflags::bitflags! {
-    /// The `options` argument of `_SLPSSetFrontProcessWithOptions`, which a front-process request
-    /// carries to WindowServer. Bits not named here are kept as sent.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/FrontOptions.txt"))]
+    /// Bits not named here are kept as sent.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FrontOptions: u32 {
         /// Bring every window of the app forward, not only the one the app orders itself. Big

@@ -14,8 +14,8 @@ use sugarplum_ipc::mach::FrontAppOutcome;
 use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, EvdevCode, EventMask,
-    EventType, HostTime, MouseButton, OrderMode, OrderPlace, Pid, PortHandle, PortKind,
-    ProcessSerialNumber, ReturnCode, Seq, WindowBox, WindowId, WindowLocal, WindowTags,
+    EventType, FrontOptions, HostTime, MouseButton, OrderMode, OrderPlace, Pid, PortHandle,
+    PortKind, ProcessSerialNumber, ReturnCode, Seq, WindowBox, WindowId, WindowLocal, WindowTags,
 };
 use sugarplum_skylight_protocol::connection::event_stream::{
     EventRecord, FieldId, FieldValue, StreamRecord, shapes,
@@ -28,7 +28,9 @@ use sugarplum_skylight_protocol::handshake::{ClientFlags, GetSessionPort, NewCon
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::session::SessionUser;
-use sugarplum_skylight_protocol::session::{CreateApplication, SetFrontProcess, Word};
+use sugarplum_skylight_protocol::session::{
+    CreateApplication, ProcessNotificationMask, SetFrontProcess,
+};
 use sugarplum_skylight_protocol::shmem::GetEventShmem;
 use sugarplum_skylight_protocol::window::{
     CreateWindow, MoveWindowOnMatchingDisplayChangedSeed, OrderWindow, ShapeWindow,
@@ -143,8 +145,12 @@ impl Rig {
             psn: ProcessSerialNumber { high: 0, low },
             pid: Pid(pid),
             name: "Calculator".into(),
-            constants: [Word(0x186a6), Word(0x2030), Word(3)],
-            trailer: [Word(0), Word(0), Word(0x10)],
+            session: 0x186a6,
+            unknown_44: 0x2030,
+            unknown_48: 3,
+            for_other: false,
+            cid: ConnectionId(0),
+            notifications: ProcessNotificationMask::from_bits_retain(0x10),
         };
         let _ = self.send(
             client,
@@ -196,7 +202,7 @@ impl Rig {
         );
         let moved = MoveWindowOnMatchingDisplayChangedSeed {
             wid,
-            point: origin,
+            origin,
             seed: DisplayChangedSeed(4),
         };
         let _ = self.send(
@@ -240,7 +246,7 @@ impl Rig {
     fn activate(&mut self, app: &App, psn: u32) {
         let front = SetFrontProcess {
             psn: ProcessSerialNumber { high: 0, low: psn },
-            options: Word(0),
+            options: FrontOptions::empty(),
             window: WindowId::NONE,
         };
         let _ = self.send(
@@ -1122,8 +1128,12 @@ fn an_event_says_what_was_so_when_it_was_queued() {
         },
         pid: Pid(app.pid),
         name: "Calculator".into(),
-        constants: [Word(0); 3],
-        trailer: [Word(0); 3],
+        session: 0,
+        unknown_44: 0,
+        unknown_48: 0,
+        for_other: false,
+        cid: ConnectionId(0),
+        notifications: ProcessNotificationMask::empty(),
     };
     for request in [
         RequestMessage::encode(&shape),
@@ -1439,7 +1449,7 @@ fn activation_queues_the_activation_event_and_deactivation_the_process_event() {
     let second = rig.app(981, 0x34034);
     let front = |psn| SetFrontProcess {
         psn: ProcessSerialNumber { high: 0, low: psn },
-        options: Word(0),
+        options: FrontOptions::empty(),
         window: WindowId::NONE,
     };
     let fx = rig.send(
@@ -1547,7 +1557,7 @@ fn keys_use_the_connection_of_the_active_process_and_the_oldest_of_its_connectio
             high: 0,
             low: 0x33033,
         },
-        options: Word(0),
+        options: FrontOptions::empty(),
         window: WindowId::NONE,
     };
     let _ = rig.send(
@@ -1579,7 +1589,7 @@ fn keys_use_the_connection_of_the_active_process_and_the_oldest_of_its_connectio
 fn set_front(rig: &mut Rig, app: &App, psn: u32) -> Outgoing {
     let front = SetFrontProcess {
         psn: ProcessSerialNumber { high: 0, low: psn },
-        options: Word(0),
+        options: FrontOptions::empty(),
         window: WindowId::NONE,
     };
     rig.send(
@@ -1713,7 +1723,7 @@ fn an_app_with_no_serial_number_is_not_reported_and_ends_the_wait_of_the_one_bef
     let _ = rig.send(nameless, 982, PortKind::Session, &new);
     let front = SetFrontProcess {
         psn: ProcessSerialNumber::CURRENT_PROCESS,
-        options: Word(0),
+        options: FrontOptions::empty(),
         window: WindowId::NONE,
     };
     let front = RequestMessage::encode(&front);

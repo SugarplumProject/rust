@@ -1,12 +1,9 @@
-//! The property lists of the replies about Spaces, and the limit of a name.
+//! The property lists of the replies about Spaces.
 
 use sugarplum_models::DisplayUuid;
 use sugarplum_skylight_protocol_base::formats::plist::{Dictionary, Plist, Value};
 
 use crate::replies::ManagedSpace;
-
-/// The most bytes of a name in a [`SpaceCopyNameReply`](crate::SpaceCopyNameReply), with its NUL.
-pub(super) const MAX_SPACE_NAME: usize = 0x400;
 
 /// The reply plist of [`CopyManagedDisplaySpaces`](crate::CopyManagedDisplaySpaces): one display with the Space it
 /// shows and the Spaces it can switch to. The keys and types are the recording's; a dictionary has no order a reader may

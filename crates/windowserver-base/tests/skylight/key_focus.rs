@@ -2,7 +2,7 @@
 
 use evdev::KeyCode;
 use sugarplum_models::{
-    ConnectionId, EvdevCode, EventType, HostTime, KeyFocusId, KeyFocusOptions, Pid,
+    ConnectionId, EvdevCode, EventType, FrontOptions, HostTime, KeyFocusId, KeyFocusOptions, Pid,
     ProcessSerialNumber, ReturnCode, WindowId,
 };
 use sugarplum_skylight_protocol::connection::event_stream::{
@@ -13,7 +13,7 @@ use sugarplum_skylight_protocol::connection::{
 };
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::session::{
-    CreateApplication, ProcessNotificationMask, SetFrontProcess, SetNotifications, Word,
+    CreateApplication, ProcessNotificationMask, SetFrontProcess, SetNotifications,
 };
 use sugarplum_windowserver_base::{Input, WindowServer, limits};
 
@@ -49,8 +49,12 @@ fn app(
         psn,
         pid: Pid(pid),
         name: "ControlCenter".into(),
-        constants: [Word(0x186a6), Word(0x2030), Word(3)],
-        trailer: [Word(0), Word(0), Word(0x10)],
+        session: 0x186a6,
+        unknown_44: 0x2030,
+        unknown_48: 3,
+        for_other: false,
+        cid: ConnectionId(0),
+        notifications: ProcessNotificationMask::from_bits_retain(0x10),
     };
     assert_eq!(status(server, client, pid, &application), 0);
     let notifications = SetNotifications {
@@ -82,7 +86,7 @@ fn front_and_extra(
 fn activate(server: &mut WindowServer<SharedMemory>, app: &App) {
     let request = SetFrontProcess {
         psn: app.psn,
-        options: Word(0),
+        options: FrontOptions::empty(),
         window: WindowId::NONE,
     };
     let _ = status(server, app.client, app.pid, &request);

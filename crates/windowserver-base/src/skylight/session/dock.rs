@@ -1,7 +1,7 @@
 //! Where the Dock is.
 
 use sugarplum_skylight_protocol::session::{
-    GetDockRectWithReason, GetDockRectWithReasonReply, SetDockRectWithReason,
+    DockFrame, GetDockRectWithReason, GetDockRectWithReasonReply, SetDockRectWithReason,
 };
 
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
@@ -17,9 +17,11 @@ impl Handler for GetDockRectWithReason {
             orientation,
         } = cx.server.dock_place();
         Ok(GetDockRectWithReasonReply {
-            rect,
-            reason,
-            orientation,
+            dock: DockFrame {
+                frame: rect,
+                reason,
+                orientation,
+            },
         })
     }
 }
@@ -29,11 +31,11 @@ impl Handler for SetDockRectWithReason {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let Self {
-            rect,
+        let DockFrame {
+            frame: rect,
             reason,
             orientation,
-        } = self;
+        } = self.dock;
         tracing::info!(
             cid = cx.client.0,
             ?rect,
@@ -65,9 +67,11 @@ mod tests {
         let dock = server.dock_place();
         let reply = ask(&mut server, client, sender(30, 2), &GetDockRectWithReason);
         let expected = ReplyMessage::encode(&GetDockRectWithReasonReply {
-            rect: dock.rect,
-            reason: dock.reason,
-            orientation: dock.orientation,
+            dock: DockFrame {
+                frame: dock.rect,
+                reason: dock.reason,
+                orientation: dock.orientation,
+            },
         });
         assert_eq!(reply, expected);
     }

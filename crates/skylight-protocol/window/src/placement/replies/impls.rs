@@ -8,10 +8,7 @@ use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
 use zerocopy::IntoBytes;
 use zerocopy::little_endian::F64;
 
-use super::{
-    GetWindowSnappingRects2Reply, MAX_SNAPPING_RECTS, MovementGroupReply, SnappingRect,
-    WindowTransformReply,
-};
+use super::{GetWindowSnappingRects2Reply, MovementGroupReply, SnappingRect, WindowTransformReply};
 use crate::helpers::window_ids_reply;
 use crate::{GetWindowMovementGroup, GetWindowSnappingRects2, GetWindowTransform};
 
@@ -39,12 +36,10 @@ impl GetWindowSnappingRects2Reply {
         mut screens: Vec<DesktopRect>,
         bounds: Option<DesktopRect>,
     ) -> Self {
-        let limit = |max: u64| {
-            usize::try_from(max).map_or(MAX_SNAPPING_RECTS, |max| max.min(MAX_SNAPPING_RECTS))
-        };
+        let limit = |max: u64, most: usize| usize::try_from(max).map_or(most, |max| max.min(most));
         let (total_rects, total_screens) = (rects.len() as u64, screens.len() as u64);
-        rects.truncate(limit(request.max_rects));
-        screens.truncate(limit(request.max_screens));
+        rects.truncate(limit(request.max_rects, Self::MAX_RECTANGLES));
+        screens.truncate(limit(request.max_screens, Self::MAX_DISPLAYS));
         Self {
             rects,
             total_rects,

@@ -14,9 +14,7 @@ impl ReplyMessage for GetDockRectWithReasonReply {
         MessageBuilder::reply_to(GetDockRectWithReason::ID)
             .ndr()
             .value(ReturnCode::SUCCESS.0)
-            .value(self.rect)
-            .value(self.reason)
-            .value(self.orientation)
+            .value(self.dock)
             .build()
     }
 }

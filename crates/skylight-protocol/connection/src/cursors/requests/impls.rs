@@ -1,12 +1,11 @@
 //! The requests about cursors that are decoded by hand.
 
 use sugarplum_models::MessageId;
-use sugarplum_skylight_protocol_base::body::{BodyReader, MAX_NAME, Words};
+use sugarplum_skylight_protocol_base::body::{BodyReader, Words};
 use sugarplum_skylight_protocol_base::message::{Message, MessageBuilder, MigError};
 use sugarplum_skylight_protocol_base::routine::RequestMessage;
 
 use super::RegisterCursorImages;
-use super::helpers::MAX_CURSOR_IMAGE_WORDS;
 use crate::{CursorImage, RegisterCursorImagesReply};
 
 /// The bytes of a cursor's pixel.
@@ -19,7 +18,7 @@ impl RequestMessage for RegisterCursorImages {
     /// The stub ignores the words after the last whole image.
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
         let mut body = BodyReader::with_regions(message, 1)?;
-        let name = body.string(MAX_NAME)?;
+        let name = body.string(Self::MAX_NAME)?;
         let name = body.text(name, MigError::BadArguments);
         let for_session = body.value()?;
         let make_current = body.value()?;
@@ -27,7 +26,7 @@ impl RequestMessage for RegisterCursorImages {
         let hot_spot: [f32; 2] = body.value()?;
         let frames = body.value()?;
         let frame_duration = body.value()?;
-        let words: Vec<u32> = body.list(MAX_CURSOR_IMAGE_WORDS)?;
+        let words: Vec<u32> = body.list(Self::MAX_IMAGES)?;
         let pixels = body.region(PIXEL_BYTES)?.to_vec();
         body.finish()?;
         let (images, _) = words.as_chunks();

@@ -3,7 +3,6 @@
 mod generated {
     include!(concat!(env!("OUT_DIR"), "/cursors/requests/generated.rs"));
 }
-mod helpers;
 mod impls;
 
 use euclid::{Point2D, Size2D};

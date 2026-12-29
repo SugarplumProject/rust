@@ -30,6 +30,7 @@ mod model;
 mod names;
 mod names_for_tests;
 mod problem;
+mod rust_types;
 mod settings;
 mod shared;
 mod table;
@@ -254,9 +255,9 @@ fn left_over(context: &Context<'_>, files: &Files) -> Vec<Problem> {
         let mut names = path.split('.');
         let kind = names.next();
         let is_in_book = matches!(kind, Some("types" | "formats"))
-            && names
-                .next()
-                .is_some_and(|name| settings.only_in_book.contains(name));
+            && names.next().is_some_and(|name| {
+                settings.only_in_book.contains(name) || context.is_foreign(name)
+            });
         is_in_book || settings.unsaid.words(path).is_some()
     };
     let unsaid = context.model.places.iter();
@@ -311,7 +312,7 @@ mod tests {
             }
             let parts = context.model.places.iter();
             let parts = parts.filter(|(_, part)| {
-                !["State", "Frame", "EventStream", "Page"]
+                !["State", "EventStream", "Page", "Place"]
                     .iter()
                     .any(|name| part.path.split('.').nth(1) == Some(name))
             });

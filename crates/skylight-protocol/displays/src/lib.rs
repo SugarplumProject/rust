@@ -22,7 +22,7 @@ pub use generated::*;
 pub use replies::*;
 pub use requests::*;
 
-/// The server's number for a graphics accelerator (`CGXDisplayAcceleratorID`).
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/AcceleratorId.txt"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AcceleratorId(pub u32);
 

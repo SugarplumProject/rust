@@ -6,7 +6,6 @@ use sugarplum_skylight_protocol_base::replies::ArrayRoutine;
 use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
 
 use super::SpaceCopyNameReply;
-use super::helpers::MAX_SPACE_NAME;
 use crate::requests::{
     CopyManagedDisplaySpaces, CopySpaces, CopySpacesForWindows, CopyWindowsWithOptionsAndTags,
     SpaceCopyManagedShape, SpaceCopyName,
@@ -34,7 +33,7 @@ impl ReplyMessage for SpaceCopyNameReply {
     type Request = SpaceCopyName;
 
     fn encode(&self) -> Vec<u8> {
-        let end = self.name.floor_char_boundary(MAX_SPACE_NAME - 1);
+        let end = self.name.floor_char_boundary(Self::MAX_NAME - 1);
         MessageBuilder::reply_to(SpaceCopyName::ID)
             .ndr()
             .value(sugarplum_models::ReturnCode::SUCCESS.0)

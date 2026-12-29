@@ -1,0 +1,6 @@
+/// A place.
+#[recorded]
+struct Place<T> {
+    #[recorded] across: T,
+    #[recorded] down: T,
+}

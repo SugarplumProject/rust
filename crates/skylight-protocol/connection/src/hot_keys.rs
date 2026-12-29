@@ -113,7 +113,7 @@ pub struct HotKeyId(pub u64);
 wire!(newtype u64: HotKeyId);
 
 bitflags! {
-    /// How [`SetHotKey`] sets a hot key. The meanings are read from the server's binary; the names are ours.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/HotKeyOptions.txt"))]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct HotKeyOptions: u32 {
         /// No other connection may ask for the key.
@@ -136,7 +136,7 @@ impl SpecialKey {
     pub const ANY: Self = Self(0x3e7);
 }
 
-/// Which hot keys work ([`SetGlobalHotKeyOperatingMode`]): 0 all of them, by what Dock sends. 2 is not understood.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/HotKeyMode.txt"))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HotKeyMode(pub u32);
 

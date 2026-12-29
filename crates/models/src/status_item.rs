@@ -16,7 +16,7 @@ impl StatusItemPriority {
 }
 
 newtype! {
-    /// An `SLSAppearanceTheme`.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/AppearanceTheme.txt"))]
     AppearanceTheme(u32)
 }
 

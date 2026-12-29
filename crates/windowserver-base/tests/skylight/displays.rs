@@ -32,7 +32,7 @@ fn the_display_state_is_sent_to_a_client_that_has_none_and_withheld_from_one_tha
     let (client, _) = client_with_window(&mut server, 900);
     let ask = |server: &mut WindowServer<SharedMemory>, seed: u64, token: u32| {
         let request = RequestMessage::encode(&GetDisplaySystemState {
-            seed: DisplayStateSeed(seed),
+            seed: (seed != 0).then_some(DisplayStateSeed(seed)),
         });
         reply(&send(
             server,

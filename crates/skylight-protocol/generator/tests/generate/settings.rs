@@ -8,11 +8,11 @@ fn a_field_needs_its_settings() {
         (
             "Pair = ",
             "Pear = ",
-            "routines.SetThings.request.pair: no rule says its `type`, which is `Pair`",
+            "routines.SetThings.request.pair: it needs a `type`: no rule says what `Pair` is in Rust",
         ),
         (
-            "text = \"Name\"",
-            "texts = \"Name\"",
+            "text = \"Text",
+            "texts = \"Text",
             "request.key: it needs a `codec`",
         ),
         (
@@ -21,25 +21,29 @@ fn a_field_needs_its_settings() {
             "request.mask: it needs a `codec`",
         ),
         (
-            "name = \"mode\", ",
-            "",
-            "reply_fields.unknown_48: it needs a `name`",
-        ),
-        ("[\"a\", \"b\"]", "[\"a\"]", "it is 2 numbers"),
-        (
-            "\"Point\", \"ThingId\"",
-            "\"ThingId\"",
+            "\"Point\", \"Text\"",
+            "\"Text\"",
             "use: no module has Point",
         ),
         (
-            "list = { name",
-            "list = { split = true, name",
-            "SetThings.request.list.split: `ThingId` is no structure",
+            "units = { Dots = \"Dot\" }",
+            "",
+            "MoveThing.request.place: it needs a `type`: `units` has no entry for the unit `Dots`",
         ),
         (
-            "tap = { name",
-            "tap = { split = true, name",
-            "PlaceTHING.request.tap.split: `port` is no structure",
+            "Steps = \"Gap\", ",
+            "",
+            "MoveThing.request.space: it needs a `type`: `types` has no entry for the unit `Steps`",
+        ),
+        (
+            ", none = \"NoneIs<{none}>\"",
+            "",
+            "MoveThing.request.parent: it needs a `codec`: `codecs` has no `none`",
+        ),
+        (
+            "Pair = \"Two\"",
+            "Pair = \"Two<{unit}>\"",
+            "SetThings.request.pair: it needs a `type`: `Pair` has no unit for the `Two<{unit}>` in `types`",
         ),
     ] {
         assert_problem((SETTINGS, old, new), wanted);
@@ -89,10 +93,10 @@ fn an_unknown_setting_is_refused() {
         ),
         (
             "type = \"Point\", ",
-            "type = \"Point\", codec = \"Name\", ",
+            "type = \"Point\", codec = \"Text\", ",
             "unknown field `codec`",
         ),
-        ("groups = {", "group = {", "unknown field `group`"),
+        ("docs = {", "groups = {", "unknown field `groups`"),
         (
             "only_in_book",
             "only_in_books",
@@ -119,8 +123,8 @@ fn a_setting_that_nothing_needs_is_left_over() {
             "not.Copy.Map",
         ),
         (
-            "\"Point\", \"ThingId\"",
-            "\"Point\", \"Line\", \"ThingId\"",
+            "\"Point\", \"Text\"",
+            "\"Point\", \"Line\", \"Text\"",
             "use.sugarplum_models.Line",
         ),
         (
@@ -132,11 +136,6 @@ fn a_setting_that_nothing_needs_is_left_over() {
             "tap = { name = \"port\"",
             "tap = { constant = \"NULL\", name = \"port\"",
             "routines.PlaceTHING.request.tap.constant",
-        ),
-        (
-            "size\" = { ",
-            "size\" = { constant = \"NULL\", ",
-            "routines.PlaceTHING.request.frame.size.constant",
         ),
         (
             "9 = \"TYPE\" }",
@@ -170,7 +169,7 @@ fn a_setting_that_nothing_needs_is_left_over() {
         ),
         (
             "[routines.CountThings]",
-            "[routines.CountThings.joined.pair]\nfields = [\"a\", \"b\"]\neach = \"u32\"\ntype = \"Two\"\n[routines.CountThings]",
+            "[routines.CountThings.joined.pair]\nfields = [\"a\", \"b\"]\neach = [\"u32\", \"u32\"]\ntype = \"Two\"\n[routines.CountThings]",
             "routines.CountThings.joined.pair",
         ),
     ] {
@@ -226,14 +225,14 @@ fn a_reply_by_hand_and_its_type_go_together() {
 fn a_join_fits_its_fields() {
     for (old, new, wanted) in [
         (
-            "each = [\"i32\", \"Mode\"]",
+            "each = [\"i32\", \"i32\"]",
             "each = [\"i32\"]",
-            "joined.place: frame.left, frame.mode of PlaceTHING are not of the types in `each`",
+            "joined.point: x, y are not of the types in `each`",
         ),
         (
-            "each = \"i32\"",
-            "each = \"f32\"",
-            "joined.point: x, y of GetThing are not of the types in `each`",
+            "each = [\"u32\", \"u32\"]",
+            "each = [\"u32\", \"f32\"]",
+            "joined.both: one, two are not of the types in `each`",
         ),
         (
             "fields = [\"x\", \"y\"], ",
@@ -242,14 +241,9 @@ fn a_join_fits_its_fields() {
         ),
         ("type = \"Point\", ", "", "missing field `type`"),
         (
-            "names = [\"a\", \"b\"]",
-            "name = \"a\", names = [\"a\", \"b\"]",
-            "unknown_92: it can't have both",
-        ),
-        (
             ", doc = \"A place.\"",
             "",
-            "joined.point: the fields of GetThing have different texts",
+            "joined.point: the fields have different texts, so it needs a `doc`",
         ),
     ] {
         assert_problem((SETTINGS, old, new), wanted);
@@ -270,8 +264,8 @@ fn every_name_is_in_one_place() {
             "GetThing is in both",
         ),
         (
-            "\"Two\", \"WordsReply\"",
-            "\"Two\", \"WordsReply\", \"WireMode\"",
+            "\"Two\", \"WideBool\"",
+            "\"Two\", \"WireMode\", \"WideBool\"",
             "use: WireMode is in both",
         ),
         (
@@ -290,9 +284,9 @@ fn every_name_is_in_one_place() {
             "topics: no page of the book is about note:mode",
         ),
         (
-            "\"State\", \"Frame\", ",
-            "\"State\", ",
-            "types.Frame: no type of ours is that",
+            "\"State\", \"EventStream\"",
+            "\"State\"",
+            "formats.EventStream: no type of ours is that",
         ),
         (
             "formats = { Mode = \"WireMode\", ",
@@ -313,11 +307,6 @@ fn every_name_is_in_one_place() {
 fn an_event_needs_its_settings() {
     for (old, new, wanted) in [
         ("3 = \"THREE\", ", "", "events.names: field 3 has no name"),
-        (
-            "Mouse = \"mouse events\"",
-            "",
-            "field 3 doesn't say which events have it, and neither does 'Mouse'",
-        ),
         (
             "\"EventRecord\", \"FieldId\"",
             "\"EventRecord\"",
@@ -370,8 +359,8 @@ fn a_type_has_the_names_of_rust() {
 }
 
 #[test]
-fn a_join_that_is_no_array_is_named_by_its_parts() {
-    let change = (SETTINGS, "type = \"[u32; 2]\"", "type = \"Place\"");
-    let text = file(&[change], &format!("{}/requests/generated.rs", crate::PART));
-    assert!(text.contains("for `both.1` 3"), "{text}");
+fn a_field_without_a_name_is_called_by_its_offset() {
+    let change = (SETTINGS, "name = \"mode\", ", "");
+    let text = file(&[change], &format!("{}/replies/generated.rs", crate::PART));
+    assert!(text.contains("        unknown_48: WireMode,"), "{text}");
 }

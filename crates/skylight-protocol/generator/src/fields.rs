@@ -2,18 +2,16 @@
 
 mod one;
 
-use std::borrow::Cow;
-
 use skylight_idl::definitions::Way;
 use skylight_idl::words::Right;
 
 use crate::context::{Context, fields_setting, setting_name};
-use crate::describe::{Described, offset_of};
+use crate::describe::offset_of;
 use crate::model::{Field, Meaning, Wire};
 use crate::names::{FieldNames, Names, is_nameless};
 use crate::problem::Problem;
 use crate::settings::{FieldSettings, Join, Setting, Words, words};
-use crate::text::{Paragraph, Text, capitalized, known, said, sentence};
+use crate::text::{Paragraph, Text, capitalized, known, said};
 use crate::wire::is_number;
 
 /// The fields of a message as its declaration has them.
@@ -38,8 +36,8 @@ pub(crate) struct Port<'c> {
 #[derive(Debug)]
 pub(crate) struct RustField<'c> {
     pub(crate) name: String,
-    pub(crate) kind: Cow<'c, str>,
-    pub(crate) codec: Option<&'c str>,
+    pub(crate) kind: String,
+    pub(crate) codec: Option<String>,
     pub(crate) docs: FieldDocs<'c>,
 }
 
@@ -48,31 +46,15 @@ pub(crate) struct RustField<'c> {
 pub(crate) enum FieldDocs<'c> {
     /// One field. `kind` is its type in Rust, if it has one.
     One {
-        part: Box<Part<'c>>,
-        kind: Option<Cow<'c, str>>,
+        field: &'c Field<'c>,
+        kind: Option<String>,
         doc: Option<&'c str>,
     },
     /// Several fields of the definition that are one in Rust. `doc` sums them up, or they have the same text.
     Join {
-        parts: Vec<Part<'c>>,
+        fields: Vec<&'c Field<'c>>,
         doc: Option<&'c str>,
     },
-}
-
-/// A field of a definition, or of a structure that Rust has no type for.
-#[derive(Clone, Debug)]
-pub(crate) struct Part<'c> {
-    field: Cow<'c, Field<'c>>,
-    first_of: Option<&'c Field<'c>>,
-}
-
-impl Part<'_> {
-    fn described(&self) -> Described<'_, '_> {
-        Described {
-            field: &self.field,
-            first_of: self.first_of,
-        }
-    }
 }
 
 /// Looks at a message and notes what Rust calls its fields.
@@ -81,6 +63,8 @@ struct Reader<'g, 'c> {
     names: &'g mut Names,
     routine: &'c str,
     way: Way,
+    /// All fields of the message.
+    message: &'c [Field<'c>],
 }
 
 /// The fields of a message that is declared.
@@ -95,8 +79,9 @@ pub(crate) fn declared<'c>(
         names,
         routine,
         way,
+        message: context.routine(routine)?.fields(way),
     };
-    reader.read(context.routine(routine)?.fields(way))
+    reader.read()
 }
 
 impl<'c> Reader<'_, 'c> {
@@ -116,7 +101,8 @@ impl<'c> Reader<'_, 'c> {
         Problem::new(format!("{}.{}{field}: {message}", self.routine, self.way))
     }
 
-    fn read(&mut self, message: &'c [Field<'c>]) -> Result<Declared<'c>, Problem> {
+    fn read(&mut self) -> Result<Declared<'c>, Problem> {
+        let message = self.message;
         let is_offset = |field: &Field<'_>| {
             let mut texts = message.iter().filter(|each| each.wire == Wire::Text);
             texts.any(|text| offset_of(text) == field.name)
@@ -170,7 +156,7 @@ impl<'c> Reader<'_, 'c> {
             right,
             constant: of_reply.and_then(|settings| words(settings.constant.as_ref())),
             docs: FieldDocs::One {
-                part: Box::new(field.into()),
+                field,
                 kind: None,
                 doc: settings.and_then(|settings| words(settings.doc.as_ref())),
             },
@@ -179,128 +165,75 @@ impl<'c> Reader<'_, 'c> {
 
     /// The fields as Rust has them, those that are one in Rust put together.
     fn in_rust(&mut self, body: &[&'c Field<'c>]) -> Result<Vec<RustField<'c>>, Problem> {
-        let settings = self.context.settings;
-        let own = settings.routine(self.routine).into_iter();
-        let own = own.flat_map(|settings| settings.joined.iter());
-        let own = own.map(|(name, join)| (true, name, join));
-        let everywhere = settings.joined.iter();
-        let everywhere = everywhere.map(|(name, join)| (false, name, join));
-        let joins: Vec<_> = own.chain(everywhere).collect();
+        let settings = self.context.settings.routine(self.routine).into_iter();
+        let joins = settings.flat_map(|settings| settings.joined.iter());
+        let joins: Vec<_> = joins.collect();
 
-        let mut parts = Vec::new();
-        for field in body {
-            parts.extend(self.split(field)?);
-        }
         let mut result = Vec::new();
-        let mut rest = &parts[..];
+        let mut rest = body;
         while let [first, others @ ..] = rest {
             let starts_with = |join: &Join| {
-                let names = rest.iter().map(|part| &part.field.name);
+                let names = rest.iter().map(|field| &field.name);
                 rest.len() >= join.fields.len() && names.take(join.fields.len()).eq(&join.fields)
             };
-            let join = joins.iter().find(|(_, _, join)| starts_with(join.peek()));
-            if let Some((is_own, name, join)) = join {
+            let join = joins.iter().find(|(_, join)| starts_with(join.peek()));
+            if let Some((name, join)) = join {
                 let (joined, others) = rest.split_at(join.peek().fields.len());
-                result.push(self.join(*is_own, name, join, joined)?);
+                result.push(self.join(name, join, joined)?);
                 rest = others;
             } else {
-                result.extend(self.one(first)?);
+                result.push(self.one(first)?);
                 rest = others;
             }
         }
         Ok(result)
     }
 
-    /// The fields of a structure that Rust has no type for, or the field itself.
-    fn split(&self, field: &'c Field<'c>) -> Result<Vec<Part<'c>>, Problem> {
-        let split = self.settings(&field.name);
-        let split = split.and_then(|settings| settings.split.as_ref());
-        if !split.is_some_and(|split| *split.peek()) {
-            return Ok(vec![field.into()]);
-        }
-        split.map(Setting::get);
-        let members = self.context.members(self.routine, self.way, field)?;
-        let parts = members.into_iter().enumerate();
-        let parts = parts.map(|(index, member)| Part {
-            field: Cow::Owned(member),
-            first_of: (index == 0).then_some(field),
-        });
-        Ok(parts.collect())
-    }
-
     /// Several fields as one.
     fn join(
         &mut self,
-        is_own: bool,
         name: &'c str,
         join: &'c Setting<Join>,
-        parts: &[Part<'c>],
+        fields: &[&'c Field<'c>],
     ) -> Result<RustField<'c>, Problem> {
         let join = join.get();
         let problem = |message: &str| {
-            let path = if is_own {
-                format!("routines.{}.joined.{name}", self.routine)
-            } else {
-                format!("joined.{name}")
-            };
+            let path = format!("routines.{}.joined.{name}", self.routine);
             Problem::new(format!("{path}: {message}"))
         };
-        let kinds = parts.iter().map(|part| part.field.kind);
-        if !join.has_types(kinds) || parts.iter().any(|part| part.field.times.is_some()) {
-            let fields = join.fields.join(", ");
-            let message = format!(
-                "{fields} of {} are not of the types in `each`",
-                self.routine
-            );
+        let types = fields.iter().map(|field| field.type_in_words());
+        if !join.has_types(types) || fields.iter().any(|field| field.times.is_some()) {
+            let message = format!("{} are not of the types in `each`", join.fields.join(", "));
             return Err(problem(&message));
         }
-        let text = |part: &Part<'_>| match &part.field.meaning {
+        let text = |field: &Field<'_>| match &field.meaning {
             Meaning::Known(text) | Meaning::Unknown(text) => text.as_str().to_owned(),
-            Meaning::Ignored(_) | Meaning::Untold => {
-                sentence(&part.field.name, part.field.kind, false)
-            }
+            Meaning::Ignored(_) | Meaning::Untold => self.context.untold(field),
         };
-        let first = parts.first().map(text);
-        let have_one_text = parts.iter().all(|part| Some(text(part)) == first);
+        let first = fields.first().map(|field| text(field));
+        let have_one_text = fields.iter().all(|field| Some(text(field)) == first);
         if !have_one_text && join.doc.is_none() {
-            let message = format!(
-                "the fields of {} have different texts, so it needs a `doc`",
-                self.routine
-            );
-            return Err(problem(&message));
+            return Err(problem(
+                "the fields have different texts, so it needs a `doc`",
+            ));
         }
-        if !is_own {
-            self.names.joined_anywhere.insert(name.to_owned());
-        }
-        for (at, part) in join.fields.iter().enumerate() {
+        for (at, field) in join.fields.iter().enumerate() {
             let ours = format!("{name}.{at}");
-            if is_nameless(part) {
-                self.names.call_nameless(self.routine, part, vec![ours]);
+            if is_nameless(field) {
+                self.names.call_nameless(self.routine, field, &ours);
             } else {
-                self.names.call(self.routine, part, &ours, is_own)?;
+                self.names.call(self.routine, field, &ours, true)?;
             }
-        }
-        if join.kind.as_str().starts_with('[') {
-            self.names.note_array(self.routine, name);
         }
         Ok(RustField {
             name: name.to_owned(),
-            kind: Cow::Borrowed(join.kind.as_str()),
+            kind: join.kind.as_str().to_owned(),
             codec: None,
             docs: FieldDocs::Join {
-                parts: parts.to_vec(),
+                fields: fields.to_vec(),
                 doc: join.doc.as_ref().map(Words::as_str),
             },
         })
-    }
-}
-
-impl<'c> From<&'c Field<'c>> for Part<'c> {
-    fn from(field: &'c Field<'c>) -> Self {
-        Self {
-            field: Cow::Borrowed(field),
-            first_of: None,
-        }
     }
 }
 
@@ -315,7 +248,7 @@ impl<'c> FieldDocs<'c> {
     ) -> Result<Vec<Paragraph>, Problem> {
         fn docs_of_join(
             context: &Context<'_>,
-            (parts, doc): (&[Part<'_>], Option<&str>),
+            (fields, doc): (&[&Field<'_>], Option<&str>),
             message: &[Field<'_>],
             home: &str,
             names: &FieldNames,
@@ -323,31 +256,28 @@ impl<'c> FieldDocs<'c> {
             /// An item for each field, with its own meaning.
             fn items_of_join(
                 context: &Context<'_>,
-                parts: &[Part<'_>],
+                fields: &[&Field<'_>],
                 message: &[Field<'_>],
                 home: &str,
                 names: &FieldNames,
             ) -> Result<Paragraph, Problem> {
-                let items = parts.iter().map(|part| {
-                    let item =
-                        context.item(&part.field.name, part.described(), message, home, names)?;
+                let items = fields.iter().map(|field| {
+                    let item = context.item(&field.name, field, message, home, names)?;
                     Ok(item.as_item())
                 });
                 Ok(Paragraph::Lines(items.collect::<Result<_, _>>()?))
             }
 
-            let fields = parts.iter().map(|part| &*part.field);
-            let Some(first) = fields.clone().next() else {
+            let Some(first) = fields.first() else {
                 return Ok(Vec::new());
             };
-            let have_one_evidence = fields
-                .clone()
-                .all(|field| field.evidence.value == first.evidence.value);
-            let has_note = fields.clone().any(|field| field.note.is_some());
+            let mut all = fields.iter();
+            let have_one_evidence = all.all(|field| field.evidence.value == first.evidence.value);
+            let has_note = fields.iter().any(|field| field.note.is_some());
             if doc.is_none() && !has_note {
                 let mut text = context.meaning_alone(first, home, names)?;
                 // The others have the same text, or the same name without a text.
-                for field in fields.clone() {
+                for field in fields {
                     if let Meaning::Known(same) | Meaning::Unknown(same) | Meaning::Ignored(same) =
                         &field.meaning
                     {
@@ -355,20 +285,20 @@ impl<'c> FieldDocs<'c> {
                     }
                 }
                 if have_one_evidence {
-                    let text = fields.fold(known(text, &first.evidence), |text, field| {
-                        text.showing(field.evidence.place)
-                    });
-                    let items = parts.iter().map(|part| {
-                        let layout =
-                            context.layout_of(part.described(), message, home, names, None)?;
-                        Ok(said!("- `", &part.field.name, "` ", layout))
+                    let text = known(text, &first.evidence);
+                    let text = fields
+                        .iter()
+                        .fold(text, |text, field| text.showing(field.evidence.place));
+                    let items = fields.iter().map(|field| {
+                        let layout = context.layout_of(field, message, home, names, None)?;
+                        Ok(said!("- `", &field.name, "` ", layout))
                     });
                     let items = items.collect::<Result<_, _>>()?;
                     return Ok(vec![Paragraph::one(text), Paragraph::Lines(items)]);
                 }
                 return Ok(vec![
                     Paragraph::one(text),
-                    items_of_join(context, parts, message, home, names)?,
+                    items_of_join(context, fields, message, home, names)?,
                 ]);
             }
             let head = match doc {
@@ -377,7 +307,7 @@ impl<'c> FieldDocs<'c> {
             };
             Ok(vec![
                 Paragraph::one(head),
-                items_of_join(context, parts, message, home, names)?,
+                items_of_join(context, fields, message, home, names)?,
             ])
         }
 
@@ -386,7 +316,9 @@ impl<'c> FieldDocs<'c> {
                 let (meaning, place) = self.texts_of_one(context, message, home, names)?;
                 Ok(vec![Paragraph::one(meaning), Paragraph::one(place)])
             }
-            Self::Join { parts, doc } => docs_of_join(context, (parts, *doc), message, home, names),
+            Self::Join { fields, doc } => {
+                docs_of_join(context, (fields, *doc), message, home, names)
+            }
         }
     }
 
@@ -437,10 +369,9 @@ impl<'c> FieldDocs<'c> {
             format!(" {said}.{others}")
         }
 
-        let Self::One { part, kind, doc } = self else {
+        let Self::One { field, kind, doc } = self else {
             return Ok(Default::default());
         };
-        let field = &part.field;
         let mut text = context.meaning(field, home, names)?;
         if kind.as_deref().is_some_and(is_number) {
             let values = values_of_enum(context, field.kind, text.as_str());
@@ -449,7 +380,7 @@ impl<'c> FieldDocs<'c> {
         if let Some(doc) = doc {
             text = said!(text, " ", *doc);
         }
-        let place = context.layout_of(part.described(), message, home, names, kind.as_deref())?;
+        let place = context.layout_of(field, message, home, names, kind.as_deref())?;
         Ok((text, place.reworded(capitalized)))
     }
 }

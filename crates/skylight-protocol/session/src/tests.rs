@@ -64,9 +64,11 @@ fn the_dock_sets_and_broadcasts_its_rectangle_as_recorded() {
     };
     let rect = recorded(&DOCK_RECT);
     let set = SetDockRectWithReason {
-        rect: Rect::new(point2(43.0, 730.0), size2(1193.0, 70.0)),
-        reason: DockReason(5),
-        orientation: DockOrientation::Bottom,
+        dock: DockFrame {
+            frame: Rect::new(point2(43.0, 730.0), size2(1193.0, 70.0)),
+            reason: DockReason(5),
+            orientation: DockOrientation::Bottom,
+        },
     };
     let bytes = [&recorded(&[0, 56, 0, 0, 0, 29446, 0, 1])[..], &rect].concat();
     assert_eq!(set.encode(), bytes);

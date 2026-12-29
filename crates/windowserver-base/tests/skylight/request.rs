@@ -2,8 +2,8 @@
 
 use sugarplum_ipc::ClientMessage;
 use sugarplum_models::{
-    BackingType, ConnectionId, ContextId, MessageId, Pid, PortKind, ProcessSerialNumber,
-    StructuralRegionId, StructuralRegionType, WindowId, WindowTags,
+    BackingType, ConnectionId, ContextId, FrontOptions, MessageId, Pid, PortKind,
+    ProcessSerialNumber, StructuralRegionId, StructuralRegionType, WindowId, WindowTags,
 };
 use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::message::Message;
@@ -159,14 +159,14 @@ fn a_warning_a_peer_can_trigger_is_logged_once_per_connection_and_kind_at_warn_a
 
 #[test]
 fn a_refusal_that_is_a_warning_warns_once_whatever_the_client_sends() {
-    use sugarplum_skylight_protocol::session::{SetFrontProcess, Word};
+    use sugarplum_skylight_protocol::session::SetFrontProcess;
     let lines = refusals(|| {
         let mut server = server();
         let client = connect(&mut server, 2500, "com.apple.calculator");
         for low in [0x5001, 0x6001] {
             let request = SetFrontProcess {
                 psn: ProcessSerialNumber { high: 0, low },
-                options: Word(0),
+                options: FrontOptions::empty(),
                 window: WindowId::NONE,
             };
             let payload = request.encode();

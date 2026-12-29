@@ -10,8 +10,7 @@ pub use replies::*;
 pub use requests::*;
 
 bitflags! {
-    /// How an app is doing that may have stopped taking its events: empty for one that takes them. Read from the server's
-    /// binary, which sets three bits.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/UnresponsiveFlags.txt"))]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct UnresponsiveFlags: u32 {
         /// The bits that are not understood.

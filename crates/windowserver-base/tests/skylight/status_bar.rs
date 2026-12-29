@@ -2,9 +2,9 @@
 
 use color::AlphaColor;
 use sugarplum_models::{
-    AppearanceTheme, ConnectionId, DesktopLength, DisplayId, DisplayUuid, MenuBarTitle, PortKind,
-    ProcessSerialNumber, SpaceId, StatusItemFlags, StatusItemPriority, StatusItemRegistration,
-    WindowId, WindowLevel,
+    AppearanceTheme, ConnectionId, DesktopLength, DisplayId, DisplayUuid, FrontOptions,
+    MenuBarTitle, PortKind, ProcessSerialNumber, SpaceId, StatusItemFlags, StatusItemPriority,
+    StatusItemRegistration, WindowId, WindowLevel,
 };
 use sugarplum_skylight_protocol::connection::event_stream::{FieldId, FieldValue, StreamRecord};
 use sugarplum_skylight_protocol::fields::{DisplayIdentifier, WideBool};
@@ -17,7 +17,7 @@ use sugarplum_skylight_protocol::menu_bar::{
 use sugarplum_skylight_protocol::replies::ArrayReply;
 use sugarplum_skylight_protocol::routine::{Reply, ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::session::{
-    NotifyKind, SetConnectionNotifyInterests, SetFrontProcess, Word,
+    NotifyKind, SetConnectionNotifyInterests, SetFrontProcess,
 };
 use sugarplum_skylight_protocol::status_bar::{
     CopySystemStatusBarMetrics, PreferredPositionReply, SystemStatusBarGetWindowPreferredPosition,
@@ -111,7 +111,7 @@ fn front_app(server: &mut Server) -> ConnectionId {
     let front = connect(server, FRONT_APP, "com.apple.calculator");
     let request = SetFrontProcess {
         psn: ProcessSerialNumber::CURRENT_PROCESS,
-        options: Word(0),
+        options: FrontOptions::empty(),
         window: WindowId::NONE,
     };
     assert_eq!(status(server, front, FRONT_APP, &request), 0);

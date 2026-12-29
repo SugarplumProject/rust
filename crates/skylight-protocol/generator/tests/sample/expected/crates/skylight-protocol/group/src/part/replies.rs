@@ -48,3 +48,8 @@ reply! {
         id: ThingId,
     }
 }
+
+impl crate::ListThingsReply {
+    /// The most items that `things` has on the wire.
+    pub const MAX_THINGS: usize = 100;
+}

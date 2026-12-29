@@ -1,7 +1,8 @@
 // `sugarplum-skylight-protocol-generator` writes this from the definitions of the messages, when the crate is built.
 
 use crate::{GetThingReply, PlaceThingReply};
-use sugarplum_models::{ArrayReply, Inline, Name, Outside, Place, ThingId, Two, WordsReply};
+use euclid::{Point2D};
+use sugarplum_models::{ArrayReply, Box, Dot, Gap, Inline, NoneIs, Outside, Text, ThingId, Two, WideBool, WordsReply};
 use sugarplum_skylight_protocol_base::{request};
 
 request! {
@@ -75,7 +76,7 @@ request! {
     /// Two, recorded in `one-1`. Only the start of its memory was saved. Its reply was not saved.
     ///
     /// - Request: `things` = `01000000 02000000`, `more` = `0a0b0c0d 0e …` (the first 5 of 100 bytes), `pair` = `[3, 4]`,
-    ///   `key` = `ab`, `a` = `0`, `b` = `1.5`.
+    ///   `key` = `ab`, `rest` = `[0, 1.5]`.
     ///
     /// ```text
     /// request  00120080 68000000 00000000 00000000 00000000 02000000 02000000 00000000
@@ -94,7 +95,7 @@ request! {
         ///
         /// At 84, a text that ends with a NUL. `key_offset` at 76, a `u32`: the string's offset word. The server does not
         /// read it. *(binary)* `key_length` at 80, a `u32`: length of `key` with its NUL, at most 128. *(binary)*
-        key: String as Name,
+        key: String as Text<128>,
         /// The list. *(recorded)*
         ///
         /// At 28, the descriptor of memory with an array. `count` at 84 plus `key_length` padded to 4, a `u32`: number of
@@ -109,12 +110,7 @@ request! {
         ///
         /// At 92 plus `key_length` padded to 4, two `f32`. Seen: at least 9 different values. The memory of 1 sample was
         /// not saved.
-        a: f32,
-        /// Not understood. *(recorded)*
-        ///
-        /// At 92 plus `key_length` padded to 4, two `f32`. Seen: at least 9 different values. The memory of 1 sample was
-        /// not saved.
-        b: f32,
+        rest: [f32; 2],
     }
 }
 
@@ -174,14 +170,14 @@ request! {
     /// - **Request:** 72 bytes, to the connection port.
     /// - **Reply:** [`PlaceThingReply`](crate::PlaceThingReply), or a status:
     ///   - 1000 for a reason that is not known. *(recorded)*
-    ///   - 1001 for `both[1]` 3: it is taken. *(recorded)*
+    ///   - 1001 for `both.1` 3: it is taken. *(recorded)*
     /// - **Samples:** 4 in `one`.
     ///
     /// # Example
     ///
     /// One, recorded in `one-1`. Its reply was not saved.
     ///
-    /// - Request: `place` = `[1, 2]`, `size` = `3`, `state` = `0x1`, `both` = `[8, 9]`.
+    /// - Request: `frame` = `[1, 2, 3]`, `state` = `0x1`, `both` = `[8, 9]`.
     ///
     /// ```text
     /// request  00120080 48000000 00000000 00000000 00000000 06000000 01000000 03010000
@@ -199,20 +195,13 @@ request! {
         port: MoveSend,
     }
     body {
-        /// Where it is.
+        /// The frame. *(run)*
         ///
-        /// - `frame.left`: the frame's left. *(recorded)* At 48, an `i32`. It is the first field of `frame` at 48, a
-        ///   [`Frame`](https://sugarplumproject.github.io/macos-internals/reference/types.html#frame): the frame. *(run)*
-        ///   Seen: always `[1, 2, 3]`.
-        /// - `frame.mode`: the frame's mode, a mode. *(recorded)* At 52, a `u32` ([`WireMode`](crate::WireMode)).
-        place: Place,
-        /// The frame's size. *(recorded)*
-        ///
-        /// At 56, a `u32`.
-        size: u32,
+        /// At 48, 12 bytes. Seen: always `[1, 2, 3]`.
+        frame: Box,
         /// The state. *(recorded)* 1 is `ON`, 2 is `OFF`. Others have no name.
         ///
-        /// At 60, a `u32`.
+        /// At 60, a `u32` ([`State`](https://sugarplumproject.github.io/macos-internals/reference/types.html#state)).
         state: u32,
         /// Two.
         ///
@@ -251,8 +240,57 @@ request! {
         mask: Vec<u8> as Inline,
         /// Its mode, as `ON`. *(recorded)* 1 is `ON`.
         ///
-        /// At 36 plus `mask_size` padded to 4, a `u32`.
+        /// At 36 plus `mask_size` padded to 4, a `u32`
+        /// ([`State`](https://sugarplumproject.github.io/macos-internals/reference/types.html#state)).
         mode: u32,
+    }
+}
+
+request! {
+    /// `MoveThing` (11): moves a thing.
+    ///
+    /// - **Request:** 60 bytes, to the connection port.
+    /// - **Reply:** a status (36 bytes).
+    /// - **Samples:** none, because nobody has counted them.
+    ///
+    /// # Example
+    ///
+    /// One, recorded in `one-1`. Its reply was not saved.
+    ///
+    /// - Request: `place` = `[1, 2]`, `parent` = `0xffffffff`, `space` = `4`, `quick` = `1`, `stay` = `1`, `times` = `7`.
+    ///
+    /// ```text
+    /// request  00120000 3c000000 00000000 00000000 00000000 0b000000 00000000 01000000
+    ///          0000803f 00000040 ffffffff 04000000 01000000 01000000 07000000
+    /// ```
+    ///
+    /// In the book: [MoveThing](https://sugarplumproject.github.io/macos-internals/reference/page.html#movething).
+    #[derive(Copy, Eq)]
+    MoveThing = 11 -> () {
+        /// Where to. *(recorded)*
+        ///
+        /// At 32, two `f32`.
+        place: Point2D<f32, Dot>,
+        /// The thing that it goes with. *(recorded)*
+        ///
+        /// At 40, a `u32`. `0xffffffff` means that there is none.
+        parent: Option<ThingId> as NoneIs<0xffffffff>,
+        /// How far it is from others. *(recorded)*
+        ///
+        /// At 44, an `i32`.
+        space: Gap,
+        /// Whether it goes at once. *(recorded)*
+        ///
+        /// At 48, a `u8`.
+        quick: bool,
+        /// Whether it stays there. *(recorded)*
+        ///
+        /// At 52, a `u32`.
+        stay: WideBool,
+        /// How often it was moved. *(recorded)*
+        ///
+        /// At 56, a `u32`.
+        times: u32,
     }
 }
 

@@ -11,6 +11,7 @@ use crate::model::{Field, Meaning, Number, PanelField, PanelPlace, Type, Wire, W
 use crate::names::FieldNames;
 use crate::problem::Problem;
 use crate::text::{Paragraph, Text, as_comment, known, number_word, said};
+use crate::wire::none_of;
 
 /// The format with the fields of an event.
 pub(crate) const EVENT: &str = "Event";
@@ -28,8 +29,8 @@ struct EventField<'c> {
     field: &'c PanelField<'c>,
     /// Its constant.
     name: &'c str,
-    /// The title of the layout that it is in.
-    group: &'c str,
+    /// Which events have it, if it or its layout says so.
+    events: Option<&'c Text>,
 }
 
 /// The constant of a field.
@@ -69,12 +70,12 @@ fn event_fields<'c>(context: &Context<'c>) -> Result<Vec<EventField<'c>>, Proble
     for panel in &context.format(EVENT)?.panels {
         for field in &panel.fields {
             if let PanelPlace::Key(key) = field.place {
-                fields.push((key, field, panel.title.as_str()));
+                fields.push((key, field, field.events.as_ref().or(panel.events.as_ref())));
             }
         }
     }
     fields.sort_by_key(|(key, ..)| *key);
-    let named = fields.into_iter().map(|(key, field, group)| {
+    let named = fields.into_iter().map(|(key, field, events)| {
         let name = name(context, key);
         let missing = || Problem::new(format!("events.names: field {key} has no name"));
         let name = name.ok_or_else(missing)?;
@@ -82,7 +83,7 @@ fn event_fields<'c>(context: &Context<'c>) -> Result<Vec<EventField<'c>>, Proble
             key,
             field,
             name,
-            group,
+            events,
         })
     });
     named.collect()
@@ -91,27 +92,18 @@ fn event_fields<'c>(context: &Context<'c>) -> Result<Vec<EventField<'c>>, Proble
 /// The paragraphs about a field.
 fn field_docs(context: &Context<'_>, event: &EventField<'_>) -> Result<Vec<Paragraph>, Problem> {
     /// The events that have a field, as it goes on after "in".
-    fn events_with(context: &Context<'_>, field: &EventField<'_>) -> Result<Text, Problem> {
-        let EventField { key, group, .. } = field;
-        let Some(events) = &field.field.events else {
-            let groups = context
-                .settings
-                .events
-                .as_ref()
-                .map(|events| &events.groups);
-            let events = groups.and_then(|groups| groups.words(group));
-            let missing = || {
-                let message = format!(
-                    "events.groups: field {key} doesn't say which events have it, and neither does '{group}'"
-                );
-                Problem::new(message)
-            };
-            return Ok(events.ok_or_else(missing)?.into());
-        };
+    fn events_with(field: &EventField<'_>) -> Result<Text, Problem> {
+        let events = field.events.ok_or_else(|| {
+            let message = format!(
+                "field {} of an event doesn't say which events have it, and neither does its layout",
+                field.key
+            );
+            Problem::new(message)
+        })?;
         Ok(events.clone().reworded(|events| {
             if events == "all" {
                 "every event".to_owned()
-            } else if events.contains("events") {
+            } else if events.contains("event") {
                 events.to_owned()
             } else if events.starts_with("types ") {
                 format!("events of {events}")
@@ -142,12 +134,9 @@ fn field_docs(context: &Context<'_>, event: &EventField<'_>) -> Result<Vec<Parag
     let what = if field.kind == "bytes" {
         "bytes".to_owned()
     } else {
-        let is_defined = context.definition(field.kind).is_some();
-        let kind = if is_defined {
-            context.link(field.kind, FIELDS_HOME)?
-        } else {
-            format!("`{}`", field.kind)
-        };
+        let link = context.link_of_type(field, FIELDS_HOME, |_| true)?;
+        let is_defined = link.is_some();
+        let kind = link.unwrap_or_else(|| format!("`{}`", field.type_in_words()));
         let what = if field.is_list {
             format!("a list of {kind}")
         } else {
@@ -164,7 +153,7 @@ fn field_docs(context: &Context<'_>, event: &EventField<'_>) -> Result<Vec<Parag
     };
     let place = said!(
         format!("Field {key}, {what}, in "),
-        events_with(context, event)?,
+        events_with(event)?,
         "."
     );
     let mut paragraphs = Vec::new();
@@ -184,6 +173,10 @@ fn field_docs(context: &Context<'_>, event: &EventField<'_>) -> Result<Vec<Parag
     if let Some(seen) = seen {
         let seen = context.text(seen, FIELDS_HOME, &none)?;
         rest.push(said!("Seen: ", seen, "."));
+    }
+    let means_none = none_of(field)?;
+    if !means_none.is_empty() {
+        rest.push(means_none);
     }
     if let Some(note) = &field.note {
         rest.push(context.text(note, FIELDS_HOME, &none)?);
@@ -220,10 +213,15 @@ pub(crate) fn field_shapes(context: &Context<'_>) -> Result<Text, Problem> {
     } in event_fields(context)?
     {
         let field = &field.field;
-        let wire = match &field.wire {
-            Wire::Numbers(OnWire::One(NumberType::U32 | NumberType::I32)) => Some("Int"),
-            Wire::Numbers(OnWire::One(NumberType::U64)) => Some("Wide"),
-            Wire::Numbers(OnWire::One(NumberType::F32)) => Some("Float"),
+        let (number, times) = match field.wire {
+            Wire::Numbers(OnWire::One(number)) => (Some(number), 1),
+            Wire::Numbers(OnWire::Several(number, times)) => (Some(number), times),
+            _ => (None, 1),
+        };
+        let wire = match number {
+            Some(NumberType::U32 | NumberType::I32) => Some("Int"),
+            Some(NumberType::U64) => Some("Wide"),
+            Some(NumberType::F32) => Some("Float"),
             _ if field.kind == "bytes" => Some("Bytes"),
             _ => None,
         };
@@ -236,7 +234,7 @@ pub(crate) fn field_shapes(context: &Context<'_>) -> Result<Text, Problem> {
         let count = if field.is_list || field.kind == "bytes" {
             "None".to_owned()
         } else {
-            format!("Some({})", field.times.unwrap_or(1))
+            format!("Some({})", times.saturating_mul(field.times.unwrap_or(1)))
         };
         rows += &format!("    (FieldId::{name}, Wire::{wire}, {count}),\n");
     }

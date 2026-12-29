@@ -70,9 +70,9 @@ impl NotifyKind {
 }
 
 bitflags! {
-    /// The process notifications a connection asks for with [`SetNotifications`], a bit for each kind
-    /// (`connection::event_stream::ProcessNotification::interest`). Clients set bits of other kinds too, and every
-    /// connection starts with one, which are kept without a name.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/ProcessNotificationMask.txt"))]
+    ///
+    /// There is a bit for each kind (`connection::event_stream::ProcessNotification::interest`).
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct ProcessNotificationMask: u32 {
         /// `ProcessNotification::KEY_FOCUS_DISPLACED`.
@@ -88,7 +88,7 @@ bitflags! {
 
 wire!(bitflags Field: ProcessNotificationMask);
 
-/// A gesture event mask: bits of Big Sur's gesture event types, not decoded.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/GestureMask.txt"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GestureMask(pub u64);
 

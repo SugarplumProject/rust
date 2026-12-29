@@ -1,9 +1,9 @@
 //! The request that applies a transaction.
 
-mod helpers;
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/requests/generated.rs"));
+}
 mod impls;
-
-pub use helpers::*;
 
 #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/TransactionCommitAsync.txt"))]
 #[derive(Clone, Debug, PartialEq, Eq)]

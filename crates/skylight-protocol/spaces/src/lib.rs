@@ -61,7 +61,7 @@ bitflags! {
 wire!(bitflags Field: WindowListOptions);
 
 bitflags! {
-    /// How [`SpaceCreate`] makes a Space. The name is ours; the meaning is read from the server's binary.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/SpaceCreateOptions.txt"))]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SpaceCreateOptions: u32 {
         /// The Space is the connection's and goes with it.

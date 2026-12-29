@@ -17,8 +17,8 @@ use sugarplum_skylight_protocol::handshake::GetSessionPortReply;
 use sugarplum_skylight_protocol::menu_bar::GetRevealedMenuBarBoundsReply;
 use sugarplum_skylight_protocol::routine::ReplyMessage;
 use sugarplum_skylight_protocol::session::{
-    EventAppUnresponsiveStatusReply, GetDockRectWithReasonReply, ProcessNotificationMask,
-    SetNotificationsReply, UnresponsiveFlags,
+    DockFrame, EventAppUnresponsiveStatusReply, GetDockRectWithReasonReply,
+    ProcessNotificationMask, SetNotificationsReply, UnresponsiveFlags,
 };
 use sugarplum_skylight_protocol::spaces::SpaceCopyNameReply;
 use sugarplum_skylight_protocol::status_bar::PreferredPositionReply;
@@ -55,9 +55,11 @@ const REPLIES: &[(&str, Encode)] = &[
     }),
     ("GetDockRectWithReason.bottom", || {
         GetDockRectWithReasonReply {
-            rect: rect(43.0, 730.0, 1193.0, 70.0),
-            reason: DockReason(5),
-            orientation: DockOrientation::Bottom,
+            dock: DockFrame {
+                frame: rect(43.0, 730.0, 1193.0, 70.0),
+                reason: DockReason(5),
+                orientation: DockOrientation::Bottom,
+            },
         }
         .encode()
     }),

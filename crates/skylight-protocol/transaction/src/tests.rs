@@ -349,14 +349,25 @@ fn a_list_keeps_what_comes_before_its_end() {
 
 #[test]
 fn a_list_too_long_for_the_message_goes_out_of_line() {
-    for len in [1, MAX_INLINE_LIST, MAX_INLINE_LIST + 1] {
+    for len in [
+        1,
+        TransactionCommitAsync::MAX_LIST,
+        TransactionCommitAsync::MAX_LIST + 1,
+    ] {
         let request = TransactionCommitAsync {
             list: vec![Opcode::END.0; len],
         };
         let payload = request.encode();
         let message = Message::parse(&payload).unwrap();
         let out_of_line = message.region(0).unwrap().len();
-        assert_eq!(out_of_line, if len > MAX_INLINE_LIST { len } else { 0 });
+        assert_eq!(
+            out_of_line,
+            if len > TransactionCommitAsync::MAX_LIST {
+                len
+            } else {
+                0
+            }
+        );
         assert_eq!(TransactionCommitAsync::decode(&message), Ok(request));
     }
 }

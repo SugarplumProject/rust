@@ -5,7 +5,7 @@ use sugarplum_skylight_protocol_base::body::BodyReader;
 use sugarplum_skylight_protocol_base::message::{Message, MessageBuilder, MigError};
 use sugarplum_skylight_protocol_base::routine::RequestMessage;
 
-use super::{MAX_INLINE_LIST, TransactionCommitAsync};
+use super::TransactionCommitAsync;
 
 impl RequestMessage for TransactionCommitAsync {
     const ID: MessageId = MessageId(29629);
@@ -13,7 +13,7 @@ impl RequestMessage for TransactionCommitAsync {
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
         let mut body = BodyReader::with_regions(message, 1)?;
-        let inline = body.bytes(MAX_INLINE_LIST)?;
+        let inline = body.bytes(Self::MAX_LIST)?;
         let out_of_line = body.region(1)?;
         body.finish()?;
         let list = match (inline, out_of_line) {
@@ -26,7 +26,7 @@ impl RequestMessage for TransactionCommitAsync {
     }
 
     fn encode(&self) -> Vec<u8> {
-        let (inline, out_of_line) = if self.list.len() > MAX_INLINE_LIST {
+        let (inline, out_of_line) = if self.list.len() > Self::MAX_LIST {
             (&[][..], &self.list[..])
         } else {
             (&self.list[..], &[][..])

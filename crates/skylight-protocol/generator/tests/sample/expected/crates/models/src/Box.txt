@@ -1,0 +1,17 @@
+Where a thing is. *(recorded)*
+
+- **Apple's name:** `Frame` *(binary)*, in SkyLight.
+- **On the wire:** 12 bytes.
+
+# Fields
+
+- `left`: the left. *(recorded)* At 0, an `i32`.
+- `mode`: the mode. *(recorded)* At 4, a `u32`
+  ([`Mode`](https://sugarplumproject.github.io/macos-internals/reference/types.html#mode)).
+- `size`: the size. *(recorded)* At 8, a `u32`.
+
+# Used by
+
+`PlaceTHING`.
+
+In the book: [Frame](https://sugarplumproject.github.io/macos-internals/reference/types.html#frame).

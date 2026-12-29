@@ -44,7 +44,7 @@ pub enum DisplayStateError {
     TrailingBytes(usize),
 }
 
-/// The seed of a display system state: a client sends back the one it has cached, and 0 when it has none.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/DisplayStateSeed.txt"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, derive_more::Display)]
 pub struct DisplayStateSeed(pub u64);
 

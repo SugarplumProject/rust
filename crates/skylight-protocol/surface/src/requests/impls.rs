@@ -6,7 +6,6 @@ use sugarplum_skylight_protocol_base::formats::region::Region;
 use sugarplum_skylight_protocol_base::message::{Message, MessageBuilder, MigError};
 use sugarplum_skylight_protocol_base::routine::RequestMessage;
 
-use super::helpers::MAX_SHAPE;
 use super::{BindSurface, ShapeSurfaceInline};
 use crate::SurfaceContent;
 
@@ -53,7 +52,7 @@ impl RequestMessage for ShapeSurfaceInline {
         let wid = body.value()?;
         let surface = body.value()?;
         let bounds = body.value()?;
-        let shape = body.bytes(MAX_SHAPE)?;
+        let shape = body.bytes(Self::MAX_SHAPE)?;
         body.finish()?;
         let shape = (!shape.is_empty())
             .then(|| Region::decode(shape).map_err(|_| MigError::CgFailure))

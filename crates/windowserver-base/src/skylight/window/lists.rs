@@ -3,7 +3,7 @@
 use sugarplum_models::WindowTags;
 use sugarplum_skylight_protocol::replies::WordsReply;
 use sugarplum_skylight_protocol::window::{
-    GetOnScreenWindowCount, GetWindowListWithTags, GetWindowListWithTagsReply, MAX_LISTED_WINDOWS,
+    GetOnScreenWindowCount, GetWindowListWithTags, GetWindowListWithTagsReply,
 };
 
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
@@ -33,7 +33,7 @@ impl Handler for GetWindowListWithTags {
                 (any_set == WindowTags::default() || win.tags().intersects(any_set))
                     && (any_clear == WindowTags::default() || !win.tags().contains(any_clear))
             })
-            .take(self.max.min(MAX_LISTED_WINDOWS) as usize)
+            .take((self.max as usize).min(GetWindowListWithTagsReply::MAX_WINDOWS))
             .map(Window::wid)
             .collect();
         Ok(GetWindowListWithTagsReply { windows })

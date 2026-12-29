@@ -18,6 +18,6 @@ Names a thing. *(recorded)*
 
 # Used by
 
-`CopyThings`, `GetThing`, `ListThings`, `PlaceTHING` and `SetThings`.
+`CopyThings`, `GetThing`, `ListThings`, `MoveThing`, `PlaceTHING` and `SetThings`.
 
 In the book: [ThingId](https://sugarplumproject.github.io/macos-internals/reference/types.html#thingid).

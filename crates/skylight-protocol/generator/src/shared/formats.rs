@@ -11,7 +11,7 @@ use crate::model::{Field, Format, PanelField, PanelPlace};
 use crate::names::FieldNames;
 use crate::problem::Problem;
 use crate::text::{Paragraph, Text, capitalized, known, said, uncapitalized};
-use crate::wire::{code, in_words, on_wire, place};
+use crate::wire::{code, in_words, none_of, on_wire, place};
 
 pub(super) fn section(context: &Context<'_>, name: &str, home: &str) -> Result<Section, Problem> {
     /// The recorded bytes of a format, and the values in them.
@@ -147,9 +147,8 @@ fn panel_field(
     if let Some(title) = repeats {
         layout = said!(", repeated: see “", title, "”");
     } else if !matches!(at, PanelPlace::Bits { .. }) {
-        let kind = field.kind;
         place_there += ", ";
-        place_there += &if kind == "bytes" {
+        place_there += &if field.kind == "bytes" {
             "bytes".to_owned()
         } else {
             on_wire(field)?
@@ -157,13 +156,17 @@ fn panel_field(
         if field.is_big_endian {
             place_there += " (big-endian)";
         }
-        if context.definition(kind).is_some() {
-            place_there += &format!(" ({})", context.link(kind, home)?);
+        if let Some(link) = context.link_of_type(field, home, |_| true)? {
+            place_there += &format!(" ({link})");
         }
     }
     let meaning = context.meaning_alone(field, home, names)?;
     let meaning = uncapitalized(known(meaning, &field.evidence));
     let mut said = vec![meaning, said!(capitalized(&place_there), layout, ".")];
+    let means_none = none_of(field)?;
+    if !means_none.is_empty() {
+        said.push(means_none);
+    }
     if let Some(seen) = seen {
         said.push(said!("Seen: ", context.text(seen, home, names)?, "."));
     }

@@ -259,7 +259,7 @@ fn the_windows_of_two_apps_stack_and_list_together() {
     let (second, above) = shaped_client(&mut server, 600, 300, 200);
     let moved = MoveWindowOnMatchingDisplayChangedSeed {
         wid: below,
-        point: DesktopPoint::new(50, 60),
+        origin: DesktopPoint::new(50, 60),
         seed: DisplayChangedSeed(4),
     };
     assert_eq!(status(&mut server, first, 500, &moved), 0);
@@ -554,7 +554,7 @@ fn a_shape_after_a_move_keeps_the_windows_origin() {
     assert_eq!(retcode(&call(&mut server, shape(326, 215).encode())), 0);
     let moved = MoveWindowOnMatchingDisplayChangedSeed {
         wid,
-        point: DesktopPoint::new(840, 60),
+        origin: DesktopPoint::new(840, 60),
         seed: sugarplum_models::DisplayChangedSeed(4),
     };
     assert_eq!(retcode(&call(&mut server, moved.encode())), 0);
@@ -573,7 +573,7 @@ fn a_shape_after_a_move_keeps_the_windows_origin() {
     // A move for a seed that is not current does nothing.
     let stale = MoveWindowOnMatchingDisplayChangedSeed {
         wid,
-        point: DesktopPoint::new(1, 2),
+        origin: DesktopPoint::new(1, 2),
         seed: sugarplum_models::DisplayChangedSeed(99),
     };
     assert_eq!(retcode(&call(&mut server, stale.encode())), 0);
@@ -585,7 +585,7 @@ fn a_shape_after_a_move_keeps_the_windows_origin() {
     // A shape whose corner does not fit in desktop points at the window's origin is refused and changes nothing.
     let far = MoveWindowOnMatchingDisplayChangedSeed {
         wid,
-        point: DesktopPoint::new(i32::MAX - 10, 0),
+        origin: DesktopPoint::new(i32::MAX - 10, 0),
         seed: sugarplum_models::DisplayChangedSeed(4),
     };
     assert_eq!(retcode(&call(&mut server, far.encode())), 0);
@@ -1232,7 +1232,7 @@ fn a_window_is_moved_relative_to_another_if_the_sender_may_change_it() {
     let place = |server: &mut WindowServer<SharedMemory>, from, pid, wid, x, y| {
         let request = MoveWindowOnMatchingDisplayChangedSeed {
             wid,
-            point: DesktopPoint::new(x, y),
+            origin: DesktopPoint::new(x, y),
             seed: DisplayChangedSeed(4),
         };
         assert_eq!(status(server, from, pid, &request), 0);
@@ -1248,7 +1248,7 @@ fn a_window_is_moved_relative_to_another_if_the_sender_may_change_it() {
     let relative = |reference, wid, x, y| SetWindowOriginRelativeToWindow {
         reference,
         wid,
-        offset: euclid::vec2(x, y),
+        offset: euclid::point2(x, y),
         attach: WideBool(false),
     };
     let unknown = WindowId(999);

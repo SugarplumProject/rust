@@ -144,7 +144,7 @@ pub fn backing_size(logical: DesktopSize, scale: PixelScale) -> PixelSize {
     PixelSize::new(axis(logical.width), axis(logical.height))
 }
 
-/// The screen edge the Dock is on, as `SLSGetDockRectWithOrientation` reports it.
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/DockOrientation.txt"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DockOrientation {
     /// The bottom edge.
@@ -154,7 +154,7 @@ pub enum DockOrientation {
 }
 
 newtype! {
-    /// Why the Dock has its bounds, as `SLSGetDockRectWithOrientation` reports it.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/DockReason.txt"))]
     DockReason(i32)
 }
 

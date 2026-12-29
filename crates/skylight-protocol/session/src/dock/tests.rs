@@ -1,5 +1,4 @@
-use euclid::{Rect, point2, size2};
-use sugarplum_models::{DockOrientation, DockReason};
+use euclid::{point2, size2};
 use sugarplum_skylight_protocol_base::routine::ReplyMessage;
 
 use super::*;
@@ -20,9 +19,11 @@ mod recorded {
 fn the_dock_reply_is_four_floats_the_reason_and_the_orientation() {
     // Big Sur's Dock at the time: x 43, y 730, 1193 by 70 as floats, reason 5, orientation 2.
     let reply = GetDockRectWithReasonReply {
-        rect: Rect::new(point2(43.0, 730.0), size2(1193.0, 70.0)),
-        reason: DockReason(5),
-        orientation: DockOrientation::Bottom,
+        dock: DockFrame {
+            frame: Rect::new(point2(43.0, 730.0), size2(1193.0, 70.0)),
+            reason: DockReason(5),
+            orientation: DockOrientation::Bottom,
+        },
     };
     let (ours, recorded) = same_as(
         &ReplyMessage::encode(&reply),

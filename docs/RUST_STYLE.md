@@ -63,11 +63,13 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
      }
      ```
 
-     A crate that includes its first one needs `build = "../build.rs"` in its manifest. A fact about macOS that its comment should have goes in the definition, and only what is about Rust goes in `generate.toml`. The one exception is `client`, the function of SkyLight that sends the message, for which the definitions have no key. A message that has to be written by hand is marked there with the reason: `by_hand` for a request and `reply_by_hand` for a reply.
+     A crate that includes its first one needs `build = "../build.rs"` in its manifest. A fact about macOS that its comment should have goes in the definition, and only what is about Rust goes in `generate.toml`. A message that has to be written by hand is marked there with the reason: `by_hand` for a request and `reply_by_hand` for a reply.
 
      `request!` can also describe a request that carries ports: they are in its `ports` section and the other fields in its `body`. Decode one by hand only if the macro can't describe it, such as one with a port next to an out-of-line region, or one that is refused with an error of its own. `NewConnectionPort` stays decoded by hand although the macro could describe it, because the relay treats it specially and its id and decoder document that.
 
-     A field that is a yes or no is a `bool` if the stub reads its low byte, and a `WideBool` if it reads the whole word. If neither is known, keep the number and say so in its documentation.
+     The Rust type of a field follows from its type in the definitions, by `[types]` and `[units]` in `generate.toml`, and its codec from what the definition says about it: the `max` of a text or a list, and a `none`, which makes the field an `Option`. So a type or a codec for one field alone needs a comment with the reason. A message that is written by hand has its limits as generated constants, such as `RegisterCursorImages::MAX_NAME`.
+
+     A yes or no is a `Bool<u8>` in the definitions if the stub reads its low byte, and a `Bool<u32>` if it reads the whole word. In Rust these are `bool` and `WideBool`. If neither is known, the definition keeps the number and says so.
 
      `reply!` describes a reply of a fixed size. Build any other with `MessageBuilder`; a raw struct is for a layout that is not a sequence of `Words`. Both macros also give the message's layout, which `meta/tests/definitions/` compares with the definitions in `skylight-protocol` ([README](../README.md#changing-a-message)).
    - **`sugarplum-skylight-protocol-base`** holds what more than one group uses, and knows no group: `formats/` the data formats (`plist` and `region`), `fields.rs` the types of fields, and `replies.rs` the replies, with the `ArrayRoutine` and `WordsRoutine` traits. What only one group uses is in the crate of that group, and moves here when a second one needs it.
@@ -184,7 +186,7 @@ The labels come in this order, each at most once. Each ends with a period, or wi
 
 | On | Label | Required | What it says |
 | --- | --- | --- | --- |
-| request | `Client` | no | The SkyLight function that sends it, where the definitions don't have it. It is in `generate.toml`. |
+| request | `Client` | no | The SkyLight function that sends it, if the definition has a `client`. |
 | request | `Request` | yes | Starts with the size, as `40 bytes` or `48 to 4144 bytes`. Then the port. |
 | request | `Reply` | yes | Starts with `none` (no reply port), `a status`, `a boolean`, or a link to the reply's type. Then the statuses it can have. |
 | request | `Samples` | yes | Starts with how many were recorded, or `none`. Then how many in each recording. |

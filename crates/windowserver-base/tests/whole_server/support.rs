@@ -26,7 +26,7 @@ use sugarplum_skylight_protocol::menu_bar::{
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::session::SessionUser;
 use sugarplum_skylight_protocol::session::{
-    CreateApplication, ProcessNotificationMask, SetFrontProcess, SetNotifications, Word,
+    CreateApplication, ProcessNotificationMask, SetFrontProcess, SetNotifications,
 };
 use sugarplum_skylight_protocol::transaction::{Operation, OperationList, TransactionCommitAsync};
 use sugarplum_skylight_protocol::window::{
@@ -334,8 +334,8 @@ pub(crate) fn hit_test(
         start,
         relation: OrderMode::Place(place),
         point,
-        flag_a: false,
-        flag_b: false,
+        flag_a: 0,
+        flag_b: 0,
     };
     let anyone = server.clients[0];
     let answer = send(server, anyone, &request).reply.expect("an answer");
@@ -403,8 +403,12 @@ pub(crate) fn connect(server: &mut Server, pid: u32) -> Client {
         psn,
         pid: client.pid,
         name: "App".into(),
-        constants: [Word(0); 3],
-        trailer: [Word(0); 3],
+        session: 0,
+        unknown_44: 0,
+        unknown_48: 0,
+        for_other: false,
+        cid: ConnectionId(0),
+        notifications: ProcessNotificationMask::empty(),
     };
     assert!(succeeded(&send(server, client, &application)));
     let every_change_of_the_keys = SetNotifications {
@@ -530,7 +534,7 @@ pub(crate) fn status_item(server: &mut Server, client: Client, item: WindowKey) 
 pub(crate) fn move_to(server: &mut Server, window: WindowKey, x: i32, y: i32) -> Outcome {
     let request = MoveWindowOnMatchingDisplayChangedSeed {
         wid: window.1,
-        point: DesktopPoint::new(x, y),
+        origin: DesktopPoint::new(x, y),
         seed: DisplayChangedSeed(4),
     };
     send_for(server, window, &request)
@@ -621,7 +625,7 @@ pub(crate) fn request_front(
 ) -> Outcome {
     let request = SetFrontProcess {
         psn: psn_of(target),
-        options: Word(options.bits()),
+        options,
         window: WindowId::NONE,
     };
     send(server, client, &request)

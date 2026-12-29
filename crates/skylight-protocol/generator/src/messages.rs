@@ -55,7 +55,7 @@ pub(crate) fn call_by_hand(
     for (field, settings) in fields_setting(settings, way).iter() {
         if let Some(ours) = words(settings.name.as_ref()) {
             if is_nameless(field) {
-                names.call_nameless(routine, field, vec![ours.to_owned()]);
+                names.call_nameless(routine, field, ours);
             } else {
                 names.call(routine, field, ours, true)?;
             }
@@ -89,9 +89,8 @@ impl<'c> Docs<'_, 'c> {
         );
 
         let mut bullets: Vec<Text> = Vec::new();
-        let settings = context.settings.routine(name);
-        if let Some(client) = settings.and_then(|settings| words(settings.client.as_ref())) {
-            bullets.push(format!("- **Client:** {client}.").into());
+        if let Some(client) = &routine.client {
+            bullets.push(said!("- **Client:** `", client, "`."));
         }
         let Some(Message {
             size,

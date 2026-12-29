@@ -1,7 +1,7 @@
 //! Which app is in front, and which window has the keyboard.
 
 use sugarplum_models::{
-    ConnectionId, FrontOptions, HostTime, MouseButton, OrderPlace, Pid, PortKind,
+    ConnectionId, EventNumber, FrontOptions, HostTime, MouseButton, OrderPlace, Pid, PortKind,
     ProcessSerialNumber, WindowId, WindowLevel, WindowTags,
 };
 use sugarplum_skylight_protocol::fields::WideBool;
@@ -157,7 +157,7 @@ fn deferred_ordering(server: &mut Server, client: Client, window: WindowKey) -> 
         activate: WideBool(false),
         wid: window.1,
         event_time: HostTime::default(),
-        event_number: 0,
+        event_number: EventNumber(0),
         activation_number: 0,
     };
     send(server, client, &request)

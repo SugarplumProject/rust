@@ -34,7 +34,9 @@ macro_rules! newtype {
 pub(crate) use newtype;
 
 newtype! {
-    /// A process ID, as the Linux host numbers it.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/Pid.txt"))]
+    ///
+    /// It is the one of the Linux host.
     Pid(u32)
 }
 newtype! {
@@ -42,7 +44,9 @@ newtype! {
     Gid(u32)
 }
 newtype! {
-    /// The number that a press of a mouse button gets, one more than the press before. Zero is no press.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/EventNumber.txt"))]
+    ///
+    /// One more than the press before. Zero is no press.
     EventNumber(u32)
 }
 newtype! {
@@ -83,8 +87,9 @@ newtype! {
     DisplayChangedSeed(u32)
 }
 newtype! {
-    /// A seed of the update batching in Apple's SkyLight (the argument of `SLSReenableUpdateTokenWithSeed`). What issues
-    /// it is not understood; the ones Calculator sent in a recording only grow.
+    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/UpdateSeed.txt"))]
+    ///
+    /// What issues it is not understood; the ones Calculator sent in a recording only grow.
     UpdateSeed(u32)
 }
 newtype! {

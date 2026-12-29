@@ -5,9 +5,10 @@ use skylight_idl::words::{NameSource, TypeKind};
 
 use super::{Section, field_names};
 use crate::context::Context;
+use crate::describe::names_of_type;
 use crate::events::EVENT_TYPE;
 use crate::links::BOOK;
-use crate::model::{Field, Meaning, Number, Type, Wire, Wired};
+use crate::model::{Field, Meaning, Number, Type, Wired};
 use crate::names::FieldNames;
 use crate::problem::Problem;
 use crate::text::{Paragraph, Text, known, listing, said, uncapitalized};
@@ -43,15 +44,18 @@ pub(super) fn section(context: &Context<'_>, name: &str, home: &str) -> Result<S
 
     /// The routines with a message that has the type, or a structure with it.
     fn users(context: &Context<'_>, name: &str, home: &str) -> Result<Vec<Paragraph>, Problem> {
-        fn has(context: &Context<'_>, kind: &str, name: &str) -> bool {
-            let mut fields = context.fields_of(kind).iter();
-            kind == name || fields.any(|field| has(context, field.kind, name))
+        fn has(context: &Context<'_>, field: &Field<'_>, name: &str) -> bool {
+            let mut named = field.ty.iter().flat_map(names_of_type);
+            named.any(|kind| {
+                let mut fields = context.fields_of(kind).iter();
+                kind == name || fields.any(|field| has(context, field, name))
+            })
         }
 
         let mut users = Vec::new();
         for (routine, definition) in &context.model.routines {
             let mut fields = Way::ALL.into_iter().flat_map(|way| definition.fields(way));
-            if !fields.any(|field| has(context, field.kind, name)) {
+            if !fields.any(|field| has(context, field, name)) {
                 continue;
             }
             let link = context.link(routine, home)?;
@@ -93,6 +97,12 @@ pub(super) fn section(context: &Context<'_>, name: &str, home: &str) -> Result<S
     }
     let wire = match &definition.wired {
         Wired::Struct(size) => format!("{size} bytes"),
+        // The fields are of the parameter's type, and nothing here could say how large they are.
+        Wired::Varies if definition.kind == TypeKind::Struct => {
+            let message = format!("{name}: a structure with a parameter can only be in the book");
+            return Err(Problem::new(message));
+        }
+        Wired::Varies => "the number that is with it in each field".to_owned(),
         Wired::Other { words, .. } if definition.kind == TypeKind::Blob => {
             format!("bytes (`{words}`)")
         }
@@ -122,15 +132,7 @@ fn fields(
     home: &str,
     names: &FieldNames,
 ) -> Result<Vec<Paragraph>, Problem> {
-    let fields = definition.fields.iter().map(|field| Field {
-        wire: match context.definition(field.kind).map(|kind| &kind.wired) {
-            Some(Wired::Struct(size)) => Wire::Word(format!("{size} bytes")),
-            Some(Wired::Other { wire, .. }) => wire.clone(),
-            None => Wire::of_word(field.kind),
-        },
-        ..field.clone()
-    });
-    let fields: Vec<_> = fields.collect();
+    let fields = &definition.fields;
     if fields.is_empty() {
         return Ok(Vec::new());
     }
@@ -140,7 +142,7 @@ fn fields(
             return Err(context.model.places.problem(field.evidence.place, message));
         }
         let name = names.of(&field.name);
-        let item = context.item(&name, field.into(), &fields, home, names)?;
+        let item = context.item(&name, field, fields, home, names)?;
         Ok(item.as_item())
     });
     let items = items.collect::<Result<_, _>>()?;

@@ -6,7 +6,6 @@ mod generated {
         "/notifications/requests/generated.rs"
     ));
 }
-mod helpers;
 mod impls;
 
 pub use generated::*;

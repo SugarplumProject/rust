@@ -1,6 +1,6 @@
 //! Where a window is on the desktop, and what it is placed by and with.
 
-use sugarplum_models::{DesktopPoint, DesktopRect, DisplayUuid, ReturnCode};
+use sugarplum_models::{DesktopPoint, DesktopRect, DisplayUuid, ReturnCode, window_to_desktop};
 use sugarplum_skylight_protocol::window::{
     AddWindowToWindowMovementGroup, ClearWindowMovementGroup, CopyManagedDisplayForWindow,
     CopyManagedDisplayForWindowReply, GetWindowMovementGroup, GetWindowSnappingRects2,
@@ -147,7 +147,7 @@ impl WindowHandler for MoveWindowOnMatchingDisplayChangedSeed {
         let config = cx.server.display();
         let seeds = cx.server.display_description.seeds(config);
         if self.seed == seeds.changed {
-            cx.server.move_window(key, self.point, cx.fx);
+            cx.server.move_window(key, self.origin, cx.fx);
             cx.server.tell_clients(cx.fx);
         }
         Ok(())
@@ -165,7 +165,8 @@ impl WindowHandler for SetWindowOriginRelativeToWindow {
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let reference = cx.server.find_window(self.reference);
         let from = reference.map_or_else(DesktopPoint::zero, |win| win.rect().origin);
-        let place = from.to_f64() + self.offset.to_f64();
+        let to_desktop = window_to_desktop(from).cast::<f64>();
+        let place = to_desktop.transform_point(self.offset.to_f64());
         let Some(origin) = place.round().try_cast() else {
             return Err(Reason::OriginOffDesktop(self.wid).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
         };

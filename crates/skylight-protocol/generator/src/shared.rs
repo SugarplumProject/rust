@@ -39,7 +39,7 @@ struct Section {
 }
 
 /// The crate of a module, as a subject names it.
-fn crate_of(module: &str) -> Option<String> {
+pub(crate) fn crate_of(module: &str) -> Option<String> {
     let name = module.split("::").next().unwrap_or(module);
     if name == "sugarplum_models" {
         return Some("models".to_owned());
@@ -64,6 +64,10 @@ pub(crate) fn our_types<'c>(
         if settings.only_in_book.use_name(name) {
             continue;
         }
+        if kind == Kind::Type && context.is_foreign(name) {
+            settings.types.words(name);
+            continue;
+        }
         let ours = match kind {
             Kind::Type => Some(context.rust_type(name)),
             Kind::Format => settings.formats.words(name),
@@ -84,6 +88,7 @@ pub(crate) fn our_types<'c>(
         };
         // Naming it here is what the setting is for.
         settings.types.words(name);
+        settings.units.words(name);
         context.use_type(ours.name);
         found.entry(ours).or_default().0.push((kind, name));
     }

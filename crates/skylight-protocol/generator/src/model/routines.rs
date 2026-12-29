@@ -3,7 +3,7 @@
 use skylight_idl::ast::{self, Answer, FieldType, RoutineBlock};
 use skylight_idl::decode::{Descriptor, ReadMessage, read_vector};
 use skylight_idl::definitions::{Bytes, Origin, Vector as Written, Way};
-use skylight_idl::layout::{Layouts, Message as Layout, Misfit, Part, PartField, Role};
+use skylight_idl::layout::{ItemType, Layouts, Message as Layout, Misfit, Part, PartField, Role};
 use skylight_idl::source::Span;
 use skylight_idl::value::Value;
 use skylight_idl::words::{AttributeWord, Evidence, NumberType, PortName, Word};
@@ -18,6 +18,8 @@ use crate::text::{Place, Text};
 #[derive(Debug)]
 pub(crate) struct Routine<'a> {
     pub(crate) id: i128,
+    /// The function of SkyLight that sends it, if that is not called like the routine.
+    pub(crate) client: Option<Text>,
     pub(crate) ports: Vec<PortName>,
     pub(crate) summary: Text,
     pub(crate) summary_evidence: Option<Said<Evidence>>,
@@ -123,7 +125,7 @@ impl<'a> Routine<'a> {
             answer,
             blocks,
         } = routine;
-        site.only(front, &[])?;
+        site.only(front, &[AttributeWord::Client])?;
         let one_way = match answer.as_ref().map(|answer| (answer.value, answer.span)) {
             // Both are clear from the reply, which has no fields or is not there.
             None | Some((Answer::Status, _)) => None,
@@ -159,6 +161,10 @@ impl<'a> Routine<'a> {
         }
         Ok(Self {
             id: id.value,
+            client: front
+                .attributes
+                .client()
+                .map(|client| site.text("client", client)),
             ports: ports.iter().map(|port| port.value).collect(),
             summary: site.needed_text("summary", front, name.span)?,
             summary_evidence: site.maybe_evidence("summary_evidence", front),
@@ -249,9 +255,9 @@ fn message_field<'a>(
         offset: part.at,
         after: after.collect(),
     };
-    let of_type = ty.and_then(|ty| layouts.types.definition(ty));
+    let of_type = ty.as_ref().and_then(|ty| layouts.types.definition(ty));
     let of_type = of_type.and_then(|definition| definition.front.attributes.hex());
-    let wire = match (part.role, ty) {
+    let wire = match (part.role, &ty) {
         (Role::Memory, _) => Wire::Memory,
         (Role::Text, _) => Wire::Text,
         (Role::Bytes, _) => Wire::Bytes,
@@ -292,14 +298,19 @@ fn message_field<'a>(
     let typed = ty.as_ref().map(Typed::new).unwrap_or_default();
     Ok(Field {
         name: part.name.clone(),
+        times: typed.times(site)?,
+        ty: typed.ty,
         kind: typed.kind,
         at,
         wire,
         is_list: typed.is_list,
-        times: typed.times(site)?,
         is_big_endian: typed.is_big_endian,
         counts: typed.counts,
         max: front.attributes.max().map(|max| max.value),
+        none: front
+            .attributes
+            .none()
+            .map(|none| site.said("none", none, span)),
         meaning: Meaning::new(front, span, site),
         note: front.attributes.note().map(|note| site.text("note", note)),
         evidence: site.evidence("evidence", front, span)?,
@@ -329,6 +340,7 @@ fn text_number<'a>(
     };
     Ok(Field {
         name: part.name.clone(),
+        ty: Some(ItemType::Number(NumberType::U32)),
         kind: NumberType::U32.word(),
         at,
         wire,
@@ -337,6 +349,7 @@ fn text_number<'a>(
         is_big_endian: false,
         counts: counted.map(|name| name.value.as_str()),
         max: None,
+        none: None,
         meaning,
         note: None,
         evidence: site.said("evidence", word.evidence, span),

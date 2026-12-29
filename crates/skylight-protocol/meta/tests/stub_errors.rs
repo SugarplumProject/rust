@@ -61,7 +61,7 @@ use sugarplum_skylight_protocol::spaces::{
     AddWindowsToSpaces, CopySpacesForWindows, CopyWindowsWithOptionsAndTags,
     ManagedDisplaySetRoleWindow, SetPreferencesForWorkspaces, ShowSpaces, SpaceCall, SpaceCreate,
 };
-use sugarplum_skylight_protocol::transaction::{MAX_INLINE_LIST, TransactionCommitAsync};
+use sugarplum_skylight_protocol::transaction::TransactionCommitAsync;
 use sugarplum_skylight_protocol::window::{
     CreateWindow, DeleteWindowProperty, DeleteWindowRegion, SetWindowCornerMask,
     SetWindowEventShape, SetWindowListTags, SetWindowOpaqueShape, SetWindowProperty,
@@ -1177,13 +1177,13 @@ fn a_transactions_list_is_in_the_message_or_out_of_line() {
     let longest = decode(
         PortKind::Connection,
         id,
-        &request(&vec![0xff; MAX_INLINE_LIST], &[]),
+        &request(&vec![0xff; TransactionCommitAsync::MAX_LIST], &[]),
     );
     assert!(longest.is_ok());
     let longer = decode(
         PortKind::Connection,
         id,
-        &request(&vec![0xff; MAX_INLINE_LIST + 1], &[]),
+        &request(&vec![0xff; TransactionCommitAsync::MAX_LIST + 1], &[]),
     );
     assert_eq!(longer.unwrap_err().error(), MigError::BadArguments);
     // A count that does not fill the message.

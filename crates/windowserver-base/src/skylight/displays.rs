@@ -47,11 +47,11 @@ impl Handler for GetDisplaySystemState {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let config = cx.server.display();
         let seeds = cx.server.display_description.seeds(config);
-        let full = self.seed != seeds.state;
+        let full = self.seed != Some(seeds.state);
         tracing::debug!(
             "display system state pid={} cached_seed={} seed={} answer={}",
             cx.pid.0,
-            self.seed,
+            self.seed.map_or(0, |seed| seed.0),
             seeds.state,
             if full { "full" } else { "unchanged" }
         );
@@ -170,7 +170,7 @@ mod tests {
     fn a_changed_display_configuration_gets_new_seeds_and_the_old_ones_are_refused() {
         let ask_state = |server: &mut WindowServer<NoPixels>, client, cached| {
             let request = GetDisplaySystemState {
-                seed: DisplayStateSeed(cached),
+                seed: (cached != 0).then_some(DisplayStateSeed(cached)),
             };
             let reply = ask(server, client, sender(30, 2), &request);
             let message = Message::parse(&reply).unwrap();
