@@ -1,0 +1,7 @@
+# Made up, as everything in this folder.
+subsystem	msgh_id	reply_id	routine	argc	descr_count	max_reply_size	min_request_size	max_request_size	request_size_kind	request_complex
+CGXCGXWindowServer_subsystem	1	101	GetThing	3	0	52	36	36	fixed	no
+CGXCGXWindowServer_subsystem	2	102	SetThings	3	2	36	84	212	variable	yes
+CGXCGXRendezvous_subsystem	3	103	HasThing	3	0	40	24	24	fixed	no
+CGXCGXServices_subsystem	4	104	CopyThings	3	0	56	24	24	fixed	no
+CGYCGYEventTap_subsystem	9	109	TapThing	3	0	36	24	24	fixed	no

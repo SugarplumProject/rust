@@ -12,6 +12,7 @@ members = [
     "crates/skylight-protocol/base",
     "crates/skylight-protocol/connection",
     "crates/skylight-protocol/displays",
+    "crates/skylight-protocol/generator",
     "crates/skylight-protocol/handshake",
     "crates/skylight-protocol/menu-bar",
     "crates/skylight-protocol/meta",
@@ -47,6 +48,7 @@ sugarplum-skylight-protocol-backing = { path = "crates/skylight-protocol/backing
 sugarplum-skylight-protocol-base = { path = "crates/skylight-protocol/base" }
 sugarplum-skylight-protocol-connection = { path = "crates/skylight-protocol/connection" }
 sugarplum-skylight-protocol-displays = { path = "crates/skylight-protocol/displays" }
+sugarplum-skylight-protocol-generator = { path = "crates/skylight-protocol/generator", default-features = false }
 sugarplum-skylight-protocol-handshake = { path = "crates/skylight-protocol/handshake" }
 sugarplum-skylight-protocol-menu-bar = { path = "crates/skylight-protocol/menu-bar" }
 sugarplum-skylight-protocol-session = { path = "crates/skylight-protocol/session" }
@@ -71,6 +73,7 @@ directories = "6"
 dispatch2 = "0.3"
 euclid = { version = "0.22", features = ["serde"] }
 evdev = "0.13"
+indexmap = { version = "2", features = ["serde"] }
 libc = "0.2"
 mach2 = "0.8"
 memmap2 = "0.9"
@@ -83,13 +86,17 @@ objc2-quartz-core = { version = "0.3", default-features = false, features = ["st
 plist = { version = "1.11", default-features = false }
 png = { version = "0.18", default-features = false }
 postcard = { version = "1.2", default-features = false, features = ["alloc"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
 rustc-hash = "2"
 rustix = { version = "1.1", features = ["event", "fs", "net", "time"] }
 serde = { version = "1", features = ["derive"] }
 serde_bytes = "0.11"
 serde_json = "1"
+skylight-idl = { git = "https://github.com/SugarplumProject/skylight-idl", rev = "f65b7d07b22dc298b229aae6a4ef0cadf24bfc6a", default-features = false }
 smithay = { git = "https://github.com/Smithay/smithay", rev = "66ded2f19c47c6ac9f1f9ce131a66d641ef17b68", default-features = false, features = ["backend_drm", "backend_egl", "backend_gbm", "backend_libinput", "backend_session_libseat", "backend_udev", "backend_winit", "renderer_gl", "renderer_glow", "wayland_frontend"] }
+syn = { version = "3", features = ["full"] }
 thiserror = "2"
+toml = { version = "1.2", default-features = false, features = ["parse", "preserve_order", "serde", "std"] }
 tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -103,7 +110,7 @@ unsafe_op_in_unsafe_fn = "warn"
 
 [workspace.lints.rustdoc]
 broken_intra_doc_links = "warn"
-# scripts/generate-protocol.py names the path of every link, and can't know what is in scope where a text is included.
+# sugarplum-skylight-protocol-generator names the path of every link, and can't know what is in scope where a text is included.
 redundant_explicit_links = "allow"
 
 [workspace.lints.clippy]

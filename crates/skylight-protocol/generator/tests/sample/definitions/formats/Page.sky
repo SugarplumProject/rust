@@ -1,0 +1,4 @@
+shmem Page from server {
+    #[binary, our_size]
+    page { port: GetThing.color, size: 0x40, mapped: 0x20, access: read }
+}

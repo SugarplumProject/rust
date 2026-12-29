@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Build the API documentation of the crates (https://sugarplumproject.github.io/rust/), private items included.
-# Usage: build-docs.sh linux|macos [OUT] | join LINUX MACOS OUT
+# Usage: build-docs.sh linux|macos [[--unplaced] OUT] | join LINUX MACOS OUT
 #   linux  every crate except those for macOS alone, for Linux x86_64. Needs the compositor's libraries: this repository's
 #          development shell on Linux, or on a Mac `build-windowserver.sh --docs`.
 #   macos  the crates for macOS alone and what they use, so that the links between them work. On macOS or
 #          Linux.
+#   --unplaced  leaves the pages of the generated sources where rustdoc has them, for a container without Python. OUT needs
+#          place-generated-sources.py afterwards.
 #   join   the site in OUT, from the two sections and the start page in docs/site.
 # A warning is an error. Without OUT a section is only checked, once and in parallel. OUT is emptied first, if this script
 # made it.
@@ -30,7 +32,7 @@ crates() { # CARGO-TREE-ARGUMENTS...
         awk '/ \(\// { print $1 }' | sort -u
 }
 
-section() { # NAME [OUT]
+section() { # NAME [OUT]; `is_unplaced` says the rest
     local doc packages=() selection=() document names name
     if [[ $1 == linux ]]; then
         triple=x86_64-unknown-linux-gnu
@@ -62,7 +64,7 @@ section() { # NAME [OUT]
     fresh "$2"
     cp -R "$doc/." "$2/"
     rm -f "$2/.lock"
-    python3 -B scripts/place-generated-sources.py "$2"
+    [[ -n $is_unplaced ]] || python3 -B scripts/place-generated-sources.py "$2"
 }
 
 # Rustdoc writes no index.html beside the crates (only with an unstable option), so list them.
@@ -116,6 +118,11 @@ join() { # LINUX MACOS OUT
 absolute() { if [[ $1 == /* ]]; then echo "$1"; else echo "$PWD/$1"; fi; }
 mode=${1:-}
 [[ $# -gt 0 ]] && shift
+is_unplaced=
+if [[ $mode != join && $# -eq 2 && $1 == --unplaced ]]; then
+    is_unplaced=yes
+    shift
+fi
 for path in "$@"; do [[ -n $path ]] || usage; done
 paths=()
 for path in "$@"; do paths+=("$(absolute "$path")"); done

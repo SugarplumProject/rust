@@ -10,7 +10,7 @@ if [[ -f $outer ]]; then bash "$outer" lock-only || exit 1; fi
 
 docs=$root/scripts/check-mig-docs.py
 if ! git -C "$root" diff --cached --quiet -- ":(glob)crates/skylight-protocol/*/src/**" "$root/crates/skylight-protocol/generate.toml" \
-    ":(glob)$root/scripts/*.py" "$root/flake.lock"; then
+    "$root/scripts/check-mig-docs.py" "$root/Cargo.toml" "$root/Cargo.lock" "$root/flake.lock"; then
     # The check reads what is staged, but the shell has the definitions that the lock on disk pins.
     if ! git -C "$root" diff --quiet -- flake.lock; then
         echo 'pre-commit: flake.lock has changes that are not staged, so the docs would be checked with other definitions than the commit has. Stage it, or put it back.' >&2

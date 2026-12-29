@@ -1,6 +1,6 @@
-# What scripts/generate-protocol.py has to know about Rust to declare the messages of the groups below. What a message has on
-# the wire and what it means is in the definitions, and never here. The one exception is `client`, the function of SkyLight that
-# sends a message, for which the definitions have no key. A setting that nothing needs is an error.
+# What sugarplum-skylight-protocol-generator has to know about Rust to declare the messages of the groups below. What a message
+# has on the wire and what it means is in the definitions, and never here. The one exception is `client`, the function of SkyLight
+# that sends a message, for which the definitions have no key. A setting that nothing needs is an error.
 
 # The types and formats of the definitions that have no type of ours. Only the book describes them, and the documentation links there.
 # A text, an evidence or a value seen that should be in no documentation goes in a table `unsaid`, by its place and with the reason. There is none.

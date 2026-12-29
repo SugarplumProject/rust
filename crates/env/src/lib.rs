@@ -80,9 +80,10 @@ pub mod harness {
         /// The directory of recorded WindowServer scenarios (`logs/vm/bigsur/scenarios-20261221`) that the recordings test
         /// in `sugarplum-skylight-protocol` replays. Unset, the test is skipped.
         MIG_RECORDINGS = "SUGARPLUM_HARNESS_MIG_RECORDINGS" => fn mig_recordings -> Option<PathBuf> = path;
-        /// The export of the message definitions (the `skylight-protocol` repository) as a JSON file, which the definitions
-        /// test in `sugarplum-skylight-protocol` compares the types with. The development shell sets it. Unset, the test
-        /// fails.
+        /// The folder with the definitions of the messages (`definitions` in the `skylight-protocol` repository), which the
+        /// definitions test in `sugarplum-skylight-protocol` compares the types with. Their table is the `.tsv` file beside
+        /// it. The build scripts generate code from them too. The development shell sets it. Unset, the test and the build
+        /// fail.
         MIG_DEFINITIONS = "SUGARPLUM_HARNESS_MIG_DEFINITIONS" => fn mig_definitions -> Option<PathBuf> = path;
     }
 }

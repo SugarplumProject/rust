@@ -1,0 +1,21 @@
+/// A mode is two words.
+encoding Mode from server, client {
+    /// Two words.
+    layout "A mode" {
+        /// A word.
+        #[recorded, seen = "3"] word: Be<u32>,
+        /// The rest.
+        #[recorded, note = "Often none."] rest: ["Each bit"],
+    }
+
+    layout "Each bit" {
+        #[recorded, bits(0..=3)] bit {
+            /// On.
+            #[tested] 1,
+        },
+    }
+
+    facts {
+        #[recorded] "It is short.",
+    }
+}

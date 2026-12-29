@@ -1,0 +1,7 @@
+/// Gets what happened. Only the examples of the formats need it.
+routine GetEvents = 10 on connection {
+    reply {
+        #[recorded] events: Memory<bytes>,
+        #[recorded] events_size: SizeOf<events>,
+    }
+}

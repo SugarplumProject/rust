@@ -3,24 +3,26 @@
 //! The replies that `reply!` lays out, and the shared ones, can be read back, so they are taken from the bytes. The others
 //! only have an encoder, and `replies_by_hand` has their values.
 
+use skylight_idl::layout::Layouts;
 use sugarplum_skylight_protocol::layout::ReplyLayout;
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::request::{Call, CallReply};
 
+use crate::definitions::{Recorded, Routine, load, routines, without_port_names};
 use crate::exceptions::What;
-use crate::export::{Export, Routine, Vector, without_port_names};
 use crate::replies_by_hand::ByHand;
 use crate::report::{Report, describe, differing};
 
 #[test]
 fn every_recorded_reply_is_encoded_to_its_bytes() {
-    let export = Export::load();
+    let loaded = load();
     let mut report = Report::default();
     let mut by_hand = ByHand::default();
     let mut compared = 0;
-    for (name, routine) in &export.routines {
+    for routine in &routines(&Layouts::new(&loaded.definitions)) {
+        let name = routine.name;
         for vector in &routine.vectors {
-            let label = format!("{name}.{}", vector.name);
+            let label = format!("{name}.{}", vector.name());
             match vector.forwarded_reply() {
                 Some(Ok(theirs)) => {
                     compared += 1;
@@ -46,7 +48,7 @@ fn encode(
     report: &mut Report,
     by_hand: &mut ByHand,
     label: &str,
-    routine: &Routine,
+    routine: &Routine<'_>,
     theirs: &[u8],
 ) -> Option<Vec<u8>> {
     let layout = Call::LAYOUTS
@@ -87,10 +89,10 @@ fn compare(report: &mut Report, label: &str, ours: &[u8], theirs: &[u8]) {
 }
 
 /// A refused request has only a status for a reply, which the test of the requests compares.
-fn without_reply(report: &mut Report, label: &str, routine: &Routine, vector: &Vector) {
-    if vector.no_reply {
+fn without_reply(report: &mut Report, label: &str, routine: &Routine<'_>, vector: &Recorded<'_>) {
+    if vector.has_no_reply() {
         report.unless_excepted(&What::NoReply, label, "the recording has no reply");
-    } else if vector.status.is_none() && !routine.one_way {
+    } else if vector.status().is_none() && routine.reply.is_some() {
         report.problem(label, "the vector has no reply, and does not say why");
     }
 }

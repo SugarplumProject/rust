@@ -1,0 +1,34 @@
+/// An event.
+#[recorded]
+record Event from server {
+    layout "Every event" {
+        #[recorded] format: Be<u32>,
+        /// All fields.
+        #[recorded] fields: bytes,
+    }
+
+    layout "Mouse" {
+        /// See [EventType] and [ThingId].
+        #[recorded] type: EventType = 9,
+        #[recorded, unknown, seen = "0 or 1", note = "Apple calls it `it`."] _: [i32; 15] = 3,
+    }
+
+    layout "Others" {
+        /// Text.
+        #[inferred, events = "key, scroll"] text: [u32] = 5,
+        /// Bytes.
+        #[binary, events = "posted events"] blob: bytes = 6,
+        /// Where.
+        #[tested, events = "types 1 and 2"] place: [Be<f32>; 2] = 7,
+        #[header, events = "all", seen = "0"] phase: u64 = 8 {
+            /// No phase.
+            #[recorded] 0,
+            /// Began.
+            #[header] 1,
+        },
+    }
+
+    examples {
+        "GetEvents.one",
+    }
+}

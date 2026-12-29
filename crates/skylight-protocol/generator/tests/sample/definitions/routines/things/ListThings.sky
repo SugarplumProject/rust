@@ -1,0 +1,7 @@
+/// Lists [PlaceTHING]'s things.
+routine ListThings = 7 on connection {
+    reply {
+        #[recorded, max = 100] count: CountOf<things>,
+        #[recorded] things: [ThingId],
+    }
+}

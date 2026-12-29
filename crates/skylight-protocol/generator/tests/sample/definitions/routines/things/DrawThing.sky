@@ -1,0 +1,10 @@
+/// Draws a thing.
+routine DrawThing = 8 on connection -> status {
+    request {
+        #[recorded, max = 64] mask_size: SizeOf<mask>,
+        /// The bits.
+        #[recorded] mask: bytes,
+        /// Its mode, as `ON`.
+        #[recorded] mode: State,
+    }
+}

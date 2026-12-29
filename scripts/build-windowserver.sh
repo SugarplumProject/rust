@@ -14,8 +14,8 @@
 # in a shared one it would take what another checkout built for its own. A run removes the volumes of checkouts that are gone.
 # A second build of the same checkout waits for the first. Only the tests of --test run without that lock, so don't start
 # another --check or --test with the same OUT until they are done: it replaces OUT/tests.
-# In every mode SUGARPLUM_HARNESS_MIG_DEFINITIONS must name the exported message definitions, as it does in the development
-# shell, because the build generates code from them.
+# In every mode SUGARPLUM_HARNESS_MIG_DEFINITIONS must name the folder with the definitions of the messages, as it does in the
+# development shell, because the build generates code from them. Their table is the .tsv file beside the folder.
 set -Eeuo pipefail
 
 usage() { sed -n '3s/^# //p' "$0" >&2; exit 2; }
@@ -43,12 +43,16 @@ fi
 definitions=${SUGARPLUM_HARNESS_MIG_DEFINITIONS:-}
 [[ -n $definitions ]] ||
     die "this needs SUGARPLUM_HARNESS_MIG_DEFINITIONS, which the development shell sets: nix develop -c $0${mode:+ $mode}"
-[[ -f $definitions && -r $definitions ]] ||
-    die "SUGARPLUM_HARNESS_MIG_DEFINITIONS: there is no readable file $definitions"
+[[ -d $definitions && -r $definitions ]] ||
+    die "SUGARPLUM_HARNESS_MIG_DEFINITIONS: there is no readable folder $definitions"
 definitions=$(realpath "$definitions")
-definitions_mount=(-v "$definitions:/mig-definitions.json:ro" -e SUGARPLUM_HARNESS_MIG_DEFINITIONS=/mig-definitions.json)
+definitions_mount=(-v "$definitions:/mig/definitions:ro" -e SUGARPLUM_HARNESS_MIG_DEFINITIONS=/mig/definitions)
+for table in "${definitions%/*}"/*.tsv; do
+    [[ -f $table ]] || die "SUGARPLUM_HARNESS_MIG_DEFINITIONS: there is no .tsv file with the table beside $definitions"
+    definitions_mount+=(-v "$table:/mig/${table##*/}:ro")
+done
 # Not the one of the environment, which can be of other files.
-generator_hash=$(SUGARPLUM_HARNESS_MIG_DEFINITIONS=$definitions python3 -B "$ROOT/scripts/protocol_inputs.py")
+generator_hash=$(SUGARPLUM_HARNESS_MIG_DEFINITIONS=$definitions bash "$ROOT/scripts/generator-hash.sh")
 mkdir -p "$OUT_DIR"
 OUT_DIR=$(cd "$OUT_DIR" && pwd)
 
@@ -97,7 +101,7 @@ docker run --rm --network=host \
         export CC_x86_64_unknown_linux_gnu=x86_64-linux-gnu-gcc
         export PKG_CONFIG_ALLOW_CROSS=1
         export PKG_CONFIG_LIBDIR=/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig
-        if [[ $1 == --docs ]]; then exec scripts/build-docs.sh linux /out; fi
+        if [[ $1 == --docs ]]; then exec scripts/build-docs.sh linux --unplaced /out; fi
         if [[ $1 == --check || $1 == --test ]]; then
             scripts/check-linux.sh clippy
             scripts/build-docs.sh linux
@@ -149,6 +153,8 @@ if [[ $mode == --test ]]; then
         exit 1
     fi
 elif [[ $mode == --docs ]]; then
+    # The container has no Python.
+    python3 -B "$ROOT/scripts/place-generated-sources.py" "$OUT_DIR"
     du -sh "$OUT_DIR"
 elif [[ $mode == --check ]]; then
     ls -lh "$OUT_DIR/tests"

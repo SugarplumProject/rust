@@ -1,0 +1,10 @@
+/// A type.
+#[recorded]
+enum EventType: u32 {
+    /// None. It is `0`.
+    #[header, apple = "kNull"] NULL = 0,
+    /// Gone.
+    #[recorded] GONE = 20,
+    /// Not sent.
+    #[binary] others,
+}

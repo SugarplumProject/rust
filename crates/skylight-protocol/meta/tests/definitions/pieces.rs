@@ -6,17 +6,48 @@
 //! The numbers and the rights of ports are strings here, not a `Number` and a `Disposition`: a name in the definitions that
 //! Rust has none for is then reported as a difference, with all others, and does not end the test.
 
-use std::collections::BTreeMap;
-
+use skylight_idl::ast::{Field, FieldType};
+use skylight_idl::layout::{
+    Items, Layouts, Members, Message, PartField, Role, Types, number_size, padded,
+};
+use skylight_idl::words::Word;
 use sugarplum_skylight_protocol::layout::{FieldLayout, Run, Shape};
 use sugarplum_skylight_protocol::message::{Disposition, HEADER_LEN};
-
-use crate::export::{After, Export, Field, Message, Place, Size, Type};
 
 /// The bytes of a word, to which each field of a body is padded.
 const WORD: usize = 4;
 /// The bytes of the NDR record in front of the body.
 const NDR: usize = 8;
+
+/// The size of a message in bytes, without its out-of-line memory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Size {
+    /// Always the same.
+    Fixed(usize),
+    /// The least and the most.
+    Between(usize, usize),
+}
+
+impl Size {
+    /// That of a definition's message.
+    pub fn of(message: &Message<'_>) -> Self {
+        let (least, most) = (bytes(message.least), bytes(message.most));
+        if least == most {
+            Self::Fixed(least)
+        } else {
+            Self::Between(least, most)
+        }
+    }
+}
+
+/// How a field of variable length moves the ones behind it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct After {
+    /// How many bytes each unit of its count adds.
+    pub each: usize,
+    /// Whether they are padded to a word.
+    pub padded: bool,
+}
 
 /// One piece of a message.
 #[derive(Debug)]
@@ -201,129 +232,146 @@ pub fn of_layout(layout: &[FieldLayout]) -> (Vec<Piece>, Size) {
     (message.pieces, size)
 }
 
-/// The pieces of a definition, at the offsets that it gives. A `reply` without descriptors has a status, which the definitions
-/// don't list.
-pub fn of_definition(message: &Message, export: &Export, reply: bool) -> Vec<Piece> {
+/// The pieces of a definition's layout, at the offsets that it gives.
+pub fn of_definition(message: &Message<'_>, layouts: &Layouts<'_>) -> Vec<Piece> {
     let mut pieces = Vec::new();
-    if reply && message.fields.iter().all(|field| field.place.is_none()) {
-        pieces.push(Piece {
-            field: Some("status".to_owned()),
-            at: HEADER_LEN + NDR,
-            after: Vec::new(),
-            kind: Kind::Number("i32".to_owned()),
+    for part in &message.parts {
+        let after = part.after.iter().map(|varying| After {
+            each: bytes(varying.each),
+            padded: varying.is_padded,
         });
-    }
-    for (index, field) in message.fields.iter().enumerate() {
-        let mut add = |name: &str, at: usize, kind: Kind| {
+        let after: Vec<_> = after.collect();
+        let mut add = |name: &str, at: u64, kind: Kind| {
             pieces.push(Piece {
                 field: Some(name.to_owned()),
-                at,
-                after: field.after.clone(),
+                at: bytes(at),
+                after: after.clone(),
                 kind,
             });
         };
-        // The word before a string's length is part of the string too.
-        let string = message.fields.get(index + 1).and_then(|next| {
-            let of = next.length_of.as_ref()?;
-            (field.name == format!("{of}_offset")).then_some(of)
-        });
-        let numbers = || numbers(&field.kind, field.times, &export.types);
-        match (field.place, field.wire.as_deref()) {
-            (Some(Place::Port), _) => {
-                let right = field.right.clone().unwrap_or_default();
-                add(&field.name, field.at, Kind::Port(right));
+        let field = part.field.and_then(PartField::written);
+        let numbers = || {
+            let items = part.field.and_then(PartField::items);
+            items.map_or_else(Vec::new, |items| numbers(items, &layouts.types))
+        };
+        match part.role {
+            Role::Header | Role::DescriptorCount | Role::Ndr | Role::Padding => {}
+            Role::Status => add(&part.name, part.at, Kind::Number("i32".to_owned())),
+            Role::Port => {
+                let right = match field.and_then(|field| field.ty.as_ref()) {
+                    Some(FieldType::Port { right, .. }) => right.word(),
+                    _ => "",
+                };
+                add(&part.name, part.at, Kind::Port(right.to_owned()));
             }
-            (Some(Place::Memory), _) => add(&field.name, field.at, Kind::Memory),
-            (None, Some("text")) => add(&field.name, field.at, Kind::Text),
-            (None, Some("bytes")) => add(&field.name, field.at, Kind::Bytes),
-            (None, _) if field.list => {
-                let numbers = numbers().into_iter().map(|part| part.number).collect();
-                add(&field.name, field.at, Kind::List(numbers));
+            Role::Memory => add(&part.name, part.at, Kind::Memory),
+            Role::Text => add(&part.name, part.at, Kind::Text),
+            Role::Bytes => add(&part.name, part.at, Kind::Bytes),
+            Role::List => {
+                let numbers = numbers().into_iter().map(|number| number.kind).collect();
+                add(&part.name, part.at, Kind::List(numbers));
             }
-            (None, _) => match counted(field, message, export) {
-                Some((name, kind)) => add(name, field.at, kind),
-                None => {
-                    for part in numbers() {
-                        let name = format!("{}{}", string.unwrap_or(&field.name), part.name);
-                        add(&name, field.at + part.at, Kind::Number(part.number));
-                    }
+            Role::Number => {
+                if let Some((name, kind)) = part
+                    .field
+                    .and_then(|field| counted(field, message, layouts))
+                {
+                    add(name, part.at, kind);
+                    continue;
                 }
-            },
+                // The word before a string's length is part of the string too.
+                let name = match part.field {
+                    Some(PartField::TextOffset(string)) => name_of(string),
+                    _ => &part.name,
+                };
+                for number in numbers() {
+                    let name = format!("{name}{}", number.name);
+                    add(&name, part.at + number.at, Kind::Number(number.kind));
+                }
+            }
         }
     }
     pieces
 }
 
+/// A size or an offset of `skylight-idl`, which has none that is larger than a `u32`.
+fn bytes(size: u64) -> usize {
+    usize::try_from(size).expect("a size in a message")
+}
+
+fn name_of(field: &Field) -> &str {
+    field.name.as_ref().map_or("", |name| &name.value)
+}
+
 /// The field that `field` counts, and how, if it is a count.
-fn counted<'a>(field: &'a Field, message: &Message, export: &Export) -> Option<(&'a str, Kind)> {
-    let max = field.max;
-    if let Some(of) = field.size_of.as_ref().or(field.length_of.as_ref()) {
-        return Some((of, Kind::Count { unit: 1, max }));
-    }
-    let of = field.count_of.as_ref()?;
-    let array = message.fields.iter().find(|other| other.name == *of);
-    let kind = array.map_or("", |array| &array.kind);
-    let unit = size_of_type(kind, 1, &export.types);
+fn counted<'a>(
+    field: PartField<'a>,
+    message: &Message<'a>,
+    layouts: &Layouts<'_>,
+) -> Option<(&'a str, Kind)> {
+    let (field, of, unit) = match field {
+        PartField::TextOffset(_) => return None,
+        PartField::TextLength(string) => (string, name_of(string), 1),
+        PartField::Written(field) => match &field.ty {
+            Some(FieldType::SizeOf(of)) => (field, of.value.as_str(), 1),
+            Some(FieldType::CountOf(of)) => {
+                let mut fields = message.fields();
+                let array = fields.find(|(part, _)| part.name == of.value);
+                let items = array.and_then(|(_, array)| array.items());
+                let size = items.and_then(|items| layouts.types.item_size(items.ty).ok());
+                // There is padding after each item.
+                (field, of.value.as_str(), bytes(padded(size.unwrap_or(0))))
+            }
+            _ => return None,
+        },
+    };
+    let max = field.front.attributes.max();
+    let max = max.map(|max| usize::try_from(max.value).expect("a count in a message"));
     Some((of, Kind::Count { unit, max }))
 }
 
-/// The bytes of so many values of a type, with the padding after each.
-fn size_of_type(kind: &str, times: usize, types: &BTreeMap<String, Type>) -> usize {
-    numbers(kind, times, types)
-        .last()
-        .map_or(0, |part| part.at + size_of_number(&part.number))
-        .next_multiple_of(WORD)
-}
-
 /// One number of a field in a definition.
-struct Part {
+struct Number {
     /// What it is called after the name of the field: `.reason`, `.0`, or nothing if it is all of the field.
     name: String,
     /// Its offset in the field.
-    at: usize,
+    at: u64,
     /// Which number it is.
-    number: String,
+    kind: String,
 }
 
-/// The numbers in so many values of a type.
-fn numbers(kind: &str, times: usize, types: &BTreeMap<String, Type>) -> Vec<Part> {
-    let row = |number: &str, times: usize| {
-        (0..times)
-            .map(|index| Part {
-                name: place(index, times),
-                at: index * size_of_number(number),
-                number: number.to_owned(),
-            })
-            .collect()
-    };
-    let Some(known) = types.get(kind) else {
-        return row(kind, times);
-    };
-    let Some(wire) = &known.wire else {
-        let mut result = Vec::new();
-        let mut at = 0;
-        for index in 0..times {
-            let of = place(index, times);
-            for member in &known.fields {
-                let inner = numbers(&member.kind, member.times, types);
-                result.extend(inner.into_iter().map(|part| Part {
-                    name: format!("{of}.{}{}", member.name, part.name),
-                    at: at + part.at,
-                    ..part
-                }));
-                at += size_of_type(&member.kind, member.times, types);
+/// The numbers in the items of a field.
+///
+/// # Panics
+///
+/// Panics if a type has no size. The message would have no layout then.
+fn numbers(items: Items<'_>, types: &Types<'_>) -> Vec<Number> {
+    let size = types.item_size(items.ty).expect("the size of a type");
+    match types.members(items.ty).expect("the members of a type") {
+        Members::Numbers(number, count) => {
+            let all = bytes(count * items.times);
+            let numbers = (0..all).zip(0..).map(|(index, before)| Number {
+                name: place(index, all),
+                at: before * number_size(number),
+                kind: number.word().to_owned(),
+            });
+            numbers.collect()
+        }
+        Members::Fields(fields) => {
+            let mut result = Vec::new();
+            for index in 0..items.times {
+                let of = place(bytes(index), bytes(items.times));
+                for member in &fields {
+                    let inner = numbers(member.items, types).into_iter();
+                    result.extend(inner.map(|number| Number {
+                        name: format!("{of}.{}{}", name_of(member.field), number.name),
+                        at: index * size + member.at + number.at,
+                        ..number
+                    }));
+                }
             }
+            result
         }
-        return result;
-    };
-    match wire.strip_suffix(']').and_then(|wire| wire.split_once('[')) {
-        Some((number, count)) => {
-            let count: usize = count
-                .parse()
-                .unwrap_or_else(|_| panic!("no array {wire:?}"));
-            row(number, count * times)
-        }
-        None => row(wire, times),
     }
 }
 

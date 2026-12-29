@@ -121,7 +121,7 @@
 //! # `calls!`
 //!
 //! An enum with a variant for each request, declared by `request!` or by hand, and one with the reply to each of them. A variant
-//! has the name of its request. `scripts/generate-protocol.py` writes the lists.
+//! has the name of its request. `sugarplum-skylight-protocol-generator` writes the lists.
 //!
 //! ```text
 //! calls! {

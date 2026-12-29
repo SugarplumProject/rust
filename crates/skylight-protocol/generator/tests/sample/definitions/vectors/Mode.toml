@@ -1,0 +1,6 @@
+[[vector]]
+name = "one"
+title = "one mode"
+from = "recorded"
+recording = "one-1"
+message = "00000003"

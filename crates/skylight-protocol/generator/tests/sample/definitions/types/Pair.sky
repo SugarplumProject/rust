@@ -1,0 +1,6 @@
+/// Two numbers.
+#[recorded]
+struct Pair {
+    #[recorded] high: u32,
+    #[recorded] low: u32,
+}
