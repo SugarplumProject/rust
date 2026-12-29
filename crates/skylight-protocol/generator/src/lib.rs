@@ -20,6 +20,7 @@
 
 mod context;
 mod describe;
+mod events;
 mod fields;
 mod links;
 mod messages;
@@ -27,5 +28,7 @@ mod model;
 mod names;
 mod problem;
 mod settings;
+mod shared;
 mod text;
 mod wire;
+const HEADER: &str = "// `sugarplum-skylight-protocol-generator` writes this from the definitions of the messages, when the crate is built.";
