@@ -13,13 +13,18 @@ use std::path::{Path, PathBuf};
 use rustix::event::epoll::{self, CreateFlags, EventData, EventFlags};
 use rustix::event::{EventfdFlags, eventfd};
 use sugarplum_ipc::{ClientMessage, MessageDecoder, ServerMessage, encode, send_with_descriptors};
-use sugarplum_models::{ConnectionId, PortHandle};
+use sugarplum_models::{ConnectionId, PortHandle, WindowId};
 use sugarplum_windowserver_base::{Backings, Delivery, Outgoing, WindowServer};
 
 use crate::peer;
 
 /// The most messages a client may leave unread before it is disconnected.
 const QUEUE_LIMIT: usize = 256;
+
+/// The same for the render server, which hears of the windows of all apps and whose end is the end of the session. Apps decide
+/// how much it is told: each closed connection alone can take 64 windows with it. So this is far more than comes up while it is
+/// busy, and only one that has stopped reading reaches it.
+const RENDER_SERVER_QUEUE_LIMIT: usize = 65_536;
 
 /// What the server does for one client before the others and the event loop have their turn, in bytes of window contents that
 /// it copies. The message that uses it up is still handled, and the rest waits for the next turn. That only delays an app, but
@@ -95,7 +100,14 @@ struct Client<T> {
     /// The messages that were read and not handled yet.
     received: VecDeque<ClientMessage>,
     outgoing: VecDeque<Unsent>,
+    /// How many messages have left `outgoing`, so that its first one has this number.
+    sent: u64,
+    /// How many bytes of the first one are written.
     written: usize,
+    /// How many messages may be in `outgoing`.
+    limit: usize,
+    /// The last `WindowLayers` of each window, by number, unless a message that has to stay before the next one came since.
+    window_layers: BTreeMap<WindowId, u64>,
     /// Whether the event loop also waits for the stream to take more bytes.
     watching_write: bool,
     /// The client left too much unread. Nothing it sent is handled any more, and the next poll disconnects it.
@@ -157,28 +169,60 @@ impl<T: Transport> Client<T> {
         if self.closed {
             return;
         }
-        let writes = MemoryPart::written_by(message);
         let mut bytes = Vec::new();
         encode(message, &mut bytes);
-        if writes.is_some()
-            && self.outgoing.len() > usize::from(self.written != 0)
-            && let Some(last) = self.outgoing.back_mut()
-            && last.writes == writes
-        {
-            last.bytes = bytes;
+        if let Some(older) = self.replaced_by(message) {
+            older.bytes = bytes;
             return;
         }
-        if self.outgoing.len() >= QUEUE_LIMIT {
+        if self.outgoing.len() >= self.limit {
+            // Much can be queued between two flushes, also for a client that reads. If this fails, nothing gets shorter.
+            let _ = self.flush();
+        }
+        if self.outgoing.len() >= self.limit {
             self.closed = true;
             // The event loop hears of it, and polls.
             self.stream.close();
             return;
         }
+        match message {
+            ServerMessage::PresenterAttached { .. } => self.limit = RENDER_SERVER_QUEUE_LIMIT,
+            ServerMessage::WindowLayers(layers) => {
+                let number = self.sent + self.outgoing.len() as u64;
+                self.window_layers.insert(layers.wid, number);
+            }
+            // What the client does with these depends on the layers that it was told of before.
+            ServerMessage::WindowGone { wid }
+            | ServerMessage::BuffersDropped { wid, .. }
+            | ServerMessage::WindowBuffers { wid, .. } => {
+                self.window_layers.remove(wid);
+            }
+            _ => {}
+        }
         self.outgoing.push_back(Unsent {
             bytes,
             descriptors,
-            writes,
+            writes: MemoryPart::written_by(message),
         });
+    }
+
+    /// The unsent message that a newer one makes pointless, and whose place that takes. One that is partly written is none.
+    fn replaced_by(&mut self, message: &ServerMessage) -> Option<&mut Unsent> {
+        let at = match message {
+            ServerMessage::MachMemoryWrite { .. } => {
+                let same = self.outgoing.back()?.writes == MemoryPart::written_by(message);
+                same.then(|| self.outgoing.len() - 1)?
+            }
+            ServerMessage::WindowLayers(layers) => {
+                let number = self.window_layers.get(&layers.wid)?;
+                usize::try_from(number.checked_sub(self.sent)?).ok()?
+            }
+            _ => return None,
+        };
+        if at == 0 && self.written != 0 {
+            return None;
+        }
+        self.outgoing.get_mut(at)
     }
 
     /// Write as much of the queue as the stream takes.
@@ -199,6 +243,7 @@ impl<T: Transport> Client<T> {
                     self.written += n;
                     if self.written == bytes.len() {
                         self.outgoing.pop_front();
+                        self.sent += 1;
                         self.written = 0;
                     }
                 }
@@ -233,7 +278,10 @@ impl<T: Transport> Clients<T> {
                 decoder: MessageDecoder::default(),
                 received: VecDeque::new(),
                 outgoing: VecDeque::new(),
+                sent: 0,
                 written: 0,
+                limit: QUEUE_LIMIT,
+                window_layers: BTreeMap::new(),
                 watching_write: false,
                 closed: false,
             },
@@ -242,7 +290,7 @@ impl<T: Transport> Clients<T> {
     }
 
     /// Queue a message. Answers are written at once and the rest on the next flush, so
-    /// that a newer pointer position can still replace an older one.
+    /// that a newer pointer position or list of layers can still replace an older one.
     pub fn deliver(&mut self, delivery: Delivery) {
         let Some(client) = self.map.get_mut(&delivery.to) else {
             return;
@@ -257,8 +305,6 @@ impl<T: Transport> Clients<T> {
                 | ServerMessage::WindowBuffers { .. }
                 | ServerMessage::BuffersRefused { .. }
                 | ServerMessage::BufferReleased { .. }
-                // A render server that attaches is told of every window at once, which may be more than the queue takes.
-                | ServerMessage::WindowLayerContext { .. }
         );
         client.queue(&delivery.message, delivery.descriptors);
         if reply {
@@ -496,7 +542,8 @@ pub(crate) mod tests {
     use sugarplum_models::{
         BackingType, BufferId, ContextId, DesktopPoint, DesktopSize, DisplayScale, FrameNumber,
         HostTime, OrderMode, OrderPlace, Pid, PixelScale, PixelSize, PortKind, Rows,
-        ScreenshotError, ScreenshotFlags, Seq, Stride, WindowBox, WindowId, WindowTags,
+        ScreenshotError, ScreenshotFlags, Seq, Stride, WindowBox, WindowId, WindowLayers,
+        WindowTags,
     };
     use sugarplum_skylight_protocol::formats::region::Region;
     use sugarplum_skylight_protocol::handshake::{
@@ -737,6 +784,18 @@ pub(crate) mod tests {
             self.input(Input::Motion(DesktopPoint::new(x, 50)));
         }
 
+        /// The render server's connection, attached.
+        fn render_server(&mut self) -> Pipe {
+            let (id, pipe) = self.connect_from(Peer::RenderServer(Pid(6)));
+            pipe.write_in(&encoded(&ClientMessage::PresentLayerContexts));
+            self.poll();
+            assert!(self.server.is_presenter(id));
+            // What the windows show goes out on the next poll.
+            self.poll();
+            pipe.received();
+            pipe
+        }
+
         /// A connection that presents a process's frames.
         pub(crate) fn presenter(&mut self, pid: u32) -> Pipe {
             let (_, presenter) = self.connect_from(Some(Pid(pid)));
@@ -869,6 +928,17 @@ pub(crate) mod tests {
         (Pid(pid), wid)
     }
 
+    /// A window like [`create_window`]'s that shows a layer context.
+    fn create_layers(harness: &mut Harness, app: &Pipe, pid: u32) -> WindowKey {
+        let window = create_window(harness, app, pid);
+        let context = SetWindowLayerContext {
+            wid: window.1,
+            context: ContextId(pid),
+        };
+        harness.ask(app, pid, &context);
+        window
+    }
+
     /// A presenter's frame, all of which changed.
     const fn frame(wid: WindowId, buffer: BufferId) -> ClientMessage {
         ClientMessage::Flush {
@@ -991,11 +1061,7 @@ pub(crate) mod tests {
     fn the_render_server_has_one_turn_for_the_windows_of_all_apps() {
         let size = PixelSize::new(2560, 1600);
         let mut harness = Harness::new();
-        let render_server = Peer::RenderServer(Pid(6));
-        let (id, renderer) = harness.connect_from(render_server);
-        renderer.write_in(&encoded(&ClientMessage::PresentLayerContexts));
-        harness.poll();
-        assert!(harness.server.is_presenter(id));
+        let renderer = harness.render_server();
         let mut apps = Vec::new();
         let mut windows = Vec::new();
         for pid in [10, 11, 12] {
@@ -1062,12 +1128,14 @@ pub(crate) mod tests {
         harness.server.mark_presented(drawing.window);
         presenter.set_room(0);
         let row = |first| Rows { first, count: 1 };
-        // The answer to the last of these is one too many.
-        for frame in 0..=QUEUE_LIMIT as u32 {
+        // The answer to the last of these is one too many, also for the render server.
+        for frame in 0..=RENDER_SERVER_QUEUE_LIMIT as u32 {
             presenter.write_in(&drawing.flush(0, frame, row(0)));
         }
         presenter.write_in(&drawing.flush(0, 1000, row(50)));
-        harness.poll();
+        while !harness.clients.map.values().any(|client| client.closed) {
+            harness.poll();
+        }
         assert_eq!(dirty(&harness), row(0));
         let clients = harness.clients.map.len();
         harness.poll();
@@ -1233,26 +1301,144 @@ pub(crate) mod tests {
         assert!(!harness.server.is_connected(Pid(60)));
     }
 
+    /// The layers of a window, told apart by its width.
+    fn layers(wid: u32, width: u32) -> ServerMessage {
+        ServerMessage::WindowLayers(WindowLayers {
+            wid: WindowId(wid),
+            size: PixelSize::new(width, 2),
+            scale: PixelScale::new(1.0),
+            contexts: Vec::new(),
+        })
+    }
+
     #[test]
-    fn a_render_server_hears_of_more_windows_than_the_queue_takes() {
+    fn a_client_that_reads_may_be_told_more_at_once_than_it_may_leave_unread() {
         let mut harness = Harness::new();
         let (id, pipe) = harness.connect();
-        for wid in 0..=QUEUE_LIMIT as u32 {
-            let message = ServerMessage::WindowLayerContext {
-                wid: WindowId(wid),
-                context: ContextId(1),
-                size: PixelSize::new(2, 2),
-                scale: PixelScale::new(1.0),
-            };
+        let told: Vec<_> = (0..=2 * QUEUE_LIMIT as u32)
+            .map(|wid| layers(wid, 1))
+            .collect();
+        for message in &told {
             harness.clients.deliver(Delivery {
                 to: id,
-                message,
+                message: message.clone(),
                 descriptors: Vec::new(),
             });
         }
         harness.poll();
+        assert_eq!(pipe.received(), told);
         assert!(harness.clients.map.contains_key(&id));
-        assert_eq!(pipe.received().len(), QUEUE_LIMIT + 1);
+    }
+
+    #[test]
+    fn the_render_server_stays_when_many_windows_go_at_once() {
+        let mut harness = Harness::new();
+        let presenter = harness.render_server();
+        let mut apps = Vec::new();
+        for pid in 10..15 {
+            let (_, app) = harness.app(pid);
+            for _ in 0..64 {
+                create_layers(&mut harness, &app, pid);
+            }
+            apps.push(app);
+        }
+        // Also if it is busy and reads later.
+        for room in [usize::MAX, 0] {
+            harness.poll();
+            presenter.received();
+            presenter.set_room(room);
+            let going = apps.split_off(apps.len() - apps.len().div_ceil(2));
+            for app in &going {
+                app.hang_up();
+            }
+            let clients = harness.clients.map.len();
+            harness.poll();
+            presenter.set_room(usize::MAX);
+            harness.poll();
+            assert_eq!(harness.clients.map.len(), clients - going.len());
+            let gone =
+                |message: &ServerMessage| matches!(message, ServerMessage::WindowGone { .. });
+            let received = presenter.received();
+            assert!(received.iter().all(gone));
+            assert_eq!(received.len(), 64 * going.len());
+        }
+    }
+
+    #[test]
+    fn a_render_server_that_was_busy_gets_the_last_layers_of_a_window() {
+        let mut harness = Harness::new();
+        let (_, app) = harness.app(10);
+        let (_, wid) = create_layers(&mut harness, &app, 10);
+        let presenter = harness.render_server();
+        let mut show = |context| {
+            let context = ContextId(context);
+            harness.ask(&app, 10, &SetWindowLayerContext { wid, context });
+        };
+        // It has the start of one message, which stays as it is.
+        presenter.set_room(3);
+        for context in 100..=100 + 2 * QUEUE_LIMIT as u32 {
+            show(context);
+        }
+        presenter.set_room(usize::MAX);
+        harness.poll();
+        let received = presenter.received().into_iter();
+        let contexts: Vec<_> = received
+            .map(|message| match message {
+                ServerMessage::WindowLayers(layers) => layers.contexts[0].context.0,
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(contexts, [100, 100 + 2 * QUEUE_LIMIT as u32]);
+    }
+
+    #[test]
+    fn newer_layers_replace_unsent_ones_but_do_not_pass_what_depends_on_them() {
+        let (wid, size) = (WindowId(5), PixelSize::new(1, 2));
+        let buffers = [BufferId(1), BufferId(2)];
+        let stays = [
+            ServerMessage::WindowGone { wid },
+            ServerMessage::BuffersDropped { wid, buffers },
+            ServerMessage::WindowBuffers {
+                wid,
+                size,
+                stride: Stride::packed(size.width),
+                buffers,
+            },
+        ];
+        for between in stays {
+            let mut harness = Harness::new();
+            let (to, pipe) = harness.connect();
+            pipe.set_room(0);
+            let told = [
+                layers(5, 1),
+                layers(6, 1),
+                layers(5, 2),
+                between.clone(),
+                layers(5, 3),
+                layers(6, 2),
+                layers(5, 4),
+            ];
+            for message in told {
+                harness.clients.deliver(Delivery {
+                    to,
+                    message,
+                    descriptors: Vec::new(),
+                });
+            }
+            pipe.set_room(usize::MAX);
+            harness.poll();
+            let expected = [layers(5, 2), layers(6, 2), between, layers(5, 4)];
+            assert_eq!(pipe.received(), expected);
+            // What was sent is not replaced.
+            let message = layers(5, 5);
+            harness.clients.deliver(Delivery {
+                to,
+                message: message.clone(),
+                descriptors: Vec::new(),
+            });
+            harness.poll();
+            assert_eq!(pipe.received(), [message]);
+        }
     }
 
     #[test]

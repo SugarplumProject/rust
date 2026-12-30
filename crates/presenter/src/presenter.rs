@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::io::Errno;
 use sugarplum_ipc::{ClientMessage, DecodeError, Received, ServerMessage, ServerStream, encode};
-use sugarplum_models::{ContextId, DisplayConfig, Pid, PixelScale, PixelSize, WindowId};
+use sugarplum_models::{DisplayConfig, Pid, WindowId, WindowLayers};
 use sugarplum_sys::darwin;
 
 use crate::buffers::{Dropped, LinkId, Pair, Released};
@@ -39,7 +39,7 @@ pub const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 pub enum PresentsFor {
     /// Those of this process.
     ThisProcess,
-    /// Those of every process that have a layer context: this is the render server.
+    /// Those of every process that show a layer context: this is the render server.
     LayerContexts,
 }
 
@@ -64,19 +64,6 @@ pub struct Attached {
     pub display: DisplayConfig,
 }
 
-/// The layer context that fills a window, and the frames that the compositor takes of it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct LayerContext {
-    /// The window.
-    pub wid: WindowId,
-    /// The context.
-    pub context: ContextId,
-    /// The size of a frame. Empty while the window takes none.
-    pub size: PixelSize,
-    /// Pixels of a frame per point of the window.
-    pub scale: PixelScale,
-}
-
 /// What the main thread has not heard of yet, all of the same connection.
 #[derive(Default)]
 pub struct News {
@@ -88,9 +75,9 @@ pub struct News {
     pub released: Vec<Released>,
     /// The pairs it dropped, in order. Each of them came before.
     pub dropped: Vec<Dropped>,
-    /// The windows to draw a layer context into, in order: only the render server is told of any. One that is gone since is not
+    /// The windows to draw layer contexts into, in order: only the render server is told of any. One that is gone since is not
     /// in it, so one that [`Presenter::take_all`] says is gone too has come back.
-    pub contexts: Vec<LayerContext>,
+    pub layers: Vec<WindowLayers>,
 }
 
 /// What the compositor has said on the connection, and what waits to be sent.
@@ -236,7 +223,7 @@ impl Presenter {
     }
 
     /// [`take_gone`](Self::take_gone) and [`take_news`](Self::take_news) at the same moment. The windows in
-    /// [`News::contexts`] were told of after those that are gone.
+    /// [`News::layers`] were told of after those that are gone.
     pub fn take_all(&self) -> (Vec<WindowId>, News) {
         let mut inner = self.lock();
         (
@@ -514,22 +501,12 @@ impl Presenter {
             }
             ServerMessage::WindowGone { wid } => {
                 inner.outbox.remove(wid);
-                inner.news.contexts.retain(|context| context.wid != wid);
+                inner.news.layers.retain(|layers| layers.wid != wid);
                 inner.gone.push(wid);
                 true
             }
-            ServerMessage::WindowLayerContext {
-                wid,
-                context,
-                size,
-                scale,
-            } => {
-                inner.news.contexts.push(LayerContext {
-                    wid,
-                    context,
-                    size,
-                    scale,
-                });
+            ServerMessage::WindowLayers(layers) => {
+                inner.news.layers.push(layers);
                 true
             }
             _ => return,
@@ -557,7 +534,9 @@ mod tests {
     use std::os::unix::net::UnixListener;
     use std::sync::mpsc;
 
-    use sugarplum_models::{BufferId, FrameNumber, PixelSize, Rows};
+    use sugarplum_models::{
+        BufferId, ContextArea, ContextId, FrameNumber, PixelScale, PixelSize, Rows, ShownContext,
+    };
     use tracing::field::{Field, Visit};
 
     use super::*;
@@ -745,7 +724,7 @@ mod tests {
     }
 
     #[test]
-    fn the_render_server_says_so_and_hears_which_context_fills_a_window() {
+    fn the_render_server_says_so_and_hears_which_contexts_a_window_shows() {
         let _turn = turn();
         let fake = Fake::new();
         let (wake, woken) = mpsc::channel();
@@ -762,42 +741,33 @@ mod tests {
             read_message(&mut compositor).unwrap(),
             ClientMessage::PresentLayerContexts
         );
-        let context = |wid, context| LayerContext {
+        let layers = |wid, context| WindowLayers {
             wid: WindowId(wid),
-            context: ContextId(context),
             size: PixelSize::new(464, 642),
             scale: PixelScale::new(2.0),
+            contexts: vec![ShownContext {
+                context: ContextId(context),
+                area: ContextArea::Window,
+            }],
         };
         let mut hears = |message| {
             say(&mut compositor, &message);
             let patience = Duration::from_secs(3);
             woken.recv_timeout(patience).expect("a call");
         };
-        let told = |told: LayerContext| ServerMessage::WindowLayerContext {
-            wid: told.wid,
-            context: told.context,
-            size: told.size,
-            scale: told.scale,
-        };
-        hears(told(context(5, 1)));
-        hears(told(context(6, 2)));
+        hears(ServerMessage::WindowLayers(layers(5, 1)));
+        hears(ServerMessage::WindowLayers(layers(6, 2)));
         hears(ServerMessage::WindowGone { wid: WindowId(5) });
         // Only the window that is there is one to draw.
         let (gone, news) = running.presenter.take_all();
-        assert_eq!(
-            (gone, news.contexts),
-            (vec![WindowId(5)], vec![context(6, 2)])
-        );
+        assert_eq!((gone, news.layers), (vec![WindowId(5)], vec![layers(6, 2)]));
         // One that comes back is told of after it went.
         hears(ServerMessage::WindowGone { wid: WindowId(6) });
-        hears(told(context(6, 3)));
+        hears(ServerMessage::WindowLayers(layers(6, 3)));
         let (gone, news) = running.presenter.take_all();
-        assert_eq!(
-            (gone, news.contexts),
-            (vec![WindowId(6)], vec![context(6, 3)])
-        );
+        assert_eq!((gone, news.layers), (vec![WindowId(6)], vec![layers(6, 3)]));
         let (gone, news) = running.presenter.take_all();
-        assert!(gone.is_empty() && news.contexts.is_empty());
+        assert!(gone.is_empty() && news.layers.is_empty());
     }
 
     #[test]

@@ -52,6 +52,9 @@ pub type PixelScale = euclid::Scale<f64, Desktop, Pixel>;
 /// A size in backing pixels.
 pub type PixelSize = euclid::Size2D<u32, Pixel>;
 
+/// A part of a window bitmap, in backing pixels from its top left.
+pub type PixelBox = euclid::Box2D<u32, Pixel>;
+
 /// A length in desktop points.
 pub type DesktopLength = euclid::Length<i32, Desktop>;
 

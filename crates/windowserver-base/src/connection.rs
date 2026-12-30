@@ -70,7 +70,7 @@ pub(crate) struct Connection {
 pub(crate) enum PresentsFor {
     /// Those of one process, whose readback library it is (`ClientMessage::Present`).
     Process(Pid),
-    /// Those of every process that have a layer context: it is the render server (`ClientMessage::PresentLayerContexts`).
+    /// Those of every process that show a layer context: it is the render server (`ClientMessage::PresentLayerContexts`).
     LayerContexts,
 }
 

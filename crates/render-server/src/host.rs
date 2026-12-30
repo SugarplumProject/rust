@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::Context as _;
-use sugarplum_models::{ContextId, PixelScale, PixelSize};
+use sugarplum_models::{ContextId, PixelBox, PixelScale, PixelSize};
 use sugarplum_presenter::presenter::{Presenter, PresentsFor};
 use sugarplum_sys::darwin::autorelease_pool;
 use sugarplum_sys::render_server::{RenderServer, Renderer};
@@ -28,13 +28,14 @@ impl Draw for Apple {
         pixels: &Pixels,
         size: PixelSize,
         scale: PixelScale,
+        area: PixelBox,
     ) -> Option<Drawing> {
         // Looked up for each drawing and not kept: a context goes with its app.
         let layers = self.server.context(context)?;
         self.renderer
-            .draw(&layers, pixels, size, scale)
+            .draw(&layers, pixels, size, scale, area)
             .inspect_err(|error| {
-                tracing::debug!(context = context.0, ?size, %error, "layer context not drawn");
+                tracing::debug!(context = context.0, ?size, ?area, %error, "layer context not drawn");
             })
             .ok()
             .map(|next| Drawing { next })

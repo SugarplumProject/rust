@@ -29,6 +29,7 @@ use crate::shared_buffers::SharedBuffers;
 use crate::spaces::Spaces;
 use crate::status_items::StatusItems;
 use crate::structural_regions::{StructuralRegion, StructuralRegions};
+use crate::told_layers::ToldLayers;
 use crate::{
     AppConnection, Backings, Event, EventTap, Input, MenuBarView, Outgoing, Peer, Window,
     WindowKey, tools,
@@ -100,6 +101,8 @@ pub struct WindowServer<B> {
     pub(crate) cursors: Cursors,
     /// What LaunchServices is told about the front app, through the relay.
     pub(crate) front_reports: FrontReports,
+    /// What the render server was last told of the windows it draws.
+    pub(crate) told_layers: ToldLayers,
 }
 
 impl<B: Backings> WindowServer<B> {
@@ -131,6 +134,7 @@ impl<B: Backings> WindowServer<B> {
             event_taps: EventTaps::default(),
             cursors: Cursors::default(),
             front_reports: FrontReports::default(),
+            told_layers: ToldLayers::default(),
         }
     }
 
@@ -138,14 +142,14 @@ impl<B: Backings> WindowServer<B> {
     ///
     /// `peer` is what the caller found out about the socket itself, not what the client says. A client presents frames for that
     /// process only (`ClientMessage::Present`), so one of an unknown process for none. Only a [`Peer::RenderServer`] presents
-    /// the windows that have a layer context (`ClientMessage::PresentLayerContexts`).
+    /// the windows that show a layer context (`ClientMessage::PresentLayerContexts`).
     pub fn connect(&mut self, peer: impl Into<Peer>) -> Option<ConnectionId> {
         self.connections.connect(peer.into())
     }
 
     /// Handle one message from a client.
     pub fn handle(&mut self, client: ConnectionId, message: ClientMessage) -> Outgoing {
-        let fx = if let Some(presenting) = self.connections.presents_for(client)
+        let mut fx = if let Some(presenting) = self.connections.presents_for(client)
             && !matches!(
                 message,
                 ClientMessage::Present { .. } | ClientMessage::PresentLayerContexts
@@ -192,6 +196,7 @@ impl<B: Backings> WindowServer<B> {
             fx.events.is_empty(),
             "a handler did not call `tell_clients` after an operation"
         );
+        self.tell_render_server(&mut fx);
         fx
     }
 
@@ -213,6 +218,7 @@ impl<B: Backings> WindowServer<B> {
             // These also change what clients are told or what is drawn, so `front_report_client_left`,
             // `presenter_left` and `remove_connection` see to them.
             front_reports: _,
+            told_layers: _,
             connections: _,
             focus: _,
             menu_bars: _,
@@ -242,6 +248,7 @@ impl<B: Backings> WindowServer<B> {
         }
         self.remove_connection(client, &mut fx);
         self.tell_clients(&mut fx);
+        self.tell_render_server(&mut fx);
         fx
     }
 
@@ -307,7 +314,8 @@ impl<B: Backings> WindowServer<B> {
         }
     }
 
-    /// A window is gone: its memory objects and structural regions go too, and its presenters are told.
+    /// A window is gone: its memory objects and structural regions go too, and its app's presenter is told.
+    /// [`Self::tell_render_server`] tells the render server.
     fn window_released(&mut self, win: &Window, fx: &mut Outgoing) {
         let (pid, wid) = win.key();
         let owner = win.owner();
@@ -320,11 +328,7 @@ impl<B: Backings> WindowServer<B> {
             }
             let _ = self.memory.take_deferred(owner, win.key());
         }
-        let app = self.connections.presenter_of(PresentsFor::Process(pid));
-        let render_server = win
-            .has_layer_context()
-            .then(|| self.connections.presenter_of(PresentsFor::LayerContexts));
-        for presenter in app.into_iter().chain(render_server.flatten()) {
+        if let Some(presenter) = self.connections.presenter_of(PresentsFor::Process(pid)) {
             fx.send(presenter, ServerMessage::WindowGone { wid });
         }
         self.structural_regions.forget_window(wid);

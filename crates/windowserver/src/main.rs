@@ -60,7 +60,7 @@ struct Args {
     /// Backing pixels per desktop point (1 or 2). Defaults to 2 on HiDPI outputs, else 1.
     #[arg(long, env = env::windowserver::SCALE, value_parser = clap::value_parser!(u32).range(1..=2))]
     scale: Option<u32>,
-    /// The program that draws the windows that have a layer context, if Darling's launchd started it: its absolute path as the
+    /// The program that draws the windows that show a layer context, if Darling's launchd started it: its absolute path as the
     /// kernel has it in `/proc/PID/maps`, so without links. By default there is none, and whoever says to be it is refused.
     #[arg(long, value_name = "PROGRAM", env = env::windowserver::RENDER_SERVER, value_parser = absolute_path)]
     render_server: Option<PathBuf>,

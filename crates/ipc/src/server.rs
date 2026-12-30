@@ -2,8 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 use sugarplum_models::{
-    BufferId, ContextId, DisplayConfig, FrameNumber, MemoryAccess, PixelScale, PixelSize,
-    PortHandle, ProcessSerialNumber, ScreenshotError, Seq, Stride, WindowId,
+    BufferId, DisplayConfig, FrameNumber, MemoryAccess, PixelSize, PortHandle, ProcessSerialNumber,
+    ScreenshotError, Seq, Stride, WindowId, WindowLayers,
 };
 
 /// How many shared buffers a window has: the app draws the next frame into one while the server may still read the other.
@@ -149,7 +149,7 @@ pub enum ServerMessage {
     },
     /// A window of a presenter's process does not exist in the server: it was released, or the Mach connection that owned
     /// it went away, or the presenter named a window the server never had. The render server is also told so of a window that
-    /// has no layer context (any more). The presenter, which cannot see the window
+    /// shows no layer context (any more). The presenter, which cannot see the window
     /// go (that happens over Mach, inside Apple's SkyLight), drops everything it keeps for `wid` and stops sending it.
     WindowGone {
         /// The window.
@@ -160,20 +160,11 @@ pub enum ServerMessage {
     /// Answers [`ClientMessage::WindowList`](crate::ClientMessage::WindowList): how many windows are in the list that was
     /// written.
     WindowList(Result<u32, ScreenshotError>),
-    /// Which layer context fills a window, and how to draw it. The render server is sent this for every window that has one
-    /// when it attaches, and again when the context, the size of a frame or the scale changes.
+    /// Which layer contexts a window shows, and how to draw them. The render server is sent this for every window that shows one
+    /// when it attaches, and again when anything in it changes.
     ///
-    /// The context may be one that the render server does not have yet: its app tells the two servers of it separately.
-    WindowLayerContext {
-        /// The window.
-        wid: WindowId,
-        /// The context.
-        context: ContextId,
-        /// The size that a frame must have now. Empty while the window takes none, because it has no extent.
-        size: PixelSize,
-        /// Pixels of a frame per point of the window.
-        scale: PixelScale,
-    },
+    /// A context may be one that the render server does not have yet: its app tells the two servers of it separately.
+    WindowLayers(WindowLayers),
 }
 
 impl ServerMessage {

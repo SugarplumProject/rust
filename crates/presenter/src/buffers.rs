@@ -334,7 +334,7 @@ pub struct Changes(Rows);
 pub enum Difference {
     /// Nothing new to show.
     None,
-    /// It has no pixels, and an empty frame is not shown.
+    /// It has no pixels, and the window has shown nothing yet that it would take the place of.
     Blank,
     /// It is a frame to [present](WindowBuffers::present).
     Changed(Changes),
@@ -349,8 +349,10 @@ pub struct WindowBuffers {
     asked: Option<Instant>,
     /// The last drawing is a frame that waits for a buffer.
     waits: bool,
-    /// The last drawing was blank, so nothing is missing.
+    /// The last drawing was [blank](Difference::Blank), so nothing is missing.
     blank: bool,
+    /// The window has shown a frame, in these buffers or earlier ones. Its last one stays on screen until another comes.
+    shown: bool,
 }
 
 impl WindowBuffers {
@@ -364,6 +366,16 @@ impl WindowBuffers {
             asked: None,
             waits: false,
             blank: false,
+            shown: false,
+        }
+    }
+
+    /// No buffers yet for frames of the same window in another size. The compositor stretches the last frame meanwhile.
+    #[must_use]
+    pub fn resized(&self, size: PixelSize) -> Self {
+        Self {
+            shown: self.shown,
+            ..Self::new(size)
         }
     }
 
@@ -443,6 +455,12 @@ impl WindowBuffers {
         !self.blank && (self.waits || self.pair.as_ref().is_none_or(missing))
     }
 
+    /// Whether the window has buffers, lent or not.
+    #[must_use]
+    pub const fn has_pair(&self) -> bool {
+        self.pair.is_some()
+    }
+
     /// Whether there is a buffer to give a drawing in.
     #[must_use]
     pub fn free(&self) -> bool {
@@ -471,7 +489,7 @@ impl WindowBuffers {
         if changed.is_empty() && !repair {
             return Difference::None;
         }
-        self.blank = drawing.is_blank();
+        self.blank = !self.shown && drawing.is_blank();
         if self.blank {
             return Difference::Blank;
         }
@@ -489,6 +507,7 @@ impl WindowBuffers {
         let pair = self.pair.as_mut();
         let flush = pair.and_then(|pair| pair.lend(drawing, rows, frame));
         self.waits = flush.is_none();
+        self.shown |= flush.is_some();
         flush
     }
 }
@@ -843,7 +862,7 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_drawing_is_not_shown() {
+    fn an_empty_drawing_is_shown_only_in_the_place_of_another() {
         let (mut app, mut peer) = (App::new(), Peer::default());
         app.buffers.arrive(peer.make(LINK, SIZE), 1);
         assert_eq!(
@@ -852,9 +871,23 @@ mod tests {
         );
         app.paint(0, 1);
         peer.announce(&app.show().unwrap());
+        let released = peer.answer(true);
+        app.buffers.release(&released, app.now);
         app.paint(0, 0);
+        peer.announce(&app.show().unwrap());
+        let released = peer.answer(true);
+        app.buffers.release(&released, app.now);
+        assert_eq!(peer.screen, app.drawn());
         assert!(app.show().is_none());
         assert!(!app.buffers.unfinished());
+        // The old picture also stays while the window gets another size.
+        for (shown, expected) in [(app.buffers, true), (WindowBuffers::new(SIZE), false)] {
+            let mut buffers = shown.resized(PixelSize::new(1, 5));
+            buffers.follow(LINK);
+            buffers.arrive(other_size(&mut peer), 1);
+            let difference = buffers.compare(&Pixels::new(5 * 4), app.now);
+            assert_eq!(difference != Difference::Blank, expected);
+        }
     }
 
     #[test]

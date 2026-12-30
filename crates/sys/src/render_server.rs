@@ -2,7 +2,7 @@
 //!
 //! An app's `CAContext` commits its layers to the render server, `com.apple.CARenderServer`. WindowServer hosts that server on a
 //! Mac. This starts it in the calling process, says when a context was committed, and draws a context into memory the way
-//! SkyLight does for a window without the GPU (`_CGLayerKitFetch`).
+//! SkyLight does for a window without the GPU (`_CGLayerKitFetch`), one over the other if there are several.
 //!
 //! None of the calls is in the SDK. The signatures match the Big Sur 20G1443 exports, and `harness/probes/render_server_probe.m`
 //! in the sugarplum repository tests them. QuartzCore is loaded by the first call, so nothing here links it.
@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use objc2_core_foundation::CGRect;
 use sugarplum_models::display::BYTES_PER_PIXEL;
-use sugarplum_models::{ContextId, PixelScale, PixelSize, Rows, Stride};
+use sugarplum_models::{ContextId, PixelBox, PixelScale, PixelSize, Rows, Stride};
 
 use crate::Unavailable;
 use crate::late::{late_constant, symbol};
@@ -83,7 +83,7 @@ functions! {
     /// A renderer with these callbacks, which say whether it draws with the CPU, their argument, and flags.
     renderer_new = c"CARenderOGLNew":
         unsafe extern "C" fn(*const c_void, *mut c_void, u32) -> *mut c_void;
-    /// The part of the destination to draw, in pixels.
+    /// The part of the destination to draw, in pixels, with y going up. Nothing outside it is written.
     renderer_set_update_rect = c"CARenderOGLSetUpdateRect": unsafe extern "C" fn(*mut c_void, Rect);
     /// Pixels per point.
     renderer_set_scale = c"CARenderOGLSetScale": unsafe extern "C" fn(*mut c_void, f64);
@@ -281,8 +281,8 @@ impl Drop for Update<'_> {
 }
 
 impl Renderer {
-    /// Draw a whole context over what is in `pixels`, which has `size` pixels in packed rows, `scale` of them for each point.
-    /// The first row is the top of the picture.
+    /// Draw a context over what is in `pixels`, which has `size` pixels in packed rows, `scale` of them for each point. The first
+    /// row is the top of the picture, and the origin of the context is its bottom left. Only the pixels in `area` change.
     ///
     /// Returns how long after the start of the drawing it has to be drawn again, because of an animation. `None` if nothing in
     /// it moves.
@@ -300,6 +300,7 @@ impl Renderer {
         pixels: &Pixels,
         size: PixelSize,
         scale: PixelScale,
+        area: PixelBox,
     ) -> Result<Option<Duration>, Error> {
         let stride = Stride::packed(size.width);
         assert!(
@@ -312,8 +313,10 @@ impl Renderer {
         let start = unsafe { (functions.media_time)() };
         // SAFETY: takes no arguments.
         let seed = unsafe { (functions.update_seed)() };
-        let in_pixels = rect(size.to_f64());
-        let in_points = rect(size.to_f64() / scale);
+        // Layers have y going up from the bottom.
+        let bottom = f64::from(size.height) - f64::from(area.max.y);
+        let in_pixels = rect((f64::from(area.min.x), bottom), area.size().to_f64());
+        let in_points = rect((0.0, 0.0), size.to_f64() / scale);
         let memory = &mut *self.memory;
         // SAFETY: the memory is as large as said and this borrows it until the update is finished. The bounds are only read, and
         // a null time stamp stands for no display.
@@ -375,10 +378,10 @@ impl Renderer {
     }
 }
 
-/// A rectangle of this size at the origin.
-const fn rect<U>(size: euclid::Size2D<f64, U>) -> CGRect {
+/// A rectangle of this size, whose lowest corner is at `(x, y)`.
+const fn rect<U>((x, y): (f64, f64), size: euclid::Size2D<f64, U>) -> CGRect {
     CGRect {
-        origin: objc2_core_foundation::CGPoint { x: 0.0, y: 0.0 },
+        origin: objc2_core_foundation::CGPoint { x, y },
         size: objc2_core_foundation::CGSize {
             width: size.width,
             height: size.height,
@@ -396,7 +399,13 @@ fn wait(start: f64, next: f64) -> Option<Duration> {
 
 #[cfg(test)]
 mod tests {
+    use objc2::msg_send;
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2_core_graphics::CGColor;
+
     use super::*;
+    use crate::darwin::autorelease_pool;
 
     /// The server is not started: the Mac that runs the test has one.
     #[test]
@@ -404,6 +413,93 @@ mod tests {
         load().unwrap();
         assert!(Functions::find().is_ok());
         assert!(software_callbacks().is_ok());
+    }
+
+    /// A context with the layers of this process, as an app has them.
+    struct Drawn(Retained<AnyObject>);
+
+    impl Drawn {
+        /// One layer of this gray, whose corner is at `origin` and which has equal sides, in points.
+        fn square(origin: (f64, f64), side: f64, gray: f64) -> Self {
+            let class = |name| AnyClass::get(name).unwrap();
+            // SAFETY: each of these returns an object, which is retained.
+            let context: Retained<AnyObject> =
+                unsafe { msg_send![class(c"CAContext"), localContext] };
+            // SAFETY: as above.
+            let root: Retained<AnyObject> = unsafe { msg_send![class(c"CALayer"), layer] };
+            // SAFETY: as above.
+            let layer: Retained<AnyObject> = unsafe { msg_send![class(c"CALayer"), layer] };
+            let frame = rect(origin, euclid::Size2D::<_, ()>::new(side, side));
+            let color = CGColor::new_generic_gray(gray, 1.0);
+            // SAFETY: a `CALayer` takes a `CGRect`.
+            let () = unsafe { msg_send![&layer, setFrame: frame] };
+            // SAFETY: a `CALayer` takes a `CGColor`.
+            let () = unsafe { msg_send![&layer, setBackgroundColor: &*color] };
+            // SAFETY: a `CALayer` takes a `CALayer`.
+            let () = unsafe { msg_send![&root, addSublayer: &*layer] };
+            // SAFETY: a `CAContext` takes a `CALayer`.
+            let () = unsafe { msg_send![&context, setLayer: &*root] };
+            // SAFETY: takes nothing. It commits the layers above.
+            let () = unsafe { msg_send![class(c"CATransaction"), flush] };
+            Self(context)
+        }
+
+        fn id(&self) -> ContextId {
+            // SAFETY: a `CAContext` returns a `uint32_t`.
+            ContextId(unsafe { msg_send![&self.0, contextId] })
+        }
+    }
+
+    /// With contexts of this process, which need no server that runs. The numbers are in pixels, two for each point.
+    #[test]
+    fn a_context_is_drawn_over_what_is_there_and_cut_off_at_its_area() {
+        load().unwrap();
+        let functions = Functions::find().unwrap();
+        let server = RenderServer { functions };
+        let mut renderer = server.renderer().unwrap();
+        let size = PixelSize::new(80, 60);
+        let pixels = Pixels::new(80 * 60 * 4);
+        let whole = PixelBox::from(size);
+        autorelease_pool(|| {
+            // Black at the bottom left, and white that is larger than the window.
+            let below = Drawn::square((0.0, 0.0), 20.0, 0.0);
+            let above = Drawn::square((-5.0, -5.0), 100.0, 1.0);
+            let mut draw = |context: &Drawn, area| {
+                let context = server.context(context.id()).expect("it was committed");
+                renderer.draw(&context, &pixels, size, PixelScale::new(2.0), area)
+            };
+            // The gray and the alpha of a pixel, from the top left.
+            let at = |x: usize, y: usize| {
+                let pixel = (y * 80 + x) * 4;
+                let bytes = pixels.to_vec();
+                (bytes[pixel], bytes[pixel + 3])
+            };
+            const NOTHING: (u8, u8) = (0, 0);
+            const BLACK: (u8, u8) = (0, 255);
+            const WHITE: (u8, u8) = (255, 255);
+            assert_eq!(draw(&below, whole).unwrap(), None);
+            assert_eq!([at(0, 59), at(39, 20)], [BLACK; 2]);
+            assert_eq!([at(0, 19), at(40, 59)], [NOTHING; 2]);
+
+            // The right end of the black, and what is right of it, with the last row of neither.
+            let area = PixelBox::new(euclid::point2(30, 10), euclid::point2(50, 59));
+            draw(&above, area).unwrap();
+            assert_eq!([at(30, 10), at(49, 10), at(30, 58), at(49, 58)], [WHITE; 4]);
+            assert_eq!([at(29, 58), at(30, 59)], [BLACK; 2]);
+            assert_eq!(
+                [at(29, 10), at(30, 9), at(50, 58), at(49, 59)],
+                [NOTHING; 4]
+            );
+
+            // Where the upper one is transparent, the lower one stays as it was.
+            pixels.clear();
+            let dot = Drawn::square((10.0, 0.0), 5.0, 1.0);
+            draw(&below, whole).unwrap();
+            draw(&dot, whole).unwrap();
+            assert_eq!([at(20, 50), at(29, 59)], [WHITE; 2]);
+            assert_eq!([at(19, 59), at(30, 59), at(20, 49), at(39, 20)], [BLACK; 4]);
+            assert_eq!([at(0, 19), at(40, 59)], [NOTHING; 2]);
+        });
     }
 
     #[test]

@@ -54,7 +54,7 @@ impl WindowHandler for SetWindowLayerContext {
     on_window!(Change, Answered);
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        cx.server.set_layer_context(key, self.context, cx.fx);
+        cx.server.set_layer_context(key, self.context);
         Ok(())
     }
 }

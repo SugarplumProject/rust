@@ -19,6 +19,7 @@ sugarplum-presenter.workspace = true
 sugarplum-sys = { workspace = true, features = ["frameworks"] }
 
 anyhow.workspace = true
+euclid.workspace = true
 rustc-hash.workspace = true
 tracing.workspace = true
 

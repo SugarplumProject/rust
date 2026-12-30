@@ -1862,6 +1862,7 @@ version = "0.1.0"
 name = "sugarplum-ipc"
 version = "0.1.0"
 dependencies = [
+ "euclid",
  "postcard",
  "rustix 1.1.7",
  "serde",
@@ -1963,6 +1964,7 @@ name = "sugarplum-render-server"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "euclid",
  "rustc-hash",
  "sugarplum-ipc",
  "sugarplum-logging",

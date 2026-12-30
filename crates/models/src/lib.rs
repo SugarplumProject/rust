@@ -8,6 +8,7 @@ pub mod display;
 pub mod geometry;
 pub mod id;
 pub mod input;
+pub mod layers;
 pub mod mach;
 pub mod menu_bar;
 pub mod process;
@@ -22,8 +23,9 @@ pub use bitmap::{Bitmap, Rows};
 pub use display::{DisplayConfig, DisplayScale, DockOrientation, DockReason, RefreshRate};
 pub use geometry::{
     Desktop, DesktopBox, DesktopBox32, DesktopLength, DesktopOffset, DesktopPoint, DesktopRect,
-    DesktopSize, DesktopVector, LayerLocal, LayerRect, Pixel, PixelMap, PixelOffset, PixelScale,
-    PixelSize, Stride, WindowBox, WindowLocal, WindowPoint, WindowSize, window_to_desktop,
+    DesktopSize, DesktopVector, LayerLocal, LayerRect, Pixel, PixelBox, PixelMap, PixelOffset,
+    PixelScale, PixelSize, Stride, WindowBox, WindowLocal, WindowPoint, WindowSize,
+    window_to_desktop,
 };
 pub use id::{
     BufferId, ColorSpaceId, ConnectionId, ContextId, DisplayChangedSeed, DisplayId, DisplayUuid,
@@ -36,6 +38,7 @@ pub use input::{
     KeyFocusId, KeyFocusOptions, KeyboardType, Modifiers, MouseButton, MouseButtons,
     VirtualKeycode, XkbKeycode,
 };
+pub use layers::{ContextArea, ShownContext, WindowLayers};
 pub use mach::{MemoryAccess, PortKind};
 pub use menu_bar::{MENU_BAR_HEIGHT, MenuBarLocal, MenuBarRecord, MenuBarRect, MenuBarTitle};
 pub use process::ProcessSerialNumber;

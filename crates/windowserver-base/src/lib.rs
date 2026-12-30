@@ -5,8 +5,9 @@
 //! of a client and each input, and carries out the [`Outgoing`] that comes back.
 //!
 //! A request is answered by a handler, which changes the session with operations: typed methods that note what happened as
-//! `Event`s. Some changes of a window that nobody is told of, such as of its surfaces, it makes on the `Scene` directly. Once
-//! an operation is over, `WindowServer::tell_clients` turns its events into messages.
+//! `Event`s. Some changes of a window that no app is told of, such as of its surfaces, it makes on the `Scene` directly. Once
+//! an operation is over, `WindowServer::tell_clients` turns its events into messages, and once the whole message is handled,
+//! `WindowServer::tell_render_server` tells the render server what it has to draw differently.
 
 #![forbid(unsafe_code)]
 
@@ -52,6 +53,7 @@ mod skylight;
 mod spaces;
 mod status_items;
 mod structural_regions;
+mod told_layers;
 mod tools;
 mod window_list;
 

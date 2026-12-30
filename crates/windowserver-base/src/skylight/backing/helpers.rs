@@ -207,7 +207,7 @@ impl<B: Backings> WindowServer<B> {
     ) {
         let windows = self.scene.iter_mut().filter(|win| match presenting {
             PresentsFor::Process(pid) => win.pid() == pid,
-            PresentsFor::LayerContexts => win.has_layer_context(),
+            PresentsFor::LayerContexts => win.shows_layers(),
         });
         for win in windows {
             let pair = self.shared_buffers.pair(win.key());

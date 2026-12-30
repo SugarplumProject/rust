@@ -142,7 +142,7 @@ mod tests {
         assert!(!is_init_of_a_namespace(""));
     }
 
-    const PROGRAM: &str = "/home/alp/prefix/usr/local/libexec/sugarplum-render-server";
+    const PROGRAM: &str = "/home/user/prefix/usr/local/libexec/sugarplum-render-server";
 
     /// A line as the kernel writes it, with the name in a column of its own.
     fn mapping(permissions: &str, offset: &str, file: &str) -> String {
@@ -200,7 +200,7 @@ mod tests {
             ((10, "status"), status(9, "10\t1")),
             ((20, "status"), status(10, "20\t7")),
             ((21, "maps"), code(PROGRAM)),
-            ((22, "maps"), code("/home/alp/prefix/bin/bash")),
+            ((22, "maps"), code("/home/user/prefix/bin/bash")),
         ];
         let read = |pid: HostPid, file: &str| {
             let found = files

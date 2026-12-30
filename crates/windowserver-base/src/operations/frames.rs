@@ -9,12 +9,11 @@ use sugarplum_models::{
     Stride,
 };
 
-use crate::connection::PresentsFor;
 use crate::shared_buffers::BufferPair;
 use crate::{Backings, Event, Outgoing, Window, WindowKey, WindowServer};
 
 /// The size in pixels that a frame of a window has now. `None` while the window has no extent: it takes no frame.
-fn expected_frame(win: &Window, display: DisplayConfig) -> Option<PixelSize> {
+pub(crate) fn expected_frame(win: &Window, display: DisplayConfig) -> Option<PixelSize> {
     let scale = display.window_scale(win.resolution());
     let size = backing_size(win.rect().size, scale);
     (!win.rect().size.is_empty() && !size.is_empty()).then_some(size)
@@ -134,27 +133,8 @@ impl<B: Backings> WindowServer<B> {
         );
     }
 
-    /// What the render server is told of the window: its layer context, and the frames it takes. `None` if it has no context.
-    pub(crate) fn layer_context_message(&self, key: WindowKey) -> Option<ServerMessage> {
-        let win = self.scene.get(key).filter(|win| win.has_layer_context())?;
-        let display = self.display();
-        Some(ServerMessage::WindowLayerContext {
-            wid: win.wid(),
-            context: win.layer_context,
-            size: expected_frame(win, display).unwrap_or_default(),
-            scale: display.window_scale(win.resolution()),
-        })
-    }
-
-    /// Say which layer context fills a window. With [`ContextId::NONE`] none does any more: the window keeps its last frame, and
-    /// the render server lets go of it.
-    pub(crate) fn set_layer_context(
-        &mut self,
-        key: WindowKey,
-        context: ContextId,
-        fx: &mut Outgoing,
-    ) {
-        let before = self.layer_context_message(key);
+    /// Say which layer context fills a window. With [`ContextId::NONE`] none does any more.
+    pub(crate) fn set_layer_context(&mut self, key: WindowKey, context: ContextId) {
         let Some(win) = self.scene.get_mut(key) else {
             return;
         };
@@ -165,35 +145,6 @@ impl<B: Backings> WindowServer<B> {
             context = context.0,
             "window layer context set"
         );
-        self.layer_context_changed(key, before.as_ref(), fx);
-    }
-
-    /// Tell the render server if a window's layer context or the frames it takes are no longer as `before`
-    /// ([`Self::layer_context_message`]).
-    pub(crate) fn layer_context_changed(
-        &mut self,
-        key: WindowKey,
-        before: Option<&ServerMessage>,
-        fx: &mut Outgoing,
-    ) {
-        let now = self.layer_context_message(key);
-        let render_server = self.connections.presenter_of(PresentsFor::LayerContexts);
-        let Some(render_server) = render_server.filter(|_| now.as_ref() != before) else {
-            return;
-        };
-        if let Some(message) = now {
-            fx.send(render_server, message);
-            return;
-        }
-        // Not if the app's own presenter draws the window now.
-        let pair = self.shared_buffers.pair(key);
-        if pair.is_none_or(|pair| pair.presenter == render_server) {
-            self.drop_window_buffers(key, fx);
-            if let Some(win) = self.scene.get_mut(key) {
-                win.client_backing.presented = false;
-            }
-        }
-        fx.send(render_server, ServerMessage::WindowGone { wid: key.1 });
     }
 
     /// Take the frame that a presenter wrote to one of a window's shared buffers, of which `rows` differ from the last one
@@ -282,14 +233,12 @@ impl<B: Backings> WindowServer<B> {
         fx: &mut Outgoing,
     ) {
         let display = self.display();
-        let layer_context = self.layer_context_message(key);
         let Some(change) = self.scene.set_resolution(key, resolution, display) else {
             return;
         };
         if change.frame_dropped {
             self.drop_contents(key, fx);
         }
-        self.layer_context_changed(key, layer_context.as_ref(), fx);
         if let Some(size) = change.pixels {
             fx.events.push(Event::WindowResized { key, size });
         }

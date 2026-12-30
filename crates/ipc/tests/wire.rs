@@ -2,6 +2,7 @@
 
 use std::fmt::Debug;
 
+use euclid::{Rect, point2, size2};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sugarplum_ipc::mach::{FrontAppOutcome, MAX_PAYLOAD_LEN};
@@ -9,9 +10,10 @@ use sugarplum_ipc::{
     ClientMessage, DecodeError, MAX_MESSAGE_LEN, MessageDecoder, ServerMessage, encode,
 };
 use sugarplum_models::{
-    BufferId, ContextId, DesktopSize, DisplayConfig, DisplayScale, FrameNumber, MemoryAccess,
-    MessageId, Pid, PixelScale, PixelSize, PortHandle, PortKind, ProcessSerialNumber, RefreshRate,
-    ReturnCode, Rows, ScreenshotError, ScreenshotFlags, Seq, Stride, WindowId,
+    BufferId, ContextArea, ContextId, DesktopSize, DisplayConfig, DisplayScale, FrameNumber,
+    MemoryAccess, MessageId, Pid, PixelScale, PixelSize, PortHandle, PortKind, ProcessSerialNumber,
+    RefreshRate, ReturnCode, Rows, ScreenshotError, ScreenshotFlags, Seq, ShownContext, Stride,
+    WindowId, WindowLayers,
 };
 
 const LARGEST: u32 = u32::MAX;
@@ -180,12 +182,24 @@ fn server_messages_round_trip() {
         ServerMessage::Screenshot(Err(ScreenshotError::Inactive)),
         ServerMessage::WindowList(Ok(12)),
         ServerMessage::WindowList(Err(ScreenshotError::Name)),
-        ServerMessage::WindowLayerContext {
+        ServerMessage::WindowLayers(WindowLayers {
             wid: WindowId(100),
-            context: ContextId(LARGEST),
             size: PixelSize::new(464, 642),
             scale: PixelScale::new(2.0),
-        },
+            contexts: vec![
+                ShownContext {
+                    context: ContextId(LARGEST),
+                    area: ContextArea::Window,
+                },
+                ShownContext {
+                    context: ContextId(1),
+                    area: ContextArea::Surface(Rect::new(
+                        point2(i32::MIN, -1),
+                        size2(-300, i32::MAX),
+                    )),
+                },
+            ],
+        }),
     ]);
 }
 

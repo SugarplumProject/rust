@@ -1,12 +1,13 @@
-//! `sugarplum-render-server`: hosts Apple's CoreAnimation render server, `com.apple.CARenderServer`, and draws the windows whose
-//! contents are a layer context of it, for WindowServer to show. It runs as a launchd job, which declares the service.
+//! `sugarplum-render-server`: hosts Apple's CoreAnimation render server, `com.apple.CARenderServer`, and draws the windows that
+//! show layer contexts of it, for WindowServer to show. It runs as a launchd job, which declares the service.
 //!
 //! An app commits its layers to Apple's server, which QuartzCore runs on a thread of its own in this process. The app tells
-//! WindowServer which context fills a window, and WindowServer tells this process. The main thread draws: it sleeps until an app
-//! commits, WindowServer says something or an animation goes on, and then draws the [windows](windows::Windows) that are due.
+//! WindowServer which context fills a window and which ones its surfaces show, and WindowServer tells this process. The main
+//! thread draws: it sleeps until an app commits, WindowServer says something or an animation goes on, and then draws the
+//! [windows](windows::Windows) that are due.
 //!
-//! A context that is shown inside a layer of another one is only drawn with the window's own: a commit to it alone is not
-//! noticed.
+//! A context that is shown inside a layer of another one is only drawn with the one that WindowServer names: a commit to
+//! it alone is not noticed.
 
 #![forbid(unsafe_code)]
 

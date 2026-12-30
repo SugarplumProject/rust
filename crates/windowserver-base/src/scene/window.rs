@@ -67,7 +67,7 @@ pub struct Window {
     pub(crate) state_page: Option<PortHandle>,
     /// The memory its client draws it into, if it asked for any.
     pub(crate) client_backing: ClientBacking,
-    /// The layer context that fills it, which the render server draws.
+    /// The layer context that fills it, which the render server draws below those of its surfaces.
     pub(crate) layer_context: ContextId,
     pub(crate) attributes: WindowAttributes,
 }
@@ -156,11 +156,6 @@ impl Window {
     /// What its client set on it that the server only stores.
     pub const fn attributes(&self) -> &WindowAttributes {
         &self.attributes
-    }
-
-    /// Whether a layer context fills it, so that the render server draws it.
-    pub(crate) fn has_layer_context(&self) -> bool {
-        self.layer_context != ContextId::NONE
     }
 
     /// Its tags.
