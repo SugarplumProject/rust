@@ -62,12 +62,13 @@ pub(crate) const RUN_SERVICE: &str = r#"echo active > "$here/set/state"
 "#;
 
 /// What install.sh makes, without its checks.
-const INSTALL: &str = r#"umask 022
-root=$here/root opt=$here/root/opt/sugarplum
+pub(crate) const INSTALL: &str = r#"umask 022
+root=$here/root opt=$here/root/opt/sugarplum development=
 shift
 while (($#)); do
     case $1 in
         --payload) payload=$2; shift ;;
+        --development) development=1 ;;
         --key) mkdir -p "$root/etc/sugarplum"; cp "$2" "$root/etc/sugarplum/dsmos-key"; chmod 644 "$root/etc/sugarplum/dsmos-key"; shift ;;
         # It takes the cache from the old files.
         --apple)
@@ -79,8 +80,10 @@ while (($#)); do
     esac
     shift
 done
-if [[ -d $opt/payload ]]; then mv "$opt/payload" "$opt/payload.previous"; ln -sfn images/0123456789abcdef "$opt/previous"; fi
+if [[ -d $opt/payload ]]; then rm -rf "$opt/payload.previous"; mv "$opt/payload" "$opt/payload.previous"; ln -sfn images/0123456789abcdef "$opt/previous"; fi
 cp -R "$payload" "$opt/payload"
+rm -f "$opt/payload/development"
+if [[ -n $development ]]; then echo "$payload" > "$opt/payload/development"; fi
 echo 0123456789abcdef > "$opt/payload/image-id"
 mkdir -p "$opt/images/0123456789abcdef"
 echo '{"format": 1, "id": "0123456789abcdef"}' > "$opt/images/0123456789abcdef/image.json"
@@ -148,6 +151,8 @@ esac
             ("runtime/session/sddm/sugarplum.desktop", "the entry"),
             ("runtime/session/sddm/sugarplum-sddm.conf", "the setting"),
             ("bin/sugarplum-windowserver", "the compositor"),
+            ("bin/sugarplum-mach-relay", "the relay"),
+            ("bin/sugarplum-render-server", "the render server"),
             ("darling/darling.tar.zst", "the archive"),
         ] {
             sandbox.write(&format!("{payload}/{file}"), contents);

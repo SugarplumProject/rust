@@ -18,7 +18,7 @@ use crate::follow::{as_root, follow};
 use crate::inspect::{self, Finding};
 use crate::machine::Machine;
 use crate::progress::{Code, Event, Outcome};
-use crate::source::Source;
+use crate::source::{Source, on_one_line, shell_word};
 use crate::start::{MAX_INPUT, Request, is_running};
 
 /// A file with a key is not longer, whatever is around the key.
@@ -52,18 +52,33 @@ pub struct SetupOptions {
 }
 
 /// Which command it is. They have the same work, but only `setup` asks for something.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 enum Mode {
     Setup,
-    Update,
+    /// This also says where our files come from. For `setup` that is always the package.
+    Update(Source),
 }
 
 impl Mode {
-    const fn name(self) -> &'static str {
+    /// The command as the user can run it again, without the name of the program.
+    fn command(&self) -> String {
         match self {
-            Self::Setup => "setup",
-            Self::Update => "update",
+            Self::Setup => "setup".to_owned(),
+            Self::Update(source) => source.update_command(),
         }
+    }
+
+    const fn source(&self) -> &Source {
+        match self {
+            Self::Setup => &Source::Package,
+            Self::Update(source) => source,
+        }
+    }
+
+    /// Whether it goes on with a setup that somebody else has started. That one can install a development version, so in the end this looks
+    /// at what is installed then. A development version follows none, since the others install something else nearly always.
+    const fn can_follow(&self) -> bool {
+        !self.source().is_development()
     }
 }
 
@@ -75,8 +90,10 @@ struct Installed {
     makes_image: bool,
     /// Whether nothing is wrong with the image but its contents.
     is_damaged: bool,
+    /// Whether nothing is wrong but what the files say about where they came from. That is one line.
+    has_only_other_origin: bool,
     /// Everything else, by what it is.
-    others: [(&'static str, Finding); 3],
+    others: [(&'static str, Finding); 4],
 }
 
 /// Installs Sugarplum, or repairs what is not as it should be.
@@ -86,17 +103,25 @@ struct Installed {
 /// Why it is not done. The user knows it already.
 pub fn setup(front: Front<'_>, options: SetupOptions) -> Result<(), Unfinished> {
     front.face.say(Tone::Title, "Setting up Sugarplum");
-    front.install(Mode::Setup, options)
+    front.install(&Mode::Setup, options)
 }
 
-/// Installs the files of a new package. It never asks for the installer or the key.
+/// Installs the files of a new package, or the development version in the folder `from`. It never asks for the installer or the key.
+///
+/// The folder has to have all files that the package has in `/usr/lib/sugarplum/payload`. A script in it runs as root.
 ///
 /// # Errors
 ///
 /// Why it is not done. The user knows it already.
-pub fn update(front: Front<'_>) -> Result<(), Unfinished> {
+pub fn update(front: Front<'_>, from: Option<&Path>) -> Result<(), Unfinished> {
     front.face.say(Tone::Title, "Updating Sugarplum");
-    front.install(Mode::Update, SetupOptions::default())
+    if from.is_some_and(Path::is_relative) {
+        return front.fail(&Problem::new(
+            "The folder after `--from` has to be a full path, which begins with a slash.",
+            "Give the full path, for example `sugarplum update --from /home/me/payload`.",
+        ));
+    }
+    front.install(&Mode::Update(Source::new(from)), SetupOptions::default())
 }
 
 impl Front<'_> {
@@ -115,19 +140,24 @@ impl Front<'_> {
         Err(Unfinished::Interrupted)
     }
 
-    fn install(&self, mode: Mode, options: SetupOptions) -> Result<(), Unfinished> {
+    fn install(&self, mode: &Mode, options: SetupOptions) -> Result<(), Unfinished> {
+        let source = mode.source();
+        let command = mode.command();
         let system = match computer::check(self.machine) {
             Ok(system) => system,
             Err(problem) => return self.fail(&problem),
         };
         if self.is_setup_running()? {
+            if !mode.can_follow() {
+                return self.fail(&Problem::of(Code::Locked, &command));
+            }
             self.face.say(
                 Tone::Plain,
                 "A setup is running already. This is how far it is:",
             );
-            return self.watch(mode);
+            return self.watch(mode, false);
         }
-        self.check_package()?;
+        self.check_source(source)?;
         self.face.say(
             Tone::Good,
             &format!("Sugarplum can run on this computer ({system})."),
@@ -141,6 +171,7 @@ impl Front<'_> {
             key,
             makes_image,
             is_damaged,
+            has_only_other_origin,
             others,
         } = self.look(mode)?;
         if apple.is_right() && key.is_right() && others.iter().all(|(_, other)| other.is_right()) {
@@ -148,8 +179,8 @@ impl Front<'_> {
                 Tone::Good,
                 "Everything is up to date. There is nothing to do.",
             );
-            if inspect::needs_restart(self.machine) {
-                self.say_what_is_next();
+            if inspect::needs_restart(self.machine, &source.payload()) {
+                self.say_what_is_next(source);
             }
             return Ok(());
         }
@@ -163,7 +194,7 @@ impl Front<'_> {
                 );
             }
         }
-        if mode == Mode::Update && !(apple.is_right() && key.is_right()) {
+        if *mode != Mode::Setup && !(apple.is_right() && key.is_right()) {
             let what = if !inspect::is_installed(self.machine) {
                 "Sugarplum isn't set up on this computer yet."
             } else if apple.is_right() {
@@ -180,8 +211,12 @@ impl Front<'_> {
             return self.fail(&problem);
         }
         self.refuse_own_session(mode)?;
-        let space = self.check_space(!apple.is_right(), makes_image, mode)?;
-        self.check_sudo(mode.name())?;
+        let space = if has_only_other_origin {
+            String::new()
+        } else {
+            self.check_space(!apple.is_right(), makes_image, mode)?
+        };
+        self.check_sudo(&command)?;
 
         let installer = match (apple.is_right(), options.installer) {
             (true, None) => None,
@@ -203,30 +238,61 @@ impl Front<'_> {
             return self.nothing_changed();
         }
 
-        self.say_the_plan(installer.is_some(), key.is_some(), is_damaged, &space);
+        self.say_the_plan(
+            source,
+            installer.is_some(),
+            key.is_some(),
+            is_damaged,
+            &space,
+        );
         // With its full size from the start, as growing would leave parts of the key in memory.
         let mut input = Zeroizing::new(Vec::with_capacity(MAX_INPUT));
         let key = key.as_ref().map(|key| key.as_bytes());
         let mut request = Request::new(installer);
         // An update has not looked for that.
-        if mode == Mode::Setup {
+        if *mode == Mode::Setup {
             request = request.with_repair();
         }
+        if let Source::Folder(folder) = source {
+            request = request.with_folder(folder.clone().into_path_buf());
+        }
         if let Err(error) = request.send(key, &mut *input) {
-            let next = "Move the installer to a folder whose name has only usual characters.";
-            let problem = Problem::new("The path of the installer can't be used.", next);
+            let problem = if source.is_development() {
+                let next = "Rename it, or move it to another place, so that its path has only usual characters.";
+                Problem::new("The path of the folder can't be used.", next)
+            } else {
+                let next = "Move the installer to a folder whose name has only usual characters.";
+                Problem::new("The path of the installer can't be used.", next)
+            };
             return self.fail(&problem.because(error.to_string()));
         }
-        let started = self.call_root(START, Some(&input), mode.name())?;
+        let started = as_root(self.machine, START, Some(&input), &mut |event| {
+            self.show(event);
+        });
         drop(input);
+        // Not if it can be that of somebody else.
+        let mut is_own = true;
+        let started = match started {
+            // It was ended before it could say so, but the service has begun.
+            Ok(None) if self.is_setup_running()? => {
+                is_own = false;
+                if mode.can_follow() {
+                    Outcome::ok()
+                } else {
+                    let text = "a setup runs, but it can't be told whether it is this one";
+                    Outcome::failure(Code::Locked, text)
+                }
+            }
+            started => self.outcome_of(started, &command)?,
+        };
         match started.code {
             Code::Ok => {}
             // Somebody else was faster.
-            Code::Locked if self.is_setup_running()? => {}
+            Code::Locked if mode.can_follow() && self.is_setup_running()? => is_own = false,
             Code::Stopped if self.is_interrupted() => return self.nothing_changed(),
-            _ => return self.fail(&problem_of(&started, mode.name())),
+            _ => return self.fail(&problem_of(&started, &command)),
         }
-        self.watch(mode)
+        self.watch(mode, is_own)
     }
 
     pub(crate) fn is_setup_running(&self) -> Result<bool, Unfinished> {
@@ -238,27 +304,37 @@ impl Front<'_> {
 
     /// Whether the package is complete enough to say anything.
     pub(crate) fn check_package(&self) -> Result<(), Unfinished> {
-        let package = paths::package_payload();
-        let files = [
-            paths::install_script(&package),
-            paths::image_builder(&package),
-            paths::payload_windowserver(&package),
-            paths::darling_archive(&package),
-        ]
-        .map(|file| self.machine.at(&file));
-        match files.iter().find(|file| !file.is_file()) {
-            None => Ok(()),
-            Some(missing) => self.fail(
-                &Problem::new(
-                    "Parts of the Sugarplum package are missing.",
-                    "Install the package again with apt, then try once more.",
-                )
-                .because(format!("{} is missing", missing.display())),
-            ),
-        }
+        self.check_source(&Source::Package)
     }
 
-    fn look(&self, mode: Mode) -> Result<Installed, Unfinished> {
+    fn check_source(&self, source: &Source) -> Result<(), Unfinished> {
+        let files = Source::needed_files(&source.payload()).map(|file| self.machine.at(&file));
+        let Some(missing) = files.iter().find(|file| !file.is_file()) else {
+            return Ok(());
+        };
+        let problem = match source {
+            Source::Package => Problem::new(
+                "Parts of the Sugarplum package are missing.",
+                "Install the package again with apt, then try once more.",
+            ),
+            Source::Folder(folder) if !self.machine.at(folder).is_dir() => {
+                return self.fail(&Problem::new(
+                    format!("There is no folder at {}.", on_one_line(folder.as_ref())),
+                    "Check the path after `--from`.",
+                ));
+            }
+            Source::Folder(folder) => Problem::new(
+                format!(
+                    "{} doesn't have all of Sugarplum's files.",
+                    on_one_line(folder.as_ref())
+                ),
+                "Give a folder with everything that the package has in /usr/lib/sugarplum/payload.",
+            ),
+        };
+        self.fail(&problem.because(format!("{} is missing", on_one_line(missing))))
+    }
+
+    fn look(&self, mode: &Mode) -> Result<Installed, Unfinished> {
         self.face.begin("Checking what is here already");
         let apple = inspect::apple(self.machine, self.face, self.interrupted);
         let Ok(apple) = apple else {
@@ -266,22 +342,25 @@ impl Front<'_> {
             return self.nothing_changed();
         };
         let key = inspect::key(self.machine);
-        let files = inspect::files(self.machine);
+        let source = mode.source();
+        let files = inspect::files(self.machine, source);
+        let origin = inspect::origin(self.machine, source);
         // Without these it is clear that they have to be installed.
         let image = if apple.is_right() && files.is_right() {
             match inspect::is_complete(self.machine) {
-                Finding::Right => inspect::image(self.machine),
+                Finding::Right => inspect::image(self.machine, source),
                 finding => finding,
             }
         } else {
             Finding::Missing
         };
-        let login = inspect::login(self.machine);
+        let login = inspect::login(self.machine, &source.payload());
         self.face.end(End::Done);
-        let (image, is_damaged) = if image.is_right() && mode == Mode::Setup {
+        let (image, is_damaged) = if image.is_right() && *mode == Mode::Setup {
             self.face.begin("Checking the system files");
+            let image = paths::current_image();
             let contents =
-                inspect::image_contents(self.machine, &paths::current_image(), self.face);
+                inspect::image_contents(self.machine, &source.payload(), &image, self.face);
             self.face.end(End::Left);
             let is_damaged = matches!(contents, Finding::Wrong(_));
             if is_damaged && !self.is_interrupted() {
@@ -300,13 +379,19 @@ impl Front<'_> {
         if self.is_interrupted() {
             return self.nothing_changed();
         }
+        let has_only_other_origin = !origin.is_right()
+            && [&apple, &key, &files, &image, &login]
+                .iter()
+                .all(|finding| finding.is_right());
         Ok(Installed {
             apple,
             key,
+            has_only_other_origin,
             makes_image: files.is_right() && !image.is_right(),
             is_damaged,
             others: [
                 ("Sugarplum's own files", files),
+                ("The notes about these files", origin),
                 ("The system files", image),
                 ("The login screen's files", login),
             ],
@@ -314,10 +399,10 @@ impl Front<'_> {
     }
 
     /// Without root only the user's own session can be seen. For others `install.sh` refuses later.
-    fn refuse_own_session(&self, mode: Mode) -> Result<(), Unfinished> {
+    fn refuse_own_session(&self, mode: &Mode) -> Result<(), Unfinished> {
         let script = self
             .machine
-            .at(&paths::install_script(&paths::package_payload()));
+            .at(&paths::install_script(&mode.source().payload()));
         let status = self
             .machine
             .command("bash")
@@ -329,7 +414,7 @@ impl Front<'_> {
             .stderr(Stdio::null())
             .status();
         match status.map(|status| Code::from_exit_code(status.code())) {
-            Ok(Code::Session) => self.fail(&Problem::of(Code::Session, mode.name())),
+            Ok(Code::Session) => self.fail(&Problem::of(Code::Session, &mode.command())),
             _ => Ok(()),
         }
     }
@@ -339,10 +424,10 @@ impl Front<'_> {
         &self,
         has_installer: bool,
         makes_image: bool,
-        mode: Mode,
+        mode: &Mode,
     ) -> Result<String, Unfinished> {
         let needed =
-            computer::needed_space(self.machine, &Source::Package, has_installer, makes_image);
+            computer::needed_space(self.machine, mode.source(), has_installer, makes_image);
         let (needed, free) = match (needed, computer::free_space(self.machine)) {
             (Ok(needed), Ok(free)) => (needed, free),
             (Err(error), _) | (_, Err(error)) => {
@@ -373,7 +458,7 @@ impl Front<'_> {
                 format!(
                     "Free up {} or more, then run `sugarplum {}` again. Nothing was changed.",
                     gigabytes(needed - free),
-                    mode.name()
+                    mode.command()
                 ),
             ));
         }
@@ -542,7 +627,14 @@ impl Front<'_> {
             .map(|()| Zeroizing::new(key.to_owned()))
     }
 
-    fn say_the_plan(&self, has_installer: bool, has_key: bool, is_damaged: bool, space: &str) {
+    fn say_the_plan(
+        &self,
+        source: &Source,
+        has_installer: bool,
+        has_key: bool,
+        is_damaged: bool,
+        space: &str,
+    ) {
         let say = |tone, text: &str| self.face.say(tone, text);
         say(Tone::Title, "Here is what happens now");
         if has_installer {
@@ -556,6 +648,10 @@ impl Front<'_> {
         }
         if is_damaged {
             say(Tone::Item, "Repair the system files in /opt/sugarplum");
+        } else if let Source::Folder(folder) = source {
+            let folder = on_one_line(folder.as_ref());
+            let text = format!("Install the development version from {folder} in /opt/sugarplum");
+            say(Tone::Item, &text);
         } else {
             say(Tone::Item, "Install Sugarplum in /opt/sugarplum");
         }
@@ -580,21 +676,21 @@ impl Front<'_> {
         }
         self.fail(&Problem::new(
             "This changes the system, so it has to run as root, and `sudo` isn't installed.",
-            format!("Run it as root instead: `su -c 'sugarplum {command}'`."),
+            format!(
+                "Run it as root instead: `su -c {}`.",
+                shell_word(&format!("sugarplum {command}"))
+            ),
         ))
     }
 
-    /// Runs a part as root, and shows its steps.
-    pub(crate) fn call_root(
+    /// What a part that ran as root has said.
+    pub(crate) fn outcome_of(
         &self,
-        subcommand: &str,
-        input: Option<&[u8]>,
+        outcome: io::Result<Option<Outcome>>,
         command: &str,
     ) -> Result<Outcome, Unfinished> {
-        match as_root(self.machine, subcommand, input, &mut |event| self.show(event)) {
+        match outcome {
             Ok(Some(outcome)) => Ok(outcome),
-            // It was ended before it could say so, but the service has begun.
-            Ok(None) if subcommand == START && self.is_setup_running()? => Ok(Outcome::ok()),
             Ok(None) if self.is_interrupted() => self.nothing_changed(),
             Ok(None) => self.fail(&Problem::new(
                 "Nothing was changed, because this didn't get to run as root.",
@@ -604,7 +700,7 @@ impl Front<'_> {
         }
     }
 
-    fn show(&self, event: &Event) {
+    pub(crate) fn show(&self, event: &Event) {
         match event {
             Event::Step { step } => self.face.begin(label(*step)),
             Event::Progress { done, total } => self.face.progress(*done, *total),
@@ -612,8 +708,8 @@ impl Front<'_> {
         }
     }
 
-    /// Shows how far the service is, until it ends or the user presses Ctrl-C.
-    fn watch(&self, mode: Mode) -> Result<(), Unfinished> {
+    /// Shows how far the service is, until it ends or the user presses Ctrl-C. `is_own` says that this command has started it.
+    fn watch(&self, mode: &Mode, is_own: bool) -> Result<(), Unfinished> {
         let outcome = follow(self.machine, self.interrupted, &mut |event| {
             self.show(event)
         });
@@ -622,40 +718,73 @@ impl Front<'_> {
                 self.face.end(End::Left);
                 self.face.say(
                     Tone::Plain,
-                    "The setup goes on in the background. Run `sugarplum setup` to see how far it is.",
+                    if mode.can_follow() {
+                        "The setup goes on in the background. Run `sugarplum setup` to see how far it is."
+                    } else {
+                        "The update goes on in the background. Run `sugarplum doctor` in a few minutes to see whether it worked."
+                    },
                 );
                 Err(Unfinished::Interrupted)
             }
             Ok(Some(outcome)) if outcome.code == Code::Ok => {
                 self.face.end(End::Done);
+                if !is_own {
+                    self.check_what_another_installed(mode)?;
+                }
                 self.face.say(
                     Tone::Title,
                     match mode {
                         Mode::Setup => "Sugarplum is ready",
-                        Mode::Update => "Sugarplum is up to date",
+                        Mode::Update(Source::Package) => "Sugarplum is up to date",
+                        Mode::Update(Source::Folder(_)) => "The development version is installed",
                     },
                 );
-                self.say_what_is_next();
+                self.say_what_is_next(mode.source());
                 Ok(())
             }
             Ok(Some(outcome)) => {
                 self.face.end(End::Failed);
-                self.fail(&problem_of(&outcome, mode.name()))
+                self.fail(&problem_of(&outcome, &mode.command()))
             }
             Err(error) => {
                 self.face.end(End::Failed);
-                let next = "It may still be running. Run `sugarplum setup` in a minute to see how it went.";
+                let next = if mode.can_follow() {
+                    "It may still be running. Run `sugarplum setup` in a minute to see how it went."
+                } else {
+                    "It may still be running. Run `sugarplum doctor` in a few minutes to see whether it worked."
+                };
                 let problem = Problem::new("The progress of the setup can't be read.", next);
                 self.fail(&problem.because(error.to_string()))
             }
         }
     }
 
-    fn say_what_is_next(&self) {
+    /// A setup that somebody else has started ended well, but it can have installed another version than this command would.
+    fn check_what_another_installed(&self, mode: &Mode) -> Result<(), Unfinished> {
+        let source = mode.source();
+        self.face.begin("Checking what was installed");
+        let files = inspect::files(self.machine, source);
+        let origin = inspect::origin(self.machine, source);
+        self.face.end(End::Left);
+        let Some(wrong) = [files, origin].into_iter().find(|found| !found.is_right()) else {
+            return Ok(());
+        };
+        let next = format!(
+            "Run `sugarplum {}` again to install this one.",
+            mode.command()
+        );
+        let problem = Problem::new(
+            "Another version of Sugarplum was installed meanwhile.",
+            next,
+        );
+        self.fail(&problem.because(wrong.why()))
+    }
+
+    fn say_what_is_next(&self, source: &Source) {
         let first = if computer::login_screen(self.machine) == LoginScreen::Missing {
             "Install a login screen and restart your computer"
         } else if !computer::is_login_screen_running(self.machine)
-            || inspect::needs_restart(self.machine)
+            || inspect::needs_restart(self.machine, &source.payload())
         {
             "Restart your computer"
         } else {
@@ -700,7 +829,8 @@ mod tests {
 
     use super::*;
     use crate::testing::{
-        Person, RUN_SERVICE, Sandbox, UNPACK, installed_machine, key, new_machine, no_sudo, set_up,
+        INSTALL, Person, RUN_SERVICE, Sandbox, UNPACK, installed_machine, key, new_machine,
+        no_sudo, set_up,
     };
     use crate::{doctor, rollback, uninstall};
 
@@ -871,7 +1001,7 @@ mod tests {
             let result = if command == "setup" {
                 set_up(&sandbox, &person, SetupOptions::default())
             } else {
-                update(person.front(&sandbox))
+                update(person.front(&sandbox), None)
             };
             assert_eq!(result, Ok(()));
             person.heard("Everything is up to date. There is nothing to do.");
@@ -887,8 +1017,9 @@ mod tests {
             "a newer compositor",
         );
         let person = Person::default();
-        update(person.front(&sandbox)).unwrap();
+        update(person.front(&sandbox), None).unwrap();
         person.heard("Sugarplum is up to date");
+        person.heard("There is enough space");
         person.did_not_hear("asked");
         let calls = sandbox.calls();
         assert!(
@@ -898,21 +1029,312 @@ mod tests {
             "{calls:?}"
         );
         let person = Person::default();
-        update(person.front(&sandbox)).unwrap();
+        update(person.front(&sandbox), None).unwrap();
         person.heard("There is nothing to do.");
+    }
+
+    /// `sugarplum update --from FOLDER`, and what was said.
+    fn update_from(sandbox: &Sandbox, folder: &str) -> (Result<(), Unfinished>, Person) {
+        let person = Person::default();
+        let result = update(person.front(sandbox), Some(Path::new(folder)));
+        (result, person)
+    }
+
+    #[test]
+    fn a_development_version_comes_from_its_folder() {
+        let sandbox = installed_machine("from");
+        sandbox.copy_package("/home/a build");
+        let compositor = "root/home/a build/bin/sugarplum-windowserver";
+        sandbox.write(compositor, "a compositor to try");
+        // Nothing of the package has a part in it.
+        let package = sandbox.machine.at(&paths::package_payload());
+        let kept = package.with_file_name("kept");
+        fs::rename(&package, &kept).unwrap();
+        let (result, person) = update_from(&sandbox, "/home/a build");
+        assert_eq!(result, Ok(()), "{}", person.text());
+        person.heard("Item: Install the development version from /home/a build in /opt/sugarplum");
+        person.heard("Title: The development version is installed\nPlain: Log out, then choose");
+        let calls = sandbox.calls();
+        let install = "install.sh install --payload /home/a build --development --progress";
+        assert!(calls.contains(&install.to_owned()), "{calls:?}");
+        let installed = paths::payload_windowserver(&paths::installed_payload());
+        assert_eq!(sandbox.read(&installed), "a compositor to try");
+        // The same again, also under another spelling of its name.
+        for folder in ["/home/a build", "/home/a build/"] {
+            let (result, person) = update_from(&sandbox, folder);
+            assert_eq!(result, Ok(()), "{}", person.text());
+            person.heard("There is nothing to do.");
+        }
+
+        fs::rename(&kept, &package).unwrap();
+        let person = Person::default();
+        update(person.front(&sandbox), None).unwrap();
+        person.heard("Sugarplum is up to date");
+        assert_eq!(sandbox.read(&installed), "the compositor");
+        assert_eq!(inspect::development(&sandbox.machine), None);
+    }
+
+    #[test]
+    fn where_the_files_are_from_is_a_part_of_what_is_installed() {
+        let sandbox = installed_machine("from-same");
+        sandbox.copy_package("/home/one");
+        // As in a copy of installed files.
+        sandbox.write("root/home/one/image-id", "fedcba9876543210\n");
+        sandbox.write("root/home/one/development", "/home/me/build\n");
+        sandbox.copy_package("/home/two");
+        let origin = || {
+            let folder = inspect::development(&sandbox.machine)?;
+            let root = sandbox.machine.root.to_str().unwrap();
+            Some(folder.strip_prefix(root).unwrap().to_owned())
+        };
+        for folder in ["/home/one", "/home/two"] {
+            for expected in ["The development version is installed", "nothing to do"] {
+                let (result, person) = update_from(&sandbox, folder);
+                assert_eq!(result, Ok(()), "{}", person.text());
+                person.heard(expected);
+                // One line needs none.
+                person.did_not_hear("space");
+                assert_eq!(origin().as_deref(), Some(folder));
+            }
+        }
+        for is_setup in [false, true] {
+            update_from(&sandbox, "/home/one").0.unwrap();
+            for expected in ["Title: Sugarplum is ", "nothing to do"] {
+                let person = Person::default();
+                if is_setup {
+                    set_up(&sandbox, &person, SetupOptions::default()).unwrap();
+                } else {
+                    update(person.front(&sandbox), None).unwrap();
+                }
+                person.heard(expected);
+                assert_eq!(origin(), None);
+            }
+        }
+    }
+
+    #[test]
+    fn a_folder_that_can_not_be_installed_is_refused() {
+        let sandbox = installed_machine("from-refused");
+        sandbox.copy_package("/home/half");
+        fs::remove_file(
+            sandbox
+                .machine
+                .root
+                .join("home/half/darling/darling.tar.zst"),
+        )
+        .unwrap();
+        for (folder, expected) in [
+            ("home/half", "has to be a full path"),
+            ("", "has to be a full path"),
+            ("/home/no\nwhere", "There is no folder at /home/no?where."),
+            ("/home/notes.txt", "There is no folder at /home/notes.txt."),
+            (
+                "/home/half",
+                "/home/half doesn't have all of Sugarplum's files. | Give a folder with",
+            ),
+        ] {
+            let (result, person) = update_from(&sandbox, folder);
+            assert_eq!(result, Err(Unfinished::Failed), "{folder}");
+            person.heard(expected);
+            person.did_not_hear(" apt");
+        }
+        no_sudo(&sandbox);
+
+        // It asks for nothing either.
+        let sandbox = new_machine("from-first");
+        sandbox.copy_package("/home/build");
+        let (result, person) = update_from(&sandbox, "/home/build");
+        assert_eq!(result, Err(Unfinished::Failed));
+        person.heard("isn't set up on this computer yet. | Run `sugarplum setup`");
+        let sandbox = installed_machine("from-key");
+        sandbox.copy_package("/home/build");
+        fs::remove_file(sandbox.machine.at(&paths::installed_key())).unwrap();
+        let (result, person) = update_from(&sandbox, "/home/build");
+        assert_eq!(result, Err(Unfinished::Failed));
+        person.heard("Your decryption key is missing or damaged. | Run `sugarplum setup`");
+        no_sudo(&sandbox);
+    }
+
+    #[test]
+    fn a_development_version_never_follows_another_setup() {
+        let again =
+            "Wait until that is done, then run `sugarplum update --from '/home/a build'` again.";
+        let locked = r#"echo '{"version":1,"type":"result","code":"locked","text":"a setup is running already"}'"#;
+        for (name, sudo) in [
+            ("before", None),
+            // Somebody was faster.
+            ("meanwhile", Some(locked)),
+            // It can't say who was.
+            ("silent", Some("")),
+        ] {
+            let sandbox = installed_machine(&format!("from-locked-{name}"));
+            sandbox.copy_package("/home/a build");
+            match sudo {
+                None => sandbox.set("state", "active"),
+                Some(answer) => sandbox.set(
+                    "sudo",
+                    &format!("echo active > \"$here/set/state\"\n{answer}\nexit 1"),
+                ),
+            }
+            let (result, person) = update_from(&sandbox, "/home/a build");
+            assert_eq!(result, Err(Unfinished::Failed), "{name}");
+            person.heard("Problem: Sugarplum is busy");
+            person.heard(again);
+            person.did_not_hear("is installed");
+        }
+    }
+
+    /// `sugarplum setup` or a plain `sugarplum update`, for somebody who can't be asked.
+    fn run_plain(sandbox: &Sandbox, command: &str, person: &Person) -> Result<(), Unfinished> {
+        if command == "setup" {
+            set_up(sandbox, person, SetupOptions::default())
+        } else {
+            update(person.front(sandbox), None)
+        }
+    }
+
+    /// The setup that they followed has installed something else.
+    #[track_caller]
+    fn is_another_version(result: Result<(), Unfinished>, person: &Person, command: &str) {
+        assert_eq!(result, Err(Unfinished::Failed), "{}", person.text());
+        person.heard("Problem: Another version of Sugarplum was installed meanwhile.");
+        person.heard(&format!("| Run `sugarplum {command}` again"));
+        person.did_not_hear("Title: Sugarplum is ");
+    }
+
+    #[test]
+    fn whoever_follows_a_development_version_does_not_have_the_package() {
+        for command in ["setup", "update"] {
+            let sandbox = installed_machine(&format!("follow-{command}"));
+            sandbox.copy_package("/home/build");
+            let wait = "while [[ ! -e $here/go ]]; do sleep 0.1; done\n";
+            sandbox.set("install", &format!("{wait}{INSTALL}"));
+            let mut first = Person::default();
+            first.interrupts_at = Some("Checking that nobody is using Sugarplum");
+            let result = update(first.front(&sandbox), Some(Path::new("/home/build")));
+            assert_eq!(result, Err(Unfinished::Interrupted), "{}", first.text());
+
+            let person = Person::default();
+            let result = thread::scope(|scope| {
+                scope.spawn(|| {
+                    // The service must not be over before it was seen running.
+                    for _ in 0..600 {
+                        if person.text().contains("A setup is running already.") {
+                            break;
+                        }
+                        thread::sleep(Duration::from_millis(20));
+                    }
+                    sandbox.write("go", "");
+                });
+                run_plain(&sandbox, command, &person)
+            });
+            is_another_version(result, &person, command);
+            while person.front(&sandbox).is_setup_running().unwrap() {
+                thread::sleep(Duration::from_millis(20));
+            }
+            // As it says.
+            let person = Person::default();
+            assert_eq!(run_plain(&sandbox, command, &person), Ok(()));
+            assert_eq!(inspect::development(&sandbox.machine), None);
+        }
+    }
+
+    #[test]
+    fn what_a_faster_setup_has_installed_is_looked_at() {
+        let locked = r#"echo '{"version":1,"type":"result","code":"locked","text":""}'"#;
+        let of_package = "cp \"$here/root/usr/lib/sugarplum/payload/bin/sugarplum-windowserver\" \"$here/root/opt/sugarplum/payload/bin\"";
+        let mark = "echo /home/build > \"$here/root/opt/sugarplum/payload/development\"";
+        for (name, installs, is_right) in [
+            ("same", of_package.to_owned(), true),
+            ("files", String::new(), false),
+            ("origin", format!("{of_package}\n{mark}"), false),
+        ] {
+            // Without an answer it can't be told whose setup it is.
+            for (how, answer) in [("locked", locked), ("silent", "")] {
+                for command in ["setup", "update"] {
+                    let sandbox = installed_machine(&format!("faster-{name}-{how}-{command}"));
+                    let compositor = "root/usr/lib/sugarplum/payload/bin/sugarplum-windowserver";
+                    sandbox.write(compositor, "a newer compositor");
+                    let progress = r#"echo '{"version":1,"type":"result","code":"ok","text":""}' > "$here/root/run/sugarplum/setup/progress.jsonl""#;
+                    sandbox.set(
+                        "sudo",
+                        &format!("echo active > \"$here/set/state\"\n{installs}\n{progress}\n{answer}\nexit 1"),
+                    );
+                    let person = Person::default();
+                    let result = run_plain(&sandbox, command, &person);
+                    if is_right {
+                        assert_eq!(result, Ok(()), "{name}, {how}: {}", person.text());
+                        person.heard("Title: Sugarplum is ");
+                    } else {
+                        is_another_version(result, &person, command);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn what_to_run_again_is_the_same_command() {
+        let command = "`sugarplum update --from '/home/a build'`";
+        let sandbox = installed_machine("from-again");
+        sandbox.copy_package("/home/a build");
+        sandbox.set("in-use", "exit 3");
+        let (result, person) = update_from(&sandbox, "/home/a build");
+        assert_eq!(result, Err(Unfinished::Failed));
+        person.heard("Somebody is using Sugarplum right now.");
+        person.heard(command);
+        no_sudo(&sandbox);
+
+        sandbox.set("in-use", "");
+        sandbox.set("install", "echo 'install.sh: too bad' >&2; exit 4");
+        let (result, person) = update_from(&sandbox, "/home/a build");
+        assert_eq!(result, Err(Unfinished::Failed));
+        person.heard(command);
+        person.heard("\nDetail: too bad");
+
+        let archive = sandbox
+            .machine
+            .root
+            .join("home/a build/darling/darling.tar.zst");
+        File::create(archive).unwrap().set_len(4 << 40).unwrap();
+        let (result, person) = update_from(&sandbox, "/home/a build");
+        assert_eq!(result, Err(Unfinished::Failed));
+        person.heard("There isn't enough space");
+        person.heard(command);
+
+        // Whoever only stops watching is not sent to a setup, which would install the package.
+        let sandbox = installed_machine("from-watch");
+        sandbox.copy_package("/home/build");
+        sandbox.set("install", "while [[ ! -e $here/go ]]; do sleep 0.1; done");
+        let mut person = Person::default();
+        person.interrupts_at = Some("Checking that nobody is using Sugarplum");
+        let result = update(person.front(&sandbox), Some(Path::new("/home/build")));
+        assert_eq!(result, Err(Unfinished::Interrupted));
+        person.heard("The update goes on in the background. Run `sugarplum doctor`");
+        person.did_not_hear("sugarplum setup");
+        sandbox.write("go", "");
+        while person.front(&sandbox).is_setup_running().unwrap() {
+            thread::sleep(Duration::from_millis(20));
+        }
     }
 
     #[test]
     fn an_update_never_asks() {
         let sandbox = new_machine("update-first");
         let person = Person::new(&[]);
-        assert_eq!(update(person.front(&sandbox)), Err(Unfinished::Failed));
+        assert_eq!(
+            update(person.front(&sandbox), None),
+            Err(Unfinished::Failed)
+        );
         person.heard("isn't set up on this computer yet. | Run `sugarplum setup`");
 
         let sandbox = installed_machine("update-key");
         sandbox.write("root/etc/sugarplum/dsmos-key", "short");
         let person = Person::new(&[]);
-        assert_eq!(update(person.front(&sandbox)), Err(Unfinished::Failed));
+        assert_eq!(
+            update(person.front(&sandbox), None),
+            Err(Unfinished::Failed)
+        );
         person.heard("Your decryption key is missing or damaged. | Run `sugarplum setup`");
         person.did_not_hear("asked");
         no_sudo(&sandbox);
@@ -955,7 +1377,7 @@ mod tests {
 
         // An update does not read the image.
         let person = Person::default();
-        update(person.front(&sandbox)).unwrap();
+        update(person.front(&sandbox), None).unwrap();
         person.heard("There is nothing to do.");
         let person = Person::default();
         assert_eq!(doctor(person.front(&sandbox)), Err(Unfinished::Failed));
@@ -1050,6 +1472,8 @@ mod tests {
         let front = person.front(&sandbox);
         assert_eq!(front.check_sudo("update"), Err(Unfinished::Failed));
         person.heard("Run it as root instead: `su -c 'sugarplum update'`.");
+        let _ = front.check_sudo("update --from '/a b'");
+        person.heard(r"`su -c 'sugarplum update --from '\''/a b'\'''`.");
         sandbox.machine.is_root = true;
         assert_eq!(person.front(&sandbox).check_sudo("update"), Ok(()));
     }
@@ -1123,12 +1547,21 @@ mod tests {
             "The setup goes on in the background. Run `sugarplum setup` to see how far it is.",
         );
 
-        for result in [
-            rollback(Person::default().front(&sandbox), true),
-            uninstall(Person::default().front(&sandbox), true),
-        ] {
-            assert_eq!(result, Err(Unfinished::Failed));
-        }
+        // They don't send anybody to a setup, which installs the package if this one has just ended.
+        let person = Person::default();
+        let result = rollback(person.front(&sandbox), true);
+        assert_eq!(result, Err(Unfinished::Failed));
+        person.heard("Wait until it is done, then run `sugarplum rollback` again.");
+        person.did_not_hear("sugarplum setup");
+        let person = Person::default();
+        let result = uninstall(person.front(&sandbox), true);
+        assert_eq!(result, Err(Unfinished::Failed));
+        person.heard("Wait until it is done, then run `sugarplum uninstall` again.");
+        person.did_not_hear("sugarplum setup");
+        let person = Person::default();
+        assert_eq!(doctor(person.front(&sandbox)), Ok(()));
+        person.heard("Wait until it is done, then run `sugarplum doctor` again.");
+        person.did_not_hear("sugarplum setup");
 
         let person = Person::default();
         sandbox.write("go", "");

@@ -51,7 +51,11 @@ enum Desktop {
         dsmos_key_file: Option<PathBuf>,
     },
     /// Switch to the version that apt has installed
-    Update,
+    Update {
+        /// Install the development version in this folder instead. A script in it runs as root
+        #[arg(long, value_name = "FOLDER", hide = true)]
+        from: Option<PathBuf>,
+    },
     /// Go back to the version before the last update
     Rollback {
         /// Don't ask
@@ -107,7 +111,7 @@ fn run_command(command: Desktop) -> anyhow::Result<ExitCode> {
                 key_file,
             },
         ),
-        Desktop::Update => sugarplum_installer_setup::update(front),
+        Desktop::Update { from } => sugarplum_installer_setup::update(front, from.as_deref()),
         Desktop::Rollback { yes } => sugarplum_installer_setup::rollback(front, yes),
         Desktop::Uninstall { yes } => sugarplum_installer_setup::uninstall(front, yes),
         Desktop::Doctor => sugarplum_installer_setup::doctor(front),
@@ -117,4 +121,24 @@ fn run_command(command: Desktop) -> anyhow::Result<ExitCode> {
         Err(Unfinished::Failed) => ExitCode::FAILURE,
         Err(Unfinished::Interrupted) => ExitCode::from(INTERRUPTED),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
+
+    use super::*;
+
+    #[test]
+    fn a_development_version_is_not_in_the_help() {
+        let words = ["sugarplum", "update", "--from", "/home/me/a build"];
+        let Command::Desktop(Desktop::Update { from }) = Cli::parse_from(words).command else {
+            panic!("another command");
+        };
+        assert_eq!(from, Some("/home/me/a build".into()));
+        let mut command = Cli::command();
+        let update = command.find_subcommand_mut("update").unwrap();
+        let help = update.render_long_help().to_string();
+        assert!(help.contains("apt") && !help.contains("from"), "{help}");
+    }
 }

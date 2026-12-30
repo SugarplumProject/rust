@@ -7,6 +7,7 @@ use std::process::Stdio;
 use sugarplum_paths::{self as paths, HostPath};
 
 use crate::face::{End, Problem, Tone, Unfinished};
+use crate::follow::as_root;
 use crate::front::{Front, problem_of};
 use crate::machine::Machine;
 use crate::progress::Code;
@@ -119,7 +120,7 @@ impl Front<'_> {
         if self.is_setup_running()? {
             return self.fail(&Problem::new(
                 "A setup is running right now.",
-                format!("Wait until it is done, then run `sugarplum {command}` again. `sugarplum setup` shows how far it is."),
+                format!("Wait until it is done, then run `sugarplum {command}` again."),
             ));
         }
         Ok(())
@@ -138,7 +139,10 @@ impl Front<'_> {
                 return self.nothing_changed();
             }
         }
-        let outcome = self.call_root(command, None, command)?;
+        let outcome = as_root(self.machine, command, None, &mut |event| {
+            self.show(event);
+        });
+        let outcome = self.outcome_of(outcome, command)?;
         self.face.end(if outcome.code == Code::Ok {
             End::Done
         } else {
@@ -272,7 +276,10 @@ mod tests {
         lock.lock().unwrap();
         sandbox.write("root/usr/lib/sugarplum/payload/runtime/image.py", "newer");
         let person = Person::default();
-        assert_eq!(update(person.front(&sandbox)), Err(Unfinished::Failed));
+        assert_eq!(
+            update(person.front(&sandbox), None),
+            Err(Unfinished::Failed)
+        );
         person.heard("Sugarplum is busy");
     }
 }

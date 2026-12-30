@@ -503,6 +503,21 @@ mod tests {
     }
 
     #[test]
+    fn a_path_that_is_not_text_is_an_error() {
+        use std::os::unix::ffi::OsStringExt;
+
+        let path = || PathBuf::from(std::ffi::OsString::from_vec(b"/a\xff".to_vec()));
+        for request in [
+            Request::new(Some(path())),
+            Request::new(None).with_folder(path()),
+        ] {
+            let mut bytes = Vec::new();
+            request.send(None, &mut bytes).unwrap_err();
+            assert!(bytes.is_empty());
+        }
+    }
+
+    #[test]
     fn a_folder_that_others_can_change_is_refused() {
         let sandbox = Sandbox::new("start-folder");
         let folder = sandbox.machine.at(&paths::setup_dir());
