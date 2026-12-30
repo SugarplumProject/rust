@@ -1,4 +1,4 @@
-//! The check of a hot key's modifiers.
+//! The key of a hot key, and the check of its modifiers.
 
 use sugarplum_models::EventFlags;
 
@@ -6,6 +6,16 @@ use super::SetHotKey;
 use crate::KeyEquivalent;
 
 impl SetHotKey {
+    /// The key with its modifiers.
+    #[must_use]
+    pub const fn key_equivalent(&self) -> KeyEquivalent {
+        KeyEquivalent {
+            character: self.character,
+            key_code: self.key,
+            modifiers: self.modifiers,
+        }
+    }
+
     /// Whether the modifiers are ones a hot key can have: any at all, or some of Shift, Control, Option, Command, the numeric
     /// pad and Fn (`and ecx, 0xbe0000` in `__XSetHotKey`).
     #[must_use]
@@ -16,7 +26,7 @@ impl SetHotKey {
             .union(EventFlags::COMMAND)
             .union(EventFlags::NUMERIC_PAD)
             .union(EventFlags::FN);
-        let modifiers = self.key.modifiers;
+        let modifiers = self.modifiers;
         modifiers.bits() == KeyEquivalent::ANY_MODIFIERS.bits() || ALLOWED.contains(modifiers)
     }
 }

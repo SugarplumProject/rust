@@ -18,7 +18,7 @@ use crate::settings::words;
 use crate::text::{Text, as_comment, as_file, said};
 use crate::{CRATES, Files, HEADER, TEXTS, add_file};
 
-const BASE: &str = "sugarplum_skylight_protocol_base";
+pub(crate) const BASE: &str = "sugarplum_skylight_protocol_base";
 
 /// The messages that are declared, by their routine.
 type Messages<'c> = BTreeMap<&'c str, MessagesOf<'c>>;
@@ -278,7 +278,7 @@ impl<'c> Writer<'_, 'c> {
         docs.extend(self.docs.request_ending(name, home)?);
         let mut lines = vec!["request! {".into(), as_comment(&docs, 4)];
         if !body.is_empty() {
-            lines.extend(derives(context, body));
+            lines.extend(derives(context, &["Copy", "Eq"], body));
         }
         let brace = if ports.is_empty() && !body.is_empty() {
             " {"
@@ -336,7 +336,7 @@ impl<'c> Writer<'_, 'c> {
         let held = held.chain(body.iter().map(|field| field.name.as_str()));
         let docs = self.docs.reply(name, &held.collect::<Vec<_>>())?;
         let mut lines = vec!["reply! {".into(), as_comment(&docs, 4)];
-        lines.extend(derives(context, body));
+        lines.extend(derives(context, &["Copy", "Eq"], body));
         let size = if size.least == size.most {
             size.least.to_string()
         } else {
@@ -366,11 +366,16 @@ impl<'c> Writer<'_, 'c> {
     }
 }
 
-/// The attribute for the traits that only the types of some fields have.
-fn derives(context: &Context<'_>, body: &[RustField<'_>]) -> Option<Text> {
+/// The attribute for those of the traits that only the types of some fields have.
+pub(crate) fn derives(
+    context: &Context<'_>,
+    traits: &[&str],
+    body: &[RustField<'_>],
+) -> Option<Text> {
     let kinds = || body.iter().map(|field| &*field.kind);
-    let traits = ["Copy", "Eq"].into_iter();
     let traits: Vec<_> = traits
+        .iter()
+        .copied()
         .filter(|name| context.can_derive(name, kinds()))
         .collect();
     (!traits.is_empty()).then(|| format!("    #[derive({})]", traits.join(", ")).into())
@@ -386,16 +391,16 @@ const fn right_type(right: Right) -> &'static str {
 }
 
 /// What is needed to write the fields between two braces.
-struct Fields<'g, 'c> {
-    context: &'g Context<'c>,
+pub(crate) struct Fields<'g, 'c> {
+    pub(crate) context: &'g Context<'c>,
     /// The fields of the definition.
-    message: &'g [Field<'c>],
-    home: &'g str,
-    names: &'g FieldNames,
+    pub(crate) message: &'g [Field<'c>],
+    pub(crate) home: &'g str,
+    pub(crate) names: &'g FieldNames,
 }
 
 impl<'c> Fields<'_, 'c> {
-    fn body(&self, body: &[RustField<'c>]) -> Result<Vec<Text>, Problem> {
+    pub(crate) fn body(&self, body: &[RustField<'c>]) -> Result<Vec<Text>, Problem> {
         let mut lines = Vec::new();
         for RustField {
             name,
@@ -429,7 +434,7 @@ impl<'c> Fields<'_, 'c> {
     }
 
     /// The paths of the types and the codecs.
-    fn imports(&self, body: &[RustField<'c>]) -> Result<BTreeSet<String>, Problem> {
+    pub(crate) fn imports(&self, body: &[RustField<'c>]) -> Result<BTreeSet<String>, Problem> {
         let kinds = body.iter().map(|field| &*field.kind);
         let codecs = body.iter().filter_map(|field| field.codec.as_deref());
         self.context.paths(self.home, kinds.chain(codecs))

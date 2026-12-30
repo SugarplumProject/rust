@@ -4,9 +4,10 @@ use sugarplum_models::HotKeyId;
 use sugarplum_skylight_protocol_base::fields::WideBool;
 
 use super::{
-    GetSymbolicHotKeyRepresentationReply, GetSymbolicHotKeyValuesAndStatesReply, HotKeyState,
+    GetSymbolicHotKeyRepresentationReply, GetSymbolicHotKeyValueReply,
+    GetSymbolicHotKeyValuesAndStatesReply, HotKeyState,
 };
-use crate::{HotKeyKind, HotKeyRepresentation, HotKeyTrigger};
+use crate::{HotKeyKind, HotKeyRepresentation, HotKeyTrigger, KeyEquivalent};
 
 impl GetSymbolicHotKeyRepresentationReply {
     /// How the hot key is pressed.
@@ -25,6 +26,17 @@ impl GetSymbolicHotKeyRepresentationReply {
             unknown_76: flags,
             kind,
             is_mouse_button: WideBool(kind == HotKeyKind::MOUSE_BUTTON),
+        }
+    }
+}
+
+impl From<KeyEquivalent> for GetSymbolicHotKeyValueReply {
+    fn from(key: KeyEquivalent) -> Self {
+        let has_character = key.character != KeyEquivalent::ANY_CHARACTER;
+        Self {
+            character: has_character.then_some(key.character.into()),
+            key: key.key_code,
+            modifiers: key.modifiers,
         }
     }
 }

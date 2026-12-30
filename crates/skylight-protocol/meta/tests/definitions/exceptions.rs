@@ -123,10 +123,9 @@ pub const EXCEPTIONS: &[Exception] = &[
             theirs: "u32",
         },
         names: &[
-            "GetSymbolicHotKeyValue.reply.key.0",
-            "GetSymbolicHotKeyValue.reply.key.1",
+            "GetSymbolicHotKeyValue.reply.key",
             "GetSymbolicHotKeyValuesAndStates.reply.keys",
-            "SetHotKey.request.key.1",
+            "SetHotKey.request.key",
         ],
         reason: "a key code or a character is the low half of its word, which is all that the server reads or writes of it; \
                  the word is the same",

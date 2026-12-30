@@ -2,9 +2,10 @@
 
 use skylight_idl::layout::{ItemType, OnWire, number_size};
 use skylight_idl::value::Value;
-use skylight_idl::words::{NumberType, PlainType, Word};
+use skylight_idl::words::{NumberType, PlainType, TypeKind, Word};
 
 use super::{FieldDocs, Reader, RustField};
+use crate::context::Context;
 use crate::model::{Field, Wire, Wired};
 use crate::names::is_nameless;
 use crate::problem::Problem;
@@ -20,11 +21,59 @@ const UNIT: &str = "{unit}";
 /// The type of bytes that stay as they are.
 const BYTES: &str = "Vec<u8>";
 
+/// What the fields of a message or of a structure usually have.
+#[derive(Clone, Copy)]
+struct Usuals<'g, 'c> {
+    context: &'g Context<'c>,
+    /// All of its fields.
+    fields: &'c [Field<'c>],
+}
+
 /// What a field usually has, or why it has none, and the settings that say so. They count as needed only if the field has none of
 /// its own.
 struct Usual<'c> {
     value: Result<String, String>,
     rules: Vec<Rule<'c>>,
+}
+
+impl Usual<'_> {
+    /// It is what the field has.
+    fn take(self) -> Result<String, String> {
+        for (table, name) in self.rules {
+            table.words(&name);
+        }
+        self.value
+    }
+}
+
+/// The fields of a structure in Rust, which have all that is usual.
+pub(crate) fn of_structure<'c>(
+    context: &Context<'c>,
+    name: &str,
+    fields: &'c [Field<'c>],
+) -> Result<Vec<RustField<'c>>, Problem> {
+    let usuals = Usuals { context, fields };
+    let in_rust = fields.iter().map(|field| {
+        if field.name.is_empty() {
+            let message = "a field of a structure needs a name";
+            return Err(context.model.places.problem(field.evidence.place, message));
+        }
+        let problem = |why| Problem::new(format!("types.{name}.{}: {why}", field.name));
+        let kind = usuals.kind(field).take().map_err(problem)?;
+        let codec = usuals.codec(field, &kind).map(Usual::take).transpose();
+        let codec = codec.map_err(problem)?;
+        Ok(RustField {
+            name: field.name.clone(),
+            docs: FieldDocs {
+                field,
+                kind: Some(kind.clone()),
+                doc: None,
+            },
+            kind,
+            codec,
+        })
+    });
+    in_rust.collect()
 }
 
 impl<'c> Reader<'_, 'c> {
@@ -37,15 +86,11 @@ impl<'c> Reader<'_, 'c> {
             own: Option<&str>,
             usual: Usual<'_>,
         ) -> Result<String, Problem> {
-            let Usual { value, rules } = usual;
             let Some(own) = own else {
-                for (table, name) in rules {
-                    table.words(&name);
-                }
                 let missing = |why| Problem::new(format!("{path}: it needs a `{key}`: {why}"));
-                return value.map_err(missing);
+                return usual.take().map_err(missing);
             };
-            if value.is_ok_and(|value| value == own) {
+            if usual.value.is_ok_and(|value| value == own) {
                 let message = format!("{path}.{key}: that is what it would be anyway");
                 return Err(Problem::new(message));
             }
@@ -59,15 +104,19 @@ impl<'c> Reader<'_, 'c> {
         let own_kind = settings.and_then(|settings| words(settings.kind.as_ref()));
         let own_codec = settings.and_then(|settings| words(settings.codec.as_ref()));
 
+        let usuals = Usuals {
+            context: self.context,
+            fields: self.message,
+        };
         let name = Usual {
             value: Ok(theirs.to_owned()),
             rules: Vec::new(),
         };
         let name = choose(&path, "name", own_name, name)?;
-        let kind = choose(&path, "type", own_kind, self.usual_type(field))?;
-        let usual = self.usual_codec(field, &kind);
+        let kind = choose(&path, "type", own_kind, usuals.kind(field))?;
+        let usual = usuals.codec(field, &kind);
         // A setting can have the limit of the definition too.
-        let own_codec = own_codec.map(|codec| self.with_limits(field, codec));
+        let own_codec = own_codec.map(|codec| usuals.with_limits(field, codec));
         let own_codec = own_codec.transpose();
         let own_codec =
             own_codec.map_err(|why| Problem::new(format!("{path}.codec: it has {why}")))?;
@@ -81,7 +130,7 @@ impl<'c> Reader<'_, 'c> {
             self.names
                 .call(self.routine, theirs, &name, own_name.is_some())?;
         }
-        let docs = FieldDocs::One {
+        let docs = FieldDocs {
             field,
             kind: Some(kind.clone()),
             doc: settings.and_then(|settings| words(settings.doc.as_ref())),
@@ -93,8 +142,11 @@ impl<'c> Reader<'_, 'c> {
             docs,
         })
     }
+}
 
-    fn usual_type(&self, field: &Field<'c>) -> Usual<'c> {
+impl<'c> Usuals<'_, 'c> {
+    /// The type of a field.
+    fn kind(self, field: &Field<'c>) -> Usual<'c> {
         let ty = field.ty.as_ref().ok_or_else(|| "it has none".to_owned());
         let item = match ty.and_then(|ty| self.context.our_type(ty)) {
             Ok(item) => item,
@@ -117,16 +169,22 @@ impl<'c> Reader<'_, 'c> {
         }
     }
 
-    /// The usual codec of a field that needs one, for its type in Rust.
-    fn usual_codec(&self, field: &Field<'c>, kind: &str) -> Option<Usual<'c>> {
+    /// The codec of a field that needs one, for its type in Rust.
+    fn codec(self, field: &Field<'c>, kind: &str) -> Option<Usual<'c>> {
         let is_size = |field: &Field<'_>| {
-            let counter = field.counter(self.message);
+            let counter = field.counter(self.fields);
             counter.is_some_and(|counter| counter.is_size)
+        };
+        let is_structure = |field: &Field<'_>| {
+            let item = field.ty.as_ref().and_then(|item| item.name());
+            let item = item.and_then(|name| self.context.definition(name));
+            item.is_some_and(|item| item.kind == TypeKind::Struct)
         };
         let key = match &field.wire {
             Wire::Text => "text",
             Wire::Memory if field.is_list && kind == BYTES => "memory_units",
             Wire::Memory if field.is_list && is_size(field) => "memory_sized",
+            Wire::Memory if field.is_list && is_structure(field) => "memory_structures",
             Wire::Memory if field.is_list => "memory_list",
             Wire::Memory => "memory",
             // Memory with a definition, and not only bytes.
@@ -146,7 +204,7 @@ impl<'c> Reader<'_, 'c> {
     }
 
     /// The bytes of one item on the wire, if it is a number or a structure.
-    fn item_size(&self, item: &ItemType<'_>) -> Option<u64> {
+    fn item_size(self, item: &ItemType<'_>) -> Option<u64> {
         if let ItemType::Number(number) = item {
             return Some(number_size(*number));
         }
@@ -161,15 +219,15 @@ impl<'c> Reader<'_, 'c> {
     }
 
     /// A codec with the numbers of the definition in it.
-    fn with_limits(&self, field: &Field<'c>, codec: &str) -> Result<String, String> {
+    fn with_limits(self, field: &Field<'c>, codec: &str) -> Result<String, String> {
         let mut filled = codec.to_owned();
         if codec.contains(MAX) {
-            let max = field.most(self.message);
+            let max = field.most(self.fields);
             let max = max.ok_or_else(|| format!("a `{MAX}`, and the definition has no `max`"))?;
             filled = filled.replace(MAX, &max.to_string());
         }
         if codec.contains(UNIT) {
-            let unit = match (field.counter(self.message), &field.ty) {
+            let unit = match (field.counter(self.fields), &field.ty) {
                 (Some(counter), _) if counter.is_size => Some(1),
                 (_, Some(item)) => self.item_size(item),
                 (_, None) => None,

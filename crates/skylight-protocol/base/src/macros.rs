@@ -1,5 +1,5 @@
-//! The macros that declare messages: `request!` for one routine's request, `reply!` for its reply, `calls!`
-//! for the enums of a group's requests and of their replies, and `wire!` for the types of fields that only wrap a number or a
+//! The macros that declare messages: `request!` for one routine's request, `reply!` for its reply, `structure!` for a structure in
+//! them, `calls!` for the enums of a group's requests and of their replies, and `wire!` for the types of fields that only wrap a number or a
 //! set of flags.
 //!
 //! # `request!`
@@ -117,6 +117,24 @@
 //!
 //! The macro also makes the reply's [`LAYOUT`](crate::routine::ReplyMessage::LAYOUT) and a decoder, both for the tests: they
 //! read a recorded reply and compare its bytes with what the type makes of the values.
+//!
+//! # `structure!`
+//!
+//! A structure that messages hold, and its [`Words`](crate::body::Words): those of its fields, in their order.
+//!
+//! ```text
+//! structure! {
+//!     /// Where the Dock is, and why.
+//!     DockFrame {
+//!         /// The frame.
+//!         frame: Rect<f32, Desktop>,
+//!         // ...
+//!     }
+//! }
+//! ```
+//!
+//! A field can name a codec, as in a message, but takes a fixed number of words, which is checked when this compiles. The type is
+//! `Clone`, `Copy`, `Debug` and `PartialEq`, and takes `Eq` from a `#[derive(Eq)]` of its own.
 //!
 //! # `calls!`
 //!
@@ -365,6 +383,42 @@ macro_rules! reply {
                         &mut reply.body,
                     )?,)+)?
                 }))
+            }
+        }
+    };
+}
+
+/// Declare a structure that messages hold, as the [`macros`](crate::macros) module describes.
+#[macro_export]
+macro_rules! structure {
+    ($(#[$meta:meta])* $name:ident {
+        $($(#[$field_meta:meta])* $field:ident: $ty:ty $(as $codec:ty)?),+ $(,)?
+    }) => {
+        $(#[$meta])*
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        pub struct $name {
+            $($(#[$field_meta])* pub $field: $ty,)+
+        }
+
+        impl $crate::body::Words for $name {
+            const RUNS: &'static [$crate::layout::Run] = {
+                const FIELDS: &[$crate::layout::Shape] =
+                    &[$(<$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::SHAPE),+];
+                &$crate::layout::runs_in::<{ $crate::layout::count_in(FIELDS) }>(FIELDS)
+            };
+
+            fn read(body: &mut $crate::body::BodyReader<'_>) -> Result<Self, $crate::message::MigError> {
+                Ok(Self {$(
+                    $field: <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::read(body)?,
+                )+})
+            }
+
+            fn write(self, message: $crate::message::MessageBuilder) -> $crate::message::MessageBuilder {
+                $(let message = <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::write(
+                    &self.$field,
+                    message,
+                );)+
+                message
             }
         }
     };
@@ -638,7 +692,9 @@ macro_rules! wire {
 mod tests {
     use sugarplum_models::{PortHandle, WindowId};
 
-    use crate::body::{InlineText, List, OutOfLine, OutOfLineList, Text};
+    use crate::body::{
+        BodyReader, InlineText, List, NoneIs, OutOfLine, OutOfLineList, Text, Words,
+    };
     use crate::layout::{FieldLayout, Number, ReplyLayout, RoutineLayout, Run, Shape, least_size};
     use crate::message::{Disposition, Message, MessageBuilder, MigError};
     use crate::replies::NoReply;
@@ -884,6 +940,44 @@ mod tests {
             0, 1, 3, 4, 5,
         ];
         assert_eq!(reply.encode(), expected.map(u32::to_le_bytes).concat());
+    }
+
+    structure! {
+        /// A structure with fields of one word and of two, one of which can say that there is none.
+        #[derive(Eq)]
+        Structure {
+            /// A flag.
+            flag: bool,
+            /// Two words.
+            long: u64,
+            /// One, or none.
+            window: Option<WindowId> as NoneIs<0xffff_ffff>,
+        }
+    }
+
+    #[test]
+    fn a_structure_has_the_words_of_its_fields() {
+        assert_eq!(
+            Structure::RUNS,
+            [Number::U8, Number::U64, Number::U32].map(Run::one)
+        );
+        let structure = |window| Structure {
+            flag: true,
+            long: 0x4_0000_0003,
+            window,
+        };
+        for (window, word) in [(Some(WindowId(5)), 5), (None, u32::MAX)] {
+            let message = MessageBuilder::request(Bare::ID).ndr();
+            let payload = message.value(structure(window)).build();
+            assert_eq!(
+                payload[32..],
+                [1, 3, 4, word].map(u32::to_le_bytes).concat()
+            );
+            let message = Message::parse(&payload).unwrap();
+            let mut body = BodyReader::new(&message).unwrap();
+            assert_eq!(body.value(), Ok(structure(window)));
+            assert_eq!(body.finish(), Ok(()));
+        }
     }
 
     #[test]

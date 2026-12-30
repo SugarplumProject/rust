@@ -10,27 +10,15 @@ use crate::context::Context;
 use crate::model::{Meaning, Number, Type, TypeValue, Wire, Wired};
 use crate::names::FieldNames;
 use crate::problem::Problem;
-use crate::settings::words;
 use crate::text::{Paragraph, Text, as_comment, known, said};
 use crate::wire::shown;
-
-/// Whether the generator writes our type for a definition. If not, only its documentation is generated, and the settings say why.
-pub(crate) fn is_generated(context: &Context<'_>, name: &str) -> bool {
-    let kind = context.definition(name).map(|definition| definition.kind);
-    let is_number = matches!(
-        kind,
-        Some(TypeKind::Id | TypeKind::Quantity | TypeKind::Enum | TypeKind::Flags)
-    );
-    let settings = context.settings.numbers.get(name);
-    is_number && settings.is_none_or(|settings| words(settings.by_hand.as_ref()).is_none())
-}
 
 /// The file with our type `ours`, whose documentation is `docs`.
 pub(crate) fn file(
     context: &Context<'_>,
     (name, ours): (&str, &str),
     home: &str,
-    mut docs: Vec<Paragraph>,
+    docs: &[Paragraph],
 ) -> Result<Text, Problem> {
     /// Where the first sentence ends, which says what a value is.
     fn first_sentence(text: &str) -> Option<usize> {
@@ -78,10 +66,6 @@ pub(crate) fn file(
         Ok(Paragraph::one(known(text, &value.evidence)))
     };
 
-    let settings = context.settings.numbers.get(name);
-    if let Some(doc) = settings.and_then(|settings| words(settings.doc.as_ref())) {
-        docs.push(Paragraph::one(doc));
-    }
     let is_flags = *kind == TypeKind::Flags;
     let indent = if is_flags { 8 } else { 4 };
     let mut constants: Vec<Text> = Vec::new();
@@ -101,7 +85,7 @@ pub(crate) fn file(
         constants.push(line.into());
     }
     let constants = Text::joined(constants, "\n");
-    let docs = as_comment(&docs, 4);
+    let docs = as_comment(docs, 4);
     if is_flags {
         let start = format!("{HEADER}\n\nbitflags::bitflags! {{\n");
         let traits = "#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]";

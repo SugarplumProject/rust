@@ -5,9 +5,6 @@ mod replies;
 mod requests;
 
 use sugarplum_models::{EventFlags, VirtualKeycode};
-use sugarplum_skylight_protocol_base::body::{BodyReader, Field, Words};
-use sugarplum_skylight_protocol_base::layout::{Number, Run};
-use sugarplum_skylight_protocol_base::message::{MessageBuilder, MigError};
 use sugarplum_skylight_protocol_base::{newtype, wire};
 
 pub use replies::*;
@@ -81,28 +78,6 @@ impl KeyEquivalent {
     pub const ANY_CHARACTER: u16 = 0xffff;
     /// The modifiers of a hot key that is pressed whatever modifiers are held.
     pub const ANY_MODIFIERS: EventFlags = EventFlags::from_bits_retain(u32::MAX);
-}
-
-/// The character, the key code and the modifiers, a word each.
-impl Words for KeyEquivalent {
-    const RUNS: &'static [Run] = &[
-        Run::one(Number::U16),
-        Run::one(VirtualKeycode::NUMBER),
-        Run::one(EventFlags::NUMBER),
-    ];
-    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
-        Ok(Self {
-            character: body.value::<u32>()? as u16,
-            key_code: body.value()?,
-            modifiers: body.value()?,
-        })
-    }
-    fn write(self, message: MessageBuilder) -> MessageBuilder {
-        message
-            .value(u32::from(self.character))
-            .value(self.key_code)
-            .value(self.modifiers)
-    }
 }
 
 include!(concat!(env!("OUT_DIR"), "/generated/HotKeyKind.rs"));

@@ -7,7 +7,7 @@
 //! What the definitions don't say, because it is only about Rust, is in `crates/skylight-protocol/generate.toml`, which covers the
 //! groups that are listed there. There is a file for the requests and one for the replies of each subject, one with the names that
 //! Rust gives to fields, for the tests in `meta/tests/definitions/`, one with the table of all routines, the one with the
-//! constants of `FieldId`, and those with the `calls!` of each crate, which decode the requests. An id, a quantity, an enum or flags
+//! constants of `FieldId`, and those with the `calls!` of each crate, which decode the requests. An id, a quantity, an enum, flags or a structure
 //! of the definitions is a type in `generated/NAME.rs`. For a message or a type that is written by hand there is only the
 //! documentation, as `generated/NAME.txt`, and also for the other types and the formats of the definitions. One that has no type in
 //! Rust is only in the book. A message, field, type or format that no setting covers is an error.
@@ -34,6 +34,7 @@ mod problem;
 mod rust_types;
 mod settings;
 mod shared;
+mod structures;
 mod table;
 mod text;
 mod wire;
@@ -47,13 +48,14 @@ use serde::Deserialize;
 use skylight_idl::folder::{self, Loaded};
 use skylight_idl::layout::Layouts;
 use skylight_idl::source::Source;
+use skylight_idl::words::TypeKind;
 
 use context::{Context, Reach};
 use model::Model;
 use problem::first_of;
-use settings::Settings;
+use settings::{Settings, words};
 use shared::OurType;
-use text::{Text, as_file};
+use text::{Paragraph, Text, as_file};
 
 /// The variable that names the folder with the definitions. Their table is the `.tsv` file beside it.
 pub const DEFINITIONS: &str = "SUGARPLUM_HARNESS_MIG_DEFINITIONS";
@@ -211,16 +213,24 @@ fn files_of(context: &Context<'_>, loaded: &Loaded) -> Result<Files, Problem> {
         } else {
             format!("{CRATES}/{home}")
         };
-        let number = definitions.only_type();
-        let number = number.filter(|kind| numbers::is_generated(context, kind));
-        let docs = shared::docs(context, definitions, home, number.is_some())?;
+        let generated = definitions.only_type();
+        let generated = generated.and_then(|kind| Some((kind, shared::generated(context, kind)?)));
+        let mut docs = shared::docs(context, definitions, home, generated.is_some())?;
         let path = format!("{folder}/src/{TEXTS}/{name}");
-        if let Some(number) = number {
-            let file = numbers::file(context, (number, name), home, docs)?;
-            add_file(&mut files, path + ".rs", file)?;
-        } else {
+        let Some((kind, definition)) = generated else {
             add_file(&mut files, path + ".txt", as_file(&docs))?;
+            continue;
+        };
+        let settings = context.settings.numbers.get(kind);
+        if let Some(doc) = settings.and_then(|settings| words(settings.doc.as_ref())) {
+            docs.push(Paragraph::one(doc));
         }
+        let file = if definition.kind == TypeKind::Struct {
+            structures::file(context, definition, (kind, name), home, &docs)?
+        } else {
+            numbers::file(context, (kind, name), home, &docs)?
+        };
+        add_file(&mut files, path + ".rs", file)?;
     }
     calls::files(context, &mut files)?;
     let stream = format!("{CRATES}/connection/src/event_stream");

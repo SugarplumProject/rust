@@ -18,7 +18,7 @@ pub(super) fn section(
     context: &Context<'_>,
     name: &str,
     home: &str,
-    has_constants: bool,
+    is_generated: bool,
 ) -> Result<Section, Problem> {
     /// How a thing with this id comes and goes.
     fn lifetime(
@@ -116,8 +116,11 @@ pub(super) fn section(
     let summary = context.text(&definition.summary, home, &none)?;
     let summary = known(summary, &definition.evidence);
 
-    let mut rest = fields(context, definition, home)?;
-    rest.extend(values(context, definition, has_constants, home)?);
+    let mut rest = Vec::new();
+    if !is_generated {
+        rest.extend(fields(context, definition, home)?);
+    }
+    rest.extend(values(context, definition, is_generated, home)?);
     rest.extend(lifetime(context, definition, home)?);
     rest.extend(context.ending(&definition.notes, home, &none)?);
     rest.extend(users(context, name, home)?);
@@ -140,7 +143,7 @@ fn fields(
     let none = FieldNames::default();
     let items = fields.iter().map(|field| {
         if field.name.is_empty() {
-            let message = "a field needs a name for the documentation of its structure";
+            let message = "a field of a structure needs a name";
             return Err(context.model.places.problem(field.evidence.place, message));
         }
         context
@@ -155,13 +158,13 @@ fn fields(
 fn values(
     context: &Context<'_>,
     definition: &Type<'_>,
-    has_constants: bool,
+    is_generated: bool,
     home: &str,
 ) -> Result<Vec<Paragraph>, Problem> {
     let none = FieldNames::default();
     let mut items = Vec::new();
     let values = definition.values.iter();
-    let values = values.filter(|value| !has_constants || value.name.is_none());
+    let values = values.filter(|value| !is_generated || value.name.is_none());
     for value in values {
         let number = match value.number {
             Number::Bit(bit) => format!("Bit {bit}"),
@@ -199,7 +202,7 @@ fn values(
         return Ok(Vec::new());
     }
     let is_flags = definition.kind == TypeKind::Flags;
-    let has_others = has_constants && definition.values.iter().any(|value| value.name.is_some());
+    let has_others = is_generated && definition.values.iter().any(|value| value.name.is_some());
     let title = match (is_flags, has_others) {
         (true, false) => "Bits",
         (true, true) => "Other bits",

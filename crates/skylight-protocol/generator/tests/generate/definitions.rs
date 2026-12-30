@@ -75,13 +75,13 @@ fn a_type_that_is_a_number_is_written_unless_it_is_by_hand() {
     );
     let text = file(&[by_hand], &format!("{TYPE}.txt"));
     assert!(text.contains("- `0`, `NULL` (`kNull`): "), "{text}");
-    // A type that is no number is by hand anyway.
+    // A type that is neither a number nor a structure is by hand anyway.
     let change = (
         SETTINGS,
         "numbers = { ",
-        "numbers = { Pair = { by_hand = \"it is odd\" }, ",
+        "numbers = { Dots = { by_hand = \"it is odd\" }, ",
     );
-    assert_problem(change, "nothing needs the setting `numbers.Pair.by_hand`");
+    assert_problem(change, "nothing needs the setting `numbers.Dots.by_hand`");
 }
 
 #[test]
@@ -222,34 +222,6 @@ fn an_event_says_which_events_have_it() {
 }
 
 #[test]
-fn joined_fields_that_are_known_in_other_ways_each_say_so() {
-    let changes = [
-        (
-            SETTINGS,
-            "type = \"[u32; 2]\", doc = \"Two.\"",
-            "type = \"[u32; 2]\"",
-        ),
-        (
-            PLACE,
-            "#[recorded, plain] one",
-            "/// The one.\n        #[recorded, plain] one",
-        ),
-        (
-            PLACE,
-            "#[recorded, plain] two",
-            "/// The one.\n        #[tested, plain] two",
-        ),
-    ];
-    let text = requests(&changes);
-    let wanted = "        /// The one.
-        ///
-        /// - `one`: the one. *(recorded)* At 64, a `u32`.
-        /// - `two`: the one. *(run)* At 68, a `u32`.
-";
-    assert!(text.contains(wanted), "{text}");
-}
-
-#[test]
 fn what_only_the_book_has_can_be_without_a_text() {
     let state = "definitions/types/State.sky";
     file(
@@ -260,7 +232,7 @@ fn what_only_the_book_has_can_be_without_a_text() {
     let problem = "Mode.sky:4:7: this value has no text";
     assert_problem((mode, "    /// On.\n", ""), problem);
     let pair = "definitions/types/Pair.sky";
-    let problem = "a field needs a name for the documentation of its structure";
+    let problem = "a field of a structure needs a name";
     assert_problem(
         (
             pair,

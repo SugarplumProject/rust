@@ -1060,11 +1060,9 @@ fn an_apps_own_hot_keys_are_kept_by_its_number_for_them() {
     let other = connect(&mut server, 200);
     let set = |id, modifiers| SetHotKey {
         number: HotKeyNumber(id),
-        key: KeyEquivalent {
-            character: KeyEquivalent::ANY_CHARACTER,
-            key_code: VirtualKeycode(0x76),
-            modifiers,
-        },
+        character: KeyEquivalent::ANY_CHARACTER,
+        key: VirtualKeycode(0x76),
+        modifiers,
         options: HotKeyOptions::empty(),
     };
     let control = EventFlags::from_bits_retain(0x4_0000);

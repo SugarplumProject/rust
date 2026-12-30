@@ -28,6 +28,7 @@
 //! | [`OutOfLineUnits`] | [`Vec<u8>`] | a count of units of some bytes, which are out of line |
 //! | [`OutOfLineList`] | [`Vec`] of [`Words`] | a count, whose values are out of line |
 //! | [`OutOfLineSized`] | [`Vec`] of [`Words`] | a size in bytes, whose values are out of line |
+//! | [`OutOfLineStructures`] | [`Vec`] of [`Words`] | a count, whose values are out of line and nothing else |
 //!
 //! # Descriptors
 //!
@@ -344,14 +345,14 @@ impl Field for bool {
         u32::from(self)
     }
 }
-/// A Mac virtual key code is the low half of its word, which is all the stubs read.
-impl Field for VirtualKeycode {
+/// The low half of its word, such as a UTF-16 unit or a Mac virtual key code, which is all the stubs read.
+impl Field for u16 {
     const NUMBER: Number = Number::U16;
     fn from_word(word: u32) -> Self {
-        Self(word as u16)
+        word as Self
     }
     fn word(self) -> u32 {
-        self.0.into()
+        self.into()
     }
 }
 impl Field for GroupOrdering {
@@ -384,6 +385,7 @@ wire!(newtype Field:
     ShowHideOperation,
     TransformPlacement,
     UserId,
+    VirtualKeycode,
     WindowId,
     WindowLevel,
 );
@@ -986,6 +988,22 @@ impl<T: Words + Copy> Codec<Vec<T>> for OutOfLineSized {
     }
     fn write(value: &Vec<T>, message: MessageBuilder) -> MessageBuilder {
         write_values(value, 1, message)
+    }
+}
+
+/// [`Codec`] of out-of-line structures, whose number is in the body where the field is. Memory that ends in a part of one is refused
+/// as memory of another size is, with [`MigError::TypeError`], which [`OutOfLineList`] does not do.
+pub enum OutOfLineStructures {}
+
+impl<T: Words + Copy> Codec<Vec<T>> for OutOfLineStructures {
+    const SHAPE: Shape = <OutOfLineList as Codec<Vec<T>>>::SHAPE;
+    fn read(body: &mut BodyReader<'_>) -> Result<Vec<T>, MigError> {
+        let bytes = body.region(size_in_bytes::<T>())?;
+        body.mismatched |= !bytes.len().is_multiple_of(size_in_bytes::<T>());
+        values_in(bytes)
+    }
+    fn write(value: &Vec<T>, message: MessageBuilder) -> MessageBuilder {
+        OutOfLineList::write(value, message)
     }
 }
 

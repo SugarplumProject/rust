@@ -7,14 +7,14 @@ types = { Mode = "WireMode", Pair = "Two", Frame = "Box", Place = "Point2D<{numb
 units = { Dots = "Dot" }
 codecs = { list = "Several<{max}>", memory = "Bytes", memory_list = "Outside", text = "Text<{max}>", none = "NoneIs<{none}>" }
 topics = { "note:things" = "notes.html#things", "note:mode" = "modes.html" }
-numbers = { ThingId = { doc = "Ours." } }
+numbers = { ThingId = { doc = "Ours." }, Frame = { by_hand = "it is odd" } }
 
 [events]
 docs = { 6 = "Ours." }
 
 [use]
 euclid = ["Point2D"]
-sugarplum_models = ["Sides", "Box", "Bytes", "Dot", "EventType", "Gap", "Inline", "NoReply", "NoneIs", "Outside", "Point", "Several", "Text", "ThingId", "Two", "WideBool"]
+sugarplum_models = ["Sides", "Box", "Bytes", "Dot", "EventType", "Gap", "Inline", "NoReply", "NoneIs", "Outside", "Several", "Text", "ThingId", "Two", "WideBool"]
 sugarplum_skylight_protocol_group = ["WireMode"]
 "sugarplum_skylight_protocol_connection::event_stream" = ["EventRecord", "FieldId"]
 
@@ -31,11 +31,7 @@ mask = { codec = "Inline" }
 
 [routines.PlaceTHING]
 name = "PlaceThing"
-joined = { both = { fields = ["one", "two"], each = ["u32", "u32"], type = "[u32; 2]", doc = "Two." } }
 request = { tap = { name = "port" } }
-
-[routines.GetThing.joined]
-point = { fields = ["x", "y"], each = ["i32", "i32"], type = "Point", doc = "A place." }
 
 [routines.GetThing.reply_fields]
 color = { name = "hue" }

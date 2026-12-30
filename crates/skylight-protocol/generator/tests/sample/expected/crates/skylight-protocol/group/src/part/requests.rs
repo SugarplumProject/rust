@@ -36,7 +36,7 @@ request! {
     /// One [`WireMode`](crate::WireMode), recorded in `one-1`.
     ///
     /// - Request: `thing` = `5`.
-    /// - Reply: `point` = `[1, 2]`, `hue` = `0x80000000`, `mode` = `0`.
+    /// - Reply: `x` = `1`, `y` = `2`, `hue` = `0x80000000`, `mode` = `0`.
     ///
     /// ```text
     /// request  00120000 24000000 00000000 00000000 00000000 01000000 00000000 01000000
@@ -168,14 +168,14 @@ request! {
     /// - **Request:** 72 bytes, to the connection port.
     /// - **Reply:** [`PlaceThingReply`](crate::PlaceThingReply), or a status:
     ///   - 1000 for a reason that is not known. *(recorded)*
-    ///   - 1001 for `both.1` 3: it is taken. *(recorded)*
+    ///   - 1001 for `two` 3: it is taken. *(recorded)*
     /// - **Samples:** 4 in `one`.
     ///
     /// # Example
     ///
     /// One, recorded in `one-1`. Its reply was not saved.
     ///
-    /// - Request: `frame` = `[1, 2, 3]`, `state` = `0x1`, `both` = `[8, 9]`.
+    /// - Request: `frame` = `[1, 2, 3]`, `state` = `0x1`, `one` = `8`, `two` = `9`.
     ///
     /// ```text
     /// request  00120080 48000000 00000000 00000000 00000000 06000000 01000000 03010000
@@ -201,11 +201,14 @@ request! {
         ///
         /// At 60, a `u32` ([`State`](https://sugarplumproject.github.io/macos-internals/reference/types.html#state)).
         state: u32,
-        /// Two.
+        /// The one. *(recorded)*
         ///
-        /// - `one`: the one. *(recorded)* At 64, a `u32`.
-        /// - `two`: the two. *(recorded)* At 68, a `u32`.
-        both: [u32; 2],
+        /// At 64, a `u32`.
+        one: u32,
+        /// The two. *(recorded)*
+        ///
+        /// At 68, a `u32`.
+        two: u32,
     }
 }
 

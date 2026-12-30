@@ -47,33 +47,6 @@ fn lines(rows: &[Row<'_>]) -> Vec<Text> {
     lines
 }
 
-/// The values of a message with Rust's names of their fields, those of a field that is several in the definitions put together:
-/// `point.0` and `point.1` are the parts of `point`.
-fn joined(values: Vec<(String, Text)>) -> Vec<Text> {
-    let mut whole: Vec<(String, Vec<Text>)> = Vec::new();
-    for (name, value) in values {
-        let split = name.rsplit_once('.');
-        let part = split.and_then(|(field, at)| Some((field, at.parse::<usize>().ok()?)));
-        match (part, whole.last_mut()) {
-            (Some((field, 0)), _) => whole.push((field.to_owned(), vec![value])),
-            (Some((field, at)), Some((last, parts))) if last == field && parts.len() == at => {
-                parts.push(value);
-            }
-            _ => whole.push((name, vec![value])),
-        }
-    }
-    let said = whole.into_iter().map(|(name, mut parts)| {
-        let value = if parts.len() == 1 {
-            parts.remove(0)
-        } else {
-            let list = Text::joined(parts, ", ");
-            list.reworded(|list| format!("`[{}]`", list.replace('`', "")))
-        };
-        said!("`", name, "` = ", value)
-    });
-    said.collect()
-}
-
 impl Context<'_> {
     /// What a message or a record is an example of, and where it was recorded.
     pub(crate) fn example_of(
@@ -267,7 +240,9 @@ impl<'g, 'c> Reader<'g, 'c> {
                 return Err(self.problem(&field.name, "has no value for it"));
             }
         }
-        let mut said = joined(values);
+        let said = values.into_iter();
+        let said = said.map(|(name, value)| said!("`", name, "` = ", value));
+        let mut said: Vec<_> = said.collect();
         if let Some(last) = said.last_mut() {
             *last = std::mem::take(last).showing_all(&hidden);
         }
@@ -310,20 +285,6 @@ impl<'g, 'c> Reader<'g, 'c> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_parts_of_a_field_are_one_value() {
-        let values = [
-            ("point.0", "`1`"),
-            ("point.1", "`2`"),
-            ("a.1", "`3`"),
-            ("b", "`4`"),
-        ];
-        let values = values.map(|(name, value)| (name.to_owned(), value.into()));
-        let said = joined(values.to_vec());
-        let said: Vec<_> = said.iter().map(Text::as_str).collect();
-        assert_eq!(said, ["`point` = `[1, 2]`", "`a.1` = `3`", "`b` = `4`"]);
-    }
 
     #[test]
     fn the_labels_of_bytes_have_one_width() {

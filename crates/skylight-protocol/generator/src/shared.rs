@@ -4,10 +4,13 @@ mod formats;
 mod types;
 
 use indexmap::IndexMap;
+use skylight_idl::words::TypeKind;
 
 use crate::context::Context;
 use crate::links::BOOK;
+use crate::model::Type;
 use crate::problem::Problem;
+use crate::settings::words;
 use crate::text::{Paragraph, listing, snake};
 
 /// One of the two kinds of definitions that a type of ours can be.
@@ -103,12 +106,25 @@ pub(crate) fn our_types<'c>(
     Ok(found)
 }
 
-/// The documentation of a type of ours. One that `has_constants` has the named values there.
+/// The definition of a type of ours, if the generator writes it: a number, or a structure. If not, only its documentation is
+/// generated, and the settings say why.
+pub(crate) fn generated<'c>(context: &Context<'c>, name: &str) -> Option<&'c Type<'c>> {
+    let definition = context.definition(name)?;
+    let is_declared = matches!(
+        definition.kind,
+        TypeKind::Id | TypeKind::Quantity | TypeKind::Enum | TypeKind::Flags | TypeKind::Struct
+    );
+    let settings = context.settings.numbers.get(name);
+    let is_by_hand = || settings.is_some_and(|settings| words(settings.by_hand.as_ref()).is_some());
+    (is_declared && !is_by_hand()).then_some(definition)
+}
+
+/// The documentation of a type of ours. One that `is_generated` has its fields and its named values there.
 pub(crate) fn docs(
     context: &Context<'_>,
     definitions: &Definitions<'_>,
     home: &str,
-    has_constants: bool,
+    is_generated: bool,
 ) -> Result<Vec<Paragraph>, Problem> {
     /// The address of the entry in the book.
     fn page_of(context: &Context<'_>, kind: Kind, name: &str) -> Result<String, Problem> {
@@ -129,7 +145,7 @@ pub(crate) fn docs(
     let (mut intro, mut rest, mut pages) = (Vec::new(), Vec::new(), Vec::new());
     for (kind, name) in definitions {
         let section = match kind {
-            Kind::Type => types::section(context, name, home, has_constants)?,
+            Kind::Type => types::section(context, name, home, is_generated)?,
             Kind::Format => formats::section(context, name, home)?,
         };
         intro.extend(section.intro);

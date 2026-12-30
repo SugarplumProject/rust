@@ -1,21 +1,24 @@
 // `sugarplum-skylight-protocol-generator` writes this from the definitions of the messages, when the crate is built.
 
 use crate::{CopyThings, CountThings, GetEvents, GetThing, ListThings, PlaceThing, WireMode};
-use sugarplum_models::{Bytes, Outside, Point, Several, ThingId};
+use sugarplum_models::{Bytes, Outside, Several, ThingId};
 use sugarplum_skylight_protocol_base::{reply};
 
 reply! {
-    /// The reply to [`GetThing`](crate::GetThing): `point`, `hue` and `mode`.
+    /// The reply to [`GetThing`](crate::GetThing): `x`, `y`, `hue` and `mode`.
     ///
     /// - **Layout:** 52 bytes: a status of 0, then the fields.
     #[derive(Copy, Eq)]
     GetThingReply for GetThing, 52 bytes
     status body {
-        /// A place.
+        /// Across. *(recorded)*
         ///
-        /// - `x`: Across. *(recorded)* At 36, an `i32`.
-        /// - `y`: Down. *(inferred)* At 40, an `i32`.
-        point: Point,
+        /// At 36, an `i32`.
+        x: i32,
+        /// Down. *(inferred)*
+        ///
+        /// At 40, an `i32`.
+        y: i32,
         /// Probably its color. *(inferred)*
         ///
         /// At 44, a `u32`.

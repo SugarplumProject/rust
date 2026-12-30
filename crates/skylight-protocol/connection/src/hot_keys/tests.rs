@@ -18,14 +18,14 @@ fn a_hot_keys_value_is_a_character_a_key_and_modifiers() {
         key_code: VirtualKeycode(0x31),
         modifiers: EventFlags::CONTROL | EventFlags::COMMAND,
     };
-    let reply = ReplyMessage::encode(&GetSymbolicHotKeyValueReply { key });
+    let reply = ReplyMessage::encode(&GetSymbolicHotKeyValueReply::from(key));
     assert_eq!(reply.len(), 48);
     assert_eq!(words(&reply), [0, 0x20, 0x31, 0x14_0000]);
 }
 
 #[test]
 fn the_whole_reply_of_a_hot_keys_value() {
-    let reply = GetSymbolicHotKeyValueReply { key: CONTROL_F4 };
+    let reply = GetSymbolicHotKeyValueReply::from(CONTROL_F4);
     let expected = [0, 48, 0, 0, 0, 29911, 0, 1, 0, 0xffff, 0x76, 0x4_0000];
     assert_eq!(reply.encode(), expected.map(u32::to_le_bytes).concat());
 }
@@ -69,10 +69,9 @@ fn a_hot_key_takes_the_modifiers_of_the_stubs_mask() {
         let modifiers = EventFlags::from_bits_retain(modifiers);
         SetHotKey {
             number: HotKeyNumber(4),
-            key: KeyEquivalent {
-                modifiers,
-                ..CONTROL_F4
-            },
+            character: CONTROL_F4.character,
+            key: CONTROL_F4.key_code,
+            modifiers,
             options: HotKeyOptions::empty(),
         }
         .has_valid_modifiers()

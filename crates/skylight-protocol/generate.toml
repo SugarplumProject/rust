@@ -18,7 +18,6 @@ only_in_book = [
     "KeyFocusEvents",
     "KeyboardEventSeed",
     "KitEventSubtype",
-    "MenuBarMaterial",
     "MomentumPhase",
     "MouseButton",
     "MouseSubtype",
@@ -471,7 +470,6 @@ sugarplum_skylight_protocol_connection = [
     "HotKeyMode",
     "HotKeyNumber",
     "HotKeyOptions",
-    "KeyEquivalent",
     "PressureConfiguration",
     "SerializedColorSpace",
     "ServiceRequestId",
@@ -481,7 +479,7 @@ sugarplum_skylight_protocol_connection = [
 sugarplum_skylight_protocol_displays = ["AcceleratorId"]
 "sugarplum_skylight_protocol_displays::display_state" = ["DisplayStateSeed", "DisplayUnit"]
 sugarplum_skylight_protocol_handshake = ["ServerVersion"]
-sugarplum_skylight_protocol_menu_bar = ["MenuBar"]
+sugarplum_skylight_protocol_menu_bar = ["MenuBar", "MenuBarMaterial"]
 sugarplum_skylight_protocol_session = [
     "AuditSessionId",
     "DockFrame",
@@ -550,7 +548,7 @@ text = "InlineText<{max}>"
 Copy = ["DisplayIdentifier", "PressureConfiguration", "PropertyList", "PropertyValue", "Region", "SerializedColorSpace", "Text", "Vec"]
 Eq = ["DockFrame", "FadeTime", "PixelScale", "PropertyValue", "f32", "f64"]
 
-# The ids, quantities, enums and flags of the definitions are written by the generator, unless `by_hand` says why one is not. `doc` is what
+# The ids, quantities, enums, flags and structures of the definitions are written by the generator, unless `by_hand` says why one is not. `doc` is what
 # only we know about one.
 [numbers]
 CursorSeed = { doc = "A client compares the number it got for its cursor with the one in the scoreboard (`shmem::Page::EventScoreboard`), at 0x10, to see whether that cursor is still the current one." }
@@ -561,6 +559,7 @@ EventNumber = { doc = "One more than the press before. Zero is no press." }
 GroupId = { doc = "It is the one of the Linux host." }
 HostTime = { by_hand = "it is a `Duration`, so that it can be compared with the host's clock" }
 KeyCode = { by_hand = "it is the `u16` of Apple's header, which is all that the server reads of its word" }
+ProcessSerialNumber = { by_hand = "it is in `sugarplum-models`, which `base` with the layouts builds on, and our own messages and the logs have it too" }
 Pid = { by_hand = "`postcard` writes an `i32` in other bytes than a `u32`, so our own messages with a pid would change" }
 PortName = { by_hand = "it is shown in hexadecimal" }
 ProcessNotificationMask = { doc = "There is a bit for each kind (`connection::event_stream::ProcessNotification::interest`)." }
@@ -595,10 +594,8 @@ Region = "Region"
 # - `reply`: the type of the reply of a routine that has none in the definitions, if a client that asks for one gets no status.
 #   Every other reply is worked out: `()`, `bool`, or a type of the routine's own.
 # - `request` and `reply_fields`: for a field of its definition. Another `name`, `type` or `codec` than the usual needs a comment with the reason.
-# - `joined`: fields that follow each other and are one in Rust. `each` is the type of each in the definitions, and `doc` takes the
-#   place of their texts, which it needs if those differ.
 # - `doc`, also for a field: a sentence about our code to add to the comment, such as a link. Facts about macOS go in the
-#   definitions. That of a join only sums up what the definition says.
+#   definitions.
 
 [routines.AddStructuralRegionOfType.request]
 # `type` is a keyword in Rust.
@@ -704,10 +701,6 @@ doc = "0xbd is [`HotKeyId::LAST`](sugarplum_models::HotKeyId::LAST)."
 [routines.GetSymbolicHotKeyValue]
 doc = "0xbd is [`HotKeyId::LAST`](sugarplum_models::HotKeyId::LAST)."
 
-[routines.GetSymbolicHotKeyValue.joined]
-# They are one in Rust because the server compares, keeps and sends them only together, as one `KeyEquivalent`.
-key = { fields = ["character", "key", "modifiers"], each = ["Utf16Unit<u32>", "KeyCode", "EventFlags"], type = "KeyEquivalent", doc = "The character in UTF-16, or 0xffff for none, the key code and the modifiers." }
-
 [routines.GetSymbolicHotKeyValuesAndStates]
 doc = "0xbd is [`HotKeyId::LAST`](sugarplum_models::HotKeyId::LAST)."
 
@@ -751,11 +744,7 @@ watch = { doc = "Our server sends the relay's session port, because it dies with
 display = { type = "DisplayIdentifier", doc = "That is [`DisplayUuid::MAIN`](sugarplum_models::DisplayUuid::MAIN)." }
 
 [routines.SetHotKey]
-doc = "[`Self::has_valid_modifiers`] checks the modifiers."
-
-[routines.SetHotKey.joined]
-# They are one in Rust because the server compares, keeps and sends them only together, as one `KeyEquivalent`.
-key = { fields = ["character", "key", "modifiers"], each = ["Utf16Unit", "KeyCode", "EventFlags"], type = "KeyEquivalent", doc = "The character in UTF-16, or 0xffff for any, the key code, and the modifiers, or 0xffffffff for any." }
+doc = "[`Self::has_valid_modifiers`] checks the modifiers, and [`Self::key_equivalent`] puts the three fields of the key together."
 
 [routines.SetMenuBars]
 by_hand = "its memory is an array of structures, which are no words and which Rust has as `MenuBar`"

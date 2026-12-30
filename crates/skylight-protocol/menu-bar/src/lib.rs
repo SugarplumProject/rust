@@ -13,50 +13,21 @@
 mod generated {
     include!(concat!(env!("OUT_DIR"), "/generated.rs"));
 }
+mod menu_bar {
+    include!(concat!(env!("OUT_DIR"), "/generated/MenuBar.rs"));
+}
 mod raw;
 mod replies;
 mod requests;
 
 use color::{AlphaColor, Srgb};
-use sugarplum_models::{DesktopLength, DisplayId, MenuBarTitle, SpaceId, WindowId};
+use sugarplum_models::WindowId;
+use sugarplum_skylight_protocol_base::{newtype, wire};
 
 pub use generated::*;
+pub use menu_bar::*;
 pub use replies::*;
 pub use requests::*;
-
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/MenuBar.txt"))]
-/// A window that the app did not name is [`WindowId::NONE`].
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct MenuBar {
-    /// `menuBarImageWindow`, the window that holds the titles.
-    pub image_window: WindowId,
-    /// `kSLMenuBarImageWindowLight`.
-    pub image_window_light: WindowId,
-    /// `kSLMenuBarImageWindowDark`.
-    pub image_window_dark: WindowId,
-    /// `menuBarInactiveImageWindow`.
-    pub inactive_image_window: WindowId,
-    /// `kSLMenuBarInactiveImageWindowLight`.
-    pub inactive_image_window_light: WindowId,
-    /// `kSLMenuBarInactiveImageWindowDark`.
-    pub inactive_image_window_dark: WindowId,
-    /// `menuBarFlags`, as sent: its bits are not understood. 2 in every sample.
-    pub flags: u32,
-    /// `menuBarDisplayID`.
-    pub display: DisplayId,
-    /// `menuBarSpaceID`, 0 if absent.
-    pub space: SpaceId,
-    /// `menuBarReveal`, or 1 or 0 for `kSLMenuBarIsRevealedKey`.
-    pub revealed: f32,
-    /// `kSLMenuBarRevealDurationKey`, as sent. Its unit is not established: it is 0 in every sample.
-    pub reveal_duration: f32,
-    /// `menuBarStatusBarAvailableSpace`, `None` if absent, which is -1 on the wire. Any other number is as sent.
-    pub status_bar_space: Option<DesktopLength>,
-    /// The highlighted title, as sent; `CGRectNull` for none.
-    pub title: MenuBarTitle,
-    /// The second one, as sent. The client fills it only when there are exactly two.
-    pub second_title: MenuBarTitle,
-}
 
 /// The attributes of [`SetMenuBars`].
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -84,6 +55,10 @@ pub struct MenuBarAttributes {
     /// `kSLSMenuBarReduceTransparency`.
     pub reduce_transparency: bool,
 }
+
+include!(concat!(env!("OUT_DIR"), "/generated/MenuBarMaterial.rs"));
+
+wire!(newtype Field: MenuBarMaterial);
 
 #[cfg(test)]
 mod tests;

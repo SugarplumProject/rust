@@ -223,11 +223,13 @@ fn a_hot_key_is_set_and_told_with_the_low_halves_of_its_words() {
         key_code: VirtualKeycode(2),
         modifiers: EventFlags::from_bits_retain(u32::MAX),
     };
-    let reply = GetSymbolicHotKeyValueReply { key };
+    let reply = GetSymbolicHotKeyValueReply::from(key);
     assert_eq!(reply.encode(), answer(29911, &[0xffff, 2, u32::MAX]));
     let set = SetHotKey {
         number: HotKeyNumber(4),
-        key,
+        character: key.character,
+        key: key.key_code,
+        modifiers: key.modifiers,
         options: HotKeyOptions::empty(),
     };
     let words = [4, 0, 0xffff, 2, u32::MAX, 0];
@@ -545,6 +547,8 @@ fn a_shape_that_is_no_region_is_a_bad_argument_after_the_sizes() {
         (&[], &[], [0, 0], None),
         (&shape, &[], [35, 0], Some(MigError::TypeError)),
         (&shape, &[1; 5], [36, 4], Some(MigError::TypeError)),
+        // Both sizes are compared before the shape is read.
+        (&[1; 12], &[1; 5], [12, 4], Some(MigError::TypeError)),
         // Nothing looks at the second one.
         (&shape, &[1; 5], [36, 5], None),
     ] {

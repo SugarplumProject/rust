@@ -100,6 +100,45 @@ pub const fn words(runs: &[Run]) -> usize {
     words
 }
 
+/// The numbers of a structure with these fields, as its [`Words`](crate::body::Words) has them. `N` is how many there are, which
+/// [`count_in`] says.
+///
+/// # Panics
+///
+/// Panics, which is an error when this compiles, if a field varies in length, or if `N` is another number.
+#[must_use]
+pub const fn runs_in<const N: usize>(fields: &[Shape]) -> [Run; N] {
+    let mut all = [Run::one(Number::U32); N];
+    let (mut filled, mut index) = (0, 0);
+    while index < fields.len() {
+        let Shape::Fixed(runs) = fields[index] else {
+            panic!("a field of a structure is a fixed number of words");
+        };
+        let mut run = 0;
+        while run < runs.len() {
+            all[filled] = runs[run];
+            filled += 1;
+            run += 1;
+        }
+        index += 1;
+    }
+    assert!(filled == N, "it has another number of runs");
+    all
+}
+
+/// How many [`Run`]s these fields have.
+#[must_use]
+pub const fn count_in(fields: &[Shape]) -> usize {
+    let (mut count, mut index) = (0, 0);
+    while index < fields.len() {
+        if let Shape::Fixed(runs) = fields[index] {
+            count += runs.len();
+        }
+        index += 1;
+    }
+    count
+}
+
 /// What a field takes on the wire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shape {

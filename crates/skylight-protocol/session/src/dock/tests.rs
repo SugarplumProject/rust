@@ -1,4 +1,5 @@
-use euclid::{point2, size2};
+use euclid::{Rect, point2, size2};
+use sugarplum_models::{DockOrientation, DockReason};
 use sugarplum_skylight_protocol_base::routine::ReplyMessage;
 
 use super::*;

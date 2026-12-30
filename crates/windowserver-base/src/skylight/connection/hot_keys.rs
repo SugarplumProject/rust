@@ -75,7 +75,7 @@ impl Handler for GetSymbolicHotKeyValue {
         let HotKeyTrigger::Key(key) = pressed.trigger else {
             return Err(Reason::HotKeyWithoutKey(self.hot_key).with(ReturnCode::CG_RANGE_CHECK));
         };
-        Ok(GetSymbolicHotKeyValueReply { key })
+        Ok(GetSymbolicHotKeyValueReply::from(key))
     }
 }
 
@@ -129,7 +129,7 @@ impl Handler for SetHotKey {
         let app = cx.app()?;
         tracing::debug!(
             id = self.number.0,
-            key = ?self.key,
+            key = ?self.key_equivalent(),
             options = self.options.bits(),
             "SetHotKey: kept, no event is sent for it"
         );

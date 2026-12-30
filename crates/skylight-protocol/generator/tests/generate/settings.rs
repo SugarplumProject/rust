@@ -21,9 +21,9 @@ fn a_field_needs_its_settings() {
             "request.mask: it needs a `codec`",
         ),
         (
-            "\"Point\", \"Several\"",
+            "\"Outside\", \"Several\"",
             "\"Several\"",
-            "use: no module has Point",
+            "use: no module has Outside",
         ),
         (
             "units = { Dots = \"Dot\" }",
@@ -87,9 +87,9 @@ fn an_unknown_setting_is_refused() {
             "unknown field `nmae`",
         ),
         (
-            "type = \"Point\", ",
-            "type = \"Point\", codec = \"Text\", ",
-            "unknown field `codec`",
+            "name = \"hue\"",
+            "name = \"hue\", place = \"here\"",
+            "unknown field `place`",
         ),
         ("docs = {", "groups = {", "unknown field `groups`"),
         (
@@ -113,8 +113,8 @@ fn a_setting_that_nothing_needs_is_left_over() {
             "not.Copy.Map",
         ),
         (
-            "\"Point\", \"Several\"",
-            "\"Point\", \"Line\", \"Several\"",
+            "\"Outside\", \"Several\"",
+            "\"Outside\", \"Line\", \"Several\"",
             "use.sugarplum_models.Line",
         ),
         (
@@ -143,11 +143,6 @@ fn a_setting_that_nothing_needs_is_left_over() {
             "[unsaid]\n\"types.Mode.summary\" = \"It is short.\"\n[events]",
             "unsaid.types.Mode.summary",
         ),
-        (
-            "[routines.ListThings]",
-            "[routines.CountThings.joined.pair]\nfields = [\"a\", \"b\"]\neach = [\"u32\", \"u32\"]\ntype = \"Two\"\n[routines.ListThings]",
-            "routines.CountThings.joined.pair",
-        ),
     ] {
         let wanted = format!("nothing needs the setting `{unused}`");
         assert_problem((SETTINGS, old, new), &wanted);
@@ -165,35 +160,6 @@ fn a_reason_says_something() {
             empty,
         ),
         ("\"it has none\"", "true", "invalid type: boolean `true`"),
-    ] {
-        assert_problem((SETTINGS, old, new), wanted);
-    }
-}
-
-#[test]
-fn a_join_fits_its_fields() {
-    for (old, new, wanted) in [
-        (
-            "each = [\"i32\", \"i32\"]",
-            "each = [\"i32\"]",
-            "joined.point: x, y are not of the types in `each`",
-        ),
-        (
-            "each = [\"u32\", \"u32\"]",
-            "each = [\"u32\", \"f32\"]",
-            "joined.both: one, two are not of the types in `each`",
-        ),
-        (
-            "fields = [\"x\", \"y\"], ",
-            "fields = [], ",
-            "joined.point: it needs `fields`",
-        ),
-        ("type = \"Point\", ", "", "missing field `type`"),
-        (
-            ", doc = \"A place.\"",
-            "",
-            "joined.point: the fields have different texts, so it needs a `doc`",
-        ),
     ] {
         assert_problem((SETTINGS, old, new), wanted);
     }
