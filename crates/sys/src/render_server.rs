@@ -4,8 +4,8 @@
 //! Mac. This starts it in the calling process, says when a context was committed, and draws a context into memory the way
 //! SkyLight does for a window without the GPU (`_CGLayerKitFetch`), one over the other if there are several.
 //!
-//! None of the calls is in the SDK. The signatures match the Big Sur 20G1443 exports, and `harness/probes/render_server_probe.m`
-//! in the sugarplum repository tests them. QuartzCore is loaded by the first call, so nothing here links it.
+//! None of the calls is in the SDK. The signatures match the Big Sur 20G1443 exports. QuartzCore is loaded by the first call, so
+//! nothing here links it.
 
 use std::ffi::{CStr, c_char, c_int, c_long, c_ulong, c_void};
 use std::ptr::{NonNull, null, null_mut};
