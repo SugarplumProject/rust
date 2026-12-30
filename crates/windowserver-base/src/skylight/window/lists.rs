@@ -1,9 +1,9 @@
 //! The windows of a connection.
 
 use sugarplum_models::WindowTags;
-use sugarplum_skylight_protocol::replies::WordsReply;
 use sugarplum_skylight_protocol::window::{
-    GetOnScreenWindowCount, GetWindowListWithTags, GetWindowListWithTagsReply, MAX_LISTED_WINDOWS,
+    GetOnScreenWindowCount, GetOnScreenWindowCountReply, GetWindowListWithTags,
+    GetWindowListWithTagsReply,
 };
 
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
@@ -14,8 +14,10 @@ impl Handler for GetOnScreenWindowCount {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let count = cx.server.windows_by_order(self.cid, true).count();
-        Ok(WordsReply::new([count as u32]))
+        let count = cx.server.windows_by_order(self.connection, true).count();
+        Ok(GetOnScreenWindowCountReply {
+            count: count as u32,
+        })
     }
 }
 
@@ -27,15 +29,15 @@ impl Handler for GetWindowListWithTags {
         let (any_set, any_clear) = (self.any_set, self.any_clear);
         let windows = cx
             .server
-            .windows_by_order(self.cid, self.on_screen)
+            .windows_by_order(self.connection, self.on_screen)
             // An empty mask takes every window.
             .filter(|win| {
-                (any_set == WindowTags::default() || win.tags().intersects(any_set))
-                    && (any_clear == WindowTags::default() || !win.tags().contains(any_clear))
+                (any_set == WindowTags::empty() || win.tags().intersects(any_set))
+                    && (any_clear == WindowTags::empty() || !win.tags().contains(any_clear))
             })
-            .take(self.max.min(MAX_LISTED_WINDOWS) as usize)
+            .take((self.max as usize).min(GetWindowListWithTagsReply::MAX_WINDOWS))
             .map(Window::wid)
-            .collect();
-        Ok(GetWindowListWithTagsReply { windows })
+            .collect::<Vec<_>>();
+        Ok(windows.into())
     }
 }

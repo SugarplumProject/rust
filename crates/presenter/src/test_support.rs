@@ -11,7 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use sugarplum_ipc::{ClientMessage, MessageDecoder, ServerMessage, encode, send_with_descriptors};
-use sugarplum_models::{BufferId, FrameNumber, PixelSize, Rows, Stride, WindowId};
+use sugarplum_models::{BufferId, FrameNumber, PixelSize, RowBytes, Rows, WindowId};
 
 /// The tests open sockets and some count them, so they take turns.
 static TAKE_TURNS: Mutex<()> = Mutex::new(());
@@ -181,7 +181,7 @@ impl Compositor {
 
     /// Send a new pair of buffers.
     pub fn send_buffers(&mut self, size: PixelSize) {
-        let stride = Stride::packed(size.width);
+        let stride = RowBytes::packed(size.width);
         let bytes = Rows::all(size).bytes(stride).end;
         let files = [memory(bytes), memory(bytes)];
         let buffers = [self.made + 1, self.made + 2].map(BufferId);
@@ -257,7 +257,7 @@ impl Compositor {
             let found = self.buffers.iter().find(|(id, _)| *id == buffer);
             let contents = read(&found.expect("a live buffer").1);
             self.screen.resize(contents.len(), 0);
-            let range = rows.bytes(Stride::packed(self.size.width));
+            let range = rows.bytes(RowBytes::packed(self.size.width));
             self.screen[range.clone()].copy_from_slice(&contents[range]);
         }
         let released = ServerMessage::BufferReleased {

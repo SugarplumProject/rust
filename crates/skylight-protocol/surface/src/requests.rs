@@ -1,9 +1,5 @@
 //! The surface requests.
 
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/requests/generated.rs"));
-}
-mod helpers;
 mod impls;
 
 use euclid::Rect;
@@ -11,27 +7,28 @@ use sugarplum_models::{SurfaceId, WindowId, WindowLocal};
 use sugarplum_skylight_protocol_base::formats::region::Region;
 
 use super::SurfaceContent;
+use crate::_generated::doc;
 
-pub use generated::*;
+pub use crate::_generated::requests::*;
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/BindSurface.txt"))]
+#[doc = doc!(BindSurface)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BindSurface {
     /// The window.
-    pub wid: WindowId,
+    pub window: WindowId,
     /// The surface.
     pub surface: SurfaceId,
     /// What it shows. Its kind is before the flags on the wire, and its id after them.
     pub content: SurfaceContent,
     /// Not understood.
-    pub flags: u32,
+    pub unknown_44: u32,
 }
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/ShapeSurfaceInline.txt"))]
+#[doc = doc!(ShapeSurfaceInline)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShapeSurfaceInline {
     /// The window.
-    pub wid: WindowId,
+    pub window: WindowId,
     /// The surface.
     pub surface: SurfaceId,
     /// Its bounds. The width and height are signed on the wire.

@@ -7,8 +7,9 @@ use sugarplum_models::{
     DesktopPoint, HostTime, OrderPlace, Pid, PixelScale, PixelSize, TransformPlacement, WindowId,
     WindowLevel, WindowPoint,
 };
+use sugarplum_skylight_protocol::fields::Seconds;
 use sugarplum_skylight_protocol::window::{
-    FadeTime, FoundWindow, PropertyValue, SetWindowHasAlpha, SetWindowListAlpha, SetWindowTransform,
+    FoundWindow, PropertyValue, SetWindowHasAlpha, SetWindowListAlpha, SetWindowTransform,
 };
 use sugarplum_windowserver_base::WindowKey;
 
@@ -38,7 +39,7 @@ fn windows_have_numbers_places_and_owners_of_their_own() {
         assert_eq!(found.rect(), rect(x, 0, 50, 40));
         let hit = hit_test(&mut server, DesktopPoint::new(x + 10, 30), HitStart::Front);
         let expected = FoundWindow {
-            wid: window.1,
+            window: window.1,
             owner: owner.id,
             point: WindowPoint::new(10, 30),
         };
@@ -61,17 +62,17 @@ fn a_window_keeps_what_is_set_on_it_and_a_status_item_its_place_and_level() {
     let _ = resize(&mut server, window, 60, 30);
     assert_eq!(rect_of(&server), rect(-1, 800, 60, 30));
 
-    let _ = set_level(&mut server, window, WindowLevel::Other(10));
+    let _ = set_level(&mut server, window, WindowLevel(10));
     let _ = order(&mut server, window, OrderPlace::Above);
     let has_alpha = SetWindowHasAlpha {
-        wid: window.1,
+        window: window.1,
         has_alpha: true,
     };
     let _ = send_for(&mut server, window, &has_alpha);
     let _ = set_resolution(&mut server, window, 1.5);
 
     let win = server.window(window).unwrap();
-    assert_eq!(win.level(), WindowLevel::Other(10));
+    assert_eq!(win.level(), WindowLevel(10));
     assert!(win.is_ordered_in() && win.has_alpha());
     assert_eq!(win.owner(), owner.id);
     assert_eq!(win.resolution(), PixelScale::new(1.5));
@@ -82,7 +83,7 @@ fn a_window_keeps_what_is_set_on_it_and_a_status_item_its_place_and_level() {
     let win = server.window(window).unwrap();
     assert_eq!(
         (win.level(), win.is_ordered_in()),
-        (WindowLevel::Status, true)
+        (WindowLevel::STATUS, true)
     );
 }
 
@@ -150,7 +151,7 @@ fn a_new_window_off_screen_or_with_no_extent_stays_where_its_app_put_it() {
 
     let mut hit = |x, y| hit_test(&mut server, DesktopPoint::new(x, y), HitStart::Front);
     let on = |window: WindowKey, x, y| FoundWindow {
-        wid: window.1,
+        window: window.1,
         owner: app.id,
         point: WindowPoint::new(x, y),
     };
@@ -173,7 +174,7 @@ fn a_change_of_a_window_that_is_gone_does_nothing() {
         resize(&mut server, window, 5, 5),
         move_to(&mut server, window, 5, 5),
         set_title(&mut server, window, "Gone"),
-        set_level(&mut server, window, WindowLevel::Floating),
+        set_level(&mut server, window, WindowLevel::FLOATING),
         set_resolution(&mut server, window, 2.0),
         order(&mut server, window, OrderPlace::Above),
     ] {
@@ -187,9 +188,9 @@ fn the_window_list_has_the_windows_of_all_front_to_back() {
     let mut server = server();
     let (a, b) = (connect(&mut server, 10), connect(&mut server, 20));
     let bounds = rect(200, 100, 100, 50);
-    let back = add_window(&mut server, a, "Back", WindowLevel::Normal, bounds);
-    let front = add_window(&mut server, b, "Front", WindowLevel::Normal, bounds);
-    let out = add_window(&mut server, b, "Out", WindowLevel::Normal, bounds);
+    let back = add_window(&mut server, a, "Back", WindowLevel::NORMAL, bounds);
+    let front = add_window(&mut server, b, "Front", WindowLevel::NORMAL, bounds);
+    let out = add_window(&mut server, b, "Out", WindowLevel::NORMAL, bounds);
     let _ = order(&mut server, out, OrderPlace::Out);
     let (list, count) = server.window_list();
     assert_eq!((&list["count"], count), (&3.into(), 3));
@@ -214,21 +215,21 @@ fn a_hit_test_finds_the_window_or_the_menu_bar_from_where_it_starts() {
         &mut server,
         a,
         "App",
-        WindowLevel::Normal,
+        WindowLevel::NORMAL,
         rect(100, 0, 200, 200),
     );
     let menu = add_window(
         &mut server,
         b,
         "Menu",
-        WindowLevel::PopUpMenu,
+        WindowLevel::POP_UP_MENU,
         rect(150, 10, 100, 100),
     );
     let on_all = DesktopPoint::new(160, 15);
     let found =
-        |server: &mut Server, point, start| hit_test(server, point, start).map(|hit| hit.wid);
-    let hit = |wid, owner, x, y| FoundWindow {
-        wid,
+        |server: &mut Server, point, start| hit_test(server, point, start).map(|hit| hit.window);
+    let hit = |window, owner, x, y| FoundWindow {
+        window,
         owner,
         point: WindowPoint::new(x, y),
     };
@@ -275,14 +276,14 @@ fn fading_menu(on_order_out: bool) -> (Server, Client, WindowKey, WindowKey) {
         &mut server,
         app,
         "Window",
-        WindowLevel::Normal,
+        WindowLevel::NORMAL,
         rect(0, 0, 400, 400),
     );
     let menu = add_window(
         &mut server,
         app,
         "Menu",
-        WindowLevel::PopUpMenu,
+        WindowLevel::POP_UP_MENU,
         rect(100, 100, 100, 100),
     );
     let duration = PropertyValue::Real(0.236);
@@ -296,18 +297,18 @@ fn set_fade_on_order_out(server: &mut Server, window: WindowKey, fades: bool) {
 }
 
 /// Fade a window to an opacity. Returns whether the screen changed.
-fn set_alpha(server: &mut Server, window: WindowKey, alpha: f32, duration: FadeTime) -> bool {
+fn set_alpha(server: &mut Server, window: WindowKey, alpha: f32, duration: Seconds) -> bool {
     let request = SetWindowListAlpha {
-        wid: window.1,
-        alpha,
+        window: window.1,
+        opacity: alpha,
         duration,
     };
     send_for(server, window, &request).redraw
 }
 
 /// No fade.
-fn at_once() -> FadeTime {
-    FadeTime::from_secs_f32(0.0)
+fn at_once() -> Seconds {
+    Seconds::from_secs_f32(0.0)
 }
 
 const MS: Duration = Duration::from_millis(1);
@@ -388,7 +389,7 @@ fn a_fade_goes_with_its_client() {
 fn a_window_fades_to_its_alpha_and_back_from_it_when_ordered_out() {
     let (mut server, _, window, menu) = fading_menu(true);
     // 200 ms. The `f32` nearest to 0.2 is a little more, and the fade would not be over at that time.
-    let fade = FadeTime::from_secs_f32(0.2_f32.next_down());
+    let fade = Seconds::from_secs_f32(0.2_f32.next_down());
     let alpha = |server: &Server| server.window(menu).unwrap().alpha();
     assert!(set_alpha(&mut server, menu, 0.0, at_once()));
     assert!(!server.fading());
@@ -430,14 +431,14 @@ fn a_transform_changes_where_a_window_is_drawn_and_nothing_else() {
     let mut server = server();
     let app = connect(&mut server, 10);
     let bounds = rect(100, 100, 200, 100);
-    let window = add_window(&mut server, app, "Window", WindowLevel::Normal, bounds);
+    let window = add_window(&mut server, app, "Window", WindowLevel::NORMAL, bounds);
     // Half the size about the centre: the inverse is twice the scale, less half of the size.
     let halved = Transform2D::new(2.0, 0.0, 0.0, 2.0, -100.0, -50.0);
     let transform = |server: &mut Server, window: WindowKey, transform| {
         let request = SetWindowTransform {
             placement: TransformPlacement(0x800_0000),
             options: 0,
-            wid: window.1,
+            window: window.1,
             transform,
         };
         send_for(server, window, &request).redraw
@@ -470,14 +471,14 @@ fn a_window_snaps_to_the_windows_that_can_be_seen_up_to_its_level_and_to_the_doc
         let window = add_window(&mut server, app, title, level, bounds);
         (window, bounds)
     };
-    let normal = WindowLevel::Normal;
+    let normal = WindowLevel::NORMAL;
     // Back to front.
     let _covered = add("Covered", normal, rect(610, 110, 50, 50));
     let (faint, faint_at) = add("Faint", normal, rect(0, 400, 300, 200));
     let (_, partly_at) = add("Partly covered", normal, rect(500, 100, 200, 300));
     let (_, cover_at) = add("Cover", normal, rect(600, 100, 200, 300));
     let (asking, _) = add("Asking", normal, rect(100, 50, 600, 500));
-    let (_, floating_at) = add("Floating", WindowLevel::Floating, rect(900, 50, 100, 100));
+    let (_, floating_at) = add("Floating", WindowLevel::FLOATING, rect(900, 50, 100, 100));
     let snapping = |server: &Server| server.snapping_rects(asking.1).unwrap();
     // Front to back, without the one behind another, the one above its level, or itself.
     assert_eq!(snapping(&server), [cover_at, partly_at, faint_at]);
@@ -491,7 +492,7 @@ fn a_window_snaps_to_the_windows_that_can_be_seen_up_to_its_level_and_to_the_doc
     // The Dock is last: where its pixels are.
     let dock = connect(&mut server, 20);
     let dock_at = rect(0, 700, 1280, 100);
-    let key = add_window_quietly(&mut server, dock, "Dock", WindowLevel::Dock, dock_at);
+    let key = add_window_quietly(&mut server, dock, "Dock", WindowLevel::DOCK, dock_at);
     let frame = vec![255; 1280 * 100 * 4];
     flush_pixels(&mut server, key, PixelSize::new(1280, 100), &frame);
     assert_eq!(server.dock_bounds(), dock_at);

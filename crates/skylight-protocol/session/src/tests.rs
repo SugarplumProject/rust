@@ -1,5 +1,5 @@
 use euclid::{Rect, point2, size2};
-use sugarplum_models::{AppearanceTheme, DockOrientation, DockReason, ReturnCode};
+use sugarplum_models::{AppearanceTheme, DockOrientation, DockReason};
 use sugarplum_skylight_protocol_base::message::Message;
 use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
 
@@ -25,8 +25,7 @@ fn every_field_of_a_reply_has_its_own_place() {
     }
     assert_eq!(
         body(&SetNotificationsReply {
-            status: ReturnCode::SUCCESS,
-            word: ProcessNotificationMask::from_bits_retain(0x0403_0201)
+            bits: ProcessNotificationMask::from_bits_retain(0x0403_0201)
         }),
         [0, 0, 0, 0, 1, 2, 3, 4]
     );
@@ -38,7 +37,7 @@ fn every_field_of_a_reply_has_its_own_place() {
     );
     assert_eq!(
         body(&GetDebugOptionsReply {
-            options: Word(0x0403_0201)
+            options: 0x0403_0201
         }),
         [0, 0, 0, 0, 1, 2, 3, 4]
     );
@@ -64,9 +63,11 @@ fn the_dock_sets_and_broadcasts_its_rectangle_as_recorded() {
     };
     let rect = recorded(&DOCK_RECT);
     let set = SetDockRectWithReason {
-        rect: Rect::new(point2(43.0, 730.0), size2(1193.0, 70.0)),
-        reason: DockReason(5),
-        orientation: DockOrientation::Bottom,
+        dock: DockFrame {
+            frame: Rect::new(point2(43.0, 730.0), size2(1193.0, 70.0)),
+            reason: DockReason(5),
+            orientation: DockOrientation::BOTTOM,
+        },
     };
     let bytes = [&recorded(&[0, 56, 0, 0, 0, 29446, 0, 1])[..], &rect].concat();
     assert_eq!(set.encode(), bytes);
@@ -75,7 +76,7 @@ fn the_dock_sets_and_broadcasts_its_rectangle_as_recorded() {
         Ok(set)
     );
     let post = PostBroadcastNotification {
-        kind: NotifyKind::DOCK_RECT,
+        kind: NotificationKind::DOCK_RECT,
         payload: rect.clone(),
     };
     let bytes = [

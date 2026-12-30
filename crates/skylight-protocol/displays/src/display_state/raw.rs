@@ -4,7 +4,7 @@ use std::ffi::CStr;
 
 use euclid::{point2, size2};
 use sugarplum_models::{
-    ColorSpaceId, DesktopSize, DisplayChangedSeed, DisplayId, DisplayUuid, PixelSize, Stride,
+    ColorSpaceId, DesktopSize, DisplayChangedSeed, DisplayId, DisplayUuid, PixelSize, RowBytes,
 };
 use zerocopy::little_endian::{F32, F64, I32, U32, U64};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
@@ -42,9 +42,9 @@ struct DisplayFields {
     id: U32,
     mirror_parent: U32,
     hardware_mirror_master: U32,
-    unit: U32,
+    unit: I32,
     opengl_mask: U32,
-    primary_unit: U32,
+    primary_unit: I32,
     unknown_1c: U32,
     unknown_20: U32,
     rotation: U32,
@@ -316,7 +316,7 @@ impl DisplayMode {
             refresh: ModeRefreshRate(fields.refresh.get()),
             pixel_size: PixelSize::new(fields.pixel_width.get(), fields.pixel_height.get()),
             size: DesktopSize::new(fields.width.get(), fields.height.get()),
-            stride: Stride(fields.row_bytes.get()),
+            stride: RowBytes(fields.row_bytes.get()),
             dpi: DotsPerInch {
                 horizontal: fields.horizontal_dpi.get(),
                 vertical: fields.vertical_dpi.get(),

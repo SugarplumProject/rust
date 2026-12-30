@@ -1,20 +1,11 @@
 //! Cursors: the names they are registered by, their images, and showing and hiding them.
 
-mod replies;
 mod requests;
 
-use sugarplum_skylight_protocol_base::body::{BodyReader, Words};
-use sugarplum_skylight_protocol_base::layout::Run;
-use sugarplum_skylight_protocol_base::message::{MessageBuilder, MigError};
 use sugarplum_skylight_protocol_base::wire;
 
-pub use replies::*;
+pub use crate::_generated::cursors::{replies::*, *};
 pub use requests::*;
-
-/// How many times the session's cursor was changed. A client compares the number it got for its cursor with the one in the
-/// scoreboard (`shmem::Page::EventScoreboard`), at 0x10, to see whether that cursor is still the current one.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CursorSeed(pub u32);
 
 wire!(newtype Field: CursorSeed);
 
@@ -39,21 +30,98 @@ impl CursorImage {
     }
 }
 
-impl Words for CursorImage {
-    const RUNS: &'static [Run] = <[u32; 4]>::RUNS;
-    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
-        let [width, height, first, count] = body.value()?;
-        Ok(Self {
+impl From<[u32; 4]> for CursorImage {
+    fn from([width, height, first, count]: [u32; 4]) -> Self {
+        Self {
             width,
             height,
             first,
             count,
-        })
+        }
     }
-    fn write(self, message: MessageBuilder) -> MessageBuilder {
-        message.value([self.width, self.height, self.first, self.count])
+}
+
+impl From<CursorImage> for [u32; 4] {
+    fn from(image: CursorImage) -> Self {
+        [image.width, image.height, image.first, image.count]
     }
 }
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use euclid::{point2, size2};
+    use sugarplum_skylight_protocol_base::fields::Seconds;
+    use sugarplum_skylight_protocol_base::message::{Message, MigError};
+    use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
+
+    use super::*;
+    use crate::tests::{assert_recorded, words};
+
+    /// Dock's cursor for the app switcher, as recorded in `goal27-mig-dock`, without its pixels.
+    fn docks_cursor() -> RegisterCursorImages {
+        let image = |size: u32, first| CursorImage {
+            width: size,
+            height: size,
+            first,
+            count: size * size,
+        };
+        RegisterCursorImages {
+            name: "com.apple.cursor.13".into(),
+            for_session: true,
+            make_current: true,
+            size: size2(32.0, 32.0),
+            hot_spot: point2(13.0, 8.0),
+            frames: 1,
+            frame_time: Seconds::from_secs_f32(0.0),
+            images: vec![image(32, 0), image(64, 32 * 32)],
+            pixels: vec![0; 0x5000],
+        }
+    }
+
+    #[test]
+    fn a_cursor_is_registered_as_recorded() {
+        let cursor = docks_cursor();
+        let size = Message::parse(&cursor.encode()).unwrap().header.size;
+        assert_eq!(size, 152);
+        let name = b"com.apple.cursor.13\0".as_chunks().0.iter();
+        let recorded: Vec<_> = [0, 0x14]
+            .into_iter()
+            .chain(name.map(|&word| u32::from_le_bytes(word)))
+            .chain([1, 1, 0x4200_0000, 0x4200_0000, 0x4150_0000, 0x4100_0000])
+            .chain([1, 0, 8, 0x20, 0x20, 0, 0x400, 0x40, 0x40, 0x400, 0x1000])
+            .chain([0x1400])
+            .collect();
+        assert_recorded(&cursor, &recorded);
+        let reply = ReplyMessage::encode(&RegisterCursorImagesReply {
+            seed: CursorSeed(14),
+        });
+        assert_eq!((reply.len(), words(&reply)), (40, vec![0, 14]));
+    }
+
+    #[test]
+    fn a_cursors_images_lie_inside_its_pixels() {
+        let decode = |image: CursorImage| {
+            let cursor = RegisterCursorImages {
+                images: vec![image],
+                ..docks_cursor()
+            };
+            let bytes = cursor.encode();
+            RegisterCursorImages::decode(&Message::parse(&bytes).unwrap()).map(|_| ())
+        };
+        let image = |width, height, first| CursorImage {
+            width,
+            height,
+            first,
+            count: 0,
+        };
+        assert_eq!(decode(image(0x1400, 1, 0)), Ok(()), "all of the pixels");
+        for outside in [
+            image(0x1400, 1, 1),
+            image(1, 1, u32::MAX),
+            image(u32::MAX, u32::MAX, u32::MAX),
+        ] {
+            let refused = Err(MigError::CgIllegalArgument);
+            assert_eq!(decode(outside), refused, "{outside:?}");
+        }
+    }
+}

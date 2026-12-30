@@ -1,47 +1,56 @@
-//! The constants of `FieldId` and `EventType`, which have what is known about each field and each type of an event.
+//! The constants of `FieldId`, which have what is known about each field of an event.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use skylight_idl::layout::OnWire;
+use skylight_idl::rust_names;
 use skylight_idl::words::NumberType;
 
-use crate::HEADER;
 use crate::context::Context;
-use crate::model::{Field, Meaning, Number, PanelField, PanelPlace, Type, Wire, Wired};
+use crate::model::{Field, PanelField, PanelPlace, Wire};
 use crate::names::FieldNames;
 use crate::problem::Problem;
+use crate::roots::Part;
 use crate::text::{Paragraph, Text, as_comment, known, number_word, said};
+use crate::wire::none_of;
 
 /// The format with the fields of an event.
 pub(crate) const EVENT: &str = "Event";
-/// The type with the numbers of the events.
-pub(crate) const EVENT_TYPE: &str = "EventType";
 /// Our type for the number of a field.
 pub(crate) const FIELD_ID: &str = "FieldId";
-/// The crates whose files have the constants.
-const FIELDS_HOME: &str = "connection";
-const TYPES_HOME: &str = "models";
+/// The crate and the module with the constants.
+pub(crate) const HOME: &str = "connection";
+pub(crate) const MODULE: &str = "event_stream";
 
 /// A field of an event.
 struct EventField<'c> {
     key: i128,
     field: &'c PanelField<'c>,
     /// Its constant.
-    name: &'c str,
-    /// The title of the layout that it is in.
-    group: &'c str,
+    name: String,
+    /// Which events have it, if it or its layout says so.
+    events: Option<&'c Text>,
 }
 
-/// The constant of a field.
-pub(crate) fn name<'c>(context: &Context<'c>, key: i128) -> Option<&'c str> {
-    let names = &context.settings.events.as_ref()?.names;
-    names.words(&key.to_string())
+/// The constant of a field: its name in capitals, or its number if it has none.
+fn name(field: &PanelField<'_>, key: i128) -> String {
+    let name = &field.field.name;
+    if name.is_empty() || rust_names::is_nameless(name) {
+        format!("UNKNOWN_{key}")
+    } else {
+        name.to_uppercase()
+    }
 }
 
-/// A link to the constant of a field, if it has one that the crate `home` can name.
-pub(crate) fn link(context: &Context<'_>, key: i128, home: &str) -> Option<String> {
+/// A link to the constant of a field, if the crate `home` can name it.
+pub(crate) fn link(
+    context: &Context<'_>,
+    field: &PanelField<'_>,
+    key: i128,
+    home: &str,
+) -> Option<String> {
     context.use_type(FIELD_ID);
-    let constant = format!("{FIELD_ID}::{}", name(context, key)?);
+    let constant = format!("{FIELD_ID}::{}", name(field, key));
     let module = context.module(FIELD_ID).unwrap_or_default();
     context.reached(&constant, &format!("{module}::{constant}"), home)
 }
@@ -49,16 +58,15 @@ pub(crate) fn link(context: &Context<'_>, key: i128, home: &str) -> Option<Strin
 /// The fields of an event by their names in the definitions, each with its constant.
 pub(crate) fn by_name<'c>(
     context: &Context<'c>,
-) -> Result<BTreeMap<&'c str, (&'c Field<'c>, &'c str)>, Problem> {
-    let constants = context.settings.events.as_ref().map(|events| &events.names);
+) -> Result<BTreeMap<&'c str, (&'c Field<'c>, String)>, Problem> {
     let panels = &context.format(EVENT)?.panels;
     let fields = panels.iter().flat_map(|panel| &panel.fields);
-    let named = fields.map(|PanelField { field, place, .. }| {
-        let constant = match place {
-            PanelPlace::Key(key) => constants.and_then(|names| names.peek(&key.to_string())),
-            PanelPlace::Offset(_) | PanelPlace::Bits { .. } => None,
+    let named = fields.map(|field| {
+        let constant = match field.place {
+            PanelPlace::Key(key) => name(field, key),
+            PanelPlace::Offset(_) | PanelPlace::Bits { .. } => field.field.name.clone(),
         };
-        (&*field.name, (field, constant.unwrap_or(&field.name)))
+        (&*field.field.name, (&field.field, constant))
     });
     Ok(named.collect())
 }
@@ -69,49 +77,35 @@ fn event_fields<'c>(context: &Context<'c>) -> Result<Vec<EventField<'c>>, Proble
     for panel in &context.format(EVENT)?.panels {
         for field in &panel.fields {
             if let PanelPlace::Key(key) = field.place {
-                fields.push((key, field, panel.title.as_str()));
+                fields.push((key, field, field.events.as_ref().or(panel.events.as_ref())));
             }
         }
     }
     fields.sort_by_key(|(key, ..)| *key);
-    let named = fields.into_iter().map(|(key, field, group)| {
-        let name = name(context, key);
-        let missing = || Problem::new(format!("events.names: field {key} has no name"));
-        let name = name.ok_or_else(missing)?;
-        Ok(EventField {
-            key,
-            field,
-            name,
-            group,
-        })
+    let named = fields.into_iter().map(|(key, field, events)| EventField {
+        key,
+        field,
+        name: name(field, key),
+        events,
     });
-    named.collect()
+    Ok(named.collect())
 }
 
 /// The paragraphs about a field.
 fn field_docs(context: &Context<'_>, event: &EventField<'_>) -> Result<Vec<Paragraph>, Problem> {
     /// The events that have a field, as it goes on after "in".
-    fn events_with(context: &Context<'_>, field: &EventField<'_>) -> Result<Text, Problem> {
-        let EventField { key, group, .. } = field;
-        let Some(events) = &field.field.events else {
-            let groups = context
-                .settings
-                .events
-                .as_ref()
-                .map(|events| &events.groups);
-            let events = groups.and_then(|groups| groups.words(group));
-            let missing = || {
-                let message = format!(
-                    "events.groups: field {key} doesn't say which events have it, and neither does '{group}'"
-                );
-                Problem::new(message)
-            };
-            return Ok(events.ok_or_else(missing)?.into());
-        };
+    fn events_with(field: &EventField<'_>) -> Result<Text, Problem> {
+        let events = field.events.ok_or_else(|| {
+            let message = format!(
+                "field {} of an event doesn't say which events have it, and neither does its layout",
+                field.key
+            );
+            Problem::new(message)
+        })?;
         Ok(events.clone().reworded(|events| {
             if events == "all" {
                 "every event".to_owned()
-            } else if events.contains("events") {
+            } else if events.contains("event") {
                 events.to_owned()
             } else if events.starts_with("types ") {
                 format!("events of {events}")
@@ -133,7 +127,7 @@ fn field_docs(context: &Context<'_>, event: &EventField<'_>) -> Result<Vec<Parag
         seen,
         values,
     } = event.field;
-    let meaning = context.meaning_alone(field, FIELDS_HOME, &none)?;
+    let meaning = context.meaning_alone(field, HOME, &none)?;
     let mut text = known(meaning, &field.evidence);
     let docs = context.settings.events.as_ref().map(|events| &events.docs);
     if let Some(doc) = docs.and_then(|docs| docs.words(&key.to_string())) {
@@ -142,12 +136,9 @@ fn field_docs(context: &Context<'_>, event: &EventField<'_>) -> Result<Vec<Parag
     let what = if field.kind == "bytes" {
         "bytes".to_owned()
     } else {
-        let is_defined = context.definition(field.kind).is_some();
-        let kind = if is_defined {
-            context.link(field.kind, FIELDS_HOME)?
-        } else {
-            format!("`{}`", field.kind)
-        };
+        let link = context.link_of_type(field, HOME, |_| true)?;
+        let is_defined = link.is_some();
+        let kind = link.unwrap_or_else(|| format!("`{}`", field.type_in_words()));
         let what = if field.is_list {
             format!("a list of {kind}")
         } else {
@@ -164,7 +155,7 @@ fn field_docs(context: &Context<'_>, event: &EventField<'_>) -> Result<Vec<Parag
     };
     let place = said!(
         format!("Field {key}, {what}, in "),
-        events_with(context, event)?,
+        events_with(event)?,
         "."
     );
     let mut paragraphs = Vec::new();
@@ -175,18 +166,22 @@ fn field_docs(context: &Context<'_>, event: &EventField<'_>) -> Result<Vec<Parag
     } else {
         paragraphs.push(Paragraph::one(said!(text, " ", place)));
         let items = values.iter().map(|value| {
-            let text = context.text(&value.meaning, FIELDS_HOME, &none)?;
+            let text = context.text(&value.meaning, HOME, &none)?;
             let text = known(text, &value.evidence);
             Ok(said!(format!("- {}: ", value.number), text))
         });
         paragraphs.push(Paragraph::Lines(items.collect::<Result<_, _>>()?));
     }
     if let Some(seen) = seen {
-        let seen = context.text(seen, FIELDS_HOME, &none)?;
+        let seen = context.text(seen, HOME, &none)?;
         rest.push(said!("Seen: ", seen, "."));
     }
+    let means_none = none_of(field)?;
+    if !means_none.is_empty() {
+        rest.push(means_none);
+    }
     if let Some(note) = &field.note {
-        rest.push(context.text(note, FIELDS_HOME, &none)?);
+        rest.push(context.text(note, HOME, &none)?);
     }
     if !rest.is_empty() {
         paragraphs.push(Paragraph::one(Text::joined(rest, " ")));
@@ -194,36 +189,42 @@ fn field_docs(context: &Context<'_>, event: &EventField<'_>) -> Result<Vec<Parag
     Ok(paragraphs)
 }
 
-/// A file with an `impl` that has these constants. The type is public there because rustdoc shows the source of a file only if it
-/// has an item of its own, which an `impl` is not.
-fn constants(kind: &str, lines: Vec<Text>) -> Text {
-    let start = format!("{HEADER}\n\npub use super::{kind};\n\nimpl {kind} {{\n");
-    said!(start, Text::joined(lines, "\n"), "\n}\n")
-}
-
 /// The constants of `FieldId`.
-pub(crate) fn field_constants(context: &Context<'_>) -> Result<Text, Problem> {
+pub(crate) fn field_constants(context: &Context<'_>) -> Result<Part, Problem> {
     let mut lines = Vec::new();
     for event in event_fields(context)? {
         lines.push(as_comment(&field_docs(context, &event)?, 4));
         let EventField { key, name, .. } = event;
         lines.push(format!("    pub const {name}: Self = Self({key});").into());
     }
-    Ok(constants(FIELD_ID, lines))
+    Ok(Part {
+        text: said!(
+            format!("impl {FIELD_ID} {{\n"),
+            Text::joined(lines, "\n"),
+            "\n}"
+        ),
+        imports: BTreeSet::from([format!("crate::{MODULE}::{FIELD_ID}")]),
+        declares: None,
+    })
 }
 
 /// What each field is on the wire, for the tests.
-pub(crate) fn field_shapes(context: &Context<'_>) -> Result<Text, Problem> {
+pub(crate) fn field_shapes(context: &Context<'_>) -> Result<Part, Problem> {
     let mut rows = String::new();
     for EventField {
         key, field, name, ..
     } in event_fields(context)?
     {
         let field = &field.field;
-        let wire = match &field.wire {
-            Wire::Numbers(OnWire::One(NumberType::U32 | NumberType::I32)) => Some("Int"),
-            Wire::Numbers(OnWire::One(NumberType::U64)) => Some("Wide"),
-            Wire::Numbers(OnWire::One(NumberType::F32)) => Some("Float"),
+        let (number, times) = match field.wire {
+            Wire::Numbers(OnWire::One(number)) => (Some(number), 1),
+            Wire::Numbers(OnWire::Several(number, times)) => (Some(number), times),
+            _ => (None, 1),
+        };
+        let wire = match number {
+            Some(NumberType::U32 | NumberType::I32) => Some("Int"),
+            Some(NumberType::U64) => Some("Wide"),
+            Some(NumberType::F32) => Some("Float"),
             _ if field.kind == "bytes" => Some("Bytes"),
             _ => None,
         };
@@ -236,69 +237,17 @@ pub(crate) fn field_shapes(context: &Context<'_>) -> Result<Text, Problem> {
         let count = if field.is_list || field.kind == "bytes" {
             "None".to_owned()
         } else {
-            format!("Some({})", field.times.unwrap_or(1))
+            format!("Some({})", times.saturating_mul(field.times.unwrap_or(1)))
         };
         rows += &format!("    (FieldId::{name}, Wire::{wire}, {count}),\n");
     }
-    Ok(format!(
-        "{HEADER}
-
-use super::{{FieldId, Wire}};
-
-/// Each field, the type of its values, and how many there are, unless that varies.
-pub(super) const SHAPES: &[(FieldId, Wire, Option<usize>)] = &[
-{rows}];
-"
-    )
-    .into())
-}
-
-/// The constants of `EventType`.
-pub(crate) fn type_constants(context: &Context<'_>) -> Result<Text, Problem> {
-    /// Where the first sentence ends, which says what the type is.
-    fn first_sentence(text: &str) -> Option<usize> {
-        let ends = text.match_indices('.').map(|(at, _)| at);
-        let is_in_word = |next: char| next.is_alphanumeric() || next == '_';
-        ends.into_iter()
-            .find(|at| !text[at + 1..].starts_with(is_in_word))
-    }
-
-    let problem = |message: String| Problem::new(format!("types.{EVENT_TYPE}: {message}"));
-    let Some(Type {
-        values,
-        wired: Wired::Other { .. },
-        ..
-    }) = context.definition(EVENT_TYPE)
-    else {
-        return Err(problem("the definitions have no such enum".to_owned()));
-    };
-    let mut lines = Vec::new();
-    for value in values {
-        let number = match value.number {
-            Number::Integer(number) => number,
-            Number::Text(_) | Number::Bit(_) => {
-                return Err(problem("a value is no number".to_owned()));
-            }
-        };
-        let name = value.name;
-        let name = name.ok_or_else(|| problem(format!("{number} has no name")))?;
-        let Meaning::Known(meaning) = &value.meaning else {
-            return Err(problem(format!("nobody knows what {number} means")));
-        };
-        let mut text = context.text(meaning, TYPES_HOME, &FieldNames::default())?;
-        if let Some(apple) = &value.apple {
-            let end = first_sentence(text.as_str());
-            let no_sentence = || problem(format!("the meaning of {number} is no sentence"));
-            let end = end.ok_or_else(no_sentence)?;
-            let with_apple = |text: &str| {
-                let (start, rest) = text.split_at(end);
-                format!("{start} (`{}`){rest}", apple.as_str())
-            };
-            text = text.reworded(with_apple).showing_all(apple);
-        }
-        let docs = Paragraph::one(known(text, &value.evidence));
-        lines.push(as_comment(&[docs], 4));
-        lines.push(format!("    pub const {name}: Self = Self({number});").into());
-    }
-    Ok(constants(EVENT_TYPE, lines))
+    let start = "/// Each field, the type of its values, and how many there are, unless that varies.\npub(crate) const SHAPES: &[(FieldId, Wire, Option<usize>)] = &[\n";
+    Ok(Part {
+        text: format!("{start}{rows}];").into(),
+        imports: BTreeSet::from([
+            format!("crate::{MODULE}::{FIELD_ID}"),
+            format!("crate::{MODULE}::shapes::Wire"),
+        ]),
+        declares: None,
+    })
 }

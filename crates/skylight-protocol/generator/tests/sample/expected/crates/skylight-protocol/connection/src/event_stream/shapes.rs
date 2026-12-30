@@ -1,10 +1,11 @@
 // `sugarplum-skylight-protocol-generator` writes this from the definitions of the messages, when the crate is built.
 
-use super::{FieldId, Wire};
+use crate::event_stream::{FieldId};
+use crate::event_stream::shapes::{Wire};
 
 /// Each field, the type of its values, and how many there are, unless that varies.
-pub(super) const SHAPES: &[(FieldId, Wire, Option<usize>)] = &[
-    (FieldId::THREE, Wire::Int, Some(15)),
+pub(crate) const SHAPES: &[(FieldId, Wire, Option<usize>)] = &[
+    (FieldId::UNKNOWN_3, Wire::Int, Some(15)),
     (FieldId::TEXT, Wire::Int, None),
     (FieldId::BLOB, Wire::Bytes, None),
     (FieldId::PLACE, Wire::Float, Some(2)),

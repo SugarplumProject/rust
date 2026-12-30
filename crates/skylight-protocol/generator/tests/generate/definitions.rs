@@ -6,19 +6,17 @@ const GET: &str = "definitions/routines/things/GetThing.sky";
 const SET: &str = "definitions/routines/things/SetThings.sky";
 const HAS: &str = "definitions/routines/things/HasThing.sky";
 const PLACE: &str = "definitions/routines/things/PlaceTHING.sky";
+const MOVE: &str = "definitions/routines/things/MoveThing.sky";
 const EVENT: &str = "definitions/formats/Event.sky";
 const EVENT_TYPE: &str = "definitions/types/EventType.sky";
 
 fn requests(changes: &[Change<'_>]) -> String {
-    file(changes, &format!("{PART}/requests/generated.rs"))
+    file(changes, &format!("{PART}/requests.rs"))
 }
 
 #[test]
 fn a_problem_has_its_place() {
-    // Of a file that can't be read, and of a text that can't be written.
     assert_problem((GET, "thing: ThingId", "thing ThingId"), "GetThing.sky:5:");
-    let problem = "GetThing.sky:15:9: topics: no page of the book is about note:mood";
-    assert_problem((GET, "[mode](note:mode)", "[mode](note:mood)"), problem);
 }
 
 #[test]
@@ -45,23 +43,57 @@ fn an_event_is_described_whole() {
         ),
         (
             (EVENT_TYPE, "None. It is `0`.", "None"),
-            "types.EventType: the meaning of 0 is no sentence",
-        ),
-        (
-            (EVENT_TYPE, "GONE = 20", "_ = 20"),
-            "types.EventType: 20 has no name",
-        ),
-        (
-            (
-                EVENT_TYPE,
-                "/// Gone.\n    #[recorded] GONE",
-                "/// Gone.\n    #[recorded, unknown] GONE",
-            ),
-            "types.EventType: nobody knows what 20 means",
+            "types.EventType: the meaning of NULL is no sentence",
         ),
     ] {
         assert_problem(change, wanted);
     }
+}
+
+#[test]
+fn a_type_that_is_a_number_is_written_unless_it_is_by_hand() {
+    // A value without a name has no constant, and the documentation of the type has it.
+    let unnamed = file(
+        &[(EVENT_TYPE, "GONE = 20", "_ = 20")],
+        "crates/models/src/_generated/event.rs",
+    );
+    assert!(
+        unnamed.contains("/// - `20`: Gone. *(recorded)*\n"),
+        "{unnamed}"
+    );
+    assert!(!unnamed.contains("Self(20)"), "{unnamed}");
+    // By hand there is only the documentation, with every value.
+    let by_hand = (
+        SETTINGS,
+        "numbers = { ",
+        "numbers = { EventType = { by_hand = \"it is odd\" }, ",
+    );
+    let text = file(&[by_hand], "crates/models/src/_generated.rs");
+    assert!(text.contains("- `0`, `NULL` (`kNull`): "), "{text}");
+    // A type that is neither a number nor a structure is by hand anyway.
+    let change = (
+        SETTINGS,
+        "numbers = { ",
+        "numbers = { Dots = { by_hand = \"it is odd\" }, ",
+    );
+    assert_problem(change, "nothing needs the setting `numbers.Dots.by_hand`");
+}
+
+#[test]
+fn a_field_that_is_called_like_a_keyword_has_another_name() {
+    let change = (
+        "definitions/routines/things/CountThings.sky",
+        "count: u32",
+        "type: u32",
+    );
+    let replies = file(&[change], &format!("{PART}/replies.rs"));
+    assert!(replies.contains("        kind: u32,\n"), "{replies}");
+    let names = "crates/skylight-protocol/meta/tests/definitions/names/_generated.rs";
+    let names = file(&[change], names);
+    assert!(
+        names.contains("(\"CountThings\", \"type\", \"kind\")"),
+        "{names}"
+    );
 }
 
 #[test]
@@ -77,6 +109,14 @@ fn what_a_macro_can_not_declare_is_refused() {
         ),
         (
             (
+                SETTINGS,
+                "[routines.ListThings]",
+                "[routines.ListThings]\nconverted = \"it is odd\"",
+            ),
+            "ListThings: `request!` converts only a message with a body and no ports",
+        ),
+        (
+            (
                 SET,
                 "#[recorded] pair: Pair",
                 "/// No.\n        #[recorded, ignored] pair: Pair",
@@ -88,20 +128,12 @@ fn what_a_macro_can_not_declare_is_refused() {
             "routines.PlaceTHING: `tap` is both `port` and `tap` in Rust",
         ),
         (
-            (SET, "count: CountOf<list>", "count: u32"),
-            "SetThings.request.list: no field has its count",
-        ),
-        (
-            (SET, "max = 128", "max = 1024"),
-            "SetThings.request.key: it needs a `codec`",
-        ),
-        (
             (
-                SETTINGS,
-                "reply_by_hand = \"it has a list\"\nreply_fields = { things = { ",
-                "reply_fields = { things = { codec = \"Inline\", ",
+                SET,
+                "#[recorded] count: CountOf<list>",
+                "#[recorded, plain] count: u32",
             ),
-            "routines.ListThings: `reply!` can't declare its reply",
+            "SetThings.request.list: no field has its count",
         ),
     ] {
         assert_problem(change, wanted);
@@ -126,13 +158,18 @@ fn memory_is_in_the_order_of_its_counts() {
 }
 
 #[test]
-fn only_a_known_u8_is_a_yes_or_no() {
+fn only_a_known_bool_of_a_byte_is_a_yes_or_no() {
     // Another type, or one that nobody understands.
     for change in [
-        (HAS, "there: u8", "there: Mode"),
+        (HAS, "there: Bool<u8>", "there: Mode"),
+        (
+            HAS,
+            "#[inferred] there: Bool<u8>",
+            "#[inferred, plain] there: u8",
+        ),
         (HAS, "#[inferred] there", "#[inferred, unknown] there"),
     ] {
-        let text = requests(&[change, (SETTINGS, "types = {", "types = { u8 = \"bool\",")]);
+        let text = requests(&[change]);
         assert!(text.contains("HasThing = 3 -> HasThingReply"), "{text}");
     }
 }
@@ -152,43 +189,56 @@ fn the_named_values_of_an_enum_are_told() {
 }
 
 #[test]
-fn bytes_have_no_type_to_name() {
-    let things = "definitions/routines/things/CopyThings.sky";
-    let text = requests(&[
-        (things, "Memory<[ThingId]>", "Memory<bytes>"),
-        (things, "CountOf", "SizeOf"),
-    ]);
-    let wanted =
-        "`all`: the things. *(recorded)* At 28, the\n    ///   descriptor of memory. `count` at";
-    assert!(text.contains(wanted), "{text}");
+fn a_codec_has_the_numbers_of_the_definition() {
+    let text = |old: &str, new: &str| requests(&[(MOVE, old, new)]);
+    for (none, wanted) in [("0", "NoneIs<0>"), ("min", "NoneIs<0>")] {
+        let text = text("none = max", &format!("none = {none}"));
+        assert!(text.contains(&format!("as {wanted},")), "{none}: {text}");
+    }
+    // A number with a sign, and the bits of a fraction.
+    let text = text(
+        "#[recorded] space: Steps<i32>",
+        "#[recorded, none = -1] space: Steps<i32>",
+    );
+    assert!(
+        text.contains("space: Option<Gap> as NoneIs<0xffffffff>,"),
+        "{text}"
+    );
+    assert!(text.contains("`-1` means that there is none."), "{text}");
+    let fraction = requests(&[(
+        MOVE,
+        "#[recorded] space: Steps<i32>",
+        "#[recorded, none = max] space: Steps<f32>",
+    )]);
+    assert!(fraction.contains("NoneIs<0x7f7fffff>"), "{fraction}");
+    let longer = requests(&[(SET, "max = 128", "max = 1024")]);
+    assert!(longer.contains("key: String as Text<1024>,"), "{longer}");
 }
 
 #[test]
-fn joined_fields_that_are_known_in_other_ways_each_say_so() {
-    let changes = [
-        (
-            SETTINGS,
-            "type = \"[u32; 2]\", doc = \"Two.\"",
-            "type = \"[u32; 2]\"",
-        ),
-        (
-            PLACE,
-            "#[recorded] one",
-            "/// The one.\n        #[recorded] one",
-        ),
-        (
-            PLACE,
-            "#[recorded] two",
-            "/// The one.\n        #[tested] two",
-        ),
-    ];
-    let text = requests(&changes);
-    let wanted = "        /// The one.
-        ///
-        /// - `one`: the one. *(recorded)* At 64, a `u32`.
-        /// - `two`: the one. *(run)* At 68, a `u32`.
-";
-    assert!(text.contains(wanted), "{text}");
+fn memory_is_counted_in_bytes_in_units_or_in_items() {
+    let things = "definitions/routines/things/CopyThings.sky";
+    // The codec is told what the definition counts.
+    let codecs = (
+        SETTINGS,
+        "codecs = { ",
+        "codecs = { memory_sized = \"Sized\", memory_units = \"Units<{unit}>\", ",
+    );
+    let names = (SETTINGS, "\"Several\"", "\"Several\", \"Sized\", \"Units\"");
+    let sized = [codecs, names, (things, "CountOf", "SizeOf")];
+    let sized = file(&sized, &format!("{PART}/replies.rs"));
+    assert!(sized.contains("all: Vec<ThingId> as Sized,"), "{sized}");
+    // Bytes in Rust, of which each unit is one item.
+    let bytes = (SETTINGS, "name = \"things\" }", "type = \"Vec<u8>\" }");
+    let units = requests(&[codecs, names, bytes]);
+    assert!(units.contains("list: Vec<u8> as Units<4>,"), "{units}");
+}
+
+#[test]
+fn an_event_says_which_events_have_it() {
+    let problem =
+        "field 3 of an event doesn't say which events have it, and neither does its layout";
+    assert_problem((EVENT, "    #[events = \"mouse events\"]\n", ""), problem);
 }
 
 #[test]
@@ -196,15 +246,19 @@ fn what_only_the_book_has_can_be_without_a_text() {
     let state = "definitions/types/State.sky";
     file(
         &[(state, "    /// Off.\n", "")],
-        &format!("{PART}/requests/generated.rs"),
+        &format!("{PART}/requests.rs"),
     );
     let mode = "definitions/types/Mode.sky";
     let problem = "Mode.sky:4:7: this value has no text";
     assert_problem((mode, "    /// On.\n", ""), problem);
     let pair = "definitions/types/Pair.sky";
-    let problem = "a field needs a name for the documentation of its structure";
+    let problem = "a field of a structure needs a name";
     assert_problem(
-        (pair, "#[recorded] high", "/// It.\n    #[recorded] _"),
+        (
+            pair,
+            "#[recorded, plain] high",
+            "/// It.\n    #[recorded, plain] _",
+        ),
         problem,
     );
 }

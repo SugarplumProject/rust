@@ -1,27 +1,13 @@
 //! Where a window is on the desktop, and what it is placed by and with.
 
 mod replies;
-mod requests;
 
-use bitflags::bitflags;
+use sugarplum_skylight_protocol_base::wire;
 
+pub use crate::_generated::placement::{requests::*, *};
 pub use replies::*;
-pub use requests::*;
 
-bitflags! {
-    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/SnappingEdges.txt"))]
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct SnappingEdges: u64 {
-        /// The left one.
-        const LEFT = 0x1;
-        /// The top one.
-        const TOP = 0x2;
-        /// The right one.
-        const RIGHT = 0x4;
-        /// The bottom one.
-        const BOTTOM = 0x8;
-    }
-}
+wire!(bitflags u64: SnapEdges);
 
 #[cfg(test)]
 mod tests;

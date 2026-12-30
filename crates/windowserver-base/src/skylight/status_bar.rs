@@ -3,10 +3,10 @@
 mod helpers;
 
 use sugarplum_models::{AppearanceTheme, DisplayUuid, ReturnCode};
-use sugarplum_skylight_protocol::replies::ArrayReply;
 use sugarplum_skylight_protocol::status_bar::{
-    CopySystemStatusBarMetrics, PreferredPositionReply, StatusBarCall, StatusBarReply,
-    SystemStatusBarGetWindowPreferredPosition, status_bar_metrics,
+    CopySystemStatusBarMetrics, CopySystemStatusBarMetricsReply, StatusBarCall, StatusBarReply,
+    SystemStatusBarGetWindowPreferredPosition, SystemStatusBarGetWindowPreferredPositionReply,
+    status_bar_metrics,
 };
 
 use crate::Backings;
@@ -30,10 +30,10 @@ impl Handler for SystemStatusBarGetWindowPreferredPosition {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let item = cx
             .server
-            .find_window(self.wid)
+            .find_window(self.window)
             .and_then(|win| cx.server.status_item(win.key()))
-            .ok_or(Reason::NoStatusItem(self.wid).with(ReturnCode::CG_ILLEGAL_ARGUMENT))?;
-        Ok(PreferredPositionReply {
+            .ok_or(Reason::NoStatusItem(self.window).with(ReturnCode::CG_ILLEGAL_ARGUMENT))?;
+        Ok(SystemStatusBarGetWindowPreferredPositionReply {
             position: item.preferred_position,
         })
     }
@@ -45,10 +45,8 @@ impl Handler for CopySystemStatusBarMetrics {
 
     fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
         let light = AppearanceTheme::LIGHT;
-        Ok(ArrayReply::new(status_bar_metrics(
-            DisplayUuid::MAIN,
-            &[light],
-            light,
-        )))
+        Ok(CopySystemStatusBarMetricsReply {
+            metrics: status_bar_metrics(DisplayUuid::MAIN, &[light], light),
+        })
     }
 }

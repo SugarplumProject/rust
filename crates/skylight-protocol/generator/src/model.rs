@@ -15,7 +15,7 @@ pub(crate) use field::{At, Field, Meaning, Seen, SeenValues, Wire};
 pub(crate) use formats::{Format, PanelField, PanelPlace};
 pub(crate) use places::Places;
 pub(crate) use routines::{Example, Memory, Message, Routine, Size, Vector, VectorMessage};
-pub(crate) use types::{Number, Type, Wired};
+pub(crate) use types::{Number, Type, TypeValue, Wired};
 
 use indexmap::IndexMap;
 use skylight_idl::ast::{self, Common, Level, List};

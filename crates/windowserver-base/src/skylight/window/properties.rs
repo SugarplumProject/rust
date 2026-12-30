@@ -48,11 +48,13 @@ impl WindowHandler for GetWindowTags {
     }
 }
 
-/// Keep the property, and act on the title and the fade ones.
+/// Keep the property, and act on the title and the fade ones. A key that is not UTF-8 sets nothing, as on Big Sur, where no string
+/// is made of it.
 impl WindowHandler for SetWindowProperty {
     on_window!(Change, Stored);
 
     fn over_limit<B: Backings>(&self, key: WindowKey, cx: &Cx<'_, B>) -> Option<&'static str> {
+        let name = self.key.as_str()?;
         let set = cx.server.window(key).map(|win| &win.attributes);
         let size = match &self.value {
             PropertyValue::Other(plist) => plist.len(),
@@ -60,7 +62,7 @@ impl WindowHandler for SetWindowProperty {
             PropertyValue::Bool(_) | PropertyValue::Real(_) => 8,
         };
         let held = set.map_or(0, |set| set.properties.len());
-        let new = set.is_none_or(|set| !set.properties.contains_key(&self.key));
+        let new = set.is_none_or(|set| !set.properties.contains_key(name));
         let on_connection: usize = cx
             .server
             .scene
@@ -80,8 +82,11 @@ impl WindowHandler for SetWindowProperty {
     }
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        tracing::debug!(wid = self.wid.0, key = %self.key, "SetWindowProperty");
-        match (self.key.as_str(), &self.value) {
+        tracing::debug!(wid = self.window.0, key = %self.key, "SetWindowProperty");
+        let Some(name) = self.key.as_str() else {
+            return Ok(());
+        };
+        match (name, &self.value) {
             ("kCGSWindowTitle", PropertyValue::String(title)) => {
                 cx.server.change_title(key, title.clone(), cx.fx);
             }
@@ -98,26 +103,30 @@ impl WindowHandler for SetWindowProperty {
             _ => {}
         }
         cx.server.set_on_window(key, |attributes| {
-            attributes.properties.insert(self.key, self.value);
+            attributes.properties.insert(name.to_owned(), self.value);
         });
         Ok(())
     }
 }
 
-/// Deleting a property the server acts on puts that state back to its default through the setter's own function.
+/// Deleting a property the server acts on puts that state back to its default through the setter's own function. No property has a
+/// key that is not UTF-8.
 impl WindowHandler for DeleteWindowProperty {
     on_window!(Change, Stored);
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        tracing::debug!(wid = self.wid.0, key = %self.key, "DeleteWindowProperty");
-        match self.key.as_str() {
+        tracing::debug!(wid = self.window.0, key = %self.key, "DeleteWindowProperty");
+        let Some(name) = self.key.as_str() else {
+            return Ok(());
+        };
+        match name {
             "kCGSWindowTitle" => cx.server.change_title(key, String::new(), cx.fx),
             "FadeOnOrderOut" => cx.server.scene.set_fade_on_order_out(key, false),
             "FadeDuration" => cx.server.scene.set_fade_duration(key, Duration::ZERO),
             _ => {}
         }
         cx.server.set_on_window(key, |attributes| {
-            attributes.properties.remove(&self.key);
+            attributes.properties.remove(name);
         });
         Ok(())
     }

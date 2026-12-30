@@ -3,6 +3,8 @@
 use crate::geometry::{DesktopSize, PixelScale, PixelSize};
 use crate::id::newtype;
 
+pub use crate::_generated::display::*;
+
 /// Bytes in one window pixel.
 pub const BYTES_PER_PIXEL: u32 = 4;
 
@@ -119,38 +121,6 @@ pub fn backing_size(logical: DesktopSize, scale: PixelScale) -> PixelSize {
     PixelSize::new(axis(logical.width), axis(logical.height))
 }
 
-/// The screen edge the Dock is on, as `SLSGetDockRectWithOrientation` reports it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DockOrientation {
-    /// The bottom edge.
-    Bottom,
-    /// Another orientation code reported by WindowServer.
-    Other(i32),
-}
-
-newtype! {
-    /// Why the Dock has its bounds, as `SLSGetDockRectWithOrientation` reports it.
-    DockReason(i32)
-}
-
-impl From<i32> for DockOrientation {
-    fn from(code: i32) -> Self {
-        match code {
-            2 => Self::Bottom,
-            code => Self::Other(code),
-        }
-    }
-}
-
-impl From<DockOrientation> for i32 {
-    fn from(orientation: DockOrientation) -> Self {
-        match orientation {
-            DockOrientation::Bottom => 2,
-            DockOrientation::Other(code) => code,
-        }
-    }
-}
-
 impl DockReason {
     /// No special reason.
     pub const NONE: Self = Self(0);
@@ -159,7 +129,7 @@ impl DockReason {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::geometry::Stride;
+    use crate::geometry::RowBytes;
 
     #[test]
     fn display_config_defaults_and_pixel_dimensions() {
@@ -193,9 +163,9 @@ mod tests {
 
     #[test]
     fn a_packed_stride_is_the_row_in_bytes() {
-        assert_eq!(Stride::packed(100), Stride(400));
-        assert_eq!(Stride::packed(100).bytes(), 400);
-        assert_eq!(Stride::packed(u32::MAX), Stride(u32::MAX));
+        assert_eq!(RowBytes::packed(100), RowBytes(400));
+        assert_eq!(RowBytes::packed(100).bytes(), 400);
+        assert_eq!(RowBytes::packed(u32::MAX), RowBytes(u32::MAX));
     }
 
     #[test]

@@ -1,13 +1,11 @@
 //! A field of a message, of a structure or of a format.
 
-use skylight_idl::ast::{
-    Element, FieldType, Front, Integer, PortKind, Shape, Text as Written, TypeName,
-};
+use skylight_idl::ast::{FieldType, Front, Integer, NoneValue, PortKind, Shape, Text as Written};
 use skylight_idl::definitions::{AllSeen, SeenValues as Values};
-use skylight_idl::layout::OnWire;
+use skylight_idl::layout::{ItemType, OnWire};
 use skylight_idl::source::Span;
 use skylight_idl::value::Value;
-use skylight_idl::words::{AttributeWord, Evidence, NumberType, Right, Word};
+use skylight_idl::words::{AttributeWord, Evidence, GenericType, NumberType, Right, Word};
 
 use super::Said;
 use super::places::Site;
@@ -18,7 +16,9 @@ use crate::text::{Place, Text};
 #[derive(Clone, Debug)]
 pub(crate) struct Field<'a> {
     pub(crate) name: String,
-    /// The name of its type, or the word for a number, `bytes`, `str` or a port. One that is another layout has none.
+    /// Its type, with what is between the `<` and the `>`. A port has none, and neither has one that is another layout.
+    pub(crate) ty: Option<ItemType<'a>>,
+    /// The name of its type, or the word for a number, `Bool`, `bytes`, `str` or a port. One that is another layout has none.
     pub(crate) kind: &'a str,
     pub(crate) at: At,
     pub(crate) wire: Wire,
@@ -29,8 +29,12 @@ pub(crate) struct Field<'a> {
     pub(crate) is_big_endian: bool,
     /// The field whose size or number this one has.
     pub(crate) counts: Option<&'a str>,
+    /// Whether it has the bytes of that field, and not how many items there are.
+    pub(crate) is_size: bool,
     /// The most that it can have.
     pub(crate) max: Option<i128>,
+    /// The number that means that there is none.
+    pub(crate) none: Option<Said<&'a NoneValue>>,
     pub(crate) meaning: Meaning,
     pub(crate) note: Option<Text>,
     pub(crate) evidence: Said<Evidence>,
@@ -100,16 +104,6 @@ pub(crate) enum SeenValues<'a> {
     Distinct(u64),
 }
 
-impl Wire {
-    /// The one that a word stands for.
-    pub(crate) fn of_word(word: &str) -> Self {
-        match NumberType::from_word(word) {
-            Some(number) => Self::Numbers(OnWire::One(number)),
-            None => Self::Word(word.to_owned()),
-        }
-    }
-}
-
 impl<'a> Seen<'a> {
     pub(super) fn new(seen: AllSeen<'a>, span: Span, site: &mut Site<'a, '_>) -> Self {
         let AllSeen { values, not_saved } = seen;
@@ -150,14 +144,26 @@ impl Meaning {
     }
 }
 
+/// The name of a type, or the word for one that has no definition.
+pub(super) fn word_of<'a>(ty: &ItemType<'a>) -> &'a str {
+    match ty {
+        ItemType::Number(number) => number.word(),
+        ItemType::Bool(_) => GenericType::Bool.word(),
+        ItemType::Plain(plain) => plain.word(),
+        ItemType::Named(name) | ItemType::With(name, _) => name,
+    }
+}
+
 /// What the type of a field says about it.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct Typed<'a> {
+    pub(super) ty: Option<ItemType<'a>>,
     pub(super) kind: &'a str,
     pub(super) is_list: bool,
     pub(super) times: Option<&'a Integer>,
     pub(super) is_big_endian: bool,
     pub(super) counts: Option<&'a str>,
+    pub(super) is_size: bool,
     /// The other layout that it is.
     pub(super) repeats: Option<&'a Written>,
 }
@@ -165,10 +171,13 @@ pub(super) struct Typed<'a> {
 impl<'a> Typed<'a> {
     pub(super) fn new(ty: &'a FieldType) -> Self {
         /// A number, which says how large another field is.
-        fn counting(field: &str) -> Typed<'_> {
+        fn counting(field: &str, is_size: bool) -> Typed<'_> {
+            let number = ItemType::Number(NumberType::U32);
             Typed {
-                kind: NumberType::U32.word(),
+                kind: word_of(&number),
+                ty: Some(number),
                 counts: Some(field),
+                is_size,
                 ..Typed::default()
             }
         }
@@ -184,7 +193,8 @@ impl<'a> Typed<'a> {
                 },
                 ..Self::default()
             },
-            FieldType::SizeOf(field) | FieldType::CountOf(field) => counting(&field.value),
+            FieldType::SizeOf(field) => counting(&field.value, true),
+            FieldType::CountOf(field) => counting(&field.value, false),
             FieldType::Layout(title) => Self {
                 repeats: Some(title),
                 ..Self::default()
@@ -198,16 +208,13 @@ impl<'a> Typed<'a> {
             Shape::Times(element, times) => (element, Some(times), false),
             Shape::List(element) => (element, None, true),
         };
-        let Element { name, big_endian } = element;
+        let ty = ItemType::of(&element.name);
         Self {
-            kind: match name {
-                TypeName::Number(word) => word.word(),
-                TypeName::Plain(word) => word.word(),
-                TypeName::Named(name) => &name.value,
-            },
+            kind: word_of(&ty),
+            ty: Some(ty),
             is_list,
             times,
-            is_big_endian: *big_endian,
+            is_big_endian: element.big_endian,
             ..Self::default()
         }
     }
@@ -225,17 +232,37 @@ impl<'a> Typed<'a> {
     }
 }
 
-/// The attributes that a field of a message, of a structure and of a format can have. `tally` is for the tool that counts.
+/// The attributes that a field of a message, of a structure and of a format can have. `tally` is for the tool that counts, and
+/// `plain` for the one that checks that a number has a type.
 pub(super) const OF_A_FIELD: &[AttributeWord] = &[
     AttributeWord::Unknown,
     AttributeWord::Ignored,
     AttributeWord::Hex,
     AttributeWord::Tally,
+    AttributeWord::Plain,
     AttributeWord::Max,
+    AttributeWord::None,
     AttributeWord::Note,
 ];
 
 impl Field<'_> {
+    /// The most that a text, a list or bytes can have. That of the last two is at their count, which is in the same message.
+    pub(crate) fn most(&self, message: &[Self]) -> Option<i128> {
+        self.max.or_else(|| self.counter(message)?.max)
+    }
+
+    /// The field that has its size or its number.
+    pub(crate) fn counter<'m>(&self, message: &'m [Self]) -> Option<&'m Self> {
+        let mut all = message.iter();
+        all.find(|other| other.counts == Some(&self.name))
+    }
+
+    /// Its type as the definition writes it.
+    pub(crate) fn type_in_words(&self) -> String {
+        let ty = self.ty.as_ref();
+        ty.map_or_else(|| self.kind.to_owned(), ToString::to_string)
+    }
+
     /// Whether it is a descriptor, which is in front of the other fields.
     pub(crate) const fn is_port(&self) -> bool {
         matches!(self.wire, Wire::Port(_))

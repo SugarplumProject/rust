@@ -2,6 +2,6 @@
 routine CountThings = 5 on connection {
     reply {
         /// Finder has 0.
-        #[recorded] count: u32,
+        #[recorded, plain] count: u32,
     }
 }

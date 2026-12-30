@@ -4,10 +4,10 @@ mod examples;
 
 use skylight_idl::definitions::Way;
 
-use crate::context::{Context, fields_setting, without_parameters};
-use crate::describe::FieldItem;
+use crate::context::Context;
+use crate::links::in_book;
 use crate::model::{Message, Routine};
-use crate::names::{FieldNames, Names, is_nameless};
+use crate::names::{FieldNames, Names};
 use crate::problem::Problem;
 use crate::settings::words;
 use crate::text::{Paragraph, Text, condition, known, listing, said, uncapitalized_summary};
@@ -16,22 +16,17 @@ use crate::wire::{by_recording, in_bytes, recorded_sizes};
 /// What a request declares as its reply.
 #[derive(Clone, Debug)]
 pub(crate) struct Reply<'c> {
-    /// The type, with its parameters.
+    /// The type.
     pub(crate) kind: &'c str,
     /// Where it is, unless it is one of Rust.
     pub(crate) path: Option<String>,
 }
 
 impl Reply<'_> {
-    /// Whether the request itself is described with the fields of the reply, because the type is one that many routines share.
-    fn is_shared(&self) -> bool {
-        self.kind == "bool" || is_shared(self.kind)
+    /// Whether the request itself is described with the field of the reply, because the type has no documentation of it.
+    fn is_boolean(&self) -> bool {
+        self.kind == "bool"
     }
-}
-
-/// Whether many routines share a type of a reply, such as `ArrayReply<Self>`.
-pub(crate) fn is_shared(kind: &str) -> bool {
-    kind.contains("<Self")
 }
 
 /// Writes about the messages. It needs what Rust calls the fields of all of them.
@@ -39,29 +34,6 @@ pub(crate) fn is_shared(kind: &str) -> bool {
 pub(crate) struct Docs<'g, 'c> {
     pub(crate) context: &'g Context<'c>,
     pub(crate) names: &'g Names,
-}
-
-/// Notes what Rust calls the fields of a message whose type is written by hand. The examples are in the documentation of the request
-/// and have the fields of both, so this comes before any documentation.
-pub(crate) fn call_by_hand(
-    context: &Context<'_>,
-    names: &mut Names,
-    routine: &str,
-    way: Way,
-) -> Result<(), Problem> {
-    let Some(settings) = context.settings.routine(routine) else {
-        return Ok(());
-    };
-    for (field, settings) in fields_setting(settings, way).iter() {
-        if let Some(ours) = words(settings.name.as_ref()) {
-            if is_nameless(field) {
-                names.call_nameless(routine, field, vec![ours.to_owned()]);
-            } else {
-                names.call(routine, field, ours, true)?;
-            }
-        }
-    }
-    Ok(())
 }
 
 impl<'c> Docs<'_, 'c> {
@@ -89,9 +61,8 @@ impl<'c> Docs<'_, 'c> {
         );
 
         let mut bullets: Vec<Text> = Vec::new();
-        let settings = context.settings.routine(name);
-        if let Some(client) = settings.and_then(|settings| words(settings.client.as_ref())) {
-            bullets.push(format!("- **Client:** {client}.").into());
+        if let Some(client) = &routine.client {
+            bullets.push(said!("- **Client:** `", client, "`."));
         }
         let Some(Message {
             size,
@@ -131,15 +102,13 @@ impl<'c> Docs<'_, 'c> {
         let size = size.map(|reply| format!(" ({})", in_bytes(reply.size)));
         let has_reply = size.is_some();
         let size = size.unwrap_or_default();
-        let kind = without_parameters(reply.kind);
         let mut said: Text = match (reply.kind, &reply.path) {
-            ("()", _) if has_reply => format!("a status{size}"),
-            ("()", _) => "none".to_owned(),
+            _ if !has_reply => "none".to_owned(),
+            ("()", _) => format!("a status{size}"),
             ("bool", _) => format!("a boolean{size}"),
             (_, path) => {
-                let path = path.as_deref().unwrap_or(kind);
-                let size = if reply.is_shared() { &*size } else { "" };
-                format!("[`{kind}`]({path}){size}")
+                let path = path.as_deref().unwrap_or(reply.kind);
+                format!("[`{}`]({path})", reply.kind)
             }
         }
         .into();
@@ -157,18 +126,11 @@ impl<'c> Docs<'_, 'c> {
         }
 
         let mut bullets = Vec::new();
-        let indent = if reply.is_shared() {
-            let fields = match &routine.reply {
-                Some(message) => self.context.described(&message.fields, home, names)?,
-                None => Vec::new(),
-            };
-            match &fields[..] {
-                [only] => bullets.push(said!("- **Reply:** ", said, ", ", &only.text)),
-                several => {
-                    bullets.push(said!("- **Reply:** ", said, ":"));
-                    bullets.extend(several.iter().map(|field| said!("  ", field.as_item())));
-                }
-            }
+        let indent = if reply.is_boolean() {
+            let fields = routine.fields(Way::Reply);
+            let fields = self.context.described(fields, home, names)?;
+            let fields = Text::joined(fields, " ");
+            bullets.push(said!("- **Reply:** ", said, ", ", fields));
             match &errors[..] {
                 [] => {}
                 [only] => bullets.push(said!("  - Or a status: ", only)),
@@ -195,14 +157,14 @@ impl<'c> Docs<'_, 'c> {
         Ok(bullets)
     }
 
-    /// What follows the list, and the fields if there is no declaration that has them.
+    /// What follows the list.
     pub(crate) fn request_ending(&self, name: &str, home: &str) -> Result<Vec<Paragraph>, Problem> {
         let context = self.context;
         let routine = context.routine(name)?;
         let names = self.names_of(name)?;
         let mut ending = context.ending(&routine.notes, home, &names)?;
         ending.extend(self.examples(name, home, &names)?);
-        let page = context.page_of(name)?;
+        let page = in_book(name);
         ending.push(Paragraph::one(format!("In the book: [{name}]({page}).")));
         let settings = context.settings.routine(name);
         if let Some(doc) = settings.and_then(|settings| words(settings.doc.as_ref())) {
@@ -211,44 +173,35 @@ impl<'c> Docs<'_, 'c> {
         Ok(ending)
     }
 
-    /// The documentation of a request whose type is written by hand, which has its fields too.
-    pub(crate) fn request_by_hand(
+    /// The documentation of a request that is converted to a type of our own, which has the fields on the wire too.
+    pub(crate) fn converted_request(
         &self,
         name: &str,
         home: &str,
         reply: &Reply<'_>,
     ) -> Result<Vec<Paragraph>, Problem> {
+        /// The section with the fields of a message that is converted.
+        fn on_the_wire(items: Vec<Text>) -> Vec<Paragraph> {
+            if items.is_empty() {
+                return Vec::new();
+            }
+            let items = items.iter().map(|item| said!("- ", item)).collect();
+            vec![Paragraph::title("On the wire"), Paragraph::Lines(items)]
+        }
+
         let mut docs = self.request(name, home, reply)?;
-        docs.extend(on_the_wire(&self.fields_by_hand(
-            name,
+        let fields = self.context.routine(name)?.fields(Way::Request);
+        docs.extend(on_the_wire(self.context.described(
+            fields,
             home,
-            Way::Request,
+            &self.names_of(name)?,
         )?));
         docs.extend(self.request_ending(name, home)?);
         Ok(docs)
     }
 
-    /// The same for a reply.
-    pub(crate) fn reply_by_hand(
-        &self,
-        name: &'c str,
-        home: &str,
-    ) -> Result<Vec<Paragraph>, Problem> {
-        let items = self.fields_by_hand(name, home, Way::Reply)?;
-        let held: Vec<_> = items.iter().map(|item| item.name.as_str()).collect();
-        let mut docs = self.reply(name, &held)?;
-        docs.extend(on_the_wire(&items));
-        Ok(docs)
-    }
-
-    fn fields_by_hand(&self, name: &str, home: &str, way: Way) -> Result<Vec<FieldItem>, Problem> {
-        let fields = self.context.routine(name)?.fields(way);
-        self.context.described(fields, home, &self.names_of(name)?)
-    }
-
     /// The documentation of a reply. `held` is the names of its fields.
     pub(crate) fn reply(&self, name: &'c str, held: &[&str]) -> Result<Vec<Paragraph>, Problem> {
-        let rust = self.context.rust_name(name);
         let Some(message) = &self.context.routine(name)?.reply else {
             return Err(Problem::new(format!("{name}: it has no reply to describe")));
         };
@@ -284,7 +237,7 @@ impl<'c> Docs<'_, 'c> {
         }
         let held: Vec<_> = held.iter().map(|field| format!("`{field}`")).collect();
         let summary = format!(
-            "The reply to [`{rust}`](crate::{rust}): {}.",
+            "The reply to [`{name}`](crate::{name}): {}.",
             listing(&held, "and")
         );
         Ok(vec![
@@ -292,13 +245,4 @@ impl<'c> Docs<'_, 'c> {
             Paragraph::one(format!("- **Layout:** {layout}")),
         ])
     }
-}
-
-/// The section with the fields of a message whose type is written by hand.
-fn on_the_wire(items: &[FieldItem]) -> Vec<Paragraph> {
-    if items.is_empty() {
-        return Vec::new();
-    }
-    let items = items.iter().map(FieldItem::as_item).collect();
-    vec![Paragraph::title("On the wire"), Paragraph::Lines(items)]
 }

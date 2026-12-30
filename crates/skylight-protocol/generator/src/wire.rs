@@ -3,7 +3,7 @@
 use skylight_idl::definitions::Bytes;
 use skylight_idl::layout::OnWire;
 use skylight_idl::value::Value;
-use skylight_idl::words::{NumberType, Word};
+use skylight_idl::words::{NumberType, PlainType, Word};
 
 use crate::model::{At, Field, Seen, SeenValues, Size, Wire};
 use crate::problem::Problem;
@@ -53,7 +53,7 @@ pub(crate) fn code(field: Option<&Field<'_>>, value: &Value) -> Result<String, P
         Value::Integer(_) | Value::List(_) => false,
     };
     if let (Some(field), Value::Text(text)) = (field, value)
-        && field.kind == "bytes"
+        && field.kind == PlainType::Bytes.word()
     {
         let Some(Bytes(bytes)) = Bytes::from_hex(text) else {
             let message = format!("`{}` has the value `{text}`, which is no bytes", field.name);
@@ -197,6 +197,27 @@ pub(crate) fn seen(field: &Field<'_>) -> Result<Text, Problem> {
     Ok(Text::sentences(sentences))
 }
 
+/// The value of a field that means that there is none, and what number it is.
+pub(crate) fn value_of_none(field: &Field<'_>) -> Option<(Value, NumberType)> {
+    let Wire::Numbers(OnWire::One(number)) = field.wire else {
+        return None;
+    };
+    Some((field.none?.value.of(number), number))
+}
+
+/// Which value of a field means that there is none, as a sentence, or nothing.
+pub(crate) fn none_of(field: &Field<'_>) -> Result<Text, Problem> {
+    let Some(none) = field.none else {
+        return Ok(Text::default());
+    };
+    let (value, _) = value_of_none(field).ok_or_else(|| {
+        let message = format!("`{}` has a `none`, and is not one number", field.name);
+        Problem::new(message)
+    })?;
+    let said = format!("{} means that there is none.", code(Some(field), &value)?);
+    Ok(Text::from(said).showing(none.place))
+}
+
 /// Where a field of a message is, as it goes on after a name or starts a sentence.
 pub(crate) fn place(at: &At) -> String {
     let mut said = format!("at {}", at.offset);
@@ -222,7 +243,8 @@ pub(crate) fn on_wire(field: &Field<'_>) -> Result<String, Problem> {
     if field.wire == Wire::Unknown {
         let message = format!(
             "`{}` has the type `{}`, and nothing here knows what that is on the wire",
-            field.name, field.kind
+            field.name,
+            field.type_in_words()
         );
         return Err(Problem::new(message));
     }

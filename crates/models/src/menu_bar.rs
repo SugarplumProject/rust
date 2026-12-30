@@ -2,12 +2,13 @@
 
 use color::Rgba8;
 
+use crate::_generated::doc;
 use crate::{DesktopLength, WindowId};
 
 /// The height of the menu bar, in desktop points.
 pub const MENU_BAR_HEIGHT: u32 = 24;
 
-/// The unit of a menu bar's own coordinates: points with the origin at the bar's top left corner.
+#[doc = doc!(MenuBarLocal)]
 #[derive(Clone, Copy, Debug)]
 pub enum MenuBarLocal {}
 

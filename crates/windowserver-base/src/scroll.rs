@@ -83,6 +83,8 @@ impl Scroll {
 
 /// Where a [`Scroll`] is in a gesture on a trackpad. The numbers are those of `kCGScrollPhase`, which Apple publishes. No event
 /// with one was recorded.
+///
+/// It is written by hand, because it has only the phases that this server sends.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u32)]
 pub enum ScrollPhase {

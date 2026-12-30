@@ -77,7 +77,7 @@ pub(super) fn connection_call<B: Backings>(
 
 #[cfg(test)]
 mod tests {
-    use sugarplum_models::{ConnectionId, Pid, SymbolicHotKey};
+    use sugarplum_models::{ConnectionId, HotKeyId, Pid};
     use sugarplum_skylight_protocol::connection::{
         ConnectionSetSpinning, GetCursorScale, IsSymbolicHotKeyEnabled,
     };
@@ -108,9 +108,9 @@ mod tests {
         assert_eq!(status(&mut server, client, &GetCursorScale), refused);
 
         let cid = ConnectionId(0);
-        let count = GetOnScreenWindowCount { cid };
+        let count = GetOnScreenWindowCount { connection: cid };
         assert_eq!(status(&mut server, client, &count), 0);
-        let hot_key = SymbolicHotKey(0xa4);
+        let hot_key = HotKeyId(0xa4);
         let enabled = IsSymbolicHotKeyEnabled { hot_key };
         assert_eq!(status(&mut server, client, &enabled), 0);
     }

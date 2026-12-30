@@ -3,7 +3,7 @@
 //! Layouts come from the Big Sur recording (`goal27-mig-paired` and `-2`, hex of every message WindowServer
 //! received and built; decode them with `harness/macos-probe/mig-samples.py`) and the disassembly of the
 //! server stubs in SkyLight 20G1443. Every type says which fields are understood. How that is
-//! known is in the book, or here for a message that is written by hand. Most notification numbers, masks and options
+//! known is in the book, or here for a request that has a type of our own. Most notification numbers, masks and options
 //! are carried as typed words and not decoded: what they mean is not known.
 
 #![forbid(unsafe_code)]
@@ -14,19 +14,17 @@ mod environment;
 mod event_taps;
 mod notifications;
 
-use sugarplum_skylight_protocol_base::wire;
+/// What the build generates from the definitions of the messages.
+#[doc(hidden)]
+mod _generated {
+    include!(concat!(env!("OUT_DIR"), "/_generated.rs"));
+}
 
 pub use applications::*;
 pub use dock::*;
 pub use environment::*;
 pub use event_taps::*;
 pub use notifications::*;
-
-/// A word the client sends or the server answers that is carried as it is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Word(pub u32);
-
-wire!(newtype Field: Word);
 
 #[cfg(test)]
 mod tests;

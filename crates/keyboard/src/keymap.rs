@@ -69,7 +69,7 @@ impl Key {
         let extra = if character == DELETE {
             extra
         } else {
-            extra.union(EventFlags::SECONDARY_FN)
+            extra.union(EventFlags::FN)
         };
         Self::flagged(code, character, character, extra)
     }
@@ -333,7 +333,7 @@ mod tests {
             fixed += 1;
             assert_eq!((key.plain, key.shifted), (character, character), "{key:?}");
             assert_eq!(
-                key.extra.contains(EventFlags::SECONDARY_FN),
+                key.extra.contains(EventFlags::FN),
                 key.code != backspace.code,
                 "{key:?}"
             );

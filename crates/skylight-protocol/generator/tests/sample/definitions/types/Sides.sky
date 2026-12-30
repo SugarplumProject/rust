@@ -1,0 +1,8 @@
+/// The sides of a thing.
+#[recorded]
+flags Sides: u64 {
+    /// The left one.
+    #[header, apple = "kLeft"] LEFT = 1 << 0,
+    /// Another.
+    #[binary, unknown] _ = 1 << 40,
+}

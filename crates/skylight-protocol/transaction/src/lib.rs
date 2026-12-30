@@ -9,6 +9,12 @@
 pub mod operation_list;
 mod requests;
 
+/// What the build generates from the definitions of the messages.
+#[doc(hidden)]
+mod _generated {
+    include!(concat!(env!("OUT_DIR"), "/_generated.rs"));
+}
+
 pub use operation_list::*;
 pub use requests::*;
 

@@ -26,7 +26,8 @@
 //!   ends at the first NUL, and the offset word before its count is not read.
 //! - `SetWindowProperty`, `SetConnectionProperty` and `RegisterCursorImages`, which have a string and a region: the region's
 //!   size is compared before the string is searched for its NUL, so a request wrong in both is `MIG_TYPE_ERROR`.
-//!   `SetConnectionProperty` then makes a `CFString` of its key, and one that is not UTF-8 is status 1001.
+//!   No stub refuses one that is not UTF-8. `SetConnectionProperty` makes a `CFString` of its key and answers status 1001 for it,
+//!   and the others do nothing with it or compare its bytes, which the server's own tests cover.
 //! - `SetWindowRegionInline`: the inline region is at most `0x4000` bytes, else `MIG_BAD_ARGUMENTS`.
 //! - `SetWindowListTags`, `SetProcessNotifyInterests` and `SetConnectionNotifyInterests`: the count is at most `0x400` and
 //!   the message is exactly as long as it says, else `MIG_BAD_ARGUMENTS`. No windows, or no kinds, is a valid request.
@@ -61,7 +62,7 @@ use sugarplum_skylight_protocol::spaces::{
     AddWindowsToSpaces, CopySpacesForWindows, CopyWindowsWithOptionsAndTags,
     ManagedDisplaySetRoleWindow, SetPreferencesForWorkspaces, ShowSpaces, SpaceCall, SpaceCreate,
 };
-use sugarplum_skylight_protocol::transaction::{MAX_INLINE_LIST, TransactionCommitAsync};
+use sugarplum_skylight_protocol::transaction::TransactionCommitAsync;
 use sugarplum_skylight_protocol::window::{
     CreateWindow, DeleteWindowProperty, DeleteWindowRegion, SetWindowCornerMask,
     SetWindowEventShape, SetWindowListTags, SetWindowOpaqueShape, SetWindowProperty,
@@ -70,11 +71,11 @@ use sugarplum_skylight_protocol::window::{
 
 fn create(shape: Region<Desktop>) -> Vec<u8> {
     CreateWindow {
-        backing: BackingType::Other(5),
+        backing: BackingType(5),
         shape,
         flags: 0,
-        tags: WindowTags::default(),
-        extra: 0,
+        tags: WindowTags::empty(),
+        unknown_72: 0,
     }
     .encode()
 }
@@ -146,10 +147,11 @@ fn shape_window_and_new_connection_port_refuse_with_type_errors() {
         size2(232, 321),
     ));
     let mut resized = ShapeWindow {
-        wid: WindowId(1),
+        window: WindowId(1),
         shape,
-        mode: 1,
-        flag: false,
+        unknown_72: 1,
+        unknown_76: 0,
+        second_shape: Vec::new(),
     }
     .encode();
     resized[40..44].copy_from_slice(&4u32.to_le_bytes());
@@ -303,16 +305,28 @@ impl Named {
     /// The string a request decodes to, or the routine's own error.
     fn decode(&self, payload: &[u8]) -> Result<String, MigError> {
         match decode(self.port, self.id, payload) {
-            Ok(Call::Window(WindowCall::SetWindowProperty(request))) => Ok(request.key),
-            Ok(Call::Window(WindowCall::DeleteWindowProperty(request))) => Ok(request.key),
-            Ok(Call::Window(WindowCall::SetWindowRegionInline(request))) => Ok(request.name),
-            Ok(Call::Window(WindowCall::DeleteWindowRegion(request))) => Ok(request.name),
-            Ok(Call::Connection(ConnectionCall::GetConnectionProperty(request))) => {
-                Ok(request.name)
+            Ok(Call::Window(WindowCall::SetWindowProperty(request))) => Ok(request.key.to_string()),
+            Ok(Call::Window(WindowCall::DeleteWindowProperty(request))) => {
+                Ok(request.key.to_string())
             }
-            Ok(Call::Connection(ConnectionCall::SetConnectionProperty(request))) => Ok(request.key),
-            Ok(Call::Connection(ConnectionCall::IsCursorRegistered(request))) => Ok(request.name),
-            Ok(Call::Connection(ConnectionCall::SetRegisteredCursor(request))) => Ok(request.name),
+            Ok(Call::Window(WindowCall::SetWindowRegionInline(request))) => {
+                Ok(request.name.to_string())
+            }
+            Ok(Call::Window(WindowCall::DeleteWindowRegion(request))) => {
+                Ok(request.name.to_string())
+            }
+            Ok(Call::Connection(ConnectionCall::GetConnectionProperty(request))) => {
+                Ok(request.key.to_string())
+            }
+            Ok(Call::Connection(ConnectionCall::SetConnectionProperty(request))) => {
+                Ok(request.key.to_string())
+            }
+            Ok(Call::Connection(ConnectionCall::IsCursorRegistered(request))) => {
+                Ok(request.name.to_string())
+            }
+            Ok(Call::Connection(ConnectionCall::SetRegisteredCursor(request))) => {
+                Ok(request.name.to_string())
+            }
             Ok(Call::MenuBar(MenuBarCall::SetActiveMenuBarDisplayIdentifier(request))) => {
                 Ok(request.display.to_string())
             }
@@ -322,8 +336,8 @@ impl Named {
             Ok(Call::MenuBar(MenuBarCall::GetMenuBarUsesRTLLayoutOnDisplayLegacy(request))) => {
                 Ok(request.display.to_string())
             }
-            Ok(Call::CreateApplication(request)) => Ok(request.name),
-            Ok(Call::NewConnectionPort(request)) => Ok(request.bundle),
+            Ok(Call::CreateApplication(request)) => Ok(request.name.to_string()),
+            Ok(Call::NewConnectionPort(request)) => Ok(request.bundle.to_string()),
             Err(Rejection::Arguments { error, .. }) => Err(error),
             other => panic!("{}: {other:?}", self.routine),
         }
@@ -545,19 +559,20 @@ fn a_region_of_the_wrong_size_is_refused_before_the_name_is_read() {
     }
 }
 
+/// What it answers is the routine's own business, so the server decides it.
 #[test]
-fn a_connection_propertys_key_that_is_not_utf_8_is_an_illegal_argument() {
-    let property = NAMED[1];
-    assert_eq!(property.id, SetConnectionProperty::ID);
-    let refusal = |bytes: &[u8]| property.decode(&property.request([0, 5], bytes));
-    assert_eq!(
-        refusal(b"n\xffme\0\0\0\0"),
-        Err(MigError::CgIllegalArgument)
-    );
-    // The NUL is looked for first.
-    assert_eq!(refusal(b"n\xffmexxxx"), Err(MigError::BadArguments));
-    // What follows the NUL is not part of the key.
-    assert_eq!(refusal(b"name\0\xff\0\0"), Ok("name".to_owned()));
+fn a_string_that_is_not_utf_8_is_no_error() {
+    assert_each(&NAMED, Ok("n\u{fffd}me"), |named| {
+        named.request([0, 5], b"n\xffme\0\0\0\0")
+    });
+    // It needs a NUL like any other.
+    assert_each(&NAMED, Err(MigError::BadArguments), |named| {
+        named.request([0, 5], b"n\xffmexxxx")
+    });
+    // What follows the NUL is not part of the string.
+    assert_each(&NAMED, Ok("name"), |named| {
+        named.request([0, 6], b"name\0\xff\0\0")
+    });
 }
 
 #[test]
@@ -593,7 +608,7 @@ fn a_list_may_be_empty_and_fills_its_message() {
     }
     let empty = SetWindowListTags {
         windows: vec![],
-        tags: WindowTags::from_low_u64(6),
+        tags: WindowTags::from_bits_retain(6),
         clear: true,
     };
     assert_eq!(
@@ -1177,13 +1192,13 @@ fn a_transactions_list_is_in_the_message_or_out_of_line() {
     let longest = decode(
         PortKind::Connection,
         id,
-        &request(&vec![0xff; MAX_INLINE_LIST], &[]),
+        &request(&vec![0xff; TransactionCommitAsync::MAX_LIST], &[]),
     );
     assert!(longest.is_ok());
     let longer = decode(
         PortKind::Connection,
         id,
-        &request(&vec![0xff; MAX_INLINE_LIST + 1], &[]),
+        &request(&vec![0xff; TransactionCommitAsync::MAX_LIST + 1], &[]),
     );
     assert_eq!(longer.unwrap_err().error(), MigError::BadArguments);
     // A count that does not fill the message.

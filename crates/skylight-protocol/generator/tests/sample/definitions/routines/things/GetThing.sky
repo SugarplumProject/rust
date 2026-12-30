@@ -7,9 +7,9 @@ routine GetThing = 1 on connection {
 
     reply {
         /// Across.
-        #[recorded] x: i32,
+        #[recorded, plain] x: i32,
         /// Down.
-        #[inferred] y: i32,
+        #[inferred, plain] y: i32,
         /// Probably its color.
         #[inferred, hex] color: Mode,
         /// A [mode](note:mode).

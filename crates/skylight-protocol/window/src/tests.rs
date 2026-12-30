@@ -15,10 +15,10 @@ fn every_field_of_a_reply_has_its_own_place() {
     assert_eq!(
         body(&CreateWindowReply {
             state: PortHandle::memory(0).unwrap(),
-            wid: WindowId(0x0403_0201),
-            connection: ConnectionId(0x0807_0605),
-            unknown: 0x0c0b_0a09,
-            one: 0x100f_0e0d,
+            window: WindowId(0x0403_0201),
+            owner: ConnectionId(0x0807_0605),
+            unknown_56: 0x0c0b_0a09,
+            unknown_60: 0x100f_0e0d,
             color_space: ColorSpaceId(0x1413_1211),
         }),
         (1..=20).collect::<Vec<u8>>()
@@ -34,10 +34,10 @@ fn every_field_of_a_reply_has_its_own_place() {
 fn whole_replies_that_create_a_window_and_that_answer_a_boolean() {
     let create = CreateWindowReply {
         state: PortHandle(2),
-        wid: WindowId(3),
-        connection: ConnectionId(4),
-        unknown: 5,
-        one: 6,
+        window: WindowId(3),
+        owner: ConnectionId(4),
+        unknown_56: 5,
+        unknown_60: 6,
         color_space: ColorSpaceId(7),
     };
     #[rustfmt::skip]
@@ -77,7 +77,7 @@ fn the_whole_replies_of_the_getters_that_have_a_value_or_two() {
         whole(&reply, 29313, &[level.cast_unsigned()]);
     }
     // The tags past 63 are not sent.
-    let mut tags = WindowTags::from_low_u64(0x0807_0605_0403_0201);
+    let mut tags = WindowTags::from_bits_retain(0x0807_0605_0403_0201);
     tags.insert(WindowTags::bit(64));
     whole(
         &GetWindowTagsReply { tags },
@@ -95,7 +95,7 @@ fn the_whole_replies_of_the_getters_that_have_a_value_or_two() {
     let owner = GetWindowOwnerReply {
         owner: ConnectionId(0x3333),
         access: 0x1_0000,
-        sharing: 1,
+        sharing: SharingState::READ_ONLY,
     };
     whole(&owner, 29370, &[0x3333, 0x1_0000, 1]);
     let display = DisplayUuid::from_bytes(std::array::from_fn(|at| at as u8 + 1));

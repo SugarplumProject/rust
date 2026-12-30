@@ -19,13 +19,16 @@
 mod raw;
 
 use std::ffi::CString;
+use std::fmt;
 
 use bitflags::bitflags;
 use sugarplum_models::{
     ColorSpaceId, Desktop, DesktopSize, DisplayChangedSeed, DisplayId, DisplayUuid, Pixel,
-    PixelSize, Stride,
+    PixelSize, RowBytes,
 };
 use sugarplum_skylight_protocol_base::wire;
+
+pub use crate::_generated::display_state::*;
 
 /// Why bytes are not a display system state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -44,9 +47,11 @@ pub enum DisplayStateError {
     TrailingBytes(usize),
 }
 
-/// The seed of a display system state: a client sends back the one it has cached, and 0 when it has none.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, derive_more::Display)]
-pub struct DisplayStateSeed(pub u64);
+impl fmt::Display for DisplayStateSeed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
 
 wire!(newtype u64: DisplayStateSeed);
 
@@ -101,10 +106,6 @@ pub struct DisplaySystemState {
     pub displays: Vec<DisplayRecord>,
 }
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/DisplayUnit.txt"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DisplayUnit(pub u32);
-
 wire!(newtype Field: DisplayUnit);
 
 /// A display's bit in OpenGL's display masks (`CGOpenGLDisplayMask`).
@@ -115,7 +116,7 @@ impl OpenGlDisplayMask {
     /// The mask of one unit. A unit past the 32 that have a bit has none.
     #[must_use]
     pub const fn of(unit: DisplayUnit) -> Self {
-        Self(match 1u32.checked_shl(unit.0) {
+        Self(match 1u32.checked_shl(unit.0.cast_unsigned()) {
             Some(mask) => mask,
             None => 0,
         })
@@ -338,7 +339,7 @@ pub struct DisplayMode {
     /// Its size in points.
     pub size: DesktopSize,
     /// The length of a row of pixels.
-    pub stride: Stride,
+    pub stride: RowBytes,
     /// Its dots per inch.
     pub dpi: DotsPerInch,
     /// Its pixels per point.
@@ -409,7 +410,7 @@ mod tests {
                 refresh: ModeRefreshRate(75.0),
                 pixel_size: PixelSize::new(1280, 800),
                 size: DesktopSize::new(1280, 800),
-                stride: Stride(5120),
+                stride: RowBytes(5120),
                 dpi: DotsPerInch {
                     horizontal: 72,
                     vertical: 72
@@ -437,7 +438,7 @@ mod tests {
             refresh: ModeRefreshRate(59.94),
             pixel_size: PixelSize::new(5, 6),
             size: DesktopSize::new(7, 8),
-            stride: Stride(9),
+            stride: RowBytes(9),
             dpi: DotsPerInch {
                 horizontal: 10,
                 vertical: 11,

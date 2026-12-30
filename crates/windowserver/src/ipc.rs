@@ -541,14 +541,13 @@ pub(crate) mod tests {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     use sugarplum_ipc::{BUFFERS_PER_WINDOW, ServerStream};
     use sugarplum_models::{
-        BackingType, BufferId, ContextId, DesktopPoint, DesktopSize, DisplayScale, FrameNumber,
-        HostTime, OrderMode, OrderPlace, Pid, PixelScale, PixelSize, PortKind, Rows,
-        ScreenshotError, ScreenshotFlags, Seq, Stride, WindowBox, WindowId, WindowLayers,
-        WindowTags,
+        BackingType, BufferId, DesktopPoint, DesktopSize, DisplayScale, FrameNumber, HostTime,
+        LayerContextId, OrderMode, Pid, PixelScale, PixelSize, PortKind, RowBytes, Rows,
+        ScreenshotError, ScreenshotFlags, Seq, WindowBox, WindowId, WindowLayers, WindowTags,
     };
     use sugarplum_skylight_protocol::formats::region::Region;
     use sugarplum_skylight_protocol::handshake::{
-        ClientFlags, GetSessionPort, GetSessionPortReply, NewConnectionPort,
+        GetSessionPort, GetSessionPortReply, NewConnectionPort,
     };
     use sugarplum_skylight_protocol::message::Message;
     use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
@@ -595,7 +594,9 @@ pub(crate) mod tests {
         let request = NewConnectionPort {
             event_port: PortHandle(7),
             bundle: "com.apple.calculator".into(),
-            flags: ClientFlags([0, 0, 1]),
+            unknown_56: 0,
+            unknown_60: 0,
+            unknown_64: 1,
         };
         mach_request(pid, token, PortKind::Session, &request.encode())
     }
@@ -856,7 +857,7 @@ pub(crate) mod tests {
     impl Drawing {
         /// Fill rows of a buffer with one byte.
         pub(crate) fn fill(&self, buffer: usize, rows: Rows, byte: u8) {
-            let range = rows.bytes(Stride::packed(self.size.width));
+            let range = rows.bytes(RowBytes::packed(self.size.width));
             let bytes = vec![byte; range.len()];
             let written = rustix::io::pwrite(&self.files[buffer], &bytes, range.start as u64);
             assert_eq!(written, Ok(bytes.len()));
@@ -894,11 +895,11 @@ pub(crate) mod tests {
     ) -> WindowKey {
         let bounds = WindowBox::new(euclid::point2(0, 0), euclid::point2(width, height));
         let create = CreateWindow {
-            backing: BackingType::Buffered,
+            backing: BackingType::BUFFERED,
             shape: Region::from_box(bounds).cast_unit(),
             flags: 0,
-            tags: WindowTags::default(),
-            extra: 0,
+            tags: WindowTags::empty(),
+            unknown_72: 0,
         };
         app.write_in(&mach_request(
             pid,
@@ -911,15 +912,15 @@ pub(crate) mod tests {
         let body = Message::parse(&created).unwrap().body;
         let wid = WindowId(u32::from_le_bytes(body[8..12].try_into().unwrap()));
         let order = OrderWindow {
-            wid,
-            mode: OrderMode::Place(OrderPlace::Above),
-            relative: WindowId::NONE,
+            window: wid,
+            mode: OrderMode::ABOVE,
+            against: WindowId::NONE,
         };
         app.write_in(&mach_request(pid, 0, PortKind::Connection, &order.encode()));
         harness.poll();
         let context = SetWindowLayerContext {
-            wid,
-            context: ContextId(pid),
+            window: wid,
+            context: LayerContextId(pid),
         };
         harness.ask(app, pid, &context);
         (Pid(pid), wid)
@@ -936,7 +937,9 @@ pub(crate) mod tests {
         assert!(pipe.received().is_empty());
         pipe.write_in(rest);
         harness.poll();
-        let want = ReplyMessage::encode(&GetSessionPortReply);
+        let want = ReplyMessage::encode(&GetSessionPortReply {
+            session: PortHandle::SESSION,
+        });
         assert_eq!(pipe.mach_replies(), [(Seq(43), want)]);
     }
 
@@ -1161,7 +1164,9 @@ pub(crate) mod tests {
             pipe.write_in(&get_session_port(pid, token));
         }
         harness.poll();
-        let want = ReplyMessage::encode(&GetSessionPortReply);
+        let want = ReplyMessage::encode(&GetSessionPortReply {
+            session: PortHandle::SESSION,
+        });
         assert_eq!(
             pipe.mach_replies(),
             [(Seq(1), want.clone()), (Seq(2), want)]
@@ -1186,8 +1191,10 @@ pub(crate) mod tests {
     #[test]
     fn a_front_app_report_goes_to_the_control_socket_and_its_answer_comes_back() {
         use sugarplum_ipc::mach::FrontAppOutcome;
-        use sugarplum_models::{ProcessSerialNumber, ReturnCode};
-        use sugarplum_skylight_protocol::session::{CreateApplication, SetFrontProcess, Word};
+        use sugarplum_models::{FrontOptions, ProcessSerialNumber, ReturnCode};
+        use sugarplum_skylight_protocol::session::{
+            AuditSessionId, CreateApplication, ProcessNotificationMask, SetFrontProcess,
+        };
         let mut harness = Harness::new();
         let (_, control) = harness.connect();
         control.write_in(&get_session_port(50, 1));
@@ -1198,15 +1205,19 @@ pub(crate) mod tests {
             low: 0x2002,
         };
         let create = CreateApplication {
-            psn,
+            process: psn,
             pid: Pid(50),
             name: "Calculator".into(),
-            constants: [Word(0x186a6), Word(0x2030), Word(3)],
-            trailer: [Word(0), Word(0), Word(0x10)],
+            session: AuditSessionId(0x186a6),
+            unknown_44: 0x2030,
+            unknown_48: 3,
+            for_other: false,
+            connection: ConnectionId(0),
+            notifications: ProcessNotificationMask::from_bits_retain(0x10),
         };
         let front = SetFrontProcess {
-            psn,
-            options: Word(0),
+            process: psn,
+            options: FrontOptions::empty(),
             window: WindowId::NONE,
         };
         for request in [
@@ -1325,8 +1336,15 @@ pub(crate) mod tests {
         let (_, wid) = create_window(&mut harness, &app, 10);
         let presenter = harness.render_server();
         let mut show = |context| {
-            let context = ContextId(context);
-            harness.ask(&app, 10, &SetWindowLayerContext { wid, context });
+            let context = LayerContextId(context);
+            harness.ask(
+                &app,
+                10,
+                &SetWindowLayerContext {
+                    window: wid,
+                    context,
+                },
+            );
         };
         // It has the start of one message, which stays as it is.
         presenter.set_room(3);
@@ -1355,7 +1373,7 @@ pub(crate) mod tests {
             ServerMessage::WindowBuffers {
                 wid,
                 size,
-                stride: Stride::packed(size.width),
+                stride: RowBytes::packed(size.width),
                 buffers,
             },
         ];
@@ -1495,7 +1513,7 @@ pub(crate) mod tests {
         let message = ServerMessage::WindowBuffers {
             wid: WindowId(100),
             size: PixelSize::new(1, 1),
-            stride: Stride(4),
+            stride: RowBytes(4),
             buffers: [BufferId(1), BufferId(2)],
         };
         let delivery = Delivery {

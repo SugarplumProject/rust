@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use objc2_core_foundation::CGRect;
 use sugarplum_models::display::BYTES_PER_PIXEL;
-use sugarplum_models::{ContextId, PixelBox, PixelScale, PixelSize, Rows, Stride};
+use sugarplum_models::{LayerContextId, PixelBox, PixelScale, PixelSize, RowBytes, Rows};
 
 use crate::Unavailable;
 use crate::late::{late_constant, symbol};
@@ -154,7 +154,9 @@ impl RenderServer {
     /// # Errors
     ///
     /// If QuartzCore cannot be loaded or lacks a call, or if the server cannot be registered or started.
-    pub fn start<F: Fn(ContextId) + Send + Sync + 'static>(on_commit: F) -> Result<Self, Error> {
+    pub fn start<F: Fn(LayerContextId) + Send + Sync + 'static>(
+        on_commit: F,
+    ) -> Result<Self, Error> {
         /// What the observer calls.
         struct Watcher<F> {
             functions: &'static Functions,
@@ -162,7 +164,7 @@ impl RenderServer {
         }
 
         /// The observer, whose argument is a [`Watcher`].
-        unsafe extern "C" fn committed<F: Fn(ContextId)>(
+        unsafe extern "C" fn committed<F: Fn(LayerContextId)>(
             context: *mut c_void,
             watcher: *mut c_void,
             _: *mut c_void,
@@ -171,7 +173,7 @@ impl RenderServer {
             let watcher = unsafe { &*watcher.cast::<Watcher<F>>() };
             // SAFETY: the notification is about a context, which lives while its observers are called.
             let id = unsafe { (watcher.functions.context_id)(context) };
-            (watcher.on_commit)(ContextId(id));
+            (watcher.on_commit)(LayerContextId(id));
         }
 
         load()?;
@@ -199,7 +201,7 @@ impl RenderServer {
 
     /// The context with this id, or `None` if no app has committed it, or its app is gone.
     #[must_use]
-    pub fn context(&self, id: ContextId) -> Option<RenderContext> {
+    pub fn context(&self, id: LayerContextId) -> Option<RenderContext> {
         // SAFETY: the id is passed by value.
         let object = unsafe { (self.functions.context_by_id)(id.0) };
         Some(RenderContext {
@@ -302,7 +304,7 @@ impl Renderer {
         scale: PixelScale,
         area: PixelBox,
     ) -> Result<Option<Duration>, Error> {
-        let stride = Stride::packed(size.width);
+        let stride = RowBytes::packed(size.width);
         assert!(
             Rows::all(size).bytes(stride).end <= pixels.len(),
             "no room for {size:?} pixels"
@@ -444,9 +446,9 @@ mod tests {
             Self(context)
         }
 
-        fn id(&self) -> ContextId {
+        fn id(&self) -> LayerContextId {
             // SAFETY: a `CAContext` returns a `uint32_t`.
-            ContextId(unsafe { msg_send![&self.0, contextId] })
+            LayerContextId(unsafe { msg_send![&self.0, contextId] })
         }
     }
 

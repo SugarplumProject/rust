@@ -3,7 +3,7 @@
 //!
 //! Layouts are from the Big Sur recordings (`goal27-mig-paired-3` and `-nohost`, decoded with
 //! `harness/macos-probe/mig-samples.py`). Every type says which fields are understood.
-//! How that is known is in the book, or here for a message that is written by hand. A request that the recordings show
+//! How that is known is in the book, or here for a request that has a type of our own. A request that the recordings show
 //! without a reply port (header bits `0x1100`) gets no reply from the server whatever this crate could build: the relay
 //! passes a zero token.
 //!
@@ -15,35 +15,37 @@ mod color_spaces;
 mod cursors;
 pub mod event_stream;
 mod events;
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/generated.rs"));
-}
 mod hot_keys;
 mod key_focus;
-mod properties;
 mod show_hide;
 mod structural_regions;
 mod updates;
 
-use derive_more::{AsRef, From};
-use sugarplum_skylight_protocol_base::formats::plist::{Plist, Value};
+/// What the build generates from the definitions of the messages.
+#[doc(hidden)]
+mod _generated {
+    include!(concat!(env!("OUT_DIR"), "/_generated.rs"));
+}
 
+use derive_more::{AsRef, From};
+use sugarplum_skylight_protocol_base::formats::plist::{PropertyList, Value};
+
+pub use _generated::properties::{replies::*, requests::*};
+pub use _generated::*;
 pub use color_spaces::*;
 pub use cursors::*;
 pub use events::*;
-pub use generated::*;
 pub use hot_keys::*;
 pub use key_focus::*;
-pub use properties::*;
 pub use show_hide::*;
 pub use structural_regions::*;
 pub use updates::*;
 
 /// What a trackpad with pressure sensing does: a property list, or no bytes for no configuration.
 #[derive(Clone, Debug, PartialEq, Eq, From, AsRef)]
-#[from(Plist, Vec<u8>)]
+#[from(PropertyList, Vec<u8>)]
 #[as_ref([u8])]
-pub struct PressureConfiguration(Plist);
+pub struct PressureConfiguration(PropertyList);
 
 impl PressureConfiguration {
     /// How many bytes it has.

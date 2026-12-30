@@ -5,7 +5,9 @@ use crate::names::FieldNames;
 use crate::problem::Problem;
 use crate::text::Text;
 
-pub(crate) const BOOK: &str = "https://sugarplumproject.github.io/macos-internals";
+/// The page of the book that knows where everything is, by its name.
+pub(crate) const BOOK: &str =
+    "https://sugarplumproject.github.io/macos-internals/reference/find.html";
 
 /// A piece of a text that is not only words.
 #[derive(Debug, PartialEq, Eq)]
@@ -59,36 +61,21 @@ impl Context<'_> {
             said += &match token {
                 Token::Code(code) => format!("`{}`", fields.of(code)),
                 Token::Name(name) => self.link(name, home)?,
-                Token::Topic { words, topic } => {
-                    let page = self.settings.topics.words(topic).ok_or_else(|| {
-                        let message = format!("topics: no page of the book is about {topic}");
-                        self.problem_with(text, message)
-                    })?;
-                    format!("[{words}]({BOOK}/{page})")
-                }
+                Token::Topic { words, topic } => format!("[{words}]({})", in_book(topic)),
             };
             rest = behind;
         }
         Ok(Text::from(said).showing_all(text))
     }
 
-    /// A problem at the place of a text.
-    fn problem_with(&self, text: &Text, message: String) -> Problem {
-        match text.shown().first() {
-            Some(place) => self.model.places.problem(*place, message),
-            None => Problem::new(message),
-        }
-    }
-
     /// A link to a routine or a type of the definitions.
     pub(crate) fn link(&self, name: &str, home: &str) -> Result<String, Problem> {
         if let Some((name, subject)) = self.subjects.get_key_value(name) {
-            let ours = self.rust_name(name);
             let its_crate = crate_name(crate_of_subject(subject));
-            if let Some(link) = self.reached(ours, &format!("{its_crate}::{ours}"), home) {
+            if let Some(link) = self.reached(name, &format!("{its_crate}::{name}"), home) {
                 return Ok(link);
             }
-            return Ok(format!("[`{name}`]({})", self.page_of(name)?));
+            return Ok(format!("[`{name}`]({})", in_book(name)));
         }
         if self.definition(name).is_none() {
             return Ok(format!("`{name}`"));
@@ -100,8 +87,7 @@ impl Context<'_> {
             self.use_type(ours);
             return Ok(link);
         }
-        let place = name.to_lowercase();
-        Ok(format!("[`{name}`]({BOOK}/reference/types.html#{place})"))
+        Ok(format!("[`{name}`]({})", in_book(name)))
     }
 
     /// A link to an item of Rust, if the crate `home` can name it.
@@ -117,28 +103,11 @@ impl Context<'_> {
         }
         Some(format!("[`{name}`]({})", from_inside(path, home)))
     }
+}
 
-    /// The address of a routine's entry in the book: its page is that of its subject, unless it has one of its own.
-    pub(crate) fn page_of(&self, name: &str) -> Result<String, Problem> {
-        let subject = self.subjects.get(name).copied().unwrap_or_default();
-        let book = &self.settings.book;
-        let problem = |message| {
-            Err(Problem::new(format!(
-                "book.{name}: {subject} has {message}"
-            )))
-        };
-        let page = match (book.peek(subject), book.words(name)) {
-            (None, _) => return problem("no page"),
-            (Some(usual), Some(own)) if usual == own => return problem("that page"),
-            (Some(_), Some(own)) => Some(own),
-            (Some(_), None) => book.words(subject),
-        };
-        let page = page.unwrap_or_default();
-        Ok(format!(
-            "{BOOK}/reference/{page}.html#{}",
-            name.to_lowercase()
-        ))
-    }
+/// The address of a routine, a type or a topic in the book.
+pub(crate) fn in_book(name: &str) -> String {
+    format!("{BOOK}#{name}")
 }
 
 /// The crate of a subject: `window` of `window/shape`.

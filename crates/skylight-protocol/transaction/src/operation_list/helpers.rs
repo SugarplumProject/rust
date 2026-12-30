@@ -5,7 +5,8 @@ use sugarplum_models::{
     AppearanceTheme, OrderMode, StatusItemFlags, StatusItemPriority, StatusItemRegistration,
     WindowId, WindowLevel,
 };
-use sugarplum_skylight_protocol_base::fields::{DisplayIdentifier, NO_PREFERRED_POSITION};
+use sugarplum_skylight_protocol_base::body::Text;
+use sugarplum_skylight_protocol_base::fields::NO_PREFERRED_POSITION;
 
 use super::Operation;
 
@@ -115,21 +116,21 @@ impl<'a> PackedReader<'a> {
         self.integer().map(|value| WindowId(value as u32))
     }
 
-    /// The operands of the two ordering operations: the window, the mode and the relative window.
+    /// The operands of the two ordering operations: the window, the mode and the window it is placed against.
     pub(super) fn order(&mut self) -> Option<(WindowId, OrderMode, WindowId)> {
-        let wid = self.window()?;
+        let window = self.window()?;
         let mode = OrderMode::from(i32::from(self.byte()?.cast_signed()));
-        Some((wid, mode, self.window()?))
+        Some((window, mode, self.window()?))
     }
 
     pub(super) fn window_and_level(&mut self) -> Option<(WindowId, WindowLevel)> {
-        let wid = self.window()?;
-        Some((wid, WindowLevel::from(self.integer()? as i32)))
+        let window = self.window()?;
+        Some((window, WindowLevel::from(self.integer()? as i32)))
     }
 
     /// The operands of the operation that registers a status item.
     pub(super) fn status_item(&mut self) -> Option<Operation> {
-        let wid = self.window()?;
+        let window = self.window()?;
         let priority = StatusItemPriority(self.integer()? as i32);
         // The encoding, then the number of its units.
         let display = match self.byte()? {
@@ -163,8 +164,8 @@ impl<'a> PackedReader<'a> {
         let position = self.float()?;
         let appearance = AppearanceTheme(self.integer()? as u32);
         Some(Operation::RegisterStatusItem {
-            wid,
-            display: display.map(DisplayIdentifier::from),
+            window,
+            display: display.map(|text| Text::from(text).into()),
             registration: StatusItemRegistration {
                 priority,
                 flags,
@@ -178,10 +179,10 @@ impl<'a> PackedReader<'a> {
 
     /// The operands of the operation that highlights a status item.
     pub(super) fn selected_content_frame(&mut self) -> Option<Operation> {
-        let wid = self.window()?;
+        let window = self.window()?;
         let origin = euclid::point2(self.double()?, self.double()?);
         let size = euclid::size2(self.double()?, self.double()?);
         let frame = Rect::new(origin, size);
-        Some(Operation::SetSelectedContentFrame { wid, frame })
+        Some(Operation::SetSelectedContentFrame { window, frame })
     }
 }

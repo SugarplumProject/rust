@@ -11,30 +11,31 @@ mod shared_memory;
 use rustc_hash::FxHashMap;
 use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_models::{
-    BackingType, ConnectionId, ContextId, DesktopPoint, DesktopSize, DisplayChangedSeed, DisplayId,
-    DisplayScale, DisplayUuid, EventFlags, HostTime, MessageId, OrderMode, OrderPlace, Pid,
-    PixelSize, PortHandle, PortKind, ProcessSerialNumber, Seq, SpaceId, SymbolicHotKey,
+    BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, DisplayId,
+    DisplayScale, DisplayUuid, EventFlags, FrontOptions, HostTime, HotKeyId, LayerContextId,
+    MessageId, OrderMode, Pid, PixelSize, PortHandle, PortKind, ProcessSerialNumber, Seq, SpaceId,
     TransformPlacement, VirtualKeycode, WindowBox, WindowId, WindowLevel, WindowRole, WindowTags,
 };
+use sugarplum_skylight_protocol::body::Text;
 use sugarplum_skylight_protocol::connection::{
     ConnectionSetSpinning, ForceWaitCursorActive, GetSymbolicHotKeyRepresentation,
-    GetSymbolicHotKeyValue, GetSymbolicHotKeyValuesAndStates, HotKeyId, HotKeyOptions,
+    GetSymbolicHotKeyValue, GetSymbolicHotKeyValuesAndStates, HotKeyNumber, HotKeyOptions,
     IsSymbolicHotKeyEnabled, KeyEquivalent, ObscureCursor, RemoveHotKey, SetHotKey,
     SetPressureConfigurationOverride, SetSymbolicHotKeyEnabled, ShowCursor,
 };
 use sugarplum_skylight_protocol::displays::AcceleratorForDisplayNumber;
 use sugarplum_skylight_protocol::displays::display_state::DisplayUnit;
-use sugarplum_skylight_protocol::fields::{DisplayIdentifier, WideBool};
-use sugarplum_skylight_protocol::formats::plist::{Plist, Value};
+use sugarplum_skylight_protocol::fields::{DisplayIdentifier, Seconds, WideBool};
+use sugarplum_skylight_protocol::formats::plist::{PropertyList, Value};
 use sugarplum_skylight_protocol::formats::region::Region;
-use sugarplum_skylight_protocol::handshake::{ClientFlags, NewConnectionPort};
+use sugarplum_skylight_protocol::handshake::NewConnectionPort;
 use sugarplum_skylight_protocol::menu_bar::{
     GetRevealedMenuBarBounds, SetActiveMenuBarDisplayIdentifier,
 };
 use sugarplum_skylight_protocol::message::{Descriptor, Message};
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::session::SessionUser;
-use sugarplum_skylight_protocol::session::{SetFrontProcess, SetUniversalOwner, Word};
+use sugarplum_skylight_protocol::session::{SetFrontProcess, SetUniversalOwner};
 use sugarplum_skylight_protocol::spaces::{
     CopyWindowsWithOptionsAndTags, ManagedDisplayCurrentSpaceAllowsWindow,
     ManagedDisplayGetCurrentSpace, ManagedDisplaySetRoleWindow, SpaceCopyManagedShape,
@@ -42,7 +43,7 @@ use sugarplum_skylight_protocol::spaces::{
 };
 use sugarplum_skylight_protocol::transaction::{Operation, OperationList, TransactionCommitAsync};
 use sugarplum_skylight_protocol::window::{
-    BlockWindowOrdering, CreateWindow, FadeTime, FindWindow, GetWindowLevel, GetWindowOwner,
+    BlockWindowOrdering, CreateWindow, FindWindow, GetWindowLevel, GetWindowOwner,
     GetWindowRightHolder, GetWindowSnappingRects2, GetWindowTags, GetWindowTransform,
     MoveWindowOnMatchingDisplayChangedSeed, OrderWindow, SetMouseFocusWindow,
     SetWindowLayerContext, SetWindowLevel, SetWindowListAlpha, SetWindowListTags,
@@ -96,7 +97,9 @@ fn connect(server: &mut Server, pid: u32) -> Client {
     let hello = NewConnectionPort {
         event_port: PortHandle(3),
         bundle: "com.apple.calculator".into(),
-        flags: ClientFlags([0, 0, 1]),
+        unknown_56: 0,
+        unknown_60: 0,
+        unknown_64: 1,
     };
     let _ = send(server, client, PortKind::Session, 1, &hello.encode());
     client
@@ -112,8 +115,8 @@ fn render_server(server: &mut Server) -> ConnectionId {
 /// Make `client`'s process the front app.
 fn activate(server: &mut Server, client: Client) {
     let front = SetFrontProcess {
-        psn: ProcessSerialNumber::CURRENT_PROCESS,
-        options: Word(0),
+        process: ProcessSerialNumber::CURRENT_PROCESS,
+        options: FrontOptions::empty(),
         window: WindowId::NONE,
     };
     assert_eq!(status(&call(server, client, &front)), 0);
@@ -201,11 +204,11 @@ fn region(width: i32, height: i32) -> Region<sugarplum_models::WindowLocal> {
 /// A new window and the page its state goes in.
 fn create(server: &mut Server, client: Client) -> (WindowId, PortHandle) {
     let request = CreateWindow {
-        backing: BackingType::Buffered,
+        backing: BackingType::BUFFERED,
         shape: region(0, 0).cast_unit(),
         flags: 0x94,
-        tags: WindowTags::default(),
-        extra: 0,
+        tags: WindowTags::empty(),
+        unknown_72: 0,
     };
     let created = call(server, client, &request);
     let message = Message::parse(&created).unwrap();
@@ -225,23 +228,24 @@ fn window(
     (x, y): (i32, i32),
     (width, height): (i32, i32),
 ) -> WindowId {
-    let (wid, _) = create(server, client);
+    let (window, _) = create(server, client);
     let shape = ShapeWindow {
-        wid,
+        window,
         shape: region(width, height),
-        mode: 1,
-        flag: false,
+        unknown_72: 1,
+        unknown_76: 0,
+        second_shape: Vec::new(),
     };
     assert_eq!(status(&call(server, client, &shape)), 0);
     let place = MoveWindowOnMatchingDisplayChangedSeed {
-        wid,
-        point: DesktopPoint::new(x, y),
+        window,
+        origin: DesktopPoint::new(x, y),
         seed: DisplayChangedSeed(4),
     };
     let _ = call(server, client, &place);
     let size = PixelSize::new(width as u32, height as u32);
-    draw(server, client, render_server, wid, size);
-    wid
+    draw(server, client, render_server, window, size);
+    window
 }
 
 /// Show a layer context in a window, and present its first frame.
@@ -253,19 +257,25 @@ fn draw(
     size: PixelSize,
 ) {
     let context = SetWindowLayerContext {
-        wid,
-        context: ContextId(7),
+        window: wid,
+        context: LayerContextId(7),
     };
     assert_eq!(status(&call(server, client, &context)), 0);
     let _ = present_frame(server, render_server, wid, size, &[]);
     server.mark_presented((client.pid, wid));
 }
 
-fn order(server: &mut Server, client: Client, wid: WindowId, mode: i32, relative: WindowId) -> u32 {
+fn order(
+    server: &mut Server,
+    client: Client,
+    window: WindowId,
+    mode: i32,
+    against: WindowId,
+) -> u32 {
     let request = OrderWindow {
-        wid,
+        window,
         mode: mode.into(),
-        relative,
+        against,
     };
     status(&call(server, client, &request))
 }
@@ -281,8 +291,8 @@ fn find(server: &mut Server, client: Client, x: i32, y: i32, start: (WindowId, i
         start: start.0,
         relation: start.1.into(),
         point: DesktopPoint::new(x, y),
-        flag_a: true,
-        flag_b: false,
+        unknown_48: 1,
+        unknown_52: 0,
     };
     let [0, x, y, wid, owner] = words(&call(server, client, &request))[..] else {
         panic!("not a FindWindow reply")
@@ -336,13 +346,13 @@ fn a_menu_opens_over_the_bar_and_the_app_closes_and_opens_again() {
     for _ in 0..2 {
         let open = [
             Operation::SetLevel {
-                wid: menu,
-                level: WindowLevel::PopUpMenu,
+                window: menu,
+                level: WindowLevel::POP_UP_MENU,
             },
             Operation::Order {
-                wid: menu,
-                mode: OrderMode::Place(OrderPlace::Above),
-                relative: WindowId::NONE,
+                window: menu,
+                mode: OrderMode::ABOVE,
+                against: WindowId::NONE,
             },
         ];
         commit(&mut server, app, OperationList::write(&open));
@@ -367,9 +377,9 @@ fn a_menu_opens_over_the_bar_and_the_app_closes_and_opens_again() {
         );
 
         let request = OrderWindow {
-            wid: menu,
-            mode: OrderMode::Place(OrderPlace::Out),
-            relative: WindowId::NONE,
+            window: menu,
+            mode: OrderMode::OUT,
+            against: WindowId::NONE,
         };
         let fx = send(&mut server, app, PortKind::Connection, 9, &request.encode());
         assert_eq!(status(&reply(&fx)), 0);
@@ -401,12 +411,17 @@ fn a_menu_opens_over_the_bar_and_the_app_closes_and_opens_again() {
 #[test]
 fn the_menu_bar_window_has_an_owner_a_level_and_a_transform_and_nothing_else() {
     /// The word that is always 0 and the six reals, as bits: a -0 is not a 0.
-    fn transform(server: &mut Server, client: Client, wid: WindowId, placement: i32) -> Vec<u32> {
+    fn transform(
+        server: &mut Server,
+        client: Client,
+        window: WindowId,
+        placement: i32,
+    ) -> Vec<u32> {
         let placement = TransformPlacement(placement);
         words(&call(
             server,
             client,
-            &GetWindowTransform { wid, placement },
+            &GetWindowTransform { window, placement },
         ))
     }
     let translation = |x: f32, y: f32| {
@@ -433,9 +448,9 @@ fn the_menu_bar_window_has_an_owner_a_level_and_a_transform_and_nothing_else() {
         }
         // The replies of goal27-mig-paired-3 for window 3: a status of 0, then the server's connection 0 and the two words
         // every window has, and the level.
-        let owner = words(&call(&mut server, app, &GetWindowOwner { wid: bar }));
+        let owner = words(&call(&mut server, app, &GetWindowOwner { window: bar }));
         assert_eq!(owner, [0, 0, 0x1_0000, 1], "in front: {in_front}");
-        let level = words(&call(&mut server, app, &GetWindowLevel { wid: bar }));
+        let level = words(&call(&mut server, app, &GetWindowLevel { window: bar }));
         assert_eq!(level, [0, 24], "in front: {in_front}");
         assert_eq!(
             transform(&mut server, app, bar, MAIN),
@@ -455,29 +470,30 @@ fn the_menu_bar_window_has_an_owner_a_level_and_a_transform_and_nothing_else() {
                 translation(-200.0, -100.0)
             );
         }
-        let owner = words(&call(&mut server, app, &GetWindowOwner { wid: main }));
+        let owner = words(&call(&mut server, app, &GetWindowOwner { window: main }));
         assert_eq!(owner, [0, app.id.0, 0x1_0000, 1]);
-        let level = words(&call(&mut server, app, &GetWindowLevel { wid: main }));
+        let level = words(&call(&mut server, app, &GetWindowLevel { window: main }));
         assert_eq!(level, [0, 0]);
         // Nothing else takes the bar for a window, and an unknown window is still none.
         let raise = SetWindowLevel {
-            wid: bar,
-            level: WindowLevel::Floating,
+            window: bar,
+            level: WindowLevel::FLOATING,
         };
         assert_eq!(status(&call(&mut server, app, &raise)), 1000);
         let shape = ShapeWindow {
-            wid: bar,
+            window: bar,
             shape: region(50, 40),
-            mode: 1,
-            flag: false,
+            unknown_72: 1,
+            unknown_76: 0,
+            second_shape: Vec::new(),
         };
         assert_eq!(status(&call(&mut server, app, &shape)), 1000);
-        let tags = call(&mut server, app, &GetWindowTags { wid: bar });
+        let tags = call(&mut server, app, &GetWindowTags { window: bar });
         assert_eq!(status(&tags), 1000);
         let unknown = WindowId(main.0 + 50);
-        let owner = call(&mut server, app, &GetWindowOwner { wid: unknown });
+        let owner = call(&mut server, app, &GetWindowOwner { window: unknown });
         assert_eq!(status(&owner), 1000);
-        let level = call(&mut server, app, &GetWindowLevel { wid: unknown });
+        let level = call(&mut server, app, &GetWindowLevel { window: unknown });
         assert_eq!(status(&level), 1000);
         for placement in [MAIN, 0] {
             assert_eq!(transform(&mut server, app, unknown, placement), [1000]);
@@ -486,8 +502,8 @@ fn the_menu_bar_window_has_an_owner_a_level_and_a_transform_and_nothing_else() {
     }
     // The transform follows the window, and a window at the desktop's edge has no -0 either.
     let place = MoveWindowOnMatchingDisplayChangedSeed {
-        wid: main,
-        point: DesktopPoint::new(-7, 0),
+        window: main,
+        origin: DesktopPoint::new(-7, 0),
         seed: DisplayChangedSeed(4),
     };
     let _ = call(&mut server, app, &place);
@@ -525,8 +541,8 @@ fn the_recorded_menu_requests_open_and_close_the_menu() {
         if id.0 == COMMIT {
             // The ids are packed in a list: write it again with ours.
             let menu_level = Operation::SetLevel {
-                wid: menu,
-                level: WindowLevel::PopUpMenu,
+                window: menu,
+                level: WindowLevel::POP_UP_MENU,
             };
             let list = OperationList::write(&[menu_level.clone(), menu_level]);
             request = TransactionCommitAsync { list }.encode();
@@ -588,14 +604,14 @@ fn a_transaction_skips_what_it_may_not_do_and_stops_at_what_it_cannot_read() {
     let mine = window(&mut server, app, presenting, (0, 100), (10, 10));
     let siblings = window(&mut server, sibling, presenting, (0, 100), (10, 10));
     let theirs = window(&mut server, other, presenting, (0, 100), (10, 10));
-    let show = |wid, mode: i32| Operation::Order {
-        wid,
+    let show = |window, mode: i32| Operation::Order {
+        window,
         mode: mode.into(),
-        relative: WindowId::NONE,
+        against: WindowId::NONE,
     };
-    let level = |wid| Operation::SetLevel {
-        wid,
-        level: WindowLevel::Floating,
+    let level = |window| Operation::SetLevel {
+        window,
+        level: WindowLevel::FLOATING,
     };
     let list = OperationList::write(&[
         show(theirs, 1),
@@ -609,15 +625,15 @@ fn a_transaction_skips_what_it_may_not_do_and_stops_at_what_it_cannot_read() {
     commit(&mut server, app, list);
     let levels = |server: &Server| {
         [(app, mine), (sibling, siblings), (other, theirs)]
-            .map(|(client, wid)| server.window((client.pid, wid)).unwrap().level())
+            .map(|(client, window)| server.window((client.pid, window)).unwrap().level())
     };
     assert_eq!(on_screen(&server), []);
     assert_eq!(
         levels(&server),
         [
-            WindowLevel::Floating,
-            WindowLevel::Normal,
-            WindowLevel::Normal
+            WindowLevel::FLOATING,
+            WindowLevel::NORMAL,
+            WindowLevel::NORMAL
         ]
     );
     // What comes before an opcode that is not read is applied, and what comes after is not.
@@ -635,9 +651,9 @@ fn a_transaction_skips_what_it_may_not_do_and_stops_at_what_it_cannot_read() {
     assert_eq!(
         levels(&server),
         [
-            WindowLevel::Floating,
-            WindowLevel::Floating,
-            WindowLevel::Normal
+            WindowLevel::FLOATING,
+            WindowLevel::FLOATING,
+            WindowLevel::NORMAL
         ]
     );
 }
@@ -647,17 +663,17 @@ fn a_transaction_that_changes_the_screen_redraws_it_and_operations_past_the_limi
     let mut server = server();
     let app = connect(&mut server, 100);
     let presenting = render_server(&mut server);
-    let wid = window(&mut server, app, presenting, (0, 100), (10, 10));
-    let level = |level| Operation::SetLevel { wid, level };
+    let window = window(&mut server, app, presenting, (0, 100), (10, 10));
+    let level = |level| Operation::SetLevel { window, level };
     let mut redraws = |operations: &[Operation]| {
         let list = OperationList::write(operations);
         let request = TransactionCommitAsync { list }.encode();
         let fx = send(&mut server, app, PortKind::Connection, 9, &request);
-        let win = server.window((app.pid, wid)).unwrap();
+        let win = server.window((app.pid, window)).unwrap();
         (fx.redraw, win.level())
     };
-    let reset = Operation::Reset { wid };
-    let (normal, floating) = (WindowLevel::Normal, WindowLevel::Floating);
+    let reset = Operation::Reset { window };
+    let (normal, floating) = (WindowLevel::NORMAL, WindowLevel::FLOATING);
     assert_eq!(redraws(&[]), (false, normal));
     assert_eq!(redraws(std::slice::from_ref(&reset)), (false, normal));
     assert_eq!(redraws(&[level(floating), reset.clone()]), (true, floating));
@@ -676,22 +692,23 @@ fn a_connection_can_make_and_end_any_number_of_windows() {
     let presenting = render_server(&mut server);
     let mut last = None;
     for round in 0..200 {
-        let (wid, page) = create(&mut server, app);
-        assert_ne!(last.replace(wid), Some(wid));
+        let (window, page) = create(&mut server, app);
+        assert_ne!(last.replace(window), Some(window));
         let shape = ShapeWindow {
-            wid,
+            window,
             shape: region(10, 10),
-            mode: 1,
-            flag: false,
+            unknown_72: 1,
+            unknown_76: 0,
+            second_shape: Vec::new(),
         };
         assert_eq!(status(&call(&mut server, app, &shape)), 0, "{round}");
-        draw(&mut server, app, presenting, wid, PixelSize::new(10, 10));
-        assert_eq!(order(&mut server, app, wid, 1, WindowId::NONE), 0);
-        assert_eq!(on_screen(&server), [wid]);
+        draw(&mut server, app, presenting, window, PixelSize::new(10, 10));
+        assert_eq!(order(&mut server, app, window, 1, WindowId::NONE), 0);
+        assert_eq!(on_screen(&server), [window]);
         // Another connection's request succeeds and does nothing.
-        let end = TerminateWindow { wid };
+        let end = TerminateWindow { window };
         assert_eq!(status(&call(&mut server, other, &end)), 0);
-        assert_eq!(on_screen(&server), [wid]);
+        assert_eq!(on_screen(&server), [window]);
 
         // The app does not ask for a reply.
         let fx = send(&mut server, app, PortKind::Connection, 0, &end.encode());
@@ -702,8 +719,8 @@ fn a_connection_can_make_and_end_any_number_of_windows() {
         assert!(
             matches!(freed.message, ServerMessage::MachMemoryDestroy { handle } if handle == page)
         );
-        assert!(matches!(gone.message, ServerMessage::WindowGone { wid: gone } if gone == wid));
-        let key = (app.pid, wid);
+        assert!(matches!(gone.message, ServerMessage::WindowGone { wid: gone } if gone == window));
+        let key = (app.pid, window);
         assert!(server.window(key).is_none());
         assert_eq!(server.window_list().1, 0);
         assert_eq!(status(&call(&mut server, app, &end)), 0, "already gone");
@@ -728,7 +745,7 @@ fn a_point_is_answered_with_the_window_and_connection_that_get_its_events() {
             message.body[8..12],
             (message.blob.len() as u32).to_le_bytes()
         );
-        let plist = Plist::from(message.blob.to_vec()).read().unwrap();
+        let plist = PropertyList::from(message.blob.to_vec()).read().unwrap();
         let plist = plist.as_dictionary().unwrap();
         let [record] = &plist["Routing Records"].as_array().unwrap()[..] else {
             panic!("expected one record in {plist:?}")
@@ -774,7 +791,7 @@ fn a_point_is_answered_with_the_window_and_connection_that_get_its_events() {
 fn a_space_has_a_type_and_the_menu_bars_bounds_and_the_main_display_has_a_space() {
     let mut server = server();
     let app = connect(&mut server, 100);
-    let (wid, _) = create(&mut server, app);
+    let (window, _) = create(&mut server, app);
     let unknown = SpaceId(99);
     let mut asked = |request: &[u8]| {
         let fx = send(&mut server, app, PortKind::Connection, 9, request);
@@ -796,10 +813,10 @@ fn a_space_has_a_type_and_the_menu_bars_bounds_and_the_main_display_has_a_space(
     ] {
         let request = ManagedDisplayGetCurrentSpace { display };
         assert_eq!(asked(&request.encode()), current, "{display}");
-        let request = ManagedDisplayCurrentSpaceAllowsWindow { display, wid };
+        let request = ManagedDisplayCurrentSpaceAllowsWindow { display, window };
         assert_eq!(asked(&request.encode()), allows, "{display}");
-        let wid = WindowId(9999);
-        let request = ManagedDisplayCurrentSpaceAllowsWindow { display, wid };
+        let window = WindowId(9999);
+        let request = ManagedDisplayCurrentSpaceAllowsWindow { display, window };
         assert_eq!(asked(&request.encode()), [1001], "{display}");
     }
 
@@ -822,7 +839,7 @@ fn the_windows_of_spaces_are_listed_front_to_back_by_owner_options_and_tags() {
     let app = connect(&mut server, 100);
     let other = connect(&mut server, 200);
     let bit = WindowTags::bit;
-    let bits = |a: u8, b: u8| WindowTags::from_low_u64((1 << a) | (1 << b));
+    let bits = |a: u8, b: u8| WindowTags::from_bits_retain((1 << a) | (1 << b));
     let tagged = |server: &mut Server, client, tags| {
         let (wid, _) = create(server, client);
         assert_eq!(order(server, client, wid, 1, WindowId::NONE), 0);
@@ -834,41 +851,41 @@ fn the_windows_of_spaces_are_listed_front_to_back_by_owner_options_and_tags() {
         assert_eq!(status(&call(server, client, &tags)), 0);
         wid
     };
-    let plain = tagged(&mut server, app, WindowTags::default());
+    let plain = tagged(&mut server, app, WindowTags::empty());
     let two_tags = tagged(&mut server, app, bits(1, 2));
     let sticky = tagged(&mut server, app, bit(11));
     let tag_36 = tagged(&mut server, app, bit(36));
     let tag_44 = tagged(&mut server, app, bit(44));
     let theirs = tagged(&mut server, other, bit(49));
-    let icons = tagged(&mut server, app, WindowTags::default());
+    let icons = tagged(&mut server, app, WindowTags::empty());
     let to_icons = Operation::SetLevel {
-        wid: icons,
-        level: WindowLevel::DesktopIcon,
+        window: icons,
+        level: WindowLevel::DESKTOP_ICON,
     };
     commit(&mut server, app, OperationList::write(&[to_icons]));
     let (hidden, _) = create(&mut server, app);
 
     let every = CopyWindowsWithOptionsAndTags {
-        cid: ConnectionId(0),
+        connection: ConnectionId(0),
         spaces: vec![SpaceId::USER],
         options: O::empty(),
-        set: WindowTags::default(),
-        clear: WindowTags::default(),
+        any_set: WindowTags::empty(),
+        all_clear: WindowTags::empty(),
     };
     let mut list =
         |request: &CopyWindowsWithOptionsAndTags| listed(&call(&mut server, app, request));
     assert_eq!(list(&every), Ok(vec![theirs, two_tags, plain]));
     let mut with = |options, set, clear| {
         let request = CopyWindowsWithOptionsAndTags {
-            cid: app.id,
+            connection: app.id,
             options,
-            set,
-            clear,
+            any_set: set,
+            all_clear: clear,
             ..every.clone()
         };
         list(&request).unwrap()
     };
-    let none = WindowTags::default();
+    let none = WindowTags::empty();
     assert_eq!(with(O::empty(), none, none), [two_tags, plain]);
     // Each option lets in one more kind of window. Bit 44 makes a window sticky too.
     assert_eq!(with(O::STICKY, none, none), [sticky, two_tags, plain]);
@@ -881,7 +898,7 @@ fn the_windows_of_spaces_are_listed_front_to_back_by_owner_options_and_tags() {
     let desktop = with(O::DESKTOP_ICONS, none, none);
     assert_eq!(desktop.len(), 3);
     assert!(desktop.contains(&icons));
-    let ordered_out = with(O::ORDERED_OUT, none, none);
+    let ordered_out = with(O::NOT_ORDERED_IN, none, none);
     assert_eq!(ordered_out.len(), 3);
     assert!(ordered_out.contains(&hidden));
     assert_eq!(
@@ -926,7 +943,7 @@ fn symbolic_hot_keys_have_the_recorded_defaults() {
     let mut server = server();
     let app = connect(&mut server, 100);
     let mut value = |hot_key| {
-        let hot_key = SymbolicHotKey(hot_key);
+        let hot_key = HotKeyId(hot_key);
         ask(&mut server, app, &GetSymbolicHotKeyValue { hot_key })
     };
     assert_eq!(value(0x32), [0, 0x20, 0x31, 0x14_0000]);
@@ -939,7 +956,7 @@ fn symbolic_hot_keys_have_the_recorded_defaults() {
         0x07, 0x0d, 0x09, 0x0b, 0x0a, 0x1b, 0x33, 0x34, 0x61, 0x62, 0x3c, 0x3d, 0x5f, 0x60, 0xa4,
     ];
     let mut values = |ids: &[u32]| {
-        let hot_keys = ids.iter().copied().map(SymbolicHotKey).collect();
+        let hot_keys = ids.iter().copied().map(HotKeyId).collect();
         let request = GetSymbolicHotKeyValuesAndStates { hot_keys };
         ask(&mut server, app, &request)
     };
@@ -969,7 +986,7 @@ fn symbolic_hot_keys_have_the_recorded_defaults() {
     assert_eq!(values(&[0x07, 0xbe]), [1001]);
     assert_eq!(values(&[0x07, 0xbd]), [1000]);
     let representation = GetSymbolicHotKeyRepresentation {
-        hot_key: SymbolicHotKey(0x32),
+        hot_key: HotKeyId(0x32),
     };
     assert_eq!(
         ask(&mut server, app, &representation)[..5],
@@ -983,13 +1000,13 @@ fn a_symbolic_hot_key_that_is_turned_off_is_off_for_every_client() {
     let app = connect(&mut server, 100);
     let other = connect(&mut server, 200);
     let set = |server: &mut Server, client, hot_key, enabled| {
-        let hot_key = SymbolicHotKey(hot_key);
+        let hot_key = HotKeyId(hot_key);
         let enabled = WideBool(enabled);
         let request = SetSymbolicHotKeyEnabled { hot_key, enabled };
         ask(server, client, &request)
     };
     let get = |server: &mut Server, client, hot_key| {
-        let hot_key = SymbolicHotKey(hot_key);
+        let hot_key = HotKeyId(hot_key);
         ask(server, client, &IsSymbolicHotKeyEnabled { hot_key })
     };
     assert_eq!(get(&mut server, other, 0x9c), [0, 1]);
@@ -1004,7 +1021,7 @@ fn a_symbolic_hot_key_that_is_turned_off_is_off_for_every_client() {
     assert_eq!(set(&mut server, other, 0x9c, true), [0]);
     assert_eq!(get(&mut server, other, 0x9c), [0, 1]);
     assert_eq!(set(&mut server, other, 0x0d, false), [0]);
-    let hot_keys = [0x07, 0x0d].map(SymbolicHotKey).to_vec();
+    let hot_keys = [0x07, 0x0d].map(HotKeyId).to_vec();
     let values = ask(
         &mut server,
         other,
@@ -1024,7 +1041,11 @@ fn every_right_to_a_window_is_its_owners_and_the_menu_bars_are_the_front_apps() 
     let main = window(&mut server, app, presenting, (200, 100), (232, 321));
     let holder = |server: &mut Server, client, wid, right| {
         let right = WindowRight(right);
-        words(&call(server, client, &GetWindowRightHolder { wid, right }))
+        words(&call(
+            server,
+            client,
+            &GetWindowRightHolder { window: wid, right },
+        ))
     };
     let bar = WindowId::MENU_BAR;
     assert_eq!(holder(&mut server, app, bar, 1), [0, 0], "no app in front");
@@ -1042,7 +1063,7 @@ fn every_right_to_a_window_is_its_owners_and_the_menu_bars_are_the_front_apps() 
         }
     }
     // As in all 8 recorded failures: the app has just closed the window it asks about.
-    let closed = call(&mut server, app, &TerminateWindow { wid: main });
+    let closed = call(&mut server, app, &TerminateWindow { window: main });
     assert_eq!(status(&closed), 0);
     assert_eq!(holder(&mut server, app, main, 1), [1000]);
 }
@@ -1053,12 +1074,10 @@ fn an_apps_own_hot_keys_are_kept_by_its_number_for_them() {
     let app = connect(&mut server, 100);
     let other = connect(&mut server, 200);
     let set = |id, modifiers| SetHotKey {
-        id: HotKeyId(id),
-        key: KeyEquivalent {
-            character: KeyEquivalent::ANY_CHARACTER,
-            key_code: VirtualKeycode(0x76),
-            modifiers,
-        },
+        number: HotKeyNumber(id),
+        character: KeyEquivalent::ANY_CHARACTER,
+        key: VirtualKeycode(0x76),
+        modifiers,
         options: HotKeyOptions::empty(),
     };
     let control = EventFlags::from_bits_retain(0x4_0000);
@@ -1071,7 +1090,12 @@ fn an_apps_own_hot_keys_are_kept_by_its_number_for_them() {
             &request,
         )))
     };
-    let remove = |id| RemoveHotKey { id: HotKeyId(id) }.encode();
+    let remove = |id| {
+        RemoveHotKey {
+            number: HotKeyNumber(id),
+        }
+        .encode()
+    };
     assert_eq!(ask(app, remove(4)), 1007);
     assert_eq!(ask(app, set(4, control).encode()), 0);
     assert_eq!(ask(app, set(4, KeyEquivalent::ANY_MODIFIERS).encode()), 0);
@@ -1095,7 +1119,7 @@ fn an_apps_own_hot_keys_are_kept_by_its_number_for_them() {
 fn what_nothing_is_behind_yet_is_accepted() {
     let mut server = server();
     let app = connect(&mut server, 100);
-    let (wid, _) = create(&mut server, app);
+    let (window, _) = create(&mut server, app);
     let mut asked = |request: Vec<u8>| {
         let fx = send(&mut server, app, PortKind::Connection, 9, &request);
         words(&reply(&fx))
@@ -1103,7 +1127,7 @@ fn what_nothing_is_behind_yet_is_accepted() {
     for number in [0, 7] {
         assert_eq!(asked(BlockWindowOrdering { number }.encode()), [0, 0]);
     }
-    assert_eq!(asked(SetMouseFocusWindow { wid }.encode()), [0]);
+    assert_eq!(asked(SetMouseFocusWindow { window }.encode()), [0]);
     let active = false;
     assert_eq!(asked(ForceWaitCursorActive { active }.encode()), [0]);
     let display = SetActiveMenuBarDisplayIdentifier {
@@ -1125,9 +1149,19 @@ fn the_session_port_shows_the_cursor_and_has_no_accelerators() {
     let mut server = server();
     // Neither needs a connection.
     let client = socket(&mut server, 100);
-    for cid in [ConnectionId(0), client.id, ConnectionId(9999)] {
+    for connection in [ConnectionId(0), client.id, ConnectionId(9999)] {
         for force in [false, true] {
-            assert_eq!(ask(&mut server, client, &ShowCursor { cid, force }), [0]);
+            assert_eq!(
+                ask(
+                    &mut server,
+                    client,
+                    &ShowCursor {
+                        connection,
+                        reset: force
+                    }
+                ),
+                [0]
+            );
         }
     }
     for (display, unit) in [(DisplayId::MAIN, 0), (DisplayId(0x3f_003d), 1)] {
@@ -1153,52 +1187,56 @@ fn a_window_is_drawn_with_the_alpha_and_transforms_its_owner_sets() {
     let app = connect(&mut server, 100);
     let presenting = render_server(&mut server);
     let other = connect(&mut server, 101);
-    let wid = window(&mut server, app, presenting, (118, 54), (586, 476));
-    assert_eq!(order(&mut server, app, wid, 1, WindowId::NONE), 0);
-    let set_alpha = |wid, alpha, duration| SetWindowListAlpha {
-        wid,
-        alpha,
-        duration: FadeTime::from_secs_f32(duration),
+    let window = window(&mut server, app, presenting, (118, 54), (586, 476));
+    assert_eq!(order(&mut server, app, window, 1, WindowId::NONE), 0);
+    let set_alpha = |window, alpha, duration| SetWindowListAlpha {
+        window,
+        opacity: alpha,
+        duration: Seconds::from_secs_f32(duration),
     };
-    let drawn = |server: &Server| server.window((app.pid, wid)).unwrap().alpha();
+    let drawn = |server: &Server| server.window((app.pid, window)).unwrap().alpha();
     let fx = send(
         &mut server,
         app,
         PortKind::Connection,
         9,
-        &set_alpha(wid, 0.25, 0.0).encode(),
+        &set_alpha(window, 0.25, 0.0).encode(),
     );
     assert!(fx.redraw && status(&reply(&fx)) == 0);
     assert_eq!(drawn(&server).to_bits(), 0.25f32.to_bits());
     // Neither a number that is not one nor another app changes it.
     for (asking, request, answer) in [
-        (app, set_alpha(wid, f32::NAN, 0.0), 0),
-        (app, set_alpha(wid, 1.0, f32::NAN), 0),
-        (app, set_alpha(wid, 1.0, f32::INFINITY), 0),
+        (app, set_alpha(window, f32::NAN, 0.0), 0),
+        (app, set_alpha(window, 1.0, f32::NAN), 0),
+        (app, set_alpha(window, 1.0, f32::INFINITY), 0),
         (app, set_alpha(WindowId(9999), 1.0, 0.0), 1000),
-        (other, set_alpha(wid, 1.0, 0.0), BAD_ARGUMENTS),
+        (other, set_alpha(window, 1.0, 0.0), BAD_ARGUMENTS),
     ] {
         let answered = call(&mut server, asking, &request);
         assert_eq!(status(&answered), answer, "{request:?}");
         assert_eq!(drawn(&server).to_bits(), 0.25f32.to_bits(), "{request:?}");
     }
-    let answered = call(&mut server, app, &set_alpha(wid, 1.0, 0.2));
+    let answered = call(&mut server, app, &set_alpha(window, 1.0, 0.2));
     assert_eq!(status(&answered), 0);
     assert!(server.fading());
 
     // A step of the opening animation, as recorded: the main transform has the window's corner in it.
     let opening = TransformPlacement(0x800_0000);
-    let set = |wid, scale, x, y| SetWindowTransform {
+    let set = |window, scale, x, y| SetWindowTransform {
         placement: opening,
         options: 0,
-        wid,
+        window,
         transform: euclid::Transform2D::new(scale, 0.0, 0.0, scale, x, y),
     };
-    let step = set(wid, 11.815_763, -3_169.019, -2_574.152);
+    let step = set(window, 11.815_763, -3_169.019, -2_574.152);
     let fx = send(&mut server, app, PortKind::Connection, 9, &step.encode());
     assert!(fx.redraw && status(&reply(&fx)) == 0);
     let get = |server: &mut Server, placement| {
-        let words = words(&call(server, app, &GetWindowTransform { wid, placement }));
+        let words = words(&call(
+            server,
+            app,
+            &GetWindowTransform { window, placement },
+        ));
         assert_eq!((words.len(), words[0], words[1]), (8, 0, 0));
         let real = |at: usize| f32::from_bits(words[at]);
         [real(2), real(5), real(6), real(7)]
@@ -1216,17 +1254,20 @@ fn a_window_is_drawn_with_the_alpha_and_transforms_its_owner_sets() {
     near(get(&mut server, opening), stored);
     near(get(&mut server, TransformPlacement::MAIN), main);
     for (asking, request, answer) in [
-        (app, set(wid, 0.0, 1.0, 1.0), 0),
-        (app, set(wid, f32::NAN, 1.0, 1.0), 0),
+        (app, set(window, 0.0, 1.0, 1.0), 0),
+        (app, set(window, f32::NAN, 1.0, 1.0), 0),
         (app, set(WindowId(9999), 2.0, 0.0, 0.0), 1000),
-        (other, set(wid, 2.0, 0.0, 0.0), BAD_ARGUMENTS),
+        (other, set(window, 2.0, 0.0, 0.0), BAD_ARGUMENTS),
     ] {
         let answered = call(&mut server, asking, &request);
         assert_eq!(status(&answered), answer, "{request:?}");
         near(get(&mut server, opening), stored);
     }
     // The last step is the identity.
-    assert_eq!(status(&call(&mut server, app, &set(wid, 1.0, 0.0, 0.0))), 0);
+    assert_eq!(
+        status(&call(&mut server, app, &set(window, 1.0, 0.0, 0.0))),
+        0
+    );
     near(get(&mut server, opening), [1.0, 1.0, 0.0, 0.0]);
     near(
         get(&mut server, TransformPlacement::MAIN),
@@ -1236,11 +1277,11 @@ fn a_window_is_drawn_with_the_alpha_and_transforms_its_owner_sets() {
 
 #[test]
 fn a_resize_is_told_the_windows_and_the_screen_to_snap_to() {
-    fn snapping(server: &mut Server, client: Client, wid: WindowId, max: u64) -> Vec<u32> {
+    fn snapping(server: &mut Server, client: Client, window: WindowId, max: u64) -> Vec<u32> {
         let request = GetWindowSnappingRects2 {
-            wid,
-            max_rects: max,
-            max_screens: max,
+            window,
+            max_rectangles: max,
+            max_displays: max,
         };
         words(&call(server, client, &request))
     }
@@ -1311,9 +1352,9 @@ fn the_front_app_hides_the_cursor_on_the_session_port_until_the_pointer_moves() 
     activate(&mut server, front);
     let here = DesktopPoint::new(300, 200);
     server.place_pointer(here);
-    let obscure = |cid| ObscureCursor { cid };
-    for cid in [ConnectionId(0), ConnectionId(9999)] {
-        assert_eq!(ask(&mut server, front, &obscure(cid)), [1001]);
+    let obscure = |connection| ObscureCursor { connection };
+    for connection in [ConnectionId(0), ConnectionId(9999)] {
+        assert_eq!(ask(&mut server, front, &obscure(connection)), [1001]);
     }
     // An app behind it is told it did.
     assert_eq!(ask(&mut server, behind, &obscure(behind.id)), [0]);
@@ -1332,18 +1373,18 @@ fn the_front_app_hides_the_cursor_on_the_session_port_until_the_pointer_moves() 
 
 #[test]
 fn a_display_has_one_desktop_window_until_it_goes() {
-    fn set(server: &mut Server, client: Client, display: &str, role: WindowRole, wid: WindowId) {
+    fn set(server: &mut Server, client: Client, display: &str, role: WindowRole, window: WindowId) {
         let request = ManagedDisplaySetRoleWindow {
-            display: DisplayIdentifier::from(display.to_string()),
+            display: Text::from(display.to_string()).into(),
             role,
-            wid,
+            window,
         };
         // It has no reply port, so nothing comes back, and the status is 0 if one is asked for.
         let fx = send(server, client, PortKind::Connection, 0, &request.encode());
         assert!(fx.deliveries.is_empty() && !fx.redraw);
         assert_eq!(status(&call(server, client, &request)), 0);
     }
-    let role = WindowRole::Desktop;
+    let role = WindowRole::DESKTOP;
     let desktop = |server: &Server| server.role_window(DisplayUuid::MAIN, role);
 
     let mut server = server();
@@ -1364,8 +1405,8 @@ fn a_display_has_one_desktop_window_until_it_goes() {
     let elsewhere = DisplayUuid::of(DisplayId(7)).to_string();
     set(&mut server, other, &elsewhere, role, wid);
     set(&mut server, other, "Displays", role, wid);
-    set(&mut server, other, &main, WindowRole::Other(0), wid);
-    set(&mut server, other, &main, WindowRole::Other(2), wid);
+    set(&mut server, other, &main, WindowRole(0), wid);
+    set(&mut server, other, &main, WindowRole(2), wid);
     set(&mut server, other, &main, role, WindowId(9999));
     set(&mut server, other, "", role, WindowId::NONE);
     assert_eq!(desktop(&server), kept);
@@ -1379,7 +1420,7 @@ fn a_display_has_one_desktop_window_until_it_goes() {
     assert_eq!(desktop(&server), Some(wid));
 
     // The role goes with the window: when it is released, and when its client leaves.
-    let end = TerminateWindow { wid };
+    let end = TerminateWindow { window: wid };
     assert_eq!(status(&call(&mut server, other, &end)), 0);
     assert_eq!(desktop(&server), None);
     let (wid, _) = create(&mut server, finder);

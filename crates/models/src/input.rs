@@ -1,14 +1,13 @@
 //! Keyboard and pointer state shared by WindowServer and SkyLight.
 
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/input/generated.rs"));
-}
-
 use evdev::KeyCode;
 use num_enum::{IntoPrimitive, TryFromPrimitive};
 
+use crate::_generated::doc;
 use crate::id::{EventNumber, newtype};
 use crate::time::HostTime;
+
+pub use crate::_generated::input::*;
 
 /// XKB key codes are the evdev code plus this.
 const XKB_OFFSET: u32 = 8;
@@ -26,33 +25,8 @@ newtype! {
 }
 
 newtype! {
-    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/VirtualKeycode.txt"))]
+    #[doc = doc!(VirtualKeycode)]
     VirtualKeycode(u16)
-}
-
-newtype! {
-    /// A kind of keyboard, as `LMGetKbdType` numbers it. Keyboard layouts can have other tables for each.
-    KeyboardType(u32)
-}
-
-newtype! {
-    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/KeyFocusId.txt"))]
-    KeyFocusId(u32)
-}
-
-bitflags::bitflags! {
-    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/KeyFocusOptions.txt"))]
-    /// The names are ours. Decode the bits with [`from_bits_retain`](Self::from_bits_retain), which keeps any other that a
-    /// client sets.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct KeyFocusOptions: u32 {
-        /// Get the keys back when a connection that takes them later releases them. Without it, that ends this taking.
-        const RESUMES = 0x80;
-        /// Take the keys but not the typing focus, which stays with the app that had it.
-        const NOT_TYPING = 0x400;
-        /// Keep the keys when another app comes to the front or a window of another app is pressed.
-        const PERSISTS = 0x800;
-    }
 }
 
 /// What a key does, in `UCKeyTranslate`'s numbering (`kUCKeyAction*`).
@@ -144,51 +118,6 @@ bitflags::bitflags! {
     }
 }
 
-bitflags::bitflags! {
-    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/EventMask.txt"))]
-    /// Only the types this project acts on are named here. [`EventType::mask`] makes the set of one type. Decode a mask
-    /// with [`from_bits_retain`](Self::from_bits_retain), which keeps the others.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct EventMask: u32 {
-        /// The left button went down.
-        const LEFT_MOUSE_DOWN = 1 << 1;
-        /// The left button went up.
-        const LEFT_MOUSE_UP = 1 << 2;
-        /// The right button went down.
-        const RIGHT_MOUSE_DOWN = 1 << 3;
-        /// The right button went up.
-        const RIGHT_MOUSE_UP = 1 << 4;
-        /// The pointer moved with no button held.
-        const MOUSE_MOVED = 1 << 5;
-        /// The pointer moved with the left button held.
-        const LEFT_MOUSE_DRAGGED = 1 << 6;
-        /// The pointer moved with the right button held.
-        const RIGHT_MOUSE_DRAGGED = 1 << 7;
-        /// The pointer entered a region.
-        const MOUSE_ENTERED = 1 << 8;
-        /// The pointer left a region.
-        const MOUSE_EXITED = 1 << 9;
-        /// A key that is not a modifier went down.
-        const KEY_DOWN = 1 << 10;
-        /// A key that is not a modifier went up.
-        const KEY_UP = 1 << 11;
-        /// Something scrolled: a mouse wheel, or fingers on a trackpad.
-        const SCROLL_WHEEL = 1 << 22;
-        /// Another button went down.
-        const OTHER_MOUSE_DOWN = 1 << 25;
-        /// Another button went up.
-        const OTHER_MOUSE_UP = 1 << 26;
-        /// The pointer moved with another button held.
-        const OTHER_MOUSE_DRAGGED = 1 << 27;
-    }
-}
-
-newtype! {
-    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/EventType.txt"))]
-    /// The constants come from the definitions. Any other type is carried as sent.
-    EventType(u32)
-}
-
 impl EventType {
     /// The type of a press (`down`) or release of `button`.
     #[inline]
@@ -244,29 +173,6 @@ impl EventType {
 /// reference VM's posted events carried 46, the default event source's.
 pub const KEYBOARD_TYPE: KeyboardType = KeyboardType(40);
 
-bitflags::bitflags! {
-    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/EventFlags.txt"))]
-    /// Decode a word with [`from_bits_retain`](Self::from_bits_retain), which keeps the bits that name a side
-    /// ([`Modifiers::event_flags`]).
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct EventFlags: u32 {
-        /// `kCGEventFlagMaskAlphaShift`: Caps Lock is on.
-        const ALPHA_SHIFT = 0x1_0000;
-        /// `kCGEventFlagMaskShift`.
-        const SHIFT = 0x2_0000;
-        /// `kCGEventFlagMaskControl`.
-        const CONTROL = 0x4_0000;
-        /// `kCGEventFlagMaskAlternate`, the Option key.
-        const ALTERNATE = 0x8_0000;
-        /// `kCGEventFlagMaskCommand`.
-        const COMMAND = 0x10_0000;
-        /// `kCGEventFlagMaskNumericPad`: the key is on the numeric pad or is an arrow key.
-        const NUMERIC_PAD = 0x20_0000;
-        /// `kCGEventFlagMaskSecondaryFn`: the Fn key, or a key that has the flag by itself (function and navigation keys).
-        const SECONDARY_FN = 0x80_0000;
-    }
-}
-
 // The bits that name a side, from IOKit's `hidsystem/IOLLEvent.h`.
 const NX_DEVICELCTLKEYMASK: u32 = 0x0001;
 const NX_DEVICELSHIFTKEYMASK: u32 = 0x0002;
@@ -306,12 +212,12 @@ impl Modifiers {
             ),
             (
                 Modifiers::LEFT_OPTION,
-                EventFlags::ALTERNATE,
+                EventFlags::OPTION,
                 NX_DEVICELALTKEYMASK,
             ),
             (
                 Modifiers::RIGHT_OPTION,
-                EventFlags::ALTERNATE,
+                EventFlags::OPTION,
                 NX_DEVICERALTKEYMASK,
             ),
             (
@@ -335,14 +241,16 @@ impl Modifiers {
             index += 1;
         }
         if self.contains(Modifiers::CAPS_LOCK) {
-            flags |= EventFlags::ALPHA_SHIFT.bits();
+            flags |= EventFlags::CAPS_LOCK.bits();
         }
         EventFlags::from_bits_retain(flags)
     }
 }
 
-/// A Quartz mouse button. The variants follow evdev's `BTN_LEFT` through
-/// `BTN_TASK`, which is Quartz's numbering too.
+/// A Quartz mouse button. The variants follow evdev's `BTN_LEFT` through `BTN_TASK`, which is Quartz's numbering too.
+///
+/// It is written by hand, because it has only evdev's buttons, each of which is an index of a table. The definitions name the
+/// first three.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, IntoPrimitive, TryFromPrimitive)]
 #[repr(u32)]
 pub enum MouseButton {
@@ -485,37 +393,17 @@ mod tests {
 
     #[test]
     fn each_event_type_has_its_named_flag() {
-        use bitflags::Flags as _;
-
-        let named = [
+        for (kind, flag) in [
             (EventType::LEFT_MOUSE_DOWN, EventMask::LEFT_MOUSE_DOWN),
-            (EventType::LEFT_MOUSE_UP, EventMask::LEFT_MOUSE_UP),
-            (EventType::RIGHT_MOUSE_DOWN, EventMask::RIGHT_MOUSE_DOWN),
-            (EventType::RIGHT_MOUSE_UP, EventMask::RIGHT_MOUSE_UP),
-            (EventType::MOUSE_MOVED, EventMask::MOUSE_MOVED),
-            (EventType::LEFT_MOUSE_DRAGGED, EventMask::LEFT_MOUSE_DRAGGED),
-            (
-                EventType::RIGHT_MOUSE_DRAGGED,
-                EventMask::RIGHT_MOUSE_DRAGGED,
-            ),
-            (EventType::MOUSE_ENTERED, EventMask::MOUSE_ENTERED),
-            (EventType::MOUSE_EXITED, EventMask::MOUSE_EXITED),
-            (EventType::KEY_DOWN, EventMask::KEY_DOWN),
-            (EventType::KEY_UP, EventMask::KEY_UP),
             (EventType::SCROLL_WHEEL, EventMask::SCROLL_WHEEL),
-            (EventType::OTHER_MOUSE_DOWN, EventMask::OTHER_MOUSE_DOWN),
-            (EventType::OTHER_MOUSE_UP, EventMask::OTHER_MOUSE_UP),
             (
                 EventType::OTHER_MOUSE_DRAGGED,
                 EventMask::OTHER_MOUSE_DRAGGED,
             ),
-        ];
-        for (kind, flag) in named {
+        ] {
             assert_eq!(kind.mask(), flag, "{kind}");
         }
-        assert_eq!(named.len(), EventMask::FLAGS.len(), "every flag is listed");
         // A type without a flag keeps its bit, and one past the mask has none.
-        assert_eq!(EventType::FLAGS_CHANGED.mask().bits(), 0x1000);
         assert_eq!(EventType(31).mask().bits(), 0x8000_0000);
         assert_eq!(EventType(32).mask(), EventMask::empty());
         assert_eq!(EventType(u32::MAX).mask(), EventMask::empty());

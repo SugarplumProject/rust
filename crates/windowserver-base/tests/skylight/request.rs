@@ -2,8 +2,9 @@
 
 use sugarplum_ipc::ClientMessage;
 use sugarplum_models::{
-    BackingType, ConnectionId, ContextId, MessageId, Pid, PortKind, ProcessSerialNumber,
-    StructuralRegionId, StructuralRegionType, WindowId, WindowTags,
+    BackingType, ConnectionId, FrontOptions, LayerContextId, MessageId, Pid, PortKind,
+    ProcessSerialNumber, ShowHideOperation, StructuralRegionId, StructuralRegionType, WindowId,
+    WindowTags,
 };
 use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::message::Message;
@@ -33,12 +34,12 @@ fn the_stubs_errors_reach_the_client_as_the_replies_the_stub_sends() {
             &request,
         ))
     };
-    let make = |backing: i32, shape| CreateWindow {
+    let make = |backing: u32, shape| CreateWindow {
         backing: BackingType::from(backing),
         shape,
         flags: 0,
-        tags: WindowTags::default(),
-        extra: 0,
+        tags: WindowTags::empty(),
+        unknown_72: 0,
     };
     let valid = RequestMessage::encode(&make(5, window_region(1, 1).cast_unit()));
     // A zero-size region: a 36-byte status reply of 1000. A backing the stub does not take: 1001.
@@ -159,14 +160,14 @@ fn a_warning_a_peer_can_trigger_is_logged_once_per_connection_and_kind_at_warn_a
 
 #[test]
 fn a_refusal_that_is_a_warning_warns_once_whatever_the_client_sends() {
-    use sugarplum_skylight_protocol::session::{SetFrontProcess, Word};
+    use sugarplum_skylight_protocol::session::SetFrontProcess;
     let lines = refusals(|| {
         let mut server = server();
         let client = connect(&mut server, 2500, "com.apple.calculator");
         for low in [0x5001, 0x6001] {
             let request = SetFrontProcess {
-                psn: ProcessSerialNumber { high: 0, low },
-                options: Word(0),
+                process: ProcessSerialNumber { high: 0, low },
+                options: FrontOptions::empty(),
                 window: WindowId::NONE,
             };
             let payload = request.encode();
@@ -192,7 +193,9 @@ fn any_other_refusal_is_logged_at_debug() {
     let lines = refusals(|| {
         let mut server = server();
         let client = connect(&mut server, 2500, "com.apple.calculator");
-        let request = GetWindowLevel { wid: WindowId(99) };
+        let request = GetWindowLevel {
+            window: WindowId(99),
+        };
         let payload = request.encode();
         let _ = send(&mut server, client, 2500, 5, PortKind::Connection, &payload);
     });
@@ -257,9 +260,9 @@ fn a_refused_structural_region_warns_once_and_says_which_check_it_failed() {
             parent: StructuralRegionId(parent),
             ..region(id, wid, small())
         };
-        let context = ContextId(9);
+        let context = LayerContextId(9);
         add(AddStructuralRegionOfType {
-            kind: StructuralRegionType::Other(2),
+            kind: StructuralRegionType(2),
             ..inside(4200, 0)
         });
         add(AddStructuralRegionOfType {
@@ -354,7 +357,11 @@ fn an_unknown_process_and_a_full_queue_are_two_warnings_of_show_or_hide_requests
         register_application(&mut server, client, 2500, process(0x2f02f));
         let mut ask = |low| {
             let psn = process(low);
-            let payload = AppShowHideOp { op: 7, psn }.encode();
+            let payload = AppShowHideOp {
+                operation: ShowHideOperation(7),
+                process: psn,
+            }
+            .encode();
             let _ = send(&mut server, client, 2500, 5, PortKind::Connection, &payload);
         };
         for low in [0x5001, 0x6001] {

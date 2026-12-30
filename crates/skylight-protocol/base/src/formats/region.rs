@@ -8,6 +8,8 @@ use euclid::{Box2D, point2};
 use zerocopy::FromBytes;
 use zerocopy::little_endian::I32;
 
+use crate::_generated::doc;
+
 /// A region that is not in the scanline format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum RegionError {
@@ -34,7 +36,7 @@ struct Band {
     spans: Vec<(i32, i32)>,
 }
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/Region.txt"))]
+#[doc = doc!(Region)]
 /// Here it is bands of rows in the unit `U`: `euclid`-style, the unit is a type parameter and a region of one unit cannot
 /// be given where another is expected.
 pub struct Region<U> {

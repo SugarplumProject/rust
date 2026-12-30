@@ -2,8 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 use sugarplum_models::{
-    BufferId, FrameNumber, MemoryAccess, PixelSize, PortHandle, ProcessSerialNumber,
-    ScreenshotError, Seq, Stride, WindowId, WindowLayers,
+    BufferId, FrameNumber, MemoryAccess, PixelSize, PortHandle, ProcessSerialNumber, RowBytes,
+    ScreenshotError, Seq, WindowId, WindowLayers,
 };
 
 /// How many shared buffers a window has: the render server draws the next frame into one while the server may still read the
@@ -109,7 +109,7 @@ pub enum ServerMessage {
         /// The size of a frame.
         size: PixelSize,
         /// Bytes per row: those of the pixels, and none after them.
-        stride: Stride,
+        stride: RowBytes,
         /// The buffers.
         buffers: [BufferId; BUFFERS_PER_WINDOW],
     },

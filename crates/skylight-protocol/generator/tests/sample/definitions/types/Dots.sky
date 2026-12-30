@@ -1,0 +1,3 @@
+/// Dots on a screen.
+#[recorded]
+unit Dots;

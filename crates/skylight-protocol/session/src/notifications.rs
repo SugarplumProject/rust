@@ -1,52 +1,14 @@
 //! What a connection is told of: its interests, its notification bits and masks, and the broadcasts.
 
-mod replies;
-mod requests;
-
-use bitflags::bitflags;
-use num_enum::{FromPrimitive, IntoPrimitive};
-use sugarplum_skylight_protocol_base::body::Field;
-use sugarplum_skylight_protocol_base::layout::Number;
 use sugarplum_skylight_protocol_base::wire;
 
-pub use replies::*;
-pub use requests::*;
+pub use crate::_generated::notifications::{replies::*, requests::*, *};
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/NotifyKind.txt"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct NotifyKind(pub u32);
+wire!(newtype Field: NotificationKind);
 
-wire!(newtype Field: NotifyKind);
+wire!(newtype Field: InterestOperation);
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/InterestOperation.txt"))]
-/// The names are ours.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, FromPrimitive, IntoPrimitive)]
-#[repr(u32)]
-pub enum InterestOperation {
-    /// The list takes the place of the kept kinds.
-    Replace = 0,
-    /// The list is kept if none was yet. Otherwise it has to be the kept kinds.
-    Confirm = 1,
-    /// The list is the kept kinds and one more.
-    Add = 2,
-    /// The list is the kept kinds without one of them.
-    Remove = 3,
-    /// Any other number, as sent. Apple's server refuses it.
-    #[num_enum(catch_all)]
-    Other(u32),
-}
-
-impl Field for InterestOperation {
-    const NUMBER: Number = Number::U32;
-    fn from_word(word: u32) -> Self {
-        Self::from(word)
-    }
-    fn word(self) -> u32 {
-        self.into()
-    }
-}
-
-impl NotifyKind {
+impl NotificationKind {
     /// Dock's `newo`, once at each launch, by the four bytes it carries. What it says is not understood.
     pub const DOCK_STARTED: Self = Self(1200);
     /// The Dock's rectangle changed: the payload is the body of a
@@ -69,30 +31,93 @@ impl NotifyKind {
     ];
 }
 
-bitflags! {
-    /// The process notifications a connection asks for with [`SetNotifications`], a bit for each kind
-    /// (`connection::event_stream::ProcessNotification::interest`). Clients set bits of other kinds too, and every
-    /// connection starts with one, which are kept without a name.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub struct ProcessNotificationMask: u32 {
-        /// `ProcessNotification::KEY_FOCUS_DISPLACED`.
-        const KEY_FOCUS_DISPLACED = 0x1000;
-        /// `ProcessNotification::KEY_FOCUS_TAKEN`.
-        const KEY_FOCUS_TAKEN = 0x4000;
-        /// `ProcessNotification::KEY_FOCUS_RETURNED`.
-        const KEY_FOCUS_RETURNED = 0x8000;
-        /// `ProcessNotification::TYPING_FOCUS_CHANGED`.
-        const TYPING_FOCUS_CHANGED = 0x20_0000;
+wire!(bitflags Field: ProcessNotificationMask);
+
+wire!(bitflags u64: GestureMask);
+
+impl SetNotifications {
+    /// The word that our server starts every connection with. Big Sur takes it from
+    /// [`CreateApplication`](crate::CreateApplication), where the recordings have 0x10.
+    pub const INITIAL: ProcessNotificationMask = ProcessNotificationMask::from_bits_retain(0x10);
+
+    /// The connection's word after this request, as the stub computes it.
+    #[must_use]
+    pub const fn apply(&self, old: ProcessNotificationMask) -> ProcessNotificationMask {
+        let (set, clear) = (self.set.bits(), self.clear.bits());
+        ProcessNotificationMask::from_bits_retain(
+            (set & 0x24_d01e) | ((!clear | 0xffdb_2fe1) & old.bits()),
+        )
     }
 }
 
-wire!(bitflags Field: ProcessNotificationMask);
-
-/// A gesture event mask: bits of Big Sur's gesture event types, not decoded.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GestureMask(pub u64);
-
-wire!(newtype u64: GestureMask);
-
 #[cfg(test)]
-mod tests;
+mod tests {
+    use sugarplum_models::PortHandle;
+    use sugarplum_skylight_protocol_base::message::{
+        Message, MessageBuilder, MigError, encode_request,
+    };
+    use sugarplum_skylight_protocol_base::routine::RequestMessage;
+
+    use super::*;
+
+    /// Requests as Big Sur's WindowServer received them (recording `goal27-mig-paired`, the hex of
+    /// each kernel-delivered message, Calculator's connection where a routine has one) and the replies it built.
+    mod recorded {
+        pub(super) const SET_CONNECTION_INTERESTS: [u8; 48] = [
+            0x12, 0x11, 0x00, 0x00, 0x30, 0x00, 0x00, 0x00, 0x9b, 0x96, 0x01, 0x00, 0x0f, 0x66,
+            0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x8b, 0x73, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x01, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x88, 0x03, 0x00, 0x00, 0x8b, 0x03,
+            0x00, 0x00, 0x8a, 0x03, 0x00, 0x00,
+        ];
+    }
+
+    /// The payload the relay forwards for a recorded request.
+    fn forwarded(raw: &[u8]) -> Vec<u8> {
+        encode_request::<()>(raw, |_, _, _| Ok(PortHandle(5)), |_, _, _| unreachable!()).unwrap()
+    }
+
+    #[test]
+    fn a_wrong_sized_list_is_refused() {
+        let mut payload = forwarded(&recorded::SET_CONNECTION_INTERESTS);
+        // The count says 2, the message holds 3 words.
+        payload[32..36].copy_from_slice(&2u32.to_le_bytes());
+        let message = Message::parse(&payload).unwrap();
+        assert_eq!(
+            SetConnectionNotifyInterests::decode(&message),
+            Err(MigError::BadArguments)
+        );
+    }
+
+    #[test]
+    fn a_broadcast_is_as_long_as_its_count_padded_to_four() {
+        let decoded = |count: u32, bytes: &[u8]| {
+            let body = [
+                &[0; 8][..],
+                &1200_u32.to_le_bytes(),
+                &count.to_le_bytes(),
+                bytes,
+            ]
+            .concat();
+            let payload = MessageBuilder::request(PostBroadcastNotification::ID)
+                .body(&body)
+                .build();
+            PostBroadcastNotification::decode(&Message::parse(&payload).unwrap())
+                .map(|post| post.payload)
+        };
+        assert_eq!(decoded(0, &[]), Ok(vec![]));
+        assert_eq!(decoded(3, b"abc\0"), Ok(b"abc".to_vec()));
+        assert_eq!(decoded(0x4000, &[1; 0x4000]), Ok(vec![1; 0x4000]));
+        for (count, bytes) in [
+            (4, &b"abcdefgh"[..]),
+            (5, b"abcd"),
+            (u32::MAX, b"abcd"),
+            (0x4001, &[1; 0x4004]),
+        ] {
+            assert_eq!(
+                decoded(count, bytes),
+                Err(MigError::BadArguments),
+                "{count}"
+            );
+        }
+    }
+}

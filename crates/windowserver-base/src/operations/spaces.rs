@@ -78,11 +78,12 @@ mod tests {
         let maker = server.connect(None).unwrap();
         assert!(server.register(maker, Pid(10)));
         let all = SpaceMask::ALL;
-        let made = server.create_connection_space(maker, SpaceType::Fullscreen, "Full".to_string());
+        let made =
+            server.create_connection_space(maker, SpaceType::FULL_SCREEN, "Full".to_string());
         let space = made.expect("a Space");
-        assert_eq!(server.space_type(space), Some(SpaceType::Fullscreen));
+        assert_eq!(server.space_type(space), Some(SpaceType::FULL_SCREEN));
         assert_eq!(server.space_name(space), Some("Full"));
-        assert_eq!(server.space_type(SpaceId::USER), Some(SpaceType::User));
+        assert_eq!(server.space_type(SpaceId::USER), Some(SpaceType::USER));
         assert_eq!(server.space_type(SpaceId(99)), None);
         assert!(server.spaces(all).contains(&space));
         // It is not the one the display shows.

@@ -10,54 +10,22 @@
 
 #![forbid(unsafe_code)]
 
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/generated.rs"));
-}
-mod raw;
 mod replies;
 mod requests;
 
-use color::{AlphaColor, Srgb};
-use sugarplum_models::{DesktopLength, DisplayId, MenuBarTitle, SpaceId, WindowId};
+/// What the build generates from the definitions of the messages.
+#[doc(hidden)]
+mod _generated {
+    include!(concat!(env!("OUT_DIR"), "/_generated.rs"));
+}
 
-pub use generated::*;
+use color::{AlphaColor, Srgb};
+use sugarplum_models::WindowId;
+use sugarplum_skylight_protocol_base::wire;
+
+pub use _generated::*;
 pub use replies::*;
 pub use requests::*;
-
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/MenuBar.txt"))]
-/// A window that the app did not name is [`WindowId::NONE`].
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct MenuBar {
-    /// `menuBarImageWindow` and its variants.
-    pub image: MenuBarImage,
-    /// `menuBarInactiveImageWindow` and its variants.
-    pub inactive_image: MenuBarImage,
-    /// `menuBarFlags`, as sent: its bits are not understood. 2 in every sample.
-    pub flags: u32,
-    /// `menuBarDisplayID`.
-    pub display: DisplayId,
-    /// `menuBarSpaceID`, 0 if absent.
-    pub space: SpaceId,
-    /// `menuBarReveal`, or 1 or 0 for `kSLMenuBarIsRevealedKey`.
-    pub reveal: f32,
-    /// `kSLMenuBarRevealDurationKey`, as sent. Its unit is not established: it is 0 in every sample.
-    pub reveal_duration: f32,
-    /// `menuBarStatusBarAvailableSpace`, `None` if absent, which is -1 on the wire. Any other number is as sent.
-    pub available_space: Option<DesktopLength>,
-    /// The highlighted titles, as sent; `CGRectNull` for none. The client fills the second only when there are exactly two.
-    pub titles: [MenuBarTitle; 2],
-}
-
-/// The windows that hold a bar's titles.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct MenuBarImage {
-    /// The window.
-    pub window: WindowId,
-    /// `kSLMenuBarImageWindowLight`.
-    pub light: WindowId,
-    /// `kSLMenuBarImageWindowDark`.
-    pub dark: WindowId,
-}
 
 /// The attributes of [`SetMenuBars`].
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -68,23 +36,75 @@ pub struct MenuBarAttributes {
     pub full_screen_apple_window: WindowId,
     /// `menuBarFilter`, as sent; 0 for none. What the other numbers name is not understood.
     pub filter: u32,
-    /// `menuBarActiveMaterial`, as sent; -1 for none. What the other numbers name is not understood.
-    pub active_material: i32,
-    /// `menuBarInactiveMaterial`, as sent; -1 for none. What the other numbers name is not understood.
-    pub inactive_material: i32,
-    /// `menuBarTitleMaterial`, as sent; -1 for none. What the other numbers name is not understood.
-    pub title_material: i32,
+    /// `menuBarActiveMaterial`, or `None` if absent.
+    pub active_material: Option<MenuBarMaterial>,
+    /// `menuBarInactiveMaterial`, or `None` if absent.
+    pub inactive_material: Option<MenuBarMaterial>,
+    /// `menuBarTitleMaterial`, or `None` if absent.
+    pub title_material: Option<MenuBarMaterial>,
     /// `menuBarTitleMaterialTintColor`, all 0 if the app gave no color.
     pub title_tint: AlphaColor<Srgb>,
     /// `kSLSMenuBarHasHiddenUserspaceBarKey`.
-    pub hidden_userspace_bar: bool,
+    pub has_hidden_bar: bool,
     /// `menuBarRTL`.
-    pub rtl: bool,
+    pub right_to_left: bool,
     /// `kSLSMenuBarIncreasedContrast`.
     pub increased_contrast: bool,
     /// `kSLSMenuBarReduceTransparency`.
     pub reduce_transparency: bool,
 }
 
+wire!(newtype Field: MenuBarMaterial);
+
 #[cfg(test)]
-mod tests;
+mod tests {
+    use sugarplum_models::{DesktopRect, DisplayUuid};
+    use sugarplum_skylight_protocol_base::fields::WideBool;
+    use sugarplum_skylight_protocol_base::message::Message;
+    use sugarplum_skylight_protocol_base::routine::ReplyMessage;
+
+    use super::*;
+
+    /// The bytes of a simple reply after the NDR record.
+    fn body(reply: &[u8]) -> &[u8] {
+        &Message::parse(reply).unwrap().body[8..]
+    }
+
+    /// The body of a reply after the NDR record and the status, which is 0.
+    fn values(reply: &[u8]) -> Vec<u8> {
+        let body = Message::parse(reply).unwrap().body;
+        assert_eq!(body[8..12], [0; 4]);
+        body[12..].to_vec()
+    }
+
+    #[test]
+    fn the_revealed_bar_is_four_unaligned_doubles() {
+        let bar = DesktopRect::new(0, 0, 1280, 24);
+        let reply = ReplyMessage::encode(&GetRevealedMenuBarBoundsReply::from(Some(bar)));
+        assert_eq!(reply.len(), 68);
+        // The recorded words: 1280.0 is 0x40940000_00000000 and 24.0 is 0x40380000_00000000.
+        let words = [0, 0, 0, 0, 0, 0x4094_0000, 0, 0x4038_0000_u32];
+        assert_eq!(values(&reply), words.map(u32::to_le_bytes).concat());
+        let none = ReplyMessage::encode(&GetRevealedMenuBarBoundsReply::from(None));
+        let words = [0, 0x7ff0_0000, 0, 0x7ff0_0000, 0, 0, 0, 0_u32];
+        assert_eq!(values(&none), words.map(u32::to_le_bytes).concat());
+    }
+
+    #[test]
+    fn the_menu_bar_exists_as_recorded() {
+        let reply = ReplyMessage::encode(&MenuBarExistsReply {
+            exists: WideBool(true),
+        });
+        assert_eq!(reply.len(), 40);
+        assert_eq!(body(&reply), [0, 0, 0, 0, 1, 0, 0, 0]);
+    }
+
+    #[test]
+    fn the_menu_bars_display_is_a_string_at_the_root() {
+        let display = display_identifier(DisplayUuid::MAIN);
+        assert_eq!(
+            display.read().unwrap().as_string(),
+            Some("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF")
+        );
+    }
+}

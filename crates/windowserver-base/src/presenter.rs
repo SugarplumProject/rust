@@ -2,7 +2,7 @@
 //! are of, on a socket of its own (`ClientMessage::PresentLayerContexts`).
 
 use sugarplum_ipc::{ClientMessage, ServerMessage};
-use sugarplum_models::{ConnectionId, Stride, WindowId};
+use sugarplum_models::{ConnectionId, RowBytes, WindowId};
 
 use crate::{Backings, Delivery, Outgoing, Peer, Window, WindowKey, WindowServer};
 
@@ -97,7 +97,7 @@ impl<B: Backings> WindowServer<B> {
                     message: ServerMessage::WindowBuffers {
                         wid,
                         size,
-                        stride: Stride::packed(size.width),
+                        stride: RowBytes::packed(size.width),
                         buffers: pair.ids,
                     },
                     descriptors: descriptors.into(),

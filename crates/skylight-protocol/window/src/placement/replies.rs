@@ -1,40 +1,11 @@
 //! The replies to the requests about the place of a window.
 
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/placement/replies/generated.rs"));
-}
-mod helpers;
-mod impls;
+use euclid::{Rect, Transform2D};
+use sugarplum_models::{Desktop, DesktopRect, WindowLocal};
 
-use euclid::Transform2D;
-use sugarplum_models::{Desktop, DesktopRect, WindowId, WindowLocal};
+use super::{GetWindowSnappingRects2, SnapEdges};
 
-use super::SnappingEdges;
-
-pub use generated::*;
-pub use helpers::*;
-
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/placement/generated/WindowTransformReply.txt"))]
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum WindowTransformReply {
-    /// The window's main transform, from desktop points to the window's; the options are 0. The one of a window at rest is
-    /// the translation by minus the window's origin.
-    Main(Transform2D<f32, Desktop, WindowLocal>),
-    /// The transform stored for a placement: options 0 and the identity if there is none.
-    Stored {
-        /// Not understood: the options the transform was set with, as sent.
-        options: u32,
-        /// From a point of the picture to the point of the window that is shown there, as it was sent.
-        transform: Transform2D<f32, WindowLocal, WindowLocal>,
-    },
-}
-
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/placement/generated/MovementGroupReply.txt"))]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MovementGroupReply {
-    /// The windows, in the order they were attached.
-    pub windows: Vec<WindowId>,
-}
+pub use crate::_generated::placement::replies::*;
 
 /// A rectangle a window can snap to, and at which edges.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,20 +13,60 @@ pub struct SnappingRect {
     /// The rectangle: a window's, or the Dock's.
     pub rect: DesktopRect,
     /// Its edges: all four in every sample. The server leaves out those of a partly covered window that something covers.
-    pub edges: SnappingEdges,
+    pub edges: SnapEdges,
 }
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/placement/generated/GetWindowSnappingRects2Reply.txt"))]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GetWindowSnappingRects2Reply {
-    /// The rectangles.
-    pub rects: Vec<SnappingRect>,
-    /// How many rectangles there are, with those the request had no room for.
-    pub total_rects: u64,
-    /// The displays' frames.
-    pub screens: Vec<DesktopRect>,
-    /// How many displays there are, with those the request had no room for.
-    pub total_screens: u64,
-    /// The window's own frame, or `None` if it does not exist: the bits of all four are 1 then, and there is no rectangle.
-    pub bounds: Option<DesktopRect>,
+impl GetWindowTransformReply {
+    /// The window's main transform, from desktop points to the window's. The one of a window at rest is the translation by minus
+    /// the window's origin. It has no options.
+    #[must_use]
+    pub fn main(transform: Transform2D<f32, Desktop, WindowLocal>) -> Self {
+        Self {
+            options: 0,
+            // The field has one type for both kinds of transform. A stored one takes points of the window's picture, and this
+            // one takes points of the desktop.
+            transform: transform.with_source(),
+        }
+    }
+
+    /// The transform stored for a placement, from a point of the picture to the point of the window that is shown there, and the
+    /// options that it was set with. If there is none, these are the identity and 0.
+    #[must_use]
+    pub const fn stored(
+        options: u32,
+        transform: Transform2D<f32, WindowLocal, WindowLocal>,
+    ) -> Self {
+        Self { options, transform }
+    }
+}
+
+impl GetWindowSnappingRects2Reply {
+    /// The frame of a window that does not exist: the bits of all four numbers are 1.
+    const NO_FRAME: Rect<f64, Desktop> = {
+        let ones = f64::from_bits(u64::MAX);
+        Rect::new(euclid::point2(ones, ones), euclid::size2(ones, ones))
+    };
+
+    /// The reply to `request`, which holds as many of `rects` and `displays` as the request has room for. `frame` is that of the
+    /// window, or `None` if it does not exist.
+    #[must_use]
+    pub fn new(
+        request: &GetWindowSnappingRects2,
+        mut rects: Vec<SnappingRect>,
+        mut displays: Vec<DesktopRect>,
+        frame: Option<DesktopRect>,
+    ) -> Self {
+        let limit = |max: u64, most: usize| usize::try_from(max).map_or(most, |max| max.min(most));
+        let (all_rectangles, all_displays) = (rects.len() as u64, displays.len() as u64);
+        rects.truncate(limit(request.max_rectangles, Self::MAX_RECTANGLES));
+        displays.truncate(limit(request.max_displays, Self::MAX_DISPLAYS));
+        Self {
+            rectangles: rects.iter().map(|snap| snap.rect.to_f64()).collect(),
+            edges: rects.iter().map(|snap| snap.edges).collect(),
+            all_rectangles,
+            displays: displays.into_iter().map(DesktopRect::to_f64).collect(),
+            all_displays,
+            frame: frame.map_or(Self::NO_FRAME, DesktopRect::to_f64),
+        }
+    }
 }

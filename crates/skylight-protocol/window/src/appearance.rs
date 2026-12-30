@@ -1,59 +1,31 @@
 //! How a window looks: its opacity, resolution, color space and shadow.
 
-mod replies;
-mod requests;
-
-use std::time::Duration;
-
-use sugarplum_skylight_protocol_base::body::Field;
-use sugarplum_skylight_protocol_base::layout::Number;
-
-pub use replies::*;
-pub use requests::*;
-
-/// How long a fade takes, which is an `f32` of seconds on the wire.
-///
-/// It keeps the number as sent beside the time, and is encoded from it: a [`Duration`] rounds to nanoseconds, and cannot hold
-/// every `f32`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct FadeTime {
-    time: Option<Duration>,
-    sent: f32,
-}
-
-impl FadeTime {
-    /// The fade time an app sends as this many seconds.
-    #[must_use]
-    pub fn from_secs_f32(sent: f32) -> Self {
-        // `f32::max` makes a 0 of NaN, which is no time.
-        let time = Duration::try_from_secs_f32(sent.max(0.0))
-            .ok()
-            .filter(|_| !sent.is_nan());
-        Self { time, sent }
-    }
-
-    /// The time: zero for a negative number, and `None` for NaN, infinity and a number too large for a [`Duration`].
-    #[must_use]
-    pub const fn time(self) -> Option<Duration> {
-        self.time
-    }
-
-    /// The number of seconds as sent, for a log.
-    #[must_use]
-    pub const fn as_sent(self) -> f32 {
-        self.sent
-    }
-}
-
-impl Field for FadeTime {
-    const NUMBER: Number = f32::NUMBER;
-    fn from_word(word: u32) -> Self {
-        Self::from_secs_f32(f32::from_word(word))
-    }
-    fn word(self) -> u32 {
-        self.sent.word()
-    }
-}
+pub use crate::_generated::appearance::{replies::*, requests::*};
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use sugarplum_models::WindowId;
+    use sugarplum_skylight_protocol_base::fields::Seconds;
+    use sugarplum_skylight_protocol_base::message::Message;
+    use sugarplum_skylight_protocol_base::routine::RequestMessage;
+
+    use super::*;
+    use crate::tests::recorded_request;
+
+    #[test]
+    fn a_window_alpha_is_a_window_an_opacity_and_seconds() {
+        let request = SetWindowListAlpha {
+            window: WindowId(0x3f),
+            opacity: 0.5,
+            duration: Seconds::from_secs_f32(0.25),
+        };
+        let bytes = recorded_request(
+            SetWindowListAlpha::ID,
+            &[0, 1, 0x3f, 0x3f00_0000, 0x3e80_0000],
+        );
+        assert_eq!(bytes.len(), 44);
+        let message = Message::parse(&bytes).unwrap();
+        assert_eq!(SetWindowListAlpha::decode(&message), Ok(request));
+        assert_eq!(request.encode(), bytes);
+    }
+}

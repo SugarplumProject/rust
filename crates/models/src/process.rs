@@ -3,7 +3,11 @@
 use derive_more::{Debug, Display};
 use serde::{Deserialize, Serialize};
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/ProcessSerialNumber.txt"))]
+use crate::_generated::doc;
+
+pub use crate::_generated::process::*;
+
+#[doc = doc!(ProcessSerialNumber)]
 #[derive(
     Clone,
     Copy,

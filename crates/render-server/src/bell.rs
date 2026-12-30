@@ -4,7 +4,7 @@ use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use rustc_hash::FxHashSet;
-use sugarplum_models::ContextId;
+use sugarplum_models::LayerContextId;
 
 /// Rung by the threads that hear of something, and waited for by the one that draws.
 #[derive(Default)]
@@ -17,7 +17,7 @@ pub(crate) struct Bell {
 #[derive(Default)]
 struct Heard {
     /// The contexts that were committed, each once, however often that was.
-    commits: FxHashSet<ContextId>,
+    commits: FxHashSet<LayerContextId>,
     /// WindowServer said something.
     news: bool,
 }
@@ -28,7 +28,7 @@ impl Bell {
     }
 
     /// An app committed a context.
-    pub(crate) fn committed(&self, context: ContextId) {
+    pub(crate) fn committed(&self, context: LayerContextId) {
         self.lock().commits.insert(context);
         self.rung.notify_one();
     }
@@ -41,7 +41,7 @@ impl Bell {
 
     /// Sleep until something happens, or until `deadline` if there is one. Returns the contexts that were committed since the
     /// last call.
-    pub(crate) fn wait(&self, deadline: Option<Instant>) -> FxHashSet<ContextId> {
+    pub(crate) fn wait(&self, deadline: Option<Instant>) -> FxHashSet<LayerContextId> {
         let mut heard = self.lock();
         while heard.commits.is_empty() && !heard.news {
             let Some(deadline) = deadline else {
@@ -73,12 +73,12 @@ mod tests {
     #[test]
     fn it_wakes_for_what_was_heard_before_and_while_it_waits() {
         let bell = Arc::new(Bell::default());
-        bell.committed(ContextId(1));
-        bell.committed(ContextId(2));
-        bell.committed(ContextId(1));
+        bell.committed(LayerContextId(1));
+        bell.committed(LayerContextId(2));
+        bell.committed(LayerContextId(1));
         let mut commits: Vec<_> = bell.wait(None).into_iter().collect();
         commits.sort_unstable();
-        assert_eq!(commits, [ContextId(1), ContextId(2)]);
+        assert_eq!(commits, [LayerContextId(1), LayerContextId(2)]);
         let ringer = Arc::clone(&bell);
         let thread = thread::spawn(move || {
             thread::sleep(Duration::from_millis(20));

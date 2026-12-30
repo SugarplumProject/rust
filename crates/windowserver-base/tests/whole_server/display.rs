@@ -17,8 +17,8 @@ fn dock_transparent_pixels_pass_through_to_window_below() {
     let a = connect(&mut server, 10);
     let b = connect(&mut server, 20);
     let square = rect(0, 0, 100, 100);
-    let below = add_window(&mut server, a, "App", WindowLevel::Normal, square);
-    let dock = add_window(&mut server, b, "Dock", WindowLevel::Dock, square);
+    let below = add_window(&mut server, a, "App", WindowLevel::NORMAL, square);
+    let dock = add_window(&mut server, b, "Dock", WindowLevel::DOCK, square);
 
     // Row 90, column 50 is opaque in the Dock's shelf.
     let mut pixels = vec![0; 100 * 100 * 4];
@@ -44,13 +44,13 @@ fn the_dock_is_where_its_visible_pixels_on_the_display_are() {
         let place = server.dock_place();
         assert_eq!(
             (place.orientation, place.reason),
-            (DockOrientation::Bottom, DockReason::NONE)
+            (DockOrientation::BOTTOM, DockReason::NONE)
         );
         server.dock_bounds()
     };
     assert_eq!(query(&server), rect(0, 900, 1440, 0));
     let bounds = rect(30, 896, 10, 6);
-    let window = add_window(&mut server, dock, "Dock", WindowLevel::Dock, bounds);
+    let window = add_window(&mut server, dock, "Dock", WindowLevel::DOCK, bounds);
     let mut pixels = vec![0; 40 * 6];
     pixels[3] = 255;
     pixels[7] = 40;
@@ -108,7 +108,7 @@ fn retina_dock_uses_backing_pixels_for_hit_testing_and_bounds() {
         &mut server,
         app,
         "App",
-        WindowLevel::Normal,
+        WindowLevel::NORMAL,
         rect(0, 0, 100, 100),
     );
 
@@ -117,7 +117,7 @@ fn retina_dock_uses_backing_pixels_for_hit_testing_and_bounds() {
         &mut server,
         dock,
         "DockFull",
-        WindowLevel::Dock,
+        WindowLevel::DOCK,
         rect(0, 0, 100, 100),
     );
     let mut full_pixels = vec![0; 200 * 200 * 4];
@@ -134,7 +134,7 @@ fn retina_dock_uses_backing_pixels_for_hit_testing_and_bounds() {
     // - The row below the desktop (py 8 -> point 900) must be ignored.
     let _ = release(&mut server, full_dock);
     let bounds = rect(30, 896, 10, 6);
-    let bounded = add_window(&mut server, dock, "DockBounded", WindowLevel::Dock, bounds);
+    let bounded = add_window(&mut server, dock, "DockBounded", WindowLevel::DOCK, bounds);
     let _ = set_resolution(&mut server, bounded, 2.0);
     let stride = 80;
     let mut pixels = vec![0; stride * 12];

@@ -1,12 +1,11 @@
 //! Which window an event is for, and which events a window gets. The routines that find a window end in the function that the
 //! pointer uses too, so there is one answer to which window is at a point.
 
-use sugarplum_models::{OrderMode, OrderPlace, ReturnCode, WindowId};
-use sugarplum_skylight_protocol::replies::ArrayReply;
+use sugarplum_models::{OrderMode, ReturnCode, WindowId};
 use sugarplum_skylight_protocol::window::{
-    FindWindow, FindWindowReply, PackagesEnableWindowOcclusionNotifications, SetMouseFocusWindow,
-    SetWindowEventMask, WindowRoutingRecordsForScreenLocation, WindowSetTrustedForObscuring,
-    routing_records,
+    FindWindow, PackagesEnableWindowOcclusionNotifications, SetMouseFocusWindow,
+    SetWindowEventMask, WindowRoutingRecordsForScreenLocation,
+    WindowRoutingRecordsForScreenLocationReply, WindowSetTrustedForObscuring, routing_records,
 };
 
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
@@ -21,10 +20,10 @@ impl Handler for FindWindow {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let start = match (self.start, self.relation) {
             (WindowId::NONE, _) => HitStart::Front,
-            (wid, OrderMode::Place(OrderPlace::Below)) => HitStart::Below(wid),
+            (wid, OrderMode::BELOW) => HitStart::Below(wid),
             (wid, _) => HitStart::At(wid),
         };
-        Ok(FindWindowReply(cx.server.found_window(self.point, start)))
+        Ok(cx.server.found_window(self.point, start).into())
     }
 }
 
@@ -35,7 +34,9 @@ impl Handler for WindowRoutingRecordsForScreenLocation {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let found = cx.server.found_window(self.point, HitStart::Front);
         let found = found.ok_or(Reason::NoWindowAt(self.point).with(ReturnCode::CG_FAILURE))?;
-        Ok(ArrayReply::new(routing_records(&found)))
+        Ok(WindowRoutingRecordsForScreenLocationReply {
+            records: routing_records(&found),
+        })
     }
 }
 
@@ -45,7 +46,7 @@ impl Handler for SetMouseFocusWindow {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         tracing::debug!(
             pid = cx.pid.0,
-            wid = self.wid.0,
+            wid = self.window.0,
             "SetMouseFocusWindow: not acted on"
         );
         Ok(())

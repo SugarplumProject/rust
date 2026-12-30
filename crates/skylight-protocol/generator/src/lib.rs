@@ -1,16 +1,18 @@
 //! Writes the `request!` and `reply!` declarations of the `sugarplum-skylight-protocol` crates and their documentation, from the
 //! definitions of the messages in the `skylight-protocol` repository.
 //!
-//! The build script of each crate calls [`generate`] and writes the files of its crate to `OUT_DIR`, where the crate includes them.
+//! The build script of each crate calls [`generate`] and writes the files of its crate to `OUT_DIR`. The crate includes them once, as its module
+//! `_generated`, which has the same modules as the crate, and each of those imports its own.
 //! The program of this package writes all files for a reader, or checks that nothing is left over.
 //!
 //! What the definitions don't say, because it is only about Rust, is in `crates/skylight-protocol/generate.toml`, which covers the
-//! groups that are listed there. There is a file for the requests and one for the replies of each subject, one with the names that
-//! Rust gives to fields, for the tests in `meta/tests/definitions/`, one with the table of all routines, those with the constants of
-//! `FieldId` and `EventType`, and those with the `calls!` of each crate, which decode the requests. For a message whose type is
-//! written by hand there is only the documentation, as `generated/NAME.txt`, and also for the types and the formats of the
-//! definitions. One that has no type in Rust is only in the book. A message, field, type or format that no setting covers is an
-//! error.
+//! groups that are listed there. There is a module for the requests and one for the replies of each subject, one with the table of all
+//! routines, and the one with the constants of `FieldId`. The root has the `calls!` of the crate, which decode the requests. The names that Rust
+//! gives to fields if they are others are in a file for the tests in `meta/tests/definitions/`. An id, a quantity, an enum, flags or a structure of
+//! the definitions is a type in the module that `[use]` names. For a type that is written by hand there is only the documentation, as
+//! `doc!(NAME)`. That is so for some numbers, for the other types and the formats of the definitions, and for a request that is
+//! converted to a type of our own. One that has no type in Rust is only in the book. A message, field, type or format that no setting
+//! covers is an error.
 //!
 //! Every text that comes from the definitions knows its place there, so what no file shows is known at the end:
 //! [`Generated::left_over`].
@@ -29,9 +31,13 @@ mod messages;
 mod model;
 mod names;
 mod names_for_tests;
+mod numbers;
 mod problem;
+mod roots;
+mod rust_types;
 mod settings;
 mod shared;
+mod structures;
 mod table;
 mod text;
 mod wire;
@@ -45,13 +51,15 @@ use serde::Deserialize;
 use skylight_idl::folder::{self, Loaded};
 use skylight_idl::layout::Layouts;
 use skylight_idl::source::Source;
+use skylight_idl::words::TypeKind;
 
 use context::{Context, Reach};
 use model::Model;
 use problem::first_of;
-use settings::Settings;
+use roots::Roots;
+use settings::{Settings, words};
 use shared::OurType;
-use text::{Text, as_file};
+use text::{Paragraph, Text, as_file};
 
 /// The variable that names the folder with the definitions. Their table is the `.tsv` file beside it.
 pub const DEFINITIONS: &str = "SUGARPLUM_HARNESS_MIG_DEFINITIONS";
@@ -64,8 +72,8 @@ const HEADER: &str = "// `sugarplum-skylight-protocol-generator` writes this fro
 /// The folder of the crates that have the messages.
 const CRATES: &str = "crates/skylight-protocol";
 const SETTINGS: &str = "crates/skylight-protocol/generate.toml";
-/// The folder of the texts for what is written by hand.
-const TEXTS: &str = "generated";
+/// The module of a crate that has what is generated for it.
+const GENERATED: &str = "_generated";
 
 /// Files that are being written, by their path in the repository.
 type Files = BTreeMap<String, Text>;
@@ -74,7 +82,7 @@ type Files = BTreeMap<String, Text>;
 #[derive(Clone, Debug)]
 pub struct Generated {
     /// The text of each file, by the path that it would have in the repository, such as
-    /// `crates/skylight-protocol/window/src/lists/requests/generated.rs`.
+    /// `crates/skylight-protocol/window/src/_generated/lists/requests.rs`.
     pub files: BTreeMap<String, String>,
     /// The files and folders that it depends on.
     pub inputs: Vec<PathBuf>,
@@ -200,45 +208,48 @@ fn add_file(files: &mut Files, path: String, text: Text) -> Result<(), Problem> 
 }
 
 fn files_of(context: &Context<'_>, loaded: &Loaded) -> Result<Files, Problem> {
-    let mut files = Files::new();
-    let names = declarations::files(context, &mut files)?;
+    let mut roots = Roots::default();
+    let names = declarations::parts(context, &mut roots)?;
     for (ours, definitions) in &shared::our_types(context)? {
         let OurType { home, name } = ours;
-        let folder = if home == "models" {
-            "crates/models".to_owned()
-        } else {
-            format!("{CRATES}/{home}")
+        let generated = definitions.only_type();
+        let generated = generated.and_then(|kind| Some((kind, shared::generated(context, kind)?)));
+        let mut docs = shared::docs(context, definitions, home, generated.is_some())?;
+        let Some((kind, definition)) = generated else {
+            roots.add_text(home, name, as_file(&docs));
+            continue;
         };
-        let docs = shared::docs(context, definitions, home)?;
-        let path = format!("{folder}/src/{TEXTS}/{name}.txt");
-        add_file(&mut files, path, as_file(&docs))?;
+        let settings = context.settings.numbers.get(kind);
+        if let Some(doc) = settings.and_then(|settings| words(settings.doc.as_ref())) {
+            docs.push(Paragraph::one(doc));
+        }
+        let part = if definition.kind == TypeKind::Struct {
+            structures::part(context, definition, (kind, name), home, &docs)?
+        } else {
+            numbers::part(context, (kind, name), home, &docs)?
+        };
+        roots.add(home, context.module_inside(name), part);
     }
-    calls::files(context, &mut files)?;
-    let stream = format!("{CRATES}/connection/src/event_stream");
-    for (path, text) in [
-        (
-            format!("{CRATES}/meta/tests/definitions/names/generated.rs"),
-            names_for_tests::file(context, &names).into(),
-        ),
-        (
-            format!("{CRATES}/base/src/table/generated.rs"),
-            table::routine_table(&loaded.table)?.into(),
-        ),
-        (
-            format!("{stream}/generated.rs"),
-            events::field_constants(context)?,
-        ),
-        (
-            format!("{stream}/shapes/generated.rs"),
-            events::field_shapes(context)?,
-        ),
-        (
-            "crates/models/src/input/generated.rs".to_owned(),
-            events::type_constants(context)?,
-        ),
-    ] {
-        add_file(&mut files, path, text)?;
-    }
+    calls::parts(context, &mut roots)?;
+    roots.add("base", "table", table::routine_table(&loaded.table)?);
+    roots.add(
+        events::HOME,
+        events::MODULE,
+        events::field_constants(context)?,
+    );
+    let shapes = format!("{}::shapes", events::MODULE);
+    roots.add(events::HOME, &shapes, events::field_shapes(context)?);
+    roots.set_condition(
+        events::HOME,
+        &shapes,
+        "#[cfg(any(test, feature = \"test-support\"))]",
+    );
+
+    let mut files = Files::new();
+    roots.files(&mut files)?;
+    // The tests are a crate of their own.
+    let path = format!("{CRATES}/meta/tests/definitions/names/_generated.rs");
+    add_file(&mut files, path, names_for_tests::file(&names).into())?;
     Ok(files)
 }
 
@@ -254,9 +265,9 @@ fn left_over(context: &Context<'_>, files: &Files) -> Vec<Problem> {
         let mut names = path.split('.');
         let kind = names.next();
         let is_in_book = matches!(kind, Some("types" | "formats"))
-            && names
-                .next()
-                .is_some_and(|name| settings.only_in_book.contains(name));
+            && names.next().is_some_and(|name| {
+                settings.only_in_book.contains(name) || context.is_foreign(name)
+            });
         is_in_book || settings.unsaid.words(path).is_some()
     };
     let unsaid = context.model.places.iter();
@@ -311,7 +322,7 @@ mod tests {
             }
             let parts = context.model.places.iter();
             let parts = parts.filter(|(_, part)| {
-                !["State", "Frame", "EventStream", "Page"]
+                !["State", "EventStream", "Page", "Place"]
                     .iter()
                     .any(|name| part.path.split('.').nth(1) == Some(name))
             });

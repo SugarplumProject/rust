@@ -2,8 +2,8 @@
 
 use sugarplum_ipc::ClientMessage;
 use sugarplum_models::{
-    BackingType, ConnectionId, ContextId, DesktopSize, MessageId, OrderMode, OrderPlace, Pid,
-    PixelSize, PortKind, StructuralRegionId, StructuralRegionType, WindowId, WindowTags,
+    BackingType, ConnectionId, DesktopSize, LayerContextId, MessageId, OrderPlace, Pid, PixelSize,
+    PortKind, StructuralRegionId, StructuralRegionType, WindowId, WindowTags,
 };
 use sugarplum_skylight_protocol::connection::AddStructuralRegionOfType;
 use sugarplum_skylight_protocol::connection::event_stream::{NotificationRecord, StreamRecord};
@@ -59,6 +59,14 @@ pub(crate) fn client_with_window(
     (client, client_window(server, client, pid))
 }
 
+/// The bytes of a request with 0xff, which UTF-8 never has, for each `?` in them.
+pub(crate) fn not_utf_8(request: &[u8]) -> Vec<u8> {
+    let bytes = request.iter();
+    bytes
+        .map(|&byte| if byte == b'?' { 0xff } else { byte })
+        .collect()
+}
+
 /// A new window of a client.
 pub(crate) fn client_window(
     server: &mut WindowServer<SharedMemory>,
@@ -67,11 +75,11 @@ pub(crate) fn client_window(
 ) -> WindowId {
     use sugarplum_skylight_protocol::window::CreateWindow;
     let create = CreateWindow {
-        backing: BackingType::Buffered,
+        backing: BackingType::BUFFERED,
         shape: window_region(0, 0).cast_unit(),
         flags: 0,
-        tags: WindowTags::default(),
-        extra: 0,
+        tags: WindowTags::empty(),
+        unknown_72: 0,
     };
     let created = reply(&send(
         server,
@@ -100,8 +108,8 @@ pub(crate) fn set_context(
     context: u32,
 ) -> Outgoing {
     let request = SetWindowLayerContext {
-        wid,
-        context: ContextId(context),
+        window: wid,
+        context: LayerContextId(context),
     };
     let request = request.encode();
     send(server, client, pid, 0, PortKind::Connection, &request)
@@ -123,9 +131,9 @@ pub(crate) fn release(
     server: &mut WindowServer<SharedMemory>,
     client: ConnectionId,
     pid: u32,
-    wid: WindowId,
+    window: WindowId,
 ) -> Outgoing {
-    let request = TerminateWindow { wid }.encode();
+    let request = TerminateWindow { window }.encode();
     send(server, client, pid, 0, PortKind::Connection, &request)
 }
 
@@ -134,13 +142,13 @@ pub(crate) fn order(
     server: &mut WindowServer<SharedMemory>,
     client: ConnectionId,
     pid: u32,
-    wid: WindowId,
+    window: WindowId,
     place: OrderPlace,
 ) {
     let request = OrderWindow {
-        wid,
-        mode: OrderMode::Place(place),
-        relative: WindowId::NONE,
+        window,
+        mode: place.into(),
+        against: WindowId::NONE,
     };
     let _ = send(
         server,
@@ -178,14 +186,15 @@ pub(crate) fn shape_window(
     server: &mut WindowServer<SharedMemory>,
     client: ConnectionId,
     pid: u32,
-    wid: WindowId,
+    window: WindowId,
     (width, height): (i32, i32),
 ) {
     let shape = sugarplum_skylight_protocol::window::ShapeWindow {
-        wid,
+        window,
         shape: window_region(width, height),
-        mode: 1,
-        flag: false,
+        unknown_72: 1,
+        unknown_76: 0,
+        second_shape: Vec::new(),
     };
     let answered = reply(&send(
         server,
@@ -289,24 +298,27 @@ pub(crate) fn reserve(
         client,
         pid,
         30,
-        &RequestMessage::encode(&ReserveStructuralRegionIDRange { count, zero: 0 }),
+        &RequestMessage::encode(&ReserveStructuralRegionIDRange {
+            count,
+            unknown_36: 0,
+        }),
     )
 }
 
 /// The request to add a tracking region.
 pub(crate) const fn region(
     id: u64,
-    wid: WindowId,
+    window: WindowId,
     shape: sugarplum_skylight_protocol::formats::region::Region<sugarplum_models::WindowLocal>,
 ) -> AddStructuralRegionOfType {
     AddStructuralRegionOfType {
-        kind: StructuralRegionType::Tracking,
-        wid,
+        kind: StructuralRegionType::TRACKING,
+        window,
         shape,
         parent: StructuralRegionId::NONE,
-        layer_context: ContextId::NONE,
-        origin_at_bottom: false,
-        id: StructuralRegionId(id),
+        layer_context: LayerContextId::NONE,
+        y_points_up: false,
+        region: StructuralRegionId(id),
     }
 }
 
@@ -315,15 +327,21 @@ pub(crate) fn register_application(
     server: &mut WindowServer<SharedMemory>,
     client: ConnectionId,
     pid: u32,
-    psn: sugarplum_models::ProcessSerialNumber,
+    process: sugarplum_models::ProcessSerialNumber,
 ) {
-    use sugarplum_skylight_protocol::session::{CreateApplication, Word};
+    use sugarplum_skylight_protocol::session::{
+        AuditSessionId, CreateApplication, ProcessNotificationMask,
+    };
     let create = CreateApplication {
-        psn,
+        process,
         pid: Pid(pid),
         name: "TextEdit".into(),
-        constants: [Word(0); 3],
-        trailer: [Word(0); 3],
+        session: AuditSessionId(0),
+        unknown_44: 0,
+        unknown_48: 0,
+        for_other: false,
+        connection: ConnectionId(0),
+        notifications: ProcessNotificationMask::empty(),
     };
     assert_eq!(status(server, client, pid, &create), 0);
 }

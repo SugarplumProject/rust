@@ -2,10 +2,9 @@
 
 use sugarplum_models::ReturnCode;
 use sugarplum_skylight_protocol::connection::{
-    CopyColorSpace, RegisterColorSpace, RegisterColorSpaceReply,
+    CopyColorSpace, CopyColorSpaceReply, RegisterColorSpace, RegisterColorSpaceReply,
 };
 use sugarplum_skylight_protocol::message::MigError;
-use sugarplum_skylight_protocol::replies::ArrayReply;
 
 use crate::Backings;
 use crate::limits::MAX_COLOR_SPACE_BYTES;
@@ -17,9 +16,11 @@ impl Handler for CopyColorSpace {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let color_space = cx.server.color_spaces.get(self.id);
-        let refusal = Reason::NoColorSpace(self.id).with(MigError::BadArguments);
-        Ok(ArrayReply::new(color_space.ok_or(refusal)?))
+        let color_space = cx.server.color_spaces.get(self.color_space);
+        let refusal = Reason::NoColorSpace(self.color_space).with(MigError::BadArguments);
+        Ok(CopyColorSpaceReply {
+            plist: color_space.ok_or(refusal)?,
+        })
     }
 }
 
@@ -29,7 +30,7 @@ impl Handler for RegisterColorSpace {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let color_space = &self.color_space;
+        let color_space = &self.plist;
         let bytes = color_space.byte_len();
         // The size is checked before the bytes are read.
         if bytes > MAX_COLOR_SPACE_BYTES {
@@ -41,6 +42,6 @@ impl Handler for RegisterColorSpace {
         let Some(id) = cx.server.color_spaces.register(color_space) else {
             return Err(Reason::ColorSpaceLimit { bytes }.with(ReturnCode::CG_FAILURE));
         };
-        Ok(RegisterColorSpaceReply { id })
+        Ok(RegisterColorSpaceReply { color_space: id })
     }
 }

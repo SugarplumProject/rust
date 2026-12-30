@@ -1,15 +1,11 @@
 //! Validating a request the way the server's stubs do, and returning it typed.
 
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/request/generated.rs"));
-}
-
 use sugarplum_models::{MessageId, PortKind};
 
 use crate::message::{Message, MessageError, MigError};
 use crate::routine::{routine_by_id, served_on};
 
-pub use generated::*;
+pub use crate::_generated::request::*;
 
 /// Why a request is refused, and with which error reply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -90,8 +86,8 @@ pub fn decode(port: PortKind, frame_id: MessageId, payload: &[u8]) -> Result<Cal
 #[cfg(test)]
 mod tests {
     use sugarplum_models::{
-        ColorSpaceId, ConnectionId, EventFlags, Pid, PortHandle, ProcessSerialNumber, Stride,
-        SymbolicHotKey, VirtualKeycode, WindowId, WindowTags,
+        ColorSpaceId, ConnectionId, EventFlags, HotKeyId, Pid, PortHandle, ProcessSerialNumber,
+        RowBytes, VirtualKeycode, WindowId, WindowTags,
     };
 
     use super::*;
@@ -101,24 +97,23 @@ mod tests {
     };
     use crate::connection::{
         ConnectionCall, GetSymbolicHotKeyRepresentation, GetSymbolicHotKeyRepresentationReply,
-        HotKeyRepresentation, HotKeyTrigger, IsSymbolicHotKeyEnabled, KeyEquivalent,
-        RegisterColorSpace, RegisterColorSpaceReply, SetSymbolicHotKeyEnabled,
+        HotKeyRepresentation, HotKeyTrigger, IsSymbolicHotKeyEnabled, IsSymbolicHotKeyEnabledReply,
+        KeyEquivalent, RegisterColorSpace, RegisterColorSpaceReply, SetSymbolicHotKeyEnabled,
         recorded_color_space,
     };
     use crate::fields::WideBool;
     use crate::handshake::{
-        ClientFlags, ConnectionGetPidAndVersion, ConnectionGetPidAndVersionReply,
-        GetCoreGraphicsServerVersion, GetCoreGraphicsServerVersionReply, GetSessionPort,
-        GetSessionPortReply, NewConnectionPort, NewConnectionPortReply, UnknownWord,
+        ConnectionGetPIDAndVersion, ConnectionGetPIDAndVersionReply, GetCoreGraphicsServerVersion,
+        GetCoreGraphicsServerVersionReply, GetSessionPort, GetSessionPortReply, NewConnectionPort,
+        NewConnectionPortReply,
     };
     use crate::message::{Disposition, MessageBuilder, encode_request};
-    use crate::replies::WordsReply;
     use crate::routine::{Reply, ReplyMessage, RequestMessage};
     use crate::spaces::SpaceCall;
     use crate::surface::SurfaceCall;
     use crate::window::{
-        DoDeferredOrdering, GetOnScreenWindowCount, GetWindowListWithTags,
-        GetWindowListWithTagsReply, WindowCall,
+        DoDeferredOrdering, GetOnScreenWindowCount, GetOnScreenWindowCountReply,
+        GetWindowListWithTags, GetWindowListWithTagsReply, WindowCall,
     };
 
     /// Requests as Big Sur's WindowServer received them (recording `goal27-mig-paired`, the hex of each
@@ -328,12 +323,12 @@ mod tests {
         assert_eq!(
             call,
             Call::Window(WindowCall::GetOnScreenWindowCount(GetOnScreenWindowCount {
-                cid: ConnectionId(0x1680b)
+                connection: ConnectionId(0x1680b)
             }))
         );
         assert_eq!(
             as_recorded(
-                &ReplyMessage::encode(&WordsReply::<GetOnScreenWindowCount, 1>::new([3])),
+                &ReplyMessage::encode(&GetOnScreenWindowCountReply { count: 3 }),
                 &recorded::ON_SCREEN_COUNT_REPLY
             ),
             recorded::ON_SCREEN_COUNT_REPLY
@@ -347,20 +342,22 @@ mod tests {
             call,
             Call::Connection(ConnectionCall::IsSymbolicHotKeyEnabled(
                 IsSymbolicHotKeyEnabled {
-                    hot_key: SymbolicHotKey(0xa4)
+                    hot_key: HotKeyId(0xa4)
                 }
             ))
         );
         assert_eq!(
             as_recorded(
-                &ReplyMessage::encode(&WordsReply::<IsSymbolicHotKeyEnabled, 1>::new([1])),
+                &ReplyMessage::encode(&IsSymbolicHotKeyEnabledReply {
+                    enabled: WideBool(true)
+                }),
                 &recorded::HOT_KEY_ENABLED_REPLY
             ),
             recorded::HOT_KEY_ENABLED_REPLY
         );
         // `goal27-mig-paired-3`, the whole request: hot key 0x9c off.
         let request = SetSymbolicHotKeyEnabled {
-            hot_key: SymbolicHotKey(0x9c),
+            hot_key: HotKeyId(0x9c),
             enabled: WideBool(false),
         };
         let mut payload = MessageBuilder::request(MessageId(29814)).ndr().build();
@@ -377,13 +374,13 @@ mod tests {
         assert_eq!(
             call,
             Call::Connection(ConnectionCall::RegisterColorSpace(RegisterColorSpace {
-                color_space
+                plist: color_space
             }))
         );
         assert_eq!(
             as_recorded(
                 &ReplyMessage::encode(&RegisterColorSpaceReply {
-                    id: ColorSpaceId(0x7ba0_6ee3)
+                    color_space: ColorSpaceId(0x7ba0_6ee3)
                 }),
                 &recorded::REGISTER_COLOR_SPACE_REPLY
             ),
@@ -401,22 +398,20 @@ mod tests {
         assert_eq!(
             call,
             Call::Window(WindowCall::GetWindowListWithTags(GetWindowListWithTags {
-                cid: ConnectionId(0x3793),
+                connection: ConnectionId(0x3793),
                 max: 2,
                 on_screen: true,
-                any_set: WindowTags::default(),
-                any_clear: WindowTags::default(),
+                any_set: WindowTags::empty(),
+                any_clear: WindowTags::empty(),
             }))
         );
-        let reply = GetWindowListWithTagsReply {
-            windows: vec![WindowId(0x49), WindowId(0x3f)],
-        };
+        let reply = GetWindowListWithTagsReply::from(vec![WindowId(0x49), WindowId(0x3f)]);
         assert_eq!(
             as_recorded(&ReplyMessage::encode(&reply), &recorded::WINDOW_LIST_REPLY),
             recorded::WINDOW_LIST_REPLY
         );
         // No windows: 44 bytes, both counts 0.
-        let none = ReplyMessage::encode(&GetWindowListWithTagsReply { windows: vec![] });
+        let none = ReplyMessage::encode(&GetWindowListWithTagsReply::from(vec![]));
         assert_eq!((none.len(), &none[32..]), (44, &[0; 12][..]));
         // The masks are 64-bit values that are not aligned: A at 44, B at 52; and only a flag's first byte counts.
         let mut masked = forwarded(&recorded::WINDOW_LIST, 0);
@@ -427,11 +422,11 @@ mod tests {
         assert_eq!(
             decode(PortKind::Connection, MessageId(29266), &masked).unwrap(),
             Call::Window(WindowCall::GetWindowListWithTags(GetWindowListWithTags {
-                cid: ConnectionId(0x3793),
+                connection: ConnectionId(0x3793),
                 max: 2,
                 on_screen: false,
-                any_set: WindowTags::from_low_u64(0x0807_0605_0403_0201),
-                any_clear: WindowTags::from_low_u64(0x100f_0e0d_0c0b_0a09),
+                any_set: WindowTags::from_bits_retain(0x0807_0605_0403_0201),
+                any_clear: WindowTags::from_bits_retain(0x100f_0e0d_0c0b_0a09),
             }))
         );
     }
@@ -447,15 +442,15 @@ mod tests {
             call,
             Call::Connection(ConnectionCall::GetSymbolicHotKeyRepresentation(
                 GetSymbolicHotKeyRepresentation {
-                    hot_key: SymbolicHotKey(0xa4)
+                    hot_key: HotKeyId(0xa4)
                 }
             ))
         );
         let encoded = |trigger, flags| {
-            ReplyMessage::encode(&GetSymbolicHotKeyRepresentationReply {
-                hot_key: SymbolicHotKey(0xa4),
-                representation: HotKeyRepresentation { trigger, flags },
-            })
+            ReplyMessage::encode(&GetSymbolicHotKeyRepresentationReply::new(
+                HotKeyId(0xa4),
+                HotKeyRepresentation { trigger, flags },
+            ))
         };
         // The recorded machine's user settings had changed the default.
         let modifiers = HotKeyTrigger::Modifiers {
@@ -495,9 +490,9 @@ mod tests {
                 },
                 force: WideBool(false),
                 activate: WideBool(true),
-                wid: WindowId(0x3f),
-                event_time: sugarplum_models::HostTime::from_nanos(0x0f_91aa_c8cb),
-                event_number: 0,
+                window: WindowId(0x3f),
+                time: sugarplum_models::HostTime::from_nanos(0x0f_91aa_c8cb),
+                event_number: sugarplum_models::EventNumber(0),
                 activation_number: 10,
             }))
         );
@@ -506,12 +501,12 @@ mod tests {
     #[test]
     fn the_recorded_backing_requests_and_replies() {
         let port = PortKind::Connection;
-        let wid = WindowId(0x39);
+        let window = WindowId(0x39);
         let call = assert_round_trip(port, 29286, &forwarded(&recorded::SYNCHRONIZE_BACKING, 0));
         assert_eq!(
             call,
             Call::Backing(BackingCall::SynchronizeWindowBackingStore(
-                SynchronizeWindowBackingStore { wid }
+                SynchronizeWindowBackingStore { window }
             ))
         );
         let status = Reply::<SynchronizeWindowBackingStore>::payload(&()).unwrap();
@@ -520,16 +515,16 @@ mod tests {
             recorded::SYNCHRONIZE_BACKING_REPLY
         );
 
-        let wid = WindowId(0x3a);
+        let window = WindowId(0x3a);
         let call = assert_round_trip(port, 29283, &forwarded(&recorded::BACKING_INFO, 0));
         assert_eq!(
             call,
             Call::Backing(BackingCall::GetWindowBackingInfo(GetWindowBackingInfo {
-                wid
+                window
             }))
         );
         let info = ReplyMessage::encode(&GetWindowBackingInfoReply {
-            info: PortHandle(0x1_8213),
+            page: PortHandle(0x1_8213),
         });
         assert_eq!(
             as_recorded(&info, &recorded::BACKING_INFO_REPLY),
@@ -540,13 +535,13 @@ mod tests {
         assert_eq!(
             call,
             Call::Backing(BackingCall::GetWindowBackingPort(GetWindowBackingPort {
-                wid
+                window
             }))
         );
         let pixels = ReplyMessage::encode(&GetWindowBackingPortReply {
             pixels: PortHandle(0x1_ba23),
             size: 0x1_e000,
-            row_bytes: Stride(0x1400),
+            row_bytes: RowBytes(0x1400),
             has_alpha: true,
         });
         // The recording's three bytes after the last one are stack garbage; ours are zero.
@@ -560,8 +555,8 @@ mod tests {
         else {
             panic!("not a flush");
         };
-        assert_eq!(flush.wid, wid);
-        let bounds = flush.shape.unwrap().bounds().unwrap();
+        assert_eq!(flush.window, window);
+        let bounds = flush.region.unwrap().bounds().unwrap();
         assert_eq!(
             (bounds.min.x, bounds.min.y, bounds.max.x, bounds.max.y),
             (0, 0, 1280, 24)
@@ -571,8 +566,8 @@ mod tests {
     #[test]
     fn a_flush_of_no_bytes_is_the_whole_window() {
         let all = FlushRegion {
-            wid: WindowId(7),
-            shape: None,
+            window: WindowId(7),
+            region: None,
         };
         let payload = all.encode();
         assert_eq!(payload.len(), 60);
@@ -673,9 +668,9 @@ mod tests {
         );
         assert_eq!(
             get(&recorded::CONNECTION_GET_PID, PortKind::Session, 29801),
-            Ok(Call::ConnectionGetPidAndVersion(
-                ConnectionGetPidAndVersion {
-                    cid: ConnectionId(0x1ce0f)
+            Ok(Call::ConnectionGetPIDAndVersion(
+                ConnectionGetPIDAndVersion {
+                    connection: ConnectionId(0x1ce0f)
                 }
             ))
         );
@@ -689,7 +684,9 @@ mod tests {
             Ok(Call::NewConnectionPort(NewConnectionPort {
                 event_port: PortHandle(0x14357),
                 bundle: "com.apple.calculator".into(),
-                flags: ClientFlags([0, 0, 1]),
+                unknown_56: 0,
+                unknown_60: 0,
+                unknown_64: 1,
             }))
         );
     }
@@ -725,8 +722,8 @@ mod tests {
             0,
         );
         same(
-            RequestMessage::encode(&ConnectionGetPidAndVersion {
-                cid: ConnectionId(0x1ce0f),
+            RequestMessage::encode(&ConnectionGetPIDAndVersion {
+                connection: ConnectionId(0x1ce0f),
             }),
             &recorded::CONNECTION_GET_PID,
             0,
@@ -735,11 +732,16 @@ mod tests {
 
     #[test]
     fn typed_replies_are_the_recorded_bytes_apart_from_what_the_relay_owns() {
-        // The port names become the relay's reserved handles, and the cid is the server's choice.
+        // The port names become the relay's reserved handles, and the connection is the server's choice.
         let mut expected = recorded::GET_SESSION_PORT_REPLY;
         expected[28..32].copy_from_slice(&PortHandle::SESSION.0.to_le_bytes());
         assert_eq!(
-            as_recorded(&ReplyMessage::encode(&GetSessionPortReply), &expected),
+            as_recorded(
+                &ReplyMessage::encode(&GetSessionPortReply {
+                    session: PortHandle::SESSION
+                }),
+                &expected
+            ),
             expected
         );
 
@@ -752,15 +754,16 @@ mod tests {
         let mut expected = recorded::NEW_CONNECTION_PORT_REPLY;
         expected[28..32].copy_from_slice(&PortHandle::CONNECTION.0.to_le_bytes());
         let reply = ReplyMessage::encode(&NewConnectionPortReply {
-            cid: ConnectionId(0x1660f),
+            connection: PortHandle::CONNECTION,
+            id: ConnectionId(0x1660f),
         });
         assert_eq!(as_recorded(&reply, &expected), expected);
 
         let mut expected = recorded::CONNECTION_GET_PID_REPLY;
         expected[40..44].fill(0); // the second word is not understood and is sent as zero
-        let reply = ConnectionGetPidAndVersionReply {
+        let reply = ConnectionGetPIDAndVersionReply {
             pid: Pid(0x39c),
-            version: UnknownWord(0),
+            unknown_40: 0,
         }
         .encode();
         assert_eq!(as_recorded(&reply, &expected), expected);
@@ -872,7 +875,7 @@ mod tests {
                 typed += 1;
             }
         }
-        // 95 when this was written, by hand or with `request!`.
+        // 95 when this was written.
         assert!(typed >= 95, "only {typed} typed routines were checked");
     }
 

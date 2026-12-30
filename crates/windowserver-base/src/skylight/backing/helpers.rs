@@ -4,7 +4,9 @@
 use std::ops::Range;
 
 use sugarplum_models::display::BYTES_PER_PIXEL;
-use sugarplum_models::{ConnectionId, PixelScale, PixelSize, PortHandle, Seq, Stride, WindowLocal};
+use sugarplum_models::{
+    ConnectionId, PixelScale, PixelSize, PortHandle, RowBytes, Seq, WindowLocal,
+};
 use sugarplum_skylight_protocol::formats::region::Region;
 
 use crate::limits::MAX_BACKING_READS_PER_CONNECTION;
@@ -50,7 +52,7 @@ impl<B: Backings> WindowServer<B> {
         let Some(pixels) = backing.pixels else {
             return;
         };
-        let row = Stride::packed(backing.size.width).0;
+        let row = RowBytes::packed(backing.size.width).0;
         let generation = backing.generation;
         // Both fit: the whole object is at most the per-window limit.
         let (offset, len) = (rows.start * row, (rows.end - rows.start) * row);
@@ -130,7 +132,7 @@ impl<B: Backings> WindowServer<B> {
             return;
         };
         let size = backing.size;
-        let stride = Stride::packed(size.width);
+        let stride = RowBytes::packed(size.width);
         if bytes.len() != (rows.end - rows.start) as usize * stride.bytes() {
             peer_warn!(
                 self,
@@ -199,8 +201,8 @@ impl<B: Backings> WindowServer<B> {
 }
 
 /// Bytes per row of a pixel object for `size`, and the object's size: whole pages.
-pub(super) fn object_size(size: PixelSize) -> (Stride, u64) {
-    let row = Stride::packed(size.width);
+pub(super) fn object_size(size: PixelSize) -> (RowBytes, u64) {
+    let row = RowBytes::packed(size.width);
     let bytes = (u64::from(row.0) * u64::from(size.height)).next_multiple_of(u64::from(PAGE_SIZE));
     (row, bytes)
 }
@@ -274,8 +276,8 @@ mod tests {
     fn a_pixel_object_is_whole_pages_of_packed_rows() {
         assert_eq!(
             object_size(PixelSize::new(1280, 24)),
-            (Stride(0x1400), 0x1_e000)
+            (RowBytes(0x1400), 0x1_e000)
         );
-        assert_eq!(object_size(PixelSize::new(10, 3)), (Stride(40), 0x1000));
+        assert_eq!(object_size(PixelSize::new(10, 3)), (RowBytes(40), 0x1000));
     }
 }

@@ -21,7 +21,7 @@ impl WindowHandler for GetWindowOwner {
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let win = cx.server.window(key);
-        let win = win.ok_or(Reason::NoWindow(self.wid).with(ReturnCode::CG_FAILURE))?;
+        let win = win.ok_or(Reason::NoWindow(self.window).with(ReturnCode::CG_FAILURE))?;
         Ok(window_owner(win.owner()))
     }
 }
@@ -37,7 +37,7 @@ impl WindowHandler for GetWindowRightHolder {
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let win = cx.server.window(key);
-        let win = win.ok_or(Reason::NoWindow(self.wid).with(ReturnCode::CG_FAILURE))?;
+        let win = win.ok_or(Reason::NoWindow(self.window).with(ReturnCode::CG_FAILURE))?;
         right_holder(self.right, win.owner())
     }
 }

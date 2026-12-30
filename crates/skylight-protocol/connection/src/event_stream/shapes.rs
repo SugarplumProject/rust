@@ -1,18 +1,11 @@
 //! What the values of each field of an event are on the wire, for the tests of every crate that makes or reads events.
 
-mod generated {
-    include!(concat!(
-        env!("OUT_DIR"),
-        "/event_stream/shapes/generated.rs"
-    ));
-}
-
-use super::{FieldId, FieldValue, StreamRecord};
-use generated::SHAPES;
+use super::{FieldValue, StreamRecord};
+use crate::_generated::event_stream::shapes::SHAPES;
 
 /// The type of a field's values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Wire {
+pub(crate) enum Wire {
     Wide,
     Bytes,
     Int,
@@ -52,7 +45,7 @@ pub fn decode_stream(bytes: &[u8]) -> Vec<StreamRecord> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::EventRecord;
+    use super::super::{EventRecord, FieldId};
     use super::*;
 
     fn check(id: FieldId, value: FieldValue) {
@@ -67,7 +60,7 @@ mod tests {
         check(FieldId::LOCATION, FieldValue::Float(vec![1.0, 2.0]));
         // The number of these is not fixed.
         check(FieldId::KEY_TEXT, FieldValue::Int(vec![]));
-        check(FieldId::HID_EVENT, FieldValue::Bytes(vec![0; 9]));
+        check(FieldId::DEVICE_EVENT, FieldValue::Bytes(vec![0; 9]));
     }
 
     #[test]
@@ -85,6 +78,6 @@ mod tests {
     #[test]
     #[should_panic(expected = "the values of field 39")]
     fn a_field_with_too_few_values_fails() {
-        check(FieldId::TARGET_PSN, FieldValue::Int(vec![1]));
+        check(FieldId::RECEIVER_PSN, FieldValue::Int(vec![1]));
     }
 }

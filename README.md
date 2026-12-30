@@ -36,13 +36,13 @@ On Linux, `nix build` makes the compositor without Docker, and `scripts/check-li
 The tests in [`meta/tests/definitions/`](crates/skylight-protocol/meta/tests/definitions/main.rs) compare the types in `crates/skylight-protocol` with the definitions in [`skylight-protocol`](https://github.com/SugarplumProject/skylight-protocol): where each field is, what it takes, and the bytes of every recorded message. `nix develop` names the folder with the definitions of the commit in `flake.lock` in `SUGARPLUM_HARNESS_MIG_DEFINITIONS`. To change a definition and its type together:
 
 1. Change the definitions in a checkout of `skylight-protocol`, and check them there with `just check`.
-2. Build and test with its folder, which wins over the pinned one. The build [generates](#generated-code) the type from it, unless it is written by hand. What the generator can't know, such as the Rust type of a new field, it asks for, and that goes in `generate.toml`:
+2. Build and test with its folder, which wins over the pinned one. The build [generates](#generated-code) the type from it. A request that has a type of our own is converted from the generated one, so change that conversion too. What the generator can't know, such as the Rust type for a new type of the definitions, it asks for, and that goes in `generate.toml`:
    ```sh
    export SUGARPLUM_HARNESS_MIG_DEFINITIONS=/path/to/skylight-protocol/definitions
    nix develop -c cargo test -p sugarplum-skylight-protocol --test definitions
    nix develop -c just check-quick
    ```
-   What can't agree yet goes in `exceptions.rs` there, with the reason, and a new name of a field in `generate.toml`.
+   What can't agree yet goes in `exceptions.rs` there, with the reason. A field has its name from the definition. Only `type`, which Rust can't have, is `kind`.
 3. Push the definitions, lock their commit here, check again without the variable, and commit `flake.lock` with the change:
    ```sh
    unset SUGARPLUM_HARNESS_MIG_DEFINITIONS
@@ -54,19 +54,19 @@ The tests in [`meta/tests/definitions/`](crates/skylight-protocol/meta/tests/def
 
 A build generates these from the definitions:
 
-- the declarations of the messages, except for those that [`generate.toml`](crates/skylight-protocol/generate.toml) says are written by hand,
-- the documentation of the messages, shared types and formats, which says as much as the book. A type that is written by hand includes its own from a `generated/NAME.txt`,
-- the constants of `FieldId` and `EventType`,
+- the declarations of all messages. A request that [`generate.toml`](crates/skylight-protocol/generate.toml) says is `converted` has a type of our own, which is made from the generated one,
+- the documentation of the messages, shared types and formats, which says as much as the book. A type that is written by hand takes its own with `#[doc = doc!(NAME)]`,
+- the types of ids, quantities, enums and flags, with their constants, the structures that messages hold, and the constants of `FieldId`,
 - the enums that decode the requests,
 - the table of the server's routines.
 
-The [build script](crates/skylight-protocol/build.rs) of a crate calls [`sugarplum-skylight-protocol-generator`](crates/skylight-protocol/generator/src/lib.rs), and the source files include what it wrote to `OUT_DIR`. The generator reads the definitions with [`skylight-idl`](https://github.com/SugarplumProject/skylight-idl). So a build needs their folder, which the development shell has, with the table beside it.
+The [build script](crates/skylight-protocol/build.rs) of a crate calls [`sugarplum-skylight-protocol-generator`](crates/skylight-protocol/generator/src/lib.rs), which writes to `OUT_DIR`. The `lib.rs` of the crate includes that once, as the private module `_generated`. It has the same modules as the crate, and each source file imports its own, such as `pub use crate::_generated::window::*;`. The generator reads the definitions with [`skylight-idl`](https://github.com/SugarplumProject/skylight-idl). So a build needs their folder, which the development shell has, with the table beside it.
 
 `skylight-idl` is pinned to a commit in [`Cargo.toml`](Cargo.toml). For definitions that use something new of the language, change that commit too.
 
 Cargo notices a changed file only by a newer mtime, which one that was copied or put back may not have. So the shell, `just` and `build-windowserver.sh` set `SUGARPLUM_BUILD_GENERATOR_HASH` to a hash of everything that the generated code depends on, and a build generates it again if that changes. [`generator-hash.sh`](scripts/generator-hash.sh) has the list of the files. The shell has the hash of when it was started, and Nix sees a new file only after `git add`. So start the shell again after you change one of these files, or plain `cargo` and `just` each build again what the other built.
 
-The files are never committed. To read them, open the "Source" link of an item in the [API documentation](https://sugarplumproject.github.io/rust/), or run `nix develop -c just show-generated`, which writes them to `dist/generated`. `just check-quick` fails if a text of the definitions, how we know it or a value seen is in no Rust documentation, unless only the book describes it, because it has no type in Rust. It also fails if a setting in `generate.toml` is not needed, if no source file includes a generated file, or if one is committed.
+The files are never committed. To read them, open the "Source" link of an item in the [API documentation](https://sugarplumproject.github.io/rust/), or run `nix develop -c just show-generated`, which writes them to `dist/generated`. `just check-quick` fails if a text of the definitions, how we know it or a value seen is in no Rust documentation, unless only the book describes it, because it has no type in Rust. It also fails if a setting in `generate.toml` is not needed, if no source file uses a generated text, imports a generated module or includes the generated files of its crate, or if one is committed.
 
 ## Issues
 

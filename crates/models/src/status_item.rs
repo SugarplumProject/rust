@@ -5,6 +5,8 @@ use euclid::Length;
 use crate::Desktop;
 use crate::id::newtype;
 
+pub use crate::_generated::status_item::*;
+
 newtype! {
     /// How far right a status item goes: an item with a higher priority is to the right of one with a lower priority.
     StatusItemPriority(i32)
@@ -13,11 +15,6 @@ newtype! {
 impl StatusItemPriority {
     /// What AppKit gives an ordinary item. Control Center and the clock have priorities just below `i32::MAX`.
     pub const ORDINARY: Self = Self(1000);
-}
-
-newtype! {
-    /// An `SLSAppearanceTheme`.
-    AppearanceTheme(u32)
 }
 
 impl AppearanceTheme {

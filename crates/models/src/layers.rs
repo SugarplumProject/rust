@@ -3,7 +3,7 @@
 use euclid::Rect;
 use serde::{Deserialize, Serialize};
 
-use crate::{ContextId, PixelScale, PixelSize, WindowId, WindowLocal};
+use crate::{LayerContextId, PixelScale, PixelSize, WindowId, WindowLocal};
 
 /// The layer contexts that a window shows, and the frames that WindowServer takes of it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -22,7 +22,7 @@ pub struct WindowLayers {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShownContext {
     /// The context.
-    pub context: ContextId,
+    pub context: LayerContextId,
     /// The part of the window that its layers are visible in.
     pub area: ContextArea,
 }

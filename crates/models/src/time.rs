@@ -2,7 +2,9 @@
 
 use std::time::Duration;
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/HostTime.txt"))]
+use crate::_generated::doc;
+
+#[doc = doc!(HostTime)]
 /// It is a point on the host's monotonic clock. Linux's `CLOCK_MONOTONIC` and `mach_absolute_time` under Darling read the
 /// same clock, so a time taken in either process can be compared with one from the other.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]

@@ -4,6 +4,10 @@ use std::str::FromStr;
 
 use uuid::Uuid;
 
+use crate::_generated::doc;
+
+pub use crate::_generated::id::*;
+
 macro_rules! newtype {
     ($(#[$doc:meta])* $name:ident($inner:ty)) => {
         $(#[$doc])*
@@ -34,33 +38,10 @@ macro_rules! newtype {
 pub(crate) use newtype;
 
 newtype! {
-    /// A process ID, as the Linux host numbers it.
+    #[doc = doc!(Pid)]
+    ///
+    /// It is the one of the Linux host.
     Pid(u32)
-}
-newtype! {
-    /// A group ID, as the Linux host numbers it.
-    Gid(u32)
-}
-newtype! {
-    /// The number that a press of a mouse button gets, one more than the press before. Zero is no press.
-    EventNumber(u32)
-}
-newtype! {
-    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/WindowId.txt"))]
-    WindowId(u32)
-}
-newtype! {
-    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/TransformPlacement.txt"))]
-    TransformPlacement(i32)
-}
-impl TransformPlacement {
-    /// The window's main transform, from desktop points to the window's own: what all the others make together. A client
-    /// asks for it, but does not set it.
-    pub const MAIN: Self = Self(0x7fff_ff00);
-}
-newtype! {
-    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/ConnectionId.txt"))]
-    ConnectionId(u32)
 }
 newtype! {
     /// A request's sequence number. Zero asks for no reply.
@@ -75,48 +56,9 @@ newtype! {
     FrameNumber(u32)
 }
 newtype! {
-    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/DisplayId.txt"))]
-    DisplayId(u32)
-}
-newtype! {
-    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/DisplayChangedSeed.txt"))]
-    DisplayChangedSeed(u32)
-}
-newtype! {
-    /// A seed of the update batching in Apple's SkyLight (the argument of `SLSReenableUpdateTokenWithSeed`). What issues
-    /// it is not understood; the ones Calculator sent in a recording only grow.
-    UpdateSeed(u32)
-}
-newtype! {
-    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/StructuralRegionId.txt"))]
-    StructuralRegionId(u64)
-}
-newtype! {
-    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/ColorSpaceId.txt"))]
-    ColorSpaceId(u32)
-}
-newtype! {
-    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/SymbolicHotKey.txt"))]
-    SymbolicHotKey(u32)
-}
-newtype! {
-    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/SpaceId.txt"))]
-    SpaceId(u64)
-}
-newtype! {
     /// A login session's id (`kCGSSessionIDKey`).
     SessionId(u32)
 }
-newtype! {
-    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/ContextId.txt"))]
-    ContextId(u32)
-}
-
-impl ContextId {
-    /// No context.
-    pub const NONE: Self = Self(0);
-}
-
 impl SessionId {
     /// The one session this server has, the console session. 257 is the id of the console session on the Big Sur reference
     /// VM, a recorded constant.
@@ -139,32 +81,9 @@ impl FrameNumber {
     }
 }
 
-impl WindowId {
-    /// No window.
-    pub const NONE: Self = Self(0);
-    /// The menu bar window WindowServer owns, which is number 3 on macOS too. Presses on the bar are
-    /// events for it. Numbers handed out to apps start well above.
-    pub const MENU_BAR: Self = Self(3);
-}
-
-impl SurfaceId {
-    /// No surface.
-    pub const NONE: Self = Self(0);
-}
-
-impl StructuralRegionId {
-    /// No region. Reserved ids start at 1.
-    pub const NONE: Self = Self(0);
-}
-
 impl DisplayId {
     /// The only display.
     pub const MAIN: Self = Self(1);
-}
-
-impl SpaceId {
-    /// The first user Space, which always exists.
-    pub const USER: Self = Self(1);
 }
 
 impl Pid {
@@ -173,11 +92,6 @@ impl Pid {
     pub fn current() -> Self {
         Self(std::process::id())
     }
-}
-
-newtype! {
-    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/SurfaceId.txt"))]
-    SurfaceId(u32)
 }
 
 newtype! {
@@ -194,10 +108,11 @@ newtype! {
     ReturnCode(i32)
 }
 
-/// A Mach port name: a number that names a right in *one task's* port space, as the kernel gives and takes
-/// it. The same port has different names in different tasks. Not to be confused with [`PortHandle`], the
-/// relay's stand-in for a client's port that travels over the socket to WindowServer, which is meaningful
-/// to the relay alone.
+#[doc = doc!(PortName)]
+///
+/// It names a right in *one task's* port space, as the kernel gives and takes it. The same port has different names in
+/// different tasks. Not to be confused with [`PortHandle`], the relay's stand-in for a client's port that travels over the
+/// socket to WindowServer, which is meaningful to the relay alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct PortName(pub u32);
 
@@ -339,7 +254,7 @@ macro_rules! uuid_newtype {
 }
 
 uuid_newtype! {
-    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/DisplayUuid.txt"))]
+    #[doc = doc!(DisplayUuid)]
     DisplayUuid
 }
 uuid_newtype! {

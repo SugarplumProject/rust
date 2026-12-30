@@ -1,27 +1,24 @@
 //! What Rust calls the fields of the messages. The documentation says these names, and the tests compare fields by them.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use skylight_idl::definitions::Way;
 
 use crate::context::Context;
 use crate::problem::Problem;
 
-/// Rust's names of the fields that a text can name: one, or several for a field that is several in Rust.
+/// Rust's names of the fields that a text can name.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct FieldNames(BTreeMap<String, Vec<String>>);
+pub(crate) struct FieldNames(BTreeMap<String, String>);
 
 impl FieldNames {
     /// What a text calls a field, without the marks of code around it.
     pub(crate) fn of(&self, theirs: &str) -> String {
-        match self.0.get(theirs) {
-            Some(ours) => ours.join("`, `"),
-            None => theirs.to_owned(),
-        }
+        self.0.get(theirs).map_or(theirs, String::as_str).to_owned()
     }
 
     pub(crate) fn insert(&mut self, theirs: &str, ours: &str) {
-        self.0.insert(theirs.to_owned(), vec![ours.to_owned()]);
+        self.0.insert(theirs.to_owned(), ours.to_owned());
     }
 }
 
@@ -46,31 +43,16 @@ impl Key {
 pub(crate) struct Names {
     /// The name of each field.
     called: BTreeMap<Key, String>,
-    /// Those that only this routine has.
+    /// Those that are other than the definition's.
     renamed: BTreeMap<Key, String>,
     /// Those of fields without a name in the definitions, which only the documentation needs.
-    nameless: BTreeMap<Key, Vec<String>>,
-    /// The fields of each routine that are arrays, by their names in Rust.
-    arrays: BTreeMap<String, BTreeSet<String>>,
-    /// The joins for every routine that some routine has.
-    pub(crate) joined_anywhere: BTreeSet<String>,
-}
-
-/// Whether a field has no name in the definitions, but only its offset.
-pub(crate) fn is_nameless(field: &str) -> bool {
-    field.starts_with("unknown_")
+    nameless: BTreeMap<Key, String>,
 }
 
 impl Names {
     /// Notes what Rust calls a field. It is one name for a routine, because the texts and the tests don't tell its request from its
-    /// reply. `is_own` is whether the routine has a name of its own for it.
-    pub(crate) fn call(
-        &mut self,
-        routine: &str,
-        theirs: &str,
-        ours: &str,
-        is_own: bool,
-    ) -> Result<(), Problem> {
+    /// reply.
+    pub(crate) fn call(&mut self, routine: &str, theirs: &str, ours: &str) -> Result<(), Problem> {
         let called = self.called.entry(Key::new(routine, theirs));
         let other = called.or_insert_with(|| ours.to_owned());
         if other != ours {
@@ -79,20 +61,16 @@ impl Names {
             );
             return Err(Problem::new(message));
         }
-        if is_own {
+        if ours != theirs {
             self.renamed
                 .insert(Key::new(routine, theirs), ours.to_owned());
         }
         Ok(())
     }
 
-    pub(crate) fn call_nameless(&mut self, routine: &str, theirs: &str, ours: Vec<String>) {
-        self.nameless.insert(Key::new(routine, theirs), ours);
-    }
-
-    pub(crate) fn note_array(&mut self, routine: &str, ours: &str) {
-        let of_routine = self.arrays.entry(routine.to_owned()).or_default();
-        of_routine.insert(ours.to_owned());
+    pub(crate) fn call_nameless(&mut self, routine: &str, theirs: &str, ours: &str) {
+        self.nameless
+            .insert(Key::new(routine, theirs), ours.to_owned());
     }
 
     /// The name of a field, if it has one in the definitions.
@@ -102,13 +80,13 @@ impl Names {
             .map(String::as_str)
     }
 
-    pub(crate) fn nameless(&self, routine: &str, theirs: &str) -> Option<&[String]> {
+    pub(crate) fn nameless(&self, routine: &str, theirs: &str) -> Option<&str> {
         self.nameless
             .get(&Key::new(routine, theirs))
-            .map(Vec::as_slice)
+            .map(String::as_str)
     }
 
-    /// The names that only one routine has: the routine, the definition's name and Rust's.
+    /// The names that are other than the definition's: the routine, the definition's name and Rust's.
     pub(crate) fn renamed(&self) -> impl Iterator<Item = (&str, &str, &str)> {
         let all = self.renamed.iter();
         all.map(|(Key { routine, field }, ours)| (routine.as_str(), field.as_str(), ours.as_str()))
@@ -123,35 +101,12 @@ impl Names {
         let mut found = FieldNames::default();
         for way in Way::ALL {
             for field in context.routine(routine)?.fields(way) {
-                let members = context.members(routine, way, field)?;
-                let members = members.iter().map(|member| member.name.as_str());
-                for theirs in std::iter::once(field.name.as_str()).chain(members) {
-                    let ours = self.name_in_texts(context, routine, theirs);
-                    found.0.insert(theirs.to_owned(), ours);
-                }
+                let theirs = field.name.as_str();
+                let own = Key::new(routine, theirs);
+                let own = self.renamed.get(&own).or_else(|| self.nameless.get(&own));
+                found.insert(theirs, own.map_or(theirs, String::as_str));
             }
         }
         Ok(found)
-    }
-
-    fn name_in_texts(&self, context: &Context<'_>, routine: &str, theirs: &str) -> Vec<String> {
-        let own = Key::new(routine, theirs);
-        let ours = if let Some(renamed) = self.renamed.get(&own) {
-            vec![renamed.clone()]
-        } else if let Some(nameless) = self.nameless.get(&own) {
-            nameless.clone()
-        } else {
-            let everywhere = context.settings.names.peek(theirs);
-            vec![everywhere.unwrap_or(theirs).to_owned()]
-        };
-        // An item of an array is code that a reader can use.
-        if let [only] = &ours[..]
-            && let Some((whole, at)) = only.rsplit_once('.')
-            && let Some(arrays) = self.arrays.get(routine)
-            && arrays.contains(whole)
-        {
-            return vec![format!("{whole}[{at}]")];
-        }
-        ours
     }
 }

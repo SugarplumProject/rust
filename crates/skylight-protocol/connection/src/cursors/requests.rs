@@ -1,23 +1,22 @@
 //! The requests about cursors.
 
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/cursors/requests/generated.rs"));
-}
-mod helpers;
 mod impls;
 
 use euclid::{Point2D, Size2D};
 use sugarplum_models::Desktop;
+use sugarplum_skylight_protocol_base::body::Text;
+use sugarplum_skylight_protocol_base::fields::Seconds;
 
 use super::CursorImage;
+use crate::_generated::doc;
 
-pub use generated::*;
+pub use crate::_generated::cursors::requests::*;
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/cursors/generated/RegisterCursorImages.txt"))]
+#[doc = doc!(RegisterCursorImages)]
 #[derive(Clone, Debug, PartialEq)]
 pub struct RegisterCursorImages {
     /// The cursor's name.
-    pub name: String,
+    pub name: Text,
     /// Whether the name is for the whole session.
     pub for_session: bool,
     /// Whether the connection takes the cursor at once.
@@ -28,8 +27,8 @@ pub struct RegisterCursorImages {
     pub hot_spot: Point2D<f32, Desktop>,
     /// How many frames it has.
     pub frames: u32,
-    /// How long each frame is shown, in seconds.
-    pub frame_duration: f32,
+    /// How long each frame is shown.
+    pub frame_time: Seconds,
     /// Its drawings, each at another number of pixels to a point.
     pub images: Vec<CursorImage>,
     /// The pixels of all images, four bytes each.

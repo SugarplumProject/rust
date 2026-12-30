@@ -1,24 +1,25 @@
-//! The `request!` and `reply!` declarations of the messages, and the texts for those that are written by hand.
+//! The `request!` and `reply!` declarations of the messages, and the texts for the requests that are converted to a type of our own.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use indexmap::IndexMap;
 use skylight_idl::definitions::Way;
-use skylight_idl::words::Right;
+use skylight_idl::layout::ItemType;
+use skylight_idl::rust_names;
+use skylight_idl::words::{NumberType, Right};
 
-use crate::context::{Context, without_parameters};
+use crate::context::Context;
 use crate::fields::{Declared, Port, RustField, declared};
 use crate::links::crate_of_subject;
-use crate::messages::{Docs, Reply, call_by_hand, is_shared};
-use crate::model::{Field, Message};
+use crate::messages::{Docs, Reply};
+use crate::model::{Field, Meaning, Message, Wire};
 use crate::names::{FieldNames, Names};
 use crate::problem::Problem;
+use crate::roots::{Part, Roots};
 use crate::settings::words;
-use crate::text::{Paragraph, Text, as_comment, as_file, said, uncapitalized};
-use crate::{CRATES, Files, HEADER, TEXTS, add_file};
+use crate::text::{Paragraph, Text, as_comment, as_file};
 
-const BASE: &str = "sugarplum_skylight_protocol_base";
-const HANDLE: &str = "sugarplum_models::PortHandle";
+pub(crate) const BASE: &str = "sugarplum_skylight_protocol_base";
 
 /// The messages that are declared, by their routine.
 type Messages<'c> = BTreeMap<&'c str, MessagesOf<'c>>;
@@ -30,27 +31,19 @@ struct MessagesOf<'c> {
     reply: Option<Declared<'c>>,
 }
 
-/// A declaration, and the paths that it needs.
-struct Declaration {
-    text: Text,
-    imports: BTreeSet<String>,
-}
-
-/// The type of a reply, and who writes it.
+/// The type of a reply.
 enum ReplyType<'c> {
-    /// It is generated.
+    /// One of the routine's own, which is generated.
     Generated(String),
-    /// The settings name it, or it is one of those that need no setting.
+    /// One that needs no declaration, because Rust has it or the settings name it.
     Named(&'c str),
-    /// It is written by hand and named after the routine.
-    ByHand(String),
 }
 
 impl ReplyType<'_> {
     fn as_str(&self) -> &str {
         match self {
             Self::Named(name) => name,
-            Self::Generated(name) | Self::ByHand(name) => name,
+            Self::Generated(name) => name,
         }
     }
 }
@@ -68,66 +61,38 @@ pub(crate) fn grouped(paths: &BTreeSet<String>) -> String {
     lines.collect::<Vec<_>>().join("\n")
 }
 
-/// Whether a message is written by hand, which its setting gives the reason for.
-fn is_by_hand(context: &Context<'_>, name: &str, way: Way) -> bool {
-    let Some(settings) = context.settings.routine(name) else {
-        return false;
-    };
-    let reason = match way {
-        Way::Request => &settings.by_hand,
-        Way::Reply => &settings.reply_by_hand,
-    };
-    words(reason.as_ref()).is_some()
+/// Whether a request is converted to a type of our own, which its setting gives the reason for.
+fn is_converted(context: &Context<'_>, name: &str) -> bool {
+    let settings = context.settings.routine(name);
+    let reason = settings.and_then(|settings| words(settings.converted.as_ref()));
+    reason.is_some()
 }
 
 /// What a request declares as its reply.
 fn reply_type<'c>(context: &Context<'c>, name: &'c str) -> Result<ReplyType<'c>, Problem> {
-    /// The type of a reply without a setting.
-    fn usual_reply<'c>(context: &Context<'c>, name: &'c str) -> Result<ReplyType<'c>, Problem> {
-        let is_yes_or_no = |field: &Field<'_>| {
-            field.kind == "u8"
-                && field.times.is_none()
-                && !matches!(field.meaning, crate::model::Meaning::Unknown(_))
-        };
-        Ok(match context.routine(name)?.fields(Way::Reply) {
-            [] => ReplyType::Named("()"),
-            [only] if is_yes_or_no(only) => ReplyType::Named("bool"),
-            [memory, count] if memory.is_memory() && count.counts == Some(&memory.name) => {
-                ReplyType::Named("ArrayReply<Self>")
-            }
-            _ => ReplyType::Generated(format!("{}Reply", context.rust_name(name))),
-        })
-    }
-
-    let problem = |message: &str| Err(Problem::new(format!("routines.{name}.reply: {message}")));
+    let is_yes_or_no = |field: &Field<'_>| {
+        field.ty == Some(ItemType::Bool(NumberType::U8))
+            && field.times.is_none()
+            && !matches!(field.meaning, Meaning::Unknown(_))
+    };
     let settings = context.settings.routine(name);
     let own = settings.and_then(|settings| words(settings.reply.as_ref()));
-    let usual = usual_reply(context, name)?;
-    let by_hand = is_by_hand(context, name, Way::Reply);
-    let usual = if by_hand {
-        ReplyType::ByHand(format!("{}Reply", context.rust_name(name)))
-    } else {
-        usual
-    };
-    let Some(own) = own else {
-        return Ok(usual);
-    };
-    if own == usual.as_str() {
-        return problem("that is what it would be anyway");
+    let routine = context.routine(name)?;
+    let problem = |message: &str| Err(Problem::new(format!("routines.{name}.reply: {message}")));
+    match (own, routine.fields(Way::Reply)) {
+        (Some(_), _) if routine.reply.is_some() => {
+            problem("only a routine without a reply can have it")
+        }
+        (Some("()"), _) => problem("that is what it would be anyway"),
+        (Some(own), _) => Ok(ReplyType::Named(own)),
+        (None, []) => Ok(ReplyType::Named("()")),
+        (None, [only]) if is_yes_or_no(only) => Ok(ReplyType::Named("bool")),
+        (None, _) => Ok(ReplyType::Generated(rust_names::reply(name))),
     }
-    if is_shared(own) && context.routine(name)?.reply.is_none() {
-        return problem("nobody sends a reply");
-    }
-    if is_shared(own) == by_hand {
-        return problem(
-            "a type that is written by hand needs a `reply_by_hand`, and one that routines share can't have it",
-        );
-    }
-    Ok(ReplyType::Named(own))
 }
 
-/// Generates the files of all routines, and says what Rust calls their fields.
-pub(crate) fn files(context: &Context<'_>, files: &mut Files) -> Result<Names, Problem> {
+/// Generates the declarations of all routines, and says what Rust calls their fields.
+pub(crate) fn parts(context: &Context<'_>, roots: &mut Roots) -> Result<Names, Problem> {
     let mut names = Names::default();
     let mut messages = Messages::new();
     for (&name, &subject) in &context.subjects {
@@ -135,14 +100,8 @@ pub(crate) fn files(context: &Context<'_>, files: &mut Files) -> Result<Names, P
             subject.use_name(name);
         }
         let of_routine = messages.entry(name).or_default();
-        if is_by_hand(context, name, Way::Request) {
-            call_by_hand(context, &mut names, name, Way::Request)?;
-        } else {
-            of_routine.request = Some(declared(context, &mut names, name, Way::Request)?);
-        }
-        if is_by_hand(context, name, Way::Reply) {
-            call_by_hand(context, &mut names, name, Way::Reply)?;
-        } else if let ReplyType::Generated(_) = reply_type(context, name)? {
+        of_routine.request = Some(declared(context, &mut names, name, Way::Request)?);
+        if let ReplyType::Generated(_) = reply_type(context, name)? {
             of_routine.reply = Some(declared(context, &mut names, name, Way::Reply)?);
         }
     }
@@ -154,7 +113,7 @@ pub(crate) fn files(context: &Context<'_>, files: &mut Files) -> Result<Names, P
         messages: &messages,
     };
     for (subject, routines) in context.settings.subjects.iter() {
-        writer.subject(subject, &routines.iter().collect::<Vec<_>>(), files)?;
+        writer.subject(subject, &routines.iter().collect::<Vec<_>>(), roots)?;
     }
     Ok(names)
 }
@@ -165,18 +124,19 @@ struct Writer<'g, 'c> {
 }
 
 impl<'c> Writer<'_, 'c> {
-    /// The files of one subject.
-    fn subject(&self, subject: &str, names: &[&'c str], files: &mut Files) -> Result<(), Problem> {
+    /// The modules of one subject.
+    fn subject(&self, subject: &str, names: &[&'c str], roots: &mut Roots) -> Result<(), Problem> {
         let context = self.docs.context;
         let home = crate_of_subject(subject);
-        let folder = match subject.split_once('/') {
-            Some((_, module)) => format!("{CRATES}/{home}/src/{module}"),
-            None => format!("{CRATES}/{home}/src"),
-        };
+        let inside = subject
+            .split_once('/')
+            .map(|(_, module)| format!("{module}::"));
+        let inside = inside.unwrap_or_default();
         for (way, module) in [(Way::Request, "requests"), (Way::Reply, "replies")] {
-            let mut blocks = Vec::new();
-            let mut imports = BTreeSet::from([format!("{BASE}::{way}")]);
+            let mut parts = Vec::new();
+            let mut limits = Vec::new();
             for name in names {
+                limits.extend(self.limits(name, way)?);
                 let Some(messages) = self.messages.get(name) else {
                     continue;
                 };
@@ -190,68 +150,94 @@ impl<'c> Writer<'_, 'c> {
                         .as_ref()
                         .map(|reply| self.reply(name, home, reply)),
                 };
-                if let Some(Declaration {
-                    text,
-                    imports: needed,
-                }) = declaration.transpose()?
-                {
-                    blocks.push(text);
-                    imports.extend(needed);
+                if let Some(mut part) = declaration.transpose()? {
+                    part.imports.insert(format!("{BASE}::{way}"));
+                    parts.push(part);
                 }
             }
-            if !blocks.is_empty() {
-                let start = format!("{HEADER}\n\n{}\n\n", grouped(&imports));
-                let text = said!(start, Text::joined(blocks, "\n\n"), "\n");
-                add_file(files, format!("{folder}/{module}/generated.rs"), text)?;
+            parts.extend(limits);
+            for part in parts {
+                roots.add(home, &format!("{inside}{module}"), part);
             }
         }
         for name in names {
-            if is_by_hand(context, name, Way::Request) {
+            if is_converted(context, name) {
                 let reply = reply_type(context, name)?;
                 let reply = self.declared_reply(&reply, home)?;
-                let docs = self.docs.request_by_hand(name, home, &reply)?;
-                let path = format!("{folder}/{TEXTS}/{}.txt", context.rust_name(name));
-                add_file(files, path, as_file(&docs))?;
-            }
-            if is_by_hand(context, name, Way::Reply) {
-                let docs = self.docs.reply_by_hand(name, home)?;
-                let reply = reply_type(context, name)?;
-                let path = format!("{folder}/{TEXTS}/{}.txt", reply.as_str());
-                add_file(files, path, as_file(&docs))?;
+                let docs = self.docs.converted_request(name, home, &reply)?;
+                roots.add_text(home, name, as_file(&docs));
             }
         }
         Ok(())
     }
 
-    /// The type of a reply with its path, which `use` has if many routines share it.
+    /// The limits of a message that our code makes, which is a reply or a request of a type of our own.
+    fn limits(&self, name: &'c str, way: Way) -> Result<Option<Part>, Problem> {
+        let context = self.docs.context;
+        if way == Way::Request && !is_converted(context, name) {
+            return Ok(None);
+        }
+        let message = context.routine(name)?.fields(way);
+        let names = self.docs.names_of(name)?;
+        let limits = message.iter().filter_map(|field| {
+            let most = field.most(message)?;
+            let ours = names.of(&field.name);
+            let of = match field.wire {
+                Wire::Text => format!("bytes that `{ours}` has, with its NUL"),
+                Wire::Bytes => format!("bytes that `{ours}` has"),
+                _ if field.is_list => format!("items that `{ours}` has on the wire"),
+                _ => return None,
+            };
+            let constant = format!("MAX_{}", ours.to_uppercase());
+            Some(format!(
+                "    /// The most {of}.\n    pub const {constant}: usize = {most};"
+            ))
+        });
+        let limits: Vec<_> = limits.collect();
+        if limits.is_empty() {
+            return Ok(None);
+        }
+        let reply;
+        let kind = match way {
+            Way::Request => name,
+            Way::Reply => {
+                reply = reply_type(context, name)?;
+                reply.as_str()
+            }
+        };
+        let limits = limits.join("\n");
+        Ok(Some(Part {
+            text: format!("impl crate::{kind} {{\n{limits}\n}}").into(),
+            ..Part::default()
+        }))
+    }
+
+    /// The type of a reply with its path, which `use` has for one that the settings name.
     fn declared_reply<'r>(
         &self,
         reply: &'r ReplyType<'_>,
         home: &str,
     ) -> Result<Reply<'r>, Problem> {
         let kind = reply.as_str();
-        let name = without_parameters(kind);
-        let path = if matches!(kind, "()" | "bool") {
-            None
-        } else if self.docs.context.module(name).is_some() {
-            Some(self.docs.context.path(name, home)?)
-        } else {
-            Some(format!("crate::{name}"))
+        let path = match reply {
+            ReplyType::Named("()" | "bool") => None,
+            ReplyType::Named(kind) => Some(self.docs.context.path(kind, home)?),
+            ReplyType::Generated(kind) => Some(format!("crate::{kind}")),
         };
         Ok(Reply { kind, path })
     }
 
-    fn request(
-        &self,
-        name: &'c str,
-        home: &str,
-        declared: &Declared<'c>,
-    ) -> Result<Declaration, Problem> {
+    fn request(&self, name: &'c str, home: &str, declared: &Declared<'c>) -> Result<Part, Problem> {
         let context = self.docs.context;
         let routine = context.routine(name)?;
         let Declared { ports, body } = declared;
         if !ports.is_empty() && body.is_empty() {
             let message = format!("{name}: `request!` can't declare ports without a body");
+            return Err(Problem::new(message));
+        }
+        if is_converted(context, name) && (!ports.is_empty() || body.is_empty()) {
+            let message =
+                format!("{name}: `request!` converts only a message with a body and no ports");
             return Err(Problem::new(message));
         }
         let reply = reply_type(context, name)?;
@@ -264,30 +250,32 @@ impl<'c> Writer<'_, 'c> {
             names: &names,
         };
 
-        let mut docs = self.docs.request(name, home, &reply)?;
-        docs.extend(self.docs.request_ending(name, home)?);
+        let is_converted = is_converted(context, name);
+        let docs = if is_converted {
+            // The type that it is converted to has the rest.
+            let summary =
+                format!("What [`{name}`](crate::{name}) is made from: the fields of its message.");
+            vec![Paragraph::one(summary)]
+        } else {
+            let mut docs = self.docs.request(name, home, &reply)?;
+            docs.extend(self.docs.request_ending(name, home)?);
+            docs
+        };
         let mut lines = vec!["request! {".into(), as_comment(&docs, 4)];
         if !body.is_empty() {
-            let kinds = || body.iter().map(|field| &*field.kind);
-            let traits = ["Copy", "Eq"].into_iter();
-            let traits: Vec<_> = traits
-                .filter(|name| context.can_derive(name, kinds()))
-                .collect();
-            if !traits.is_empty() {
-                lines.push(format!("    #[derive({})]", traits.join(", ")).into());
-            }
+            lines.extend(derives(context, &["Copy", "Eq"], body));
         }
         let brace = if ports.is_empty() && !body.is_empty() {
             " {"
         } else {
             ""
         };
-        let declaration = format!(
-            "    {} = {} -> {}{brace}",
-            context.rust_name(name),
-            routine.id,
-            reply.kind
-        );
+        let wire = if is_converted {
+            format!(" through {name}Wire")
+        } else {
+            String::new()
+        };
+        let declaration = format!("    {name}{wire} = {} -> {}{brace}", routine.id, reply.kind);
         lines.push(declaration.into());
         if !ports.is_empty() {
             lines.extend(fields.ports(ports)?);
@@ -300,40 +288,25 @@ impl<'c> Writer<'_, 'c> {
         lines.push("}".into());
         let mut imports = fields.imports(body)?;
         imports.extend(reply.path);
-        Ok(Declaration {
+        if is_converted {
+            imports.insert(format!("crate::{name}"));
+        }
+        Ok(Part {
             text: Text::joined(lines, "\n"),
             imports,
+            declares: None,
         })
     }
 
-    /// A reply of a fixed size.
-    fn reply(
-        &self,
-        name: &'c str,
-        home: &str,
-        declared: &Declared<'c>,
-    ) -> Result<Declaration, Problem> {
+    fn reply(&self, name: &'c str, home: &str, declared: &Declared<'c>) -> Result<Part, Problem> {
         let context = self.docs.context;
-        let rust = context.rust_name(name);
-        let cannot = || {
-            let message = format!(
-                "routines.{name}: `reply!` can't declare its reply, so write it by hand and say why in `reply_by_hand`"
-            );
-            Problem::new(message)
-        };
         let reply = context.routine(name)?.reply.as_ref();
-        let Message { size, fields, .. } = reply.ok_or_else(cannot)?;
-        if size.least != size.most || fields.iter().any(Field::is_memory) {
-            return Err(cannot());
-        }
+        let Message { size, fields, .. } =
+            reply.ok_or_else(|| Problem::new(format!("{name}: nobody sends a reply")))?;
+        let has_descriptors = fields
+            .iter()
+            .any(|field| field.is_port() || field.is_memory());
         let Declared { ports, body } = declared;
-        let is_fixed = |port: &&Port<'_>| port.constant.is_some();
-        let fixed = ports.iter().take_while(is_fixed).count();
-        let (fixed, others) = ports.split_at(fixed);
-        if others.iter().any(|port| port.constant.is_some()) {
-            let message = format!("{name}.reply: the ports with a `constant` have to be the first");
-            return Err(Problem::new(message));
-        }
         let names = self.docs.names_of(name)?;
         let fields = Fields {
             context,
@@ -346,72 +319,64 @@ impl<'c> Writer<'_, 'c> {
         let held = held.chain(body.iter().map(|field| field.name.as_str()));
         let docs = self.docs.reply(name, &held.collect::<Vec<_>>())?;
         let mut lines = vec!["reply! {".into(), as_comment(&docs, 4)];
-        for port in fixed {
-            let (meaning, place) = port
-                .docs
-                .texts_of_one(context, fields.message, home, &names)?;
-            let constant = port.constant.unwrap_or_default();
-            let always = format!(
-                " Our server always sends [`PortHandle::{constant}`]({HANDLE}::{constant})."
-            );
-            let start = format!("- `{}`: ", port.name);
-            let item = said!(start, uncapitalized(meaning), " ", place, always);
-            lines.push("    ///".into());
-            lines.push(as_comment(&[Paragraph::one(item)], 4));
-        }
-        lines.push(format!("    {rust}Reply for {rust}, {} bytes", size.least).into());
-        if !fixed.is_empty() {
-            let constants = fixed.iter().map(|port| {
-                let constant = port.constant.unwrap_or_default();
-                format!("{constant}: {}", right_type(port.right))
-            });
-            let constants = constants.collect::<Vec<_>>().join(", ");
-            lines.push(format!("    fixed ports {{ {constants} }}").into());
-        }
-        if !others.is_empty() {
-            lines.extend(fields.ports(others)?);
+        lines.extend(derives(context, &["Copy", "Eq"], body));
+        let size = if size.least == size.most {
+            size.least.to_string()
+        } else {
+            format!("{} to {}", size.least, size.most)
+        };
+        let reply = rust_names::reply(name);
+        lines.push(format!("    {reply} for {name}, {size} bytes").into());
+        if !ports.is_empty() {
+            lines.extend(fields.ports(ports)?);
         }
         if !body.is_empty() {
-            let start = if ports.is_empty() {
-                "    status body {"
-            } else {
+            let start = if has_descriptors {
                 "    body {"
+            } else {
+                "    status body {"
             };
             lines.push(start.into());
             lines.extend(fields.body(body)?);
             lines.push("    }".into());
         }
         lines.push("}".into());
-        let kinds = body.iter().map(|field| &*field.kind);
-        let mut imports = context.paths(home, kinds)?;
-        imports.insert(format!("crate::{rust}"));
-        Ok(Declaration {
+        let mut imports = fields.imports(body)?;
+        imports.insert(format!("crate::{name}"));
+        Ok(Part {
             text: Text::joined(lines, "\n"),
             imports,
+            declares: None,
         })
     }
 }
 
-/// The type in Rust for the right that comes with a port.
-const fn right_type(right: Right) -> &'static str {
-    match right {
-        Right::MoveSend => "MoveSend",
-        Right::CopySend => "CopySend",
-        Right::MakeSend => "MakeSend",
-    }
+/// The attribute for those of the traits that only the types of some fields have.
+pub(crate) fn derives(
+    context: &Context<'_>,
+    traits: &[&str],
+    body: &[RustField<'_>],
+) -> Option<Text> {
+    let kinds = || body.iter().map(|field| &*field.kind);
+    let traits: Vec<_> = traits
+        .iter()
+        .copied()
+        .filter(|name| context.can_derive(name, kinds()))
+        .collect();
+    (!traits.is_empty()).then(|| format!("    #[derive({})]", traits.join(", ")).into())
 }
 
 /// What is needed to write the fields between two braces.
-struct Fields<'g, 'c> {
-    context: &'g Context<'c>,
+pub(crate) struct Fields<'g, 'c> {
+    pub(crate) context: &'g Context<'c>,
     /// The fields of the definition.
-    message: &'g [Field<'c>],
-    home: &'g str,
-    names: &'g FieldNames,
+    pub(crate) message: &'g [Field<'c>],
+    pub(crate) home: &'g str,
+    pub(crate) names: &'g FieldNames,
 }
 
 impl<'c> Fields<'_, 'c> {
-    fn body(&self, body: &[RustField<'c>]) -> Result<Vec<Text>, Problem> {
+    pub(crate) fn body(&self, body: &[RustField<'c>]) -> Result<Vec<Text>, Problem> {
         let mut lines = Vec::new();
         for RustField {
             name,
@@ -422,7 +387,9 @@ impl<'c> Fields<'_, 'c> {
         {
             let docs = docs.paragraphs(self.context, self.message, self.home, self.names)?;
             lines.push(as_comment(&docs, 8));
-            let codec = codec.map_or_else(String::new, |codec| format!(" as {codec}"));
+            let codec = codec
+                .as_ref()
+                .map_or_else(String::new, |codec| format!(" as {codec}"));
             lines.push(format!("        {name}: {kind}{codec},").into());
         }
         Ok(lines)
@@ -430,6 +397,15 @@ impl<'c> Fields<'_, 'c> {
 
     /// The section with the ports, and its braces.
     fn ports(&self, ports: &[Port<'c>]) -> Result<Vec<Text>, Problem> {
+        /// The type in Rust for the right that comes with a port.
+        const fn right_type(right: Right) -> &'static str {
+            match right {
+                Right::MoveSend => "MoveSend",
+                Right::CopySend => "CopySend",
+                Right::MakeSend => "MakeSend",
+            }
+        }
+
         let mut lines = vec!["    ports {".into()];
         for port in ports {
             let docs = &port.docs;
@@ -443,9 +419,9 @@ impl<'c> Fields<'_, 'c> {
     }
 
     /// The paths of the types and the codecs.
-    fn imports(&self, body: &[RustField<'c>]) -> Result<BTreeSet<String>, Problem> {
+    pub(crate) fn imports(&self, body: &[RustField<'c>]) -> Result<BTreeSet<String>, Problem> {
         let kinds = body.iter().map(|field| &*field.kind);
-        let codecs = body.iter().filter_map(|field| field.codec);
+        let codecs = body.iter().filter_map(|field| field.codec.as_deref());
         self.context.paths(self.home, kinds.chain(codecs))
     }
 }

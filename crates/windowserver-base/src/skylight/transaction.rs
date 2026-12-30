@@ -1,6 +1,6 @@
 //! Apple's transactions: several operations on windows applied as one.
 
-use sugarplum_models::OrderMode;
+use sugarplum_models::OrderPlace;
 use sugarplum_skylight_protocol::transaction::{Operation, OperationList, TransactionCommitAsync};
 
 use crate::Backings;
@@ -25,7 +25,7 @@ impl Handler for TransactionCommitAsync {
             );
         }
         for operation in list.operations.into_iter().take(MAX_OPERATIONS) {
-            let wid = operation.wid();
+            let wid = operation.window();
             let key = (cx.pid, wid);
             if !cx.server.may_change_window(cx.client, cx.pid, wid) {
                 tracing::debug!(
@@ -37,16 +37,17 @@ impl Handler for TransactionCommitAsync {
                 continue;
             }
             match operation {
-                Operation::Order {
-                    mode: OrderMode::Place(place),
-                    relative,
-                    ..
-                } => cx.server.order_window(key, place, relative, cx.fx),
-                Operation::OrderGroup {
-                    mode: OrderMode::Place(place),
-                    relative,
-                    ..
-                } => cx.server.order_group(key, place, relative, cx.fx),
+                // Nothing for an order mode that does not exist.
+                Operation::Order { mode, against, .. } => {
+                    if let Some(place) = OrderPlace::of(mode) {
+                        cx.server.order_window(key, place, against, cx.fx);
+                    }
+                }
+                Operation::OrderGroup { mode, against, .. } => {
+                    if let Some(place) = OrderPlace::of(mode) {
+                        cx.server.order_group(key, place, against, cx.fx);
+                    }
+                }
                 Operation::SetLevel { level, .. } => {
                     cx.server.set_window_level(key, level, cx.fx);
                 }
@@ -63,17 +64,8 @@ impl Handler for TransactionCommitAsync {
                 Operation::UnregisterStatusItem { .. } => {
                     cx.server.unregister_status_item(cx.client, key, cx.fx);
                 }
-                // An order mode that does not exist, and the part of a status item that is highlighted while its menu is
-                // open: this server draws no highlight there.
-                Operation::Order {
-                    mode: OrderMode::Other(_),
-                    ..
-                }
-                | Operation::OrderGroup {
-                    mode: OrderMode::Other(_),
-                    ..
-                }
-                | Operation::SetSelectedContentFrame { .. } => {}
+                // The part of a status item that is highlighted while its menu is open: this server draws no highlight there.
+                Operation::SetSelectedContentFrame { .. } => {}
             }
         }
         cx.server.tell_clients(cx.fx);

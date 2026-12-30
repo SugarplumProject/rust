@@ -5,13 +5,15 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use sugarplum_models::{PortHandle, ProcessSerialNumber, SymbolicHotKey};
+use sugarplum_models::{EventMask, HotKeyId, PortHandle, ProcessSerialNumber, ShowHideOperation};
+use sugarplum_skylight_protocol::body::Text;
 use sugarplum_skylight_protocol::connection::{
-    HotKeyId, HotKeyMode, ServiceRequestId, SetEventCapture, SetHotKey, SetSymbolicHotKeyWithOption,
+    HotKeyMode, HotKeyNumber, ServiceRequestId, SetEventCapture, SetHotKey,
+    SetSymbolicHotKeyWithOption,
 };
-use sugarplum_skylight_protocol::formats::plist::Plist;
+use sugarplum_skylight_protocol::formats::plist::PropertyList;
 use sugarplum_skylight_protocol::session::{
-    GestureMask, InterestOperation, NotifyKind, ProcessNotificationMask, SetNotifications,
+    GestureMask, InterestOperation, NotificationKind, ProcessNotificationMask, SetNotifications,
 };
 
 /// An application a client registered with `CreateApplication`.
@@ -36,10 +38,10 @@ pub struct AppConnection {
     pub auxiliary_of: Option<ProcessSerialNumber>,
     /// The kinds that `SetProcessNotifyInterests` keeps here, sorted, or `None` if no list was taken. Changed only by
     /// [`change_process_interests`](Self::change_process_interests).
-    process_interests: Option<Vec<NotifyKind>>,
+    process_interests: Option<Vec<NotificationKind>>,
     /// The kinds that `SetConnectionNotifyInterests` keeps, sorted. Changed only by
     /// [`change_connection_interests`](Self::change_connection_interests).
-    connection_interests: Vec<NotifyKind>,
+    connection_interests: Vec<NotificationKind>,
     /// The word `SetNotifications` changes.
     pub notifications: ProcessNotificationMask,
     /// The mask of `SetGestureEventSubmask`.
@@ -48,28 +50,28 @@ pub struct AppConnection {
     pub window_modification: bool,
     /// Whether the client asked for occlusion notifications.
     pub occlusion: bool,
-    /// `CoalesceEventsInMask`, as sent: which numbering its bits use is not understood.
-    pub coalesce_mask: u32,
+    /// The mask of `CoalesceEventsInMask`: the event types that may be merged. It is kept, and nothing here reads it yet.
+    pub coalesce_mask: EventMask,
     /// `DisableUpdateForConnection` minus `ReenableUpdateForConnectionSync`: how many updates the client holds back.
     /// Nothing batches updates yet; the count is kept.
     pub updates_disabled: u32,
     /// `SetSymbolicHotKeyWithOption`: the latest request for each hot key id.
-    pub hot_keys: BTreeMap<SymbolicHotKey, SetSymbolicHotKeyWithOption>,
+    pub hot_keys: BTreeMap<HotKeyId, SetSymbolicHotKeyWithOption>,
     /// `SetHotKey`: the hot keys the client asked for itself, by the number it gave each. No event is sent for one yet.
-    pub own_hot_keys: BTreeMap<HotKeyId, SetHotKey>,
+    pub own_hot_keys: BTreeMap<HotKeyNumber, SetHotKey>,
     /// `SetGlobalHotKeyOperatingMode`: which hot keys are to work. Nothing goes by it yet.
     pub hot_key_mode: HotKeyMode,
     /// `SetEventCapture`: the events the connection wants, whatever window they are for. No event is routed by it yet.
     pub event_capture: Option<SetEventCapture>,
     /// The cursor the client made current, by `SetRegisteredCursor` or as it registered it, if that has a name.
-    pub current_cursor: Option<String>,
+    pub current_cursor: Option<Text>,
     /// `RegisterCursorImages`: the names of the cursors that are for this connection alone.
-    pub cursors: BTreeSet<String>,
+    pub cursors: BTreeSet<Text>,
     /// `ConnectionSetSpinning`: whether the app stopped responding. Big Sur shows the wait cursor over its windows then, which
     /// there is none of here.
     pub spinning: bool,
     /// `SetConnectionProperty`: each value as sent, by key.
-    pub properties: BTreeMap<String, Plist>,
+    pub properties: BTreeMap<String, PropertyList>,
     /// Show and hide requests other processes made of this one (`AppShowHideOp`), oldest first, until the client
     /// dequeues them.
     pub service_requests: VecDeque<ServiceRequest>,
@@ -82,9 +84,9 @@ pub struct AppConnection {
 pub struct ServiceRequest {
     /// The request number the client completes it by.
     pub id: ServiceRequestId,
-    /// The operation as the target gets it: 2 to hide and 3 to show. The numbers of `AppShowHideOp` that Big Sur never gives to
-    /// a target are kept as they were sent.
-    pub op: u32,
+    /// The operation as the target gets it: [`HIDE`](ShowHideOperation::HIDE) or [`SHOW`](ShowHideOperation::SHOW). Those of
+    /// `AppShowHideOp` that Big Sur never gives to a target are kept as they were sent.
+    pub op: ShowHideOperation,
     /// The process that asked is not recorded; the target is the queue's owner.
     pub psn: ProcessSerialNumber,
 }
@@ -100,19 +102,19 @@ impl AppConnection {
 
     /// The kinds of `SetConnectionNotifyInterests`, sorted.
     #[must_use]
-    pub fn connection_interests(&self) -> &[NotifyKind] {
+    pub fn connection_interests(&self) -> &[NotificationKind] {
         &self.connection_interests
     }
 
     /// The kinds of `SetProcessNotifyInterests`, sorted, or `None` if the connection has taken no list.
     #[must_use]
-    pub fn process_interests(&self) -> Option<&[NotifyKind]> {
+    pub fn process_interests(&self) -> Option<&[NotificationKind]> {
         self.process_interests.as_deref()
     }
 
     /// Take the list of a `SetConnectionNotifyInterests`. As on Big Sur, it has to be the kept list with one kind more or one
     /// kind less. `false`, which changes nothing, for any other.
-    pub fn change_connection_interests(&mut self, kinds: &[NotifyKind]) -> bool {
+    pub fn change_connection_interests(&mut self, kinds: &[NotificationKind]) -> bool {
         let new = sorted(kinds);
         let kept = &self.connection_interests;
         let taken = has_one_more(&new, kept) || has_one_more(kept, &new);
@@ -127,16 +129,15 @@ impl AppConnection {
     pub fn change_process_interests(
         &mut self,
         operation: InterestOperation,
-        kinds: &[NotifyKind],
+        kinds: &[NotificationKind],
     ) -> bool {
         let new = sorted(kinds);
         let taken = match (operation, &self.process_interests) {
-            (InterestOperation::Replace, _) | (InterestOperation::Confirm, None) => true,
-            (InterestOperation::Confirm, Some(kept)) => *kept == new,
-            (InterestOperation::Add, Some(kept)) => has_one_more(&new, kept),
-            (InterestOperation::Remove, Some(kept)) => has_one_more(kept, &new),
-            (InterestOperation::Add | InterestOperation::Remove, None)
-            | (InterestOperation::Other(_), _) => false,
+            (InterestOperation::REPLACE, _) | (InterestOperation::CONFIRM, None) => true,
+            (InterestOperation::CONFIRM, Some(kept)) => *kept == new,
+            (InterestOperation::ADD, Some(kept)) => has_one_more(&new, kept),
+            (InterestOperation::REMOVE, Some(kept)) => has_one_more(kept, &new),
+            _ => false,
         };
         if taken {
             self.process_interests = Some(new);
@@ -155,10 +156,10 @@ impl AppConnection {
             process_interests: None,
             connection_interests: Vec::new(),
             notifications: SetNotifications::INITIAL,
-            gesture_mask: GestureMask(0),
+            gesture_mask: GestureMask::empty(),
             window_modification: false,
             occlusion: false,
-            coalesce_mask: 0,
+            coalesce_mask: EventMask::empty(),
             updates_disabled: 0,
             hot_keys: BTreeMap::new(),
             own_hot_keys: BTreeMap::new(),
@@ -175,14 +176,14 @@ impl AppConnection {
 }
 
 /// The kinds of a list in order, each as often as it was sent.
-fn sorted(kinds: &[NotifyKind]) -> Vec<NotifyKind> {
+fn sorted(kinds: &[NotificationKind]) -> Vec<NotificationKind> {
     let mut kinds = kinds.to_vec();
     kinds.sort_unstable();
     kinds
 }
 
 /// Whether the sorted list `longer` is the sorted list `shorter` with one kind more.
-fn has_one_more(longer: &[NotifyKind], shorter: &[NotifyKind]) -> bool {
+fn has_one_more(longer: &[NotificationKind], shorter: &[NotificationKind]) -> bool {
     let same = longer
         .iter()
         .zip(shorter)

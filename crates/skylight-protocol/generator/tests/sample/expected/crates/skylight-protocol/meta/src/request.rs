@@ -1,6 +1,6 @@
 // `sugarplum-skylight-protocol-generator` writes this from the definitions of the messages, when the crate is built.
 
-use crate::group::{CopyThings, CountThings, DrawThing, GetEvents, GetThing, HasThing, ListThings, PlaceThing, SetThings};
+use crate::group::{CopyThings, CountThings, DrawThing, GetEvents, GetThing, HasThing, ListThings, MoveThing, PlaceTHING, SetThings};
 use crate::routine::{Routine};
 use sugarplum_skylight_protocol_base::{calls};
 
@@ -12,8 +12,9 @@ calls! {
         HasThing,
         CopyThings,
         CountThings,
-        PlaceThing,
+        PlaceTHING,
         DrawThing,
+        MoveThing,
         GetEvents,
         ListThings,
     }

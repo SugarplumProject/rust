@@ -11,7 +11,7 @@ fn a_window_transform_is_set_as_recorded() {
     // The first and the third step of the animation that opens window 0x3f in `goal27-mig-paired-3`, and the first of the
     // slide of window 0x49.
     let animation = TransformPlacement(0x800_0000);
-    for (placement, wid, bits) in [
+    for (placement, window, bits) in [
         (
             animation,
             0x3f,
@@ -36,7 +36,7 @@ fn a_window_transform_is_set_as_recorded() {
                 1,
                 placement.0.cast_unsigned(),
                 0,
-                wid,
+                window,
                 a,
                 0,
                 0,
@@ -50,7 +50,7 @@ fn a_window_transform_is_set_as_recorded() {
         let request = SetWindowTransform {
             placement,
             options: 0,
-            wid: WindowId(wid),
+            window: WindowId(window),
             transform: euclid::Transform2D::new(a, 0.0, 0.0, d, tx, ty),
         };
         let message = Message::parse(&recorded).unwrap();
@@ -62,7 +62,7 @@ fn a_window_transform_is_set_as_recorded() {
 #[test]
 fn a_window_is_moved_relative_to_another_as_recorded() {
     // Three of the six in `goal27-mig-paired`.
-    for (reference, wid, bits, offset) in [
+    for (reference, window, bits, offset) in [
         (0x3e, 0x46, [0xc120_0000, 0x42b2_0000], [-10.0, 89.0]),
         (0x3e, 0x48, [0x4317_0000, 0x42b4_0000], [151.0, 90.0]),
         (0x48, 0x4a, [0, 0x4387_8000], [0.0, 271.0]),
@@ -70,12 +70,12 @@ fn a_window_is_moved_relative_to_another_as_recorded() {
         let [x, y] = bits;
         let recorded = recorded_request(
             SetWindowOriginRelativeToWindow::ID,
-            &[0, 1, reference, wid, x, y, 0],
+            &[0, 1, reference, window, x, y, 0],
         );
         assert_eq!(recorded.len(), 52);
         let request = SetWindowOriginRelativeToWindow {
             reference: WindowId(reference),
-            wid: WindowId(wid),
+            window: WindowId(window),
             offset: offset.into(),
             attach: WideBool(false),
         };
@@ -108,9 +108,9 @@ fn snapping_rectangles_are_asked_for_and_answered_as_recorded() {
     // `goal27-mig-paired-3`: TextEdit's window at 118 54 with Calculator's at 840 60, when its resize starts.
     let recorded = recorded_request(GetWindowSnappingRects2::ID, &[0, 1, 0x3f, 32, 0, 4, 0]);
     let request = GetWindowSnappingRects2 {
-        wid: WindowId(0x3f),
-        max_rects: 32,
-        max_screens: 4,
+        window: WindowId(0x3f),
+        max_rectangles: 32,
+        max_displays: 4,
     };
     let message = Message::parse(&recorded).unwrap();
     assert_eq!(GetWindowSnappingRects2::decode(&message), Ok(request));
@@ -118,7 +118,7 @@ fn snapping_rectangles_are_asked_for_and_answered_as_recorded() {
 
     let snap = |rect| SnappingRect {
         rect,
-        edges: SnappingEdges::all(),
+        edges: SnapEdges::all(),
     };
     let calculator = snap(DesktopRect::new(840, 60, 232, 321));
     let dock = snap(DesktopRect::new(43, 730, 1193, 70));
@@ -150,28 +150,32 @@ fn a_snapping_reply_counts_what_it_has_no_room_for() {
     let rects = vec![
         SnappingRect {
             rect: DesktopRect::new(0, 0, 10, 10),
-            edges: SnappingEdges::all(),
+            edges: SnapEdges::all(),
         };
-        MAX_SNAPPING_RECTS + 1
+        GetWindowSnappingRects2Reply::MAX_RECTANGLES + 1
     ];
-    let screens = vec![DesktopRect::new(0, 0, 1280, 800)];
-    let reply = |max_rects, max_screens| {
+    let displays = vec![DesktopRect::new(0, 0, 1280, 800)];
+    let reply = |max_rectangles, max_displays| {
         let request = GetWindowSnappingRects2 {
-            wid: WindowId(1),
-            max_rects,
-            max_screens,
+            window: WindowId(1),
+            max_rectangles,
+            max_displays,
         };
-        GetWindowSnappingRects2Reply::new(&request, rects.clone(), screens.clone(), None)
+        GetWindowSnappingRects2Reply::new(&request, rects.clone(), displays.clone(), None)
     };
-    for (max, count) in [(0, 0), (3, 3), (u64::MAX, MAX_SNAPPING_RECTS)] {
+    for (max, count) in [
+        (0, 0),
+        (3, 3),
+        (u64::MAX, GetWindowSnappingRects2Reply::MAX_RECTANGLES),
+    ] {
         let reply = reply(max, max);
         assert_eq!(
-            (reply.rects.len(), reply.total_rects),
+            (reply.rectangles.len(), reply.all_rectangles),
             (count, 1025),
             "{max}"
         );
         assert_eq!(
-            (reply.screens.len(), reply.total_screens),
+            (reply.displays.len(), reply.all_displays),
             (count.min(1), 1)
         );
     }
@@ -183,14 +187,14 @@ fn a_snapping_reply_counts_what_it_has_no_room_for() {
 #[test]
 fn movement_groups_are_changed_and_answered_as_recorded() {
     // `goal27-mig-paired-3`: TextEdit's window 0x3f gets its first child window, which it loses later.
-    let (wid, member) = (WindowId(0x3f), WindowId(0x47));
-    let add = AddWindowToWindowMovementGroup { wid, member };
+    let (parent, window) = (WindowId(0x3f), WindowId(0x47));
+    let add = AddWindowToWindowMovementGroup { parent, window };
     let recorded = recorded_request(AddWindowToWindowMovementGroup::ID, &[0, 1, 0x3f, 0x47]);
     let message = Message::parse(&recorded).unwrap();
     assert_eq!(AddWindowToWindowMovementGroup::decode(&message), Ok(add));
     assert_eq!(add.encode(), recorded);
 
-    let remove = RemoveWindowFromWindowMovementGroup { wid, member };
+    let remove = RemoveWindowFromWindowMovementGroup { parent, window };
     let recorded = recorded_request(RemoveWindowFromWindowMovementGroup::ID, &[0, 1, 0x3f, 0x47]);
     let message = Message::parse(&recorded).unwrap();
     assert_eq!(
@@ -203,12 +207,12 @@ fn movement_groups_are_changed_and_answered_as_recorded() {
     assert_eq!((status.len(), &status[32..]), (36, &[0; 4][..]));
 
     // No recording has it: the request of the stub, 36 bytes.
-    let clear = ClearWindowMovementGroup { wid }.encode();
+    let clear = ClearWindowMovementGroup { window: parent }.encode();
     let expected = recorded_request(ClearWindowMovementGroup::ID, &[0, 1, 0x3f]);
     assert_eq!((clear.len(), clear), (36, expected));
 
     // The reply after 0x4b was attached to 0x49: one window out of line and a count of 4 bytes.
-    let group = MovementGroupReply {
+    let group = GetWindowMovementGroupReply {
         windows: vec![WindowId(0x4b)],
     }
     .encode();
@@ -235,7 +239,7 @@ fn size_constraints_keep_every_bit() {
     for numbers in [sizes, odd] {
         let [min_width, min_height, max_width, max_height, width, height] = numbers;
         let request = PackagesSetWindowConstraints {
-            wid: WindowId(0x40),
+            window: WindowId(0x40),
             min: euclid::size2(min_width, min_height),
             max: euclid::size2(max_width, max_height),
             size: euclid::size2(width, height),

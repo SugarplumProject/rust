@@ -3,7 +3,7 @@
 use sugarplum_models::ReturnCode;
 use sugarplum_skylight_protocol::connection::event_stream::NotificationRecord;
 use sugarplum_skylight_protocol::session::{
-    NotifyKind, PackagesEnableConnectionOcclusionNotifications,
+    NotificationKind, PackagesEnableConnectionOcclusionNotifications,
     PackagesEnableConnectionWindowModificationNotifications, PostBroadcastNotification,
     SetConnectionNotifyInterests, SetGestureEventSubmask, SetNotifications, SetNotificationsReply,
     SetProcessNotifyInterests,
@@ -94,18 +94,17 @@ impl Handler for SetNotifications {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let Some((owner, _)) = cx.server.connections.application(self.psn) else {
+        let Some((owner, _)) = cx.server.connections.application(self.process) else {
             // Not `procNotFound`: to Big Sur a psn nobody registered is one that is not the sender's.
-            return Err(Reason::NoProcess(self.psn).with(PARAM_ERR));
+            return Err(Reason::NoProcess(self.process).with(PARAM_ERR));
         };
         if owner != cx.client {
-            return Err(Reason::OtherProcess(self.psn).with(PARAM_ERR));
+            return Err(Reason::OtherProcess(self.process).with(PARAM_ERR));
         }
         let app = cx.app()?;
         app.notifications = self.apply(app.notifications);
         Ok(SetNotificationsReply {
-            status: ReturnCode::SUCCESS,
-            word: app.notifications,
+            bits: app.notifications,
         })
     }
 }
@@ -120,7 +119,7 @@ impl Handler for PostBroadcastNotification {
         if !cx.server.is_universal_owner(cx.client) {
             return Err(Reason::NotUniversalOwner(kind).with(ReturnCode::CG_FAILURE));
         }
-        if !NotifyKind::BROADCASTS.contains(&kind) {
+        if !NotificationKind::BROADCASTS.contains(&kind) {
             return Err(Reason::NotABroadcast(kind).with(ReturnCode::CG_FAILURE));
         }
         let sequence = cx.server.session.next_notification();
@@ -133,7 +132,7 @@ impl Handler for PostBroadcastNotification {
         let notification = NotificationRecord {
             kind,
             sequence,
-            payload,
+            rest: payload,
         };
         cx.server
             .queue_notification(&notification, &mut cx.fx.deliveries);
@@ -163,7 +162,7 @@ mod tests {
         let _ = ask(&mut server, client, sender(30, 2), &app);
         for (set, answered) in [(0xd000, 0xd010), (0x20d000, 0x20d010), (0xc000, 0x20d010)] {
             let request = SetNotifications {
-                psn: app.psn,
+                process: app.process,
                 set: ProcessNotificationMask::from_bits_retain(set),
                 clear: ProcessNotificationMask::empty(),
             };
@@ -181,7 +180,7 @@ mod tests {
         // A process of another connection.
         let other = new_client(&mut server, 31);
         let foreign = SetNotifications {
-            psn: app.psn,
+            process: app.process,
             set: ProcessNotificationMask::from_bits_retain(1),
             clear: ProcessNotificationMask::empty(),
         };
@@ -189,13 +188,15 @@ mod tests {
         assert_eq!(retcode(&reply), -50);
 
         let interests = SetConnectionNotifyInterests {
-            kinds: vec![sugarplum_skylight_protocol::session::NotifyKind(0x388)],
+            kinds: vec![sugarplum_skylight_protocol::session::NotificationKind(
+                0x388,
+            )],
         };
         let reply = ask(&mut server, client, sender(30, 6), &interests);
         assert_eq!(retcode(&reply), 0);
         let process = SetProcessNotifyInterests {
-            operation: InterestOperation::Replace,
-            kinds: vec![sugarplum_skylight_protocol::session::NotifyKind(0xc8)],
+            operation: InterestOperation::REPLACE,
+            kinds: vec![sugarplum_skylight_protocol::session::NotificationKind(0xc8)],
         };
         let fx = send(&mut server, client, sender(30, 8), &process);
         // It is answered like its sibling: a bare 36-byte success, which the client waits for.
@@ -208,7 +209,9 @@ mod tests {
         assert_eq!(app.connection_interests(), interests.kinds);
         assert_eq!(app.process_interests(), Some(&process.kinds[..]));
         let mask = SetGestureEventSubmask {
-            mask: sugarplum_skylight_protocol::session::GestureMask(0x6000_0000_0000_0100),
+            mask: sugarplum_skylight_protocol::session::GestureMask::from_bits_retain(
+                0x6000_0000_0000_0100,
+            ),
         };
         let _ = ask(&mut server, client, sender(30, 7), &mask);
         assert_eq!(
@@ -223,7 +226,7 @@ mod tests {
         let client = new_client(&mut server, 30);
         let app = create_application(30, 0x34034);
         let unknown = SetNotifications {
-            psn: ProcessSerialNumber { high: 0, low: 9 },
+            process: ProcessSerialNumber { high: 0, low: 9 },
             set: ProcessNotificationMask::from_bits_retain(1),
             clear: ProcessNotificationMask::empty(),
         };
@@ -277,7 +280,7 @@ mod tests {
         let mut server = server();
         let client = new_client(&mut server, 30);
         let process = SetProcessNotifyInterests {
-            operation: InterestOperation::Replace,
+            operation: InterestOperation::REPLACE,
             kinds: Vec::new(),
         };
         let fx = send(&mut server, client, sender(30, 9), &process);

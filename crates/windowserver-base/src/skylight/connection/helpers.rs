@@ -1,13 +1,12 @@
 //! What the connection-level routines use to answer, and what tells those concerned of a change of the key focus.
 
 use sugarplum_models::{
-    ConnectionId, ContextId, Pid, ProcessSerialNumber, ReturnCode, StructuralRegionId,
-    SymbolicHotKey, WindowId,
+    ConnectionId, HotKeyId, LayerContextId, Pid, ProcessSerialNumber, ReturnCode,
+    StructuralRegionId, WindowId,
 };
+use sugarplum_skylight_protocol::body::Text;
 use sugarplum_skylight_protocol::connection::event_stream::ProcessNotification;
-use sugarplum_skylight_protocol::connection::{
-    AddStructuralRegionOfType, HotKeyRepresentation, LAST_SYMBOLIC_HOT_KEY,
-};
+use sugarplum_skylight_protocol::connection::{AddStructuralRegionOfType, HotKeyRepresentation};
 
 use crate::hot_keys::default_hot_key;
 use crate::skylight::refusal::{Reason, Refusal};
@@ -44,7 +43,7 @@ macro_rules! stored_on_region {
                 cx.app()?;
                 let $sent = self;
                 cx.server
-                    .structural_change(cx.client, $sent.id, |$region| $store);
+                    .structural_change(cx.client, $sent.region, |$region| $store);
                 Ok(())
             }
         })*
@@ -59,7 +58,7 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// Whether a connection can use a cursor by this name: one of its own, of the session's or of the system's.
-    pub(super) fn knows_cursor(&self, client: ConnectionId, name: &str) -> bool {
+    pub(super) fn knows_cursor(&self, client: ConnectionId, name: &Text) -> bool {
         let own = self.connections.app(client).map(|app| &app.cursors);
         own.is_some_and(|own| own.contains(name)) || self.cursors.knows(name)
     }
@@ -68,9 +67,9 @@ impl<B: Backings> WindowServer<B> {
     /// one, and 1000 for one this server has no default for, which Apple's has.
     pub(super) fn symbolic_hot_key(
         &self,
-        hot_key: SymbolicHotKey,
+        hot_key: HotKeyId,
     ) -> Result<HotKeyRepresentation, Refusal> {
-        if hot_key > LAST_SYMBOLIC_HOT_KEY {
+        if hot_key > HotKeyId::LAST {
             return Err(Reason::NoSymbolicHotKey(hot_key).with(ReturnCode::CG_RANGE_CHECK));
         }
         default_hot_key(hot_key)
@@ -85,9 +84,9 @@ impl<B: Backings> WindowServer<B> {
         pid: Pid,
         request: &AddStructuralRegionOfType,
     ) -> Result<(), Refusal> {
-        let (id, wid, parent) = (request.id, request.wid, request.parent);
+        let (id, wid, parent) = (request.region, request.window, request.parent);
         let in_region = parent != StructuralRegionId::NONE;
-        let in_context = request.layer_context != ContextId::NONE;
+        let in_context = request.layer_context != LayerContextId::NONE;
         if in_region && in_context {
             return Err(Reason::RegionInTwo(id).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
         }

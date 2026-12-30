@@ -66,34 +66,35 @@ fn the_recorded_bar_decodes_with_and_without_a_menu_open_and_encodes_back() {
     let decoded = typed(&open);
     assert_eq!(decoded.encode(), open);
     let null = title(f64::INFINITY, f64::INFINITY, 0.0, 0.0);
-    let image = |window| MenuBarImage {
-        window: WindowId(window),
-        ..MenuBarImage::default()
-    };
     assert_eq!(
         decoded,
         SetMenuBars {
             bars: vec![MenuBar {
-                image: image(0x39),
-                inactive_image: image(0x3a),
+                image_window: WindowId(0x39),
+                image_window_light: WindowId::NONE,
+                image_window_dark: WindowId::NONE,
+                inactive_image_window: WindowId(0x3a),
+                inactive_image_window_light: WindowId::NONE,
+                inactive_image_window_dark: WindowId::NONE,
                 flags: 2,
                 display: DisplayId(0x5b81_c5c0),
                 space: SpaceId(0),
-                reveal: 1.0,
+                revealed: 1.0,
                 reveal_duration: 0.0,
-                available_space: Some(DesktopLength::new(844)),
-                titles: [title(158.0, 0.0, 52.0, 24.0), null],
+                status_bar_space: Some(DesktopLength::new(844)),
+                title: title(158.0, 0.0, 52.0, 24.0),
+                second_title: null,
             }],
             attributes: MenuBarAttributes {
                 full_screen_fill_window: WindowId::NONE,
                 full_screen_apple_window: WindowId::NONE,
                 filter: 0,
-                active_material: -1,
-                inactive_material: -1,
-                title_material: -1,
+                active_material: None,
+                inactive_material: None,
+                title_material: None,
                 title_tint: AlphaColor::new([0.0, 0.439_215_7, 0.960_784_3, 1.0]),
-                hidden_userspace_bar: false,
-                rtl: false,
+                has_hidden_bar: false,
+                right_to_left: false,
                 increased_contrast: false,
                 reduce_transparency: true,
             },
@@ -119,7 +120,10 @@ fn the_recorded_bar_decodes_with_and_without_a_menu_open_and_encodes_back() {
     let closed = request(&hex(&[BAR, NULL_RECT, NULL_RECT].concat()), 1);
     let decoded = typed(&closed);
     assert_eq!(decoded.encode(), closed);
-    assert_eq!(decoded.bars[0].titles, [null, null]);
+    assert_eq!(
+        (decoded.bars[0].title, decoded.bars[0].second_title),
+        (null, null)
+    );
     assert_eq!(
         decoded.record(),
         MenuBarRecord {
@@ -143,7 +147,11 @@ fn every_field_is_read_from_its_own_offset() {
     let bar = decoded.bars[1];
     assert_eq!(decoded.bars[0], bar);
     assert_eq!(
-        (bar.image.window, bar.image.light, bar.image.dark),
+        (
+            bar.image_window,
+            bar.image_window_light,
+            bar.image_window_dark
+        ),
         (
             WindowId(0x0403_0201),
             WindowId(0x0807_0605),
@@ -152,9 +160,9 @@ fn every_field_is_read_from_its_own_offset() {
     );
     assert_eq!(
         (
-            bar.inactive_image.window,
-            bar.inactive_image.light,
-            bar.inactive_image.dark
+            bar.inactive_image_window,
+            bar.inactive_image_window_light,
+            bar.inactive_image_window_dark
         ),
         (
             WindowId(0x100f_0e0d),
@@ -172,9 +180,9 @@ fn every_field_is_read_from_its_own_offset() {
     );
     assert_eq!(
         (
-            bar.reveal.to_bits(),
+            bar.revealed.to_bits(),
             bar.reveal_duration.to_bits(),
-            bar.available_space
+            bar.status_bar_space
         ),
         (
             0x2c2b_2a29,
@@ -182,8 +190,11 @@ fn every_field_is_read_from_its_own_offset() {
             Some(DesktopLength::new(0x3433_3231))
         )
     );
-    assert_eq!(bar.titles[0].origin.x.to_bits(), 0x3c3b_3a39_3837_3635);
-    assert_eq!(bar.titles[1].size.height.to_bits(), 0x7473_7271_706f_6e6d);
+    assert_eq!(bar.title.origin.x.to_bits(), 0x3c3b_3a39_3837_3635);
+    assert_eq!(
+        bar.second_title.size.height.to_bits(),
+        0x7473_7271_706f_6e6d
+    );
     let attributes = decoded.attributes;
     assert_eq!(
         (
@@ -199,12 +210,16 @@ fn every_field_is_read_from_its_own_offset() {
             attributes.inactive_material,
             attributes.title_material
         ),
-        (0x4f4e_4d4c, 0x5352_5150, 0x5756_5554)
+        (
+            Some(MenuBarMaterial(0x4f4e_4d4c)),
+            Some(MenuBarMaterial(0x5352_5150)),
+            Some(MenuBarMaterial(0x5756_5554))
+        )
     );
     assert_eq!(attributes.title_tint.components[0].to_bits(), 0x5b5a_5958);
     assert_eq!(attributes.title_tint.components[3].to_bits(), 0x6766_6564);
     assert_eq!(
-        (attributes.hidden_userspace_bar, attributes.rtl),
+        (attributes.has_hidden_bar, attributes.right_to_left),
         (true, false)
     );
     assert_eq!(
@@ -232,7 +247,7 @@ fn any_available_space_and_title_encode_back_to_the_same_bytes() {
         let decoded = typed(&payload);
         assert_eq!(decoded.encode(), payload);
         assert_eq!(
-            decoded.bars[0].available_space,
+            decoded.bars[0].status_bar_space,
             typed_space.map(DesktopLength::new)
         );
         assert_eq!(
@@ -294,8 +309,8 @@ fn no_bars_leave_the_attributes() {
 #[test]
 fn absent_and_odd_values_are_kept_out_of_the_record() {
     let mut request = typed(&request(&hex(&[BAR, TITLE, NULL_RECT].concat()), 1));
-    request.bars[0].available_space = None;
-    request.bars[0].reveal = 0.0;
+    request.bars[0].status_bar_space = None;
+    request.bars[0].revealed = 0.0;
     request.attributes.title_tint = AlphaColor::new([0.0; 4]);
     let record = request.record();
     assert_eq!(
@@ -308,7 +323,7 @@ fn absent_and_odd_values_are_kept_out_of_the_record() {
         Some([0, 255, 0, 128])
     );
     for odd in [f64::NAN, f64::NEG_INFINITY, 1e300] {
-        request.bars[0].titles[0] = title(158.0, 0.0, odd, 24.0);
+        request.bars[0].title = title(158.0, 0.0, odd, 24.0);
         assert_eq!(request.record().highlight, None, "{odd}");
     }
 }

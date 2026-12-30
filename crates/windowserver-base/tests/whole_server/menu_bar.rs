@@ -50,13 +50,13 @@ fn status_item_overlays_menu_without_taking_keyboard_focus() {
     let mut server = server();
     let a = connect(&mut server, 10);
     let b = connect(&mut server, 20);
-    let (menu, normal) = (WindowLevel::MainMenu, WindowLevel::Normal);
+    let (menu, normal) = (WindowLevel::MAIN_MENU, WindowLevel::NORMAL);
     let inner = rect(100, 100, 200, 200);
     let normal = add_window(&mut server, a, "Normal", normal, inner);
     let image = add_window(&mut server, a, "Bar image", menu, rect(0, 0, 1280, 24));
     let _ = set_menu_bar(&mut server, a, menu_bars(image, None));
     let item = rect(1242, 0, 38, 24);
-    add_window(&mut server, b, "Item", WindowLevel::Status, item);
+    add_window(&mut server, b, "Item", WindowLevel::STATUS, item);
     assert_eq!(server.active_pid(), Some(a.pid));
     assert_eq!(server.visible_windows().last().unwrap().pid(), Pid(20));
     assert_eq!(server.front_window(), Some(normal));
@@ -66,12 +66,12 @@ fn status_item_overlays_menu_without_taking_keyboard_focus() {
 fn app_with_bar(server: &mut Server, pid: u32) -> (Client, WindowKey) {
     let app = connect(server, pid);
     let bounds = rect(100, 100, 200, 200);
-    add_window(server, app, "Window", WindowLevel::Normal, bounds);
+    add_window(server, app, "Window", WindowLevel::NORMAL, bounds);
     let image = add_window(
         server,
         app,
         "Bar",
-        WindowLevel::MainMenu,
+        WindowLevel::MAIN_MENU,
         rect(0, 0, 1280, 24),
     );
     (app, image)
@@ -167,7 +167,7 @@ fn bar_image_windows_are_not_drawn_as_windows() {
         &mut server,
         a,
         "Other",
-        WindowLevel::Normal,
+        WindowLevel::NORMAL,
         rect(0, 0, 1280, 24),
     );
     let record = MenuBarRecord {
@@ -183,21 +183,21 @@ fn bar_image_windows_are_not_drawn_as_windows() {
         &mut server,
         a,
         "Menubar",
-        WindowLevel::MainMenu,
+        WindowLevel::MAIN_MENU,
         rect(0, 0, 1280, 24),
     );
     let popup = add_window(
         &mut server,
         a,
         "Popup",
-        WindowLevel::PopUpMenu,
+        WindowLevel::POP_UP_MENU,
         rect(10, 24, 100, 100),
     );
     let dock = add_window(
         &mut server,
         a,
         "Dock",
-        WindowLevel::Dock,
+        WindowLevel::DOCK,
         rect(0, 700, 1280, 100),
     );
     let drawn: Vec<WindowKey> = server.drawn_windows().map(Window::key).collect();
@@ -320,7 +320,7 @@ fn a_move_over_the_bar_goes_to_the_owner_unless_it_tracks_a_menu() {
         &mut server,
         a,
         "Menu",
-        WindowLevel::PopUpMenu,
+        WindowLevel::POP_UP_MENU,
         rect(600, 300, 100, 100),
     );
     let _ = set_background_mask(&mut server, a, TRACKING_MASK);
@@ -340,7 +340,7 @@ fn a_status_item_or_menu_over_the_bar_gets_its_own_press() {
         &mut server,
         c,
         "Item",
-        WindowLevel::Status,
+        WindowLevel::STATUS,
         rect(1242, 0, 38, 24),
     );
     let _ = status_item(&mut server, c, item);
@@ -348,7 +348,7 @@ fn a_status_item_or_menu_over_the_bar_gets_its_own_press() {
         &mut server,
         a,
         "Menu",
-        WindowLevel::PopUpMenu,
+        WindowLevel::POP_UP_MENU,
         rect(100, 5, 100, 100),
     );
     let _ = move_pointer(&mut server, 1250, 10, at(1));
@@ -374,7 +374,7 @@ fn a_status_item_or_menu_over_the_bar_gets_its_own_press() {
         &mut server,
         d,
         "Dock",
-        WindowLevel::Dock,
+        WindowLevel::DOCK,
         rect(0, 0, 1280, 100),
     );
     assert!(server.window(dock).is_some());
@@ -392,7 +392,7 @@ fn a_bar_press_with_no_owner_is_dropped() {
         &mut server,
         agent,
         "Panel",
-        WindowLevel::Normal,
+        WindowLevel::NORMAL,
         rect(0, 0, 400, 400),
     );
     let _ = move_pointer(&mut server, 10, 10, at(1));
@@ -478,7 +478,7 @@ fn status_items_that_do_not_fit_the_available_space_are_hidden_and_come_back() {
                 &mut server,
                 client,
                 "Item",
-                WindowLevel::Status,
+                WindowLevel::STATUS,
                 rect(0, 0, 60, 24),
             );
             let _ = status_item(&mut server, client, item);
@@ -555,7 +555,7 @@ fn status_layout_follows_the_owner_and_its_disconnect() {
         &mut server,
         c,
         "Item",
-        WindowLevel::Status,
+        WindowLevel::STATUS,
         rect(0, 0, 60, 24),
     );
     let _ = status_item(&mut server, c, item);
@@ -580,7 +580,7 @@ fn status_layout_follows_the_owner_and_its_disconnect() {
 fn item_window(server: &mut Server, pid: u32) -> (Client, WindowKey) {
     let client = connect(server, pid);
     let bounds = rect(0, 0, 60, 24);
-    let item = add_window(server, client, "Item", WindowLevel::Status, bounds);
+    let item = add_window(server, client, "Item", WindowLevel::STATUS, bounds);
     (client, item)
 }
 
@@ -589,7 +589,7 @@ fn not_status_item(server: &mut Server, client: Client, item: WindowKey) -> Outc
     commit(
         server,
         client,
-        Operation::UnregisterStatusItem { wid: item.1 },
+        Operation::UnregisterStatusItem { window: item.1 },
     )
 }
 
@@ -624,7 +624,7 @@ fn items_with_and_without_a_registration_of_their_own_share_the_bar() {
     assert_eq!(server.status_item(placed.1), Some(indexed));
     assert_eq!(
         server.window(placed.1).unwrap().level(),
-        WindowLevel::Status
+        WindowLevel::STATUS
     );
 
     // The same registration again says nothing to anybody.

@@ -12,17 +12,23 @@
 //! of a message and 4096 of an out-of-line region) is skipped and counted. A request the server itself refused (the recorded
 //! reply carries the same error as our rejection) counts as refused, not as a failure.
 
+mod support {
+    pub mod padding;
+}
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use rustc_hash::FxHashMap;
-use sugarplum_models::{MessageId, PortKind, SymbolicHotKey, WindowId};
+use sugarplum_models::{HotKeyId, MessageId, PortKind, WindowId};
 use sugarplum_skylight_protocol::backing::BackingCall;
-use sugarplum_skylight_protocol::connection::{ConnectionCall, HotKeyId};
+use sugarplum_skylight_protocol::connection::{ConnectionCall, HotKeyNumber};
 use sugarplum_skylight_protocol::formats::region::{Region, Unestablished};
 use sugarplum_skylight_protocol::request::{Call, decode};
 use sugarplum_skylight_protocol::routine::routine_by_id;
 use sugarplum_skylight_protocol::transaction::OperationList;
 use sugarplum_skylight_protocol::window::WindowCall;
+
+use crate::support::padding::with_clear_padding;
 
 const SCENARIOS: [&str; 4] = [
     "goal27-mig-paired",
@@ -245,9 +251,9 @@ struct Maxima {
     connection_properties: BTreeMap<(String, String), BTreeSet<String>>,
     regions_by_window: BTreeMap<(String, String, WindowId), BTreeSet<String>>,
     structural: BTreeMap<(String, String), BTreeSet<u64>>,
-    hot_keys: BTreeMap<(String, String), BTreeSet<SymbolicHotKey>>,
+    hot_keys: BTreeMap<(String, String), BTreeSet<HotKeyId>>,
     /// Every number a connection gave a hot key of its own, removed ones too.
-    own_hot_keys: BTreeMap<(String, String), BTreeSet<HotKeyId>>,
+    own_hot_keys: BTreeMap<(String, String), BTreeSet<HotKeyNumber>>,
     transaction_operations: usize,
     service_requests: BTreeMap<(String, u32, u32), usize>,
     max_reserve: u32,
@@ -277,17 +283,17 @@ impl Maxima {
         let region_len = |index: i64| exchange.ool.get(&index).map_or(0, Vec::len);
         match call {
             Call::Window(WindowCall::SetWindowProperty(r)) => {
-                let window = (connection.0.clone(), connection.1.clone(), r.wid);
+                let window = (connection.0.clone(), connection.1.clone(), r.window);
                 self.properties_by_window
                     .entry(window)
                     .or_default()
-                    .insert(r.key.clone());
+                    .insert(r.key.to_string());
                 self.properties_by_connection
                     .entry(connection)
                     .or_default()
-                    .insert((r.wid, r.key.clone()));
+                    .insert((r.window, r.key.to_string()));
                 self.value_bytes = self.value_bytes.max(region_len(0));
-                if r.key == "kCGSWindowTitle"
+                if r.key.as_str() == Some("kCGSWindowTitle")
                     && let sugarplum_skylight_protocol::window::PropertyValue::String(title) =
                         &r.value
                 {
@@ -295,11 +301,11 @@ impl Maxima {
                 }
             }
             Call::Window(WindowCall::SetWindowRegionInline(r)) => {
-                let window = (connection.0, connection.1, r.wid);
+                let window = (connection.0, connection.1, r.window);
                 self.regions_by_window
                     .entry(window)
                     .or_default()
-                    .insert(r.name.clone());
+                    .insert(r.name.to_string());
             }
             Call::Window(
                 WindowCall::ShapeWindow(_)
@@ -318,14 +324,14 @@ impl Maxima {
                 self.connection_properties
                     .entry(connection)
                     .or_default()
-                    .insert(r.key.clone());
-                self.connection_value_bytes = self.connection_value_bytes.max(r.plist.len());
+                    .insert(r.key.to_string());
+                self.connection_value_bytes = self.connection_value_bytes.max(r.value.len());
             }
             Call::Connection(ConnectionCall::AddStructuralRegionOfType(r)) => {
                 self.structural
                     .entry(connection)
                     .or_default()
-                    .insert(r.id.0);
+                    .insert(r.region.0);
                 self.shape_bytes = self.shape_bytes.max(region_len(0));
             }
             Call::Connection(ConnectionCall::ReserveStructuralRegionIDRange(r)) => {
@@ -341,14 +347,14 @@ impl Maxima {
             Call::Connection(ConnectionCall::AppShowHideOp(r)) => {
                 *self
                     .service_requests
-                    .entry((connection.0, r.psn.high, r.psn.low))
+                    .entry((connection.0, r.process.high, r.process.low))
                     .or_default() += 1;
             }
             Call::Connection(ConnectionCall::RegisterColorSpace(r)) => {
                 self.color_spaces
                     .entry(connection.0)
                     .or_default()
-                    .insert(r.color_space.as_ref().to_vec());
+                    .insert(r.plist.as_ref().to_vec());
             }
             Call::Window(WindowCall::TransactionCommitAsync(r)) => {
                 // Every recorded list has only operations this crate reads, and is written back as it was.
@@ -362,7 +368,7 @@ impl Maxima {
                 self.own_hot_keys
                     .entry(connection)
                     .or_default()
-                    .insert(r.id);
+                    .insert(r.number);
             }
             Call::Backing(BackingCall::GetWindowBackingPort(r)) => {
                 let size = exchange
@@ -373,7 +379,7 @@ impl Maxima {
                 self.backings
                     .entry(connection)
                     .or_default()
-                    .insert(r.wid, size);
+                    .insert(r.window, size);
             }
             _ => {}
         }
@@ -445,7 +451,7 @@ impl Maxima {
             self.transaction_operations
         );
         eprintln!(
-            "  show/hide requests per target psn {}",
+            "  show/hide requests per target process {}",
             most(self.service_requests.values().copied().collect())
         );
         eprintln!(
@@ -600,6 +606,7 @@ fn recorded_requests_round_trip() {
             match accepted {
                 Some(call) => {
                     let again = call.encode().unwrap_or_default();
+                    let payload = with_clear_padding(id, payload);
                     if again == payload {
                         tally.checked += 1;
                         maxima.note(scenario, &exchange, call);

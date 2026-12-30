@@ -1,12 +1,12 @@
 //! Apple's routines that order windows. They end in the function that the pointer uses too, so there is one order.
 
-use sugarplum_models::{OrderMode, OrderPlace, ReturnCode, WindowId, WindowLevel};
-use sugarplum_skylight_protocol::replies::WordsReply;
+use sugarplum_models::{OrderPlace, ReturnCode, WindowId, WindowLevel};
+use sugarplum_skylight_protocol::fields::WideBool;
 use sugarplum_skylight_protocol::window::{
-    AddWindowToWindowOrderingGroup, BlockWindowOrdering, DoDeferredOrdering, GetWindowLevel,
-    GetWindowLevelReply, GetWindowOrderingGroup, OrderFrontConditionally, OrderWindow,
-    OrderingGroupReply, RemoveWindowFromWindowOrderingGroup, ReorderWindows, SetWindowLevel,
-    WindowIsOrderedIn,
+    AddWindowToWindowOrderingGroup, BlockWindowOrdering, BlockWindowOrderingReply,
+    DoDeferredOrdering, GetWindowLevel, GetWindowLevelReply, GetWindowOrderingGroup,
+    GetWindowOrderingGroupReply, OrderFrontConditionally, OrderWindow,
+    RemoveWindowFromWindowOrderingGroup, ReorderWindows, SetWindowLevel, WindowIsOrderedIn,
 };
 
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
@@ -20,15 +20,15 @@ impl Handler for OrderWindow {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let Self {
-            wid,
+            window,
             mode,
-            relative,
+            against: relative,
         } = self;
-        let ordered = if !cx.server.may_change_window(cx.client, cx.pid, wid) {
-            Err(Reason::OtherWindow(wid).with(ReturnCode::CG_FAILURE))
-        } else if let OrderMode::Place(place) = mode {
+        let ordered = if !cx.server.may_change_window(cx.client, cx.pid, window) {
+            Err(Reason::OtherWindow(window).with(ReturnCode::CG_FAILURE))
+        } else if let Some(place) = OrderPlace::of(mode) {
             cx.server
-                .order_window((cx.pid, wid), place, relative, cx.fx);
+                .order_window((cx.pid, window), place, relative, cx.fx);
             cx.server.tell_clients(cx.fx);
             Ok(())
         } else {
@@ -36,7 +36,7 @@ impl Handler for OrderWindow {
         };
         tracing::debug!(
             pid = cx.pid.0,
-            wid = wid.0,
+            wid = window.0,
             mode = i32::from(mode),
             relative = relative.0,
             status = status(&ordered).0,
@@ -59,7 +59,9 @@ impl Handler for BlockWindowOrdering {
                 "BlockWindowOrdering: not acted on"
             );
         }
-        Ok(WordsReply::new([0]))
+        Ok(BlockWindowOrderingReply {
+            pending: WideBool(false),
+        })
     }
 }
 
@@ -77,13 +79,13 @@ impl WindowHandler for GetWindowLevel {
     on_window!(Read, Answered);
 
     fn for_menu_bar<B: Backings>(&self, _: &Cx<'_, B>) -> Option<Answer<Self>> {
-        let level = WindowLevel::MainMenu;
+        let level = WindowLevel::MAIN_MENU;
         Some(Ok(GetWindowLevelReply { level }))
     }
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let win = cx.server.window(key);
-        let level = win.map_or(WindowLevel::Normal, Window::own_level);
+        let level = win.map_or(WindowLevel::NORMAL, Window::own_level);
         Ok(GetWindowLevelReply { level })
     }
 }
@@ -101,7 +103,7 @@ impl WindowHandler for GetWindowOrderingGroup {
     on_window!(Read, Answered);
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        Ok(OrderingGroupReply {
+        Ok(GetWindowOrderingGroupReply {
             windows: cx.server.ordering_group(key),
         })
     }
@@ -114,7 +116,7 @@ impl WindowHandler for AddWindowToWindowOrderingGroup {
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.server
-            .add_to_ordering_group(key, self.parent, self.ordering);
+            .add_to_ordering_group(key, self.parent, self.place);
         Ok(())
     }
 }
@@ -142,7 +144,7 @@ impl WindowHandler for OrderFrontConditionally {
 }
 
 /// Apple's server brings the window to the front if `force` is set or the event number is newer than the last one it handled,
-/// then activates the process if `activate` is set (`DoDeferredOrdering.toml` in skylight-protocol). Ours completes
+/// then activates the process if `activate` is set (`DoDeferredOrdering.sky` in skylight-protocol). Ours completes
 /// the pending click only and does not act on the two flags.
 impl WindowHandler for DoDeferredOrdering {
     on_window!(Change, Answered);
@@ -150,12 +152,12 @@ impl WindowHandler for DoDeferredOrdering {
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         tracing::debug!(
             pid = cx.pid.0,
-            wid = self.wid.0,
+            wid = self.window.0,
             psn = %self.psn,
             force = self.force.0,
             activate = self.activate.0,
-            event_time_ns = self.event_time.as_nanos(),
-            event_number = self.event_number,
+            event_time_ns = self.time.as_nanos(),
+            event_number = self.event_number.0,
             activation_number = self.activation_number,
             "deferred ordering"
         );

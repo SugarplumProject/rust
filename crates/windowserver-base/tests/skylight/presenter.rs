@@ -5,7 +5,7 @@ use sugarplum_models::{
     BackingType, BufferId, ConnectionId, DesktopPoint, DesktopSize, FrameNumber, HostTime, Pid,
     PortHandle, PortKind, Rows, Seq, WindowId, WindowTags,
 };
-use sugarplum_skylight_protocol::handshake::{ClientFlags, NewConnectionPort};
+use sugarplum_skylight_protocol::handshake::NewConnectionPort;
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::session::SessionUser;
@@ -19,20 +19,20 @@ use crate::support::{
 #[test]
 fn the_presenter_is_no_app_and_its_requests_do_nothing() {
     let mut server = server();
-    let (client, wid) = shaped_client(&mut server, 1000, 232, 321);
-    let _ = set_context(&mut server, client, 1000, wid, 7);
+    let (client, window) = shaped_client(&mut server, 1000, 232, 321);
+    let _ = set_context(&mut server, client, 1000, window, 7);
     let presenting = render_server(&mut server);
     assert_eq!(server.pid_of(presenting), None);
     assert!(!server.is_render_server(client));
-    flush(&mut server, presenting, wid, 232, 321);
-    let key = (Pid(1000), wid);
+    flush(&mut server, presenting, window, 232, 321);
+    let key = (Pid(1000), window);
     let size = sugarplum_models::PixelSize::new(232, 321);
     assert_eq!(server.window(key).unwrap().backing_size(), size);
-    let fx = release(&mut server, presenting, 1000, wid);
+    let fx = release(&mut server, presenting, 1000, window);
     assert!(fx.deliveries.is_empty());
     assert!(server.window(key).is_some(), "it cannot release windows");
     // The app can.
-    let _ = release(&mut server, client, 1000, wid);
+    let _ = release(&mut server, client, 1000, window);
     assert!(server.window(key).is_none());
 }
 
@@ -93,7 +93,9 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
     let hello = NewConnectionPort {
         event_port: PortHandle(3),
         bundle: "com.apple.calculator".into(),
-        flags: ClientFlags([0, 0, 1]),
+        unknown_56: 0,
+        unknown_60: 0,
+        unknown_64: 1,
     };
     let _ = call(
         &mut server,
@@ -103,11 +105,11 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
         &RequestMessage::encode(&hello),
     );
     let create = sugarplum_skylight_protocol::window::CreateWindow {
-        backing: BackingType::Buffered,
+        backing: BackingType::BUFFERED,
         shape: window_region(0, 0).cast_unit(),
         flags: 0,
-        tags: WindowTags::default(),
-        extra: 0,
+        tags: WindowTags::empty(),
+        unknown_72: 0,
     };
     let created = reply(&call(
         &mut server,
@@ -122,10 +124,11 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
             .unwrap(),
     ));
     let shape = ShapeWindow {
-        wid,
+        window: wid,
         shape: window_region(232, 321),
-        mode: 5,
-        flag: true,
+        unknown_72: 5,
+        unknown_76: 1,
+        second_shape: Vec::new(),
     };
     let _ = call(
         &mut server,
@@ -135,8 +138,8 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
         &RequestMessage::encode(&shape),
     );
     let moved = MoveWindowOnMatchingDisplayChangedSeed {
-        wid,
-        point: DesktopPoint::new(840, 60),
+        window: wid,
+        origin: DesktopPoint::new(840, 60),
         seed: sugarplum_models::DisplayChangedSeed(4),
     };
     let _ = call(
@@ -155,8 +158,8 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
     );
     let order = OrderFrontConditionally {
         psn: sugarplum_models::ProcessSerialNumber { high: 0, low: 1 },
-        wid,
-        event_time: HostTime::default(),
+        window: wid,
+        time: HostTime::default(),
     };
     let _ = call(
         &mut server,
@@ -245,8 +248,8 @@ fn a_frame_for_a_window_that_is_not_ordered_in_is_stored_and_does_not_show_it() 
     // Ordering it in shows it, with the stored frame.
     let order = OrderFrontConditionally {
         psn: sugarplum_models::ProcessSerialNumber { high: 0, low: 1 },
-        wid,
-        event_time: HostTime::default(),
+        window: wid,
+        time: HostTime::default(),
     };
     let answered = reply(&send(
         &mut server,

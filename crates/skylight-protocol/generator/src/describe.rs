@@ -5,39 +5,10 @@ use crate::model::{Field, Meaning, Notes, Wire};
 use crate::names::FieldNames;
 use crate::problem::Problem;
 use crate::text::{Paragraph, Text, capitalized, known, said, sentence, uncapitalized};
-use crate::wire::{on_wire, place, seen};
+use crate::wire::{none_of, on_wire, place, seen};
 use skylight_idl::ast::Level;
-use skylight_idl::words::Who;
-
-/// A field to describe. One of a structure that Rust has no type for can be the first of it.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Described<'a, 'c> {
-    pub(crate) field: &'a Field<'c>,
-    /// The structure, whose own text goes with its first field.
-    pub(crate) first_of: Option<&'a Field<'c>>,
-}
-
-impl<'a, 'c> From<&'a Field<'c>> for Described<'a, 'c> {
-    fn from(field: &'a Field<'c>) -> Self {
-        Self {
-            field,
-            first_of: None,
-        }
-    }
-}
-
-/// An item of a list, and the name of the field that it is about.
-#[derive(Clone, Debug)]
-pub(crate) struct FieldItem {
-    pub(crate) name: String,
-    pub(crate) text: Text,
-}
-
-impl FieldItem {
-    pub(crate) fn as_item(&self) -> Text {
-        said!("- ", &self.text)
-    }
-}
+use skylight_idl::layout::ItemType;
+use skylight_idl::words::{TypeKind, Who};
 
 /// The words of a message that belong to a field: its size, its count, and the offset of a text.
 pub(crate) fn about_length<'m, 'c>(
@@ -54,6 +25,15 @@ pub(crate) fn about_length<'m, 'c>(
 /// The name of the word with the offset of a text.
 pub(crate) fn offset_of(text: &Field<'_>) -> String {
     format!("{}_offset", text.name)
+}
+
+/// The names of the definitions in a type: its own, and that of the unit between the `<` and the `>`.
+pub(crate) fn names_of_type<'t>(ty: &'t ItemType<'_>) -> Vec<&'t str> {
+    match ty {
+        ItemType::Named(name) => vec![name],
+        ItemType::With(name, argument) => [vec![*name], names_of_type(argument)].concat(),
+        ItemType::Number(_) | ItemType::Bool(_) | ItemType::Plain(_) => Vec::new(),
+    }
 }
 
 impl<'c> Context<'c> {
@@ -81,8 +61,36 @@ impl<'c> Context<'c> {
         match &field.meaning {
             Meaning::Known(text) | Meaning::Ignored(text) => self.text(text, home, names),
             Meaning::Unknown(text) => self.not_understood(text, home, names),
-            Meaning::Untold => Ok(sentence(&field.name, field.kind, field.is_list).into()),
+            Meaning::Untold => Ok(self.untold(field).into()),
         }
+    }
+
+    /// A link to the type of a field, and to the unit in it, if they have definitions and are wanted.
+    pub(crate) fn link_of_type(
+        &self,
+        field: &Field<'_>,
+        home: &str,
+        is_wanted: impl Fn(&str) -> bool,
+    ) -> Result<Option<String>, Problem> {
+        let names = field.ty.iter().flat_map(names_of_type);
+        let links = names
+            .filter(|name| is_wanted(name))
+            .map(|name| self.link(name, home));
+        let links = links.collect::<Result<Vec<_>, _>>()?;
+        Ok((!links.is_empty()).then(|| links.join(" of ")))
+    }
+
+    /// The meaning of a field without a text. What its number counts, or that it is a yes or no, is with its place.
+    pub(crate) fn untold(&self, field: &Field<'_>) -> String {
+        let definition = self.definition(field.kind);
+        let is_unit = definition.is_some_and(|definition| definition.kind == TypeKind::Unit);
+        let is_yes_or_no = matches!(field.ty, Some(ItemType::Bool(_)));
+        let kind = if is_unit || is_yes_or_no {
+            ""
+        } else {
+            field.kind
+        };
+        sentence(&field.name, kind, field.is_list)
     }
 
     pub(crate) fn not_understood(
@@ -102,30 +110,19 @@ impl<'c> Context<'c> {
     /// type in Rust, whose link the reader has already.
     pub(crate) fn layout_of(
         &self,
-        described: Described<'_, '_>,
+        field: &Field<'_>,
         message: &[Field<'_>],
         home: &str,
         names: &FieldNames,
         ours: Option<&str>,
     ) -> Result<Text, Problem> {
-        let Described { field, first_of } = described;
         let mut at = format!("{}, {}", place(&field.at), on_wire(field)?);
-        let has_link = |kind: &str| names_in(ours).contains(self.rust_type(kind));
-        if self.definition(field.kind).is_some() && !has_link(field.kind) {
-            at += &format!(" ({})", self.link(field.kind, home)?);
+        let ours = names_in(ours);
+        let has_no_link = |kind: &str| !ours.contains(self.rust_type(kind));
+        if let Some(link) = self.link_of_type(field, home, has_no_link)? {
+            at += &format!(" ({link})");
         }
-        let mut said = vec![Text::from(at + "."), seen(field)?];
-        if let Some(whole) = first_of {
-            let start = format!(
-                "It is the first field of `{}` {}, a {}: ",
-                whole.name,
-                place(&whole.at),
-                self.link(whole.kind, home)?
-            );
-            let meaning = uncapitalized(self.meaning(whole, home, names)?);
-            said.push(said!(start, meaning));
-            said.push(seen(whole)?);
-        }
+        let mut said = vec![Text::from(at + "."), none_of(field)?, seen(field)?];
         for other in about_length(field, message) {
             let start = format!(
                 "`{}` {}, {}: ",
@@ -146,27 +143,24 @@ impl<'c> Context<'c> {
     pub(crate) fn item(
         &self,
         name: &str,
-        described: Described<'_, '_>,
+        field: &Field<'_>,
         message: &[Field<'_>],
         home: &str,
         names: &FieldNames,
-    ) -> Result<FieldItem, Problem> {
-        let meaning = uncapitalized(self.meaning(described.field, home, names)?);
-        let layout = self.layout_of(described, message, home, names, None)?;
+    ) -> Result<Text, Problem> {
+        let meaning = uncapitalized(self.meaning(field, home, names)?);
+        let layout = self.layout_of(field, message, home, names, None)?;
         let layout = layout.reworded(capitalized);
-        Ok(FieldItem {
-            name: name.to_owned(),
-            text: said!("`", name, "`: ", meaning, " ", layout),
-        })
+        Ok(said!("`", name, "`: ", meaning, " ", layout))
     }
 
-    /// The items of a list with every field of a message, for one that is written by hand or that has no type of its own.
+    /// The items of a list with every field of a message, for one that is converted or that has no type of its own.
     pub(crate) fn described(
         &self,
         fields: &[Field<'_>],
         home: &str,
         names: &FieldNames,
-    ) -> Result<Vec<FieldItem>, Problem> {
+    ) -> Result<Vec<Text>, Problem> {
         let is_companion = |field: &Field<'_>| {
             let mut all = fields.iter();
             all.any(|each| about_length(each, fields).any(|other| other.name == field.name))
@@ -174,7 +168,7 @@ impl<'c> Context<'c> {
         let own = fields.iter().filter(|field| !is_companion(field));
         own.map(|field| {
             let name = names.of(&field.name);
-            self.item(&name, field.into(), fields, home, names)
+            self.item(&name, field, fields, home, names)
         })
         .collect()
     }

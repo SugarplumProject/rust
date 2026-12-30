@@ -19,8 +19,8 @@ impl Handler for ShowCursor {
 
     fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
         tracing::debug!(
-            cid = self.cid.0,
-            force = self.force,
+            cid = self.connection.0,
+            reset = self.reset,
             "ShowCursor: not acted on"
         );
         Ok(())
@@ -31,9 +31,9 @@ impl Handler for ObscureCursor {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let pid = cx.server.pid_of(self.cid);
+        let pid = cx.server.pid_of(self.connection);
         let pid =
-            pid.ok_or(Reason::NoConnection(self.cid).with(ReturnCode::CG_ILLEGAL_ARGUMENT))?;
+            pid.ok_or(Reason::NoConnection(self.connection).with(ReturnCode::CG_ILLEGAL_ARGUMENT))?;
         let hidden = cx.server.obscure_cursor(pid);
         tracing::debug!(pid = pid.0, hidden, "ObscureCursor");
         cx.fx.redraw |= hidden;
@@ -86,7 +86,7 @@ impl Handler for RegisterCursorImages {
         }
         tracing::debug!(
             cid = client.0,
-            name,
+            %name,
             for_session,
             make_current,
             "cursor registered"

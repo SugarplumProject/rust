@@ -64,7 +64,7 @@ impl EventTaps {
             location,
             priority,
             placement,
-            mask,
+            events: mask,
             ..
         } = request;
         let comes_before = |tap: &EventTap| {
@@ -152,12 +152,12 @@ mod tests {
         placement: EventTapPlacement,
     ) -> PlaceTap {
         PlaceTap {
-            port: PortHandle(1),
+            tap: PortHandle(1),
             location,
             priority,
             placement,
             options: EventTapOptions::LISTEN_ONLY,
-            mask: EventMask::MOUSE_MOVED,
+            events: EventMask::MOUSE_MOVED,
         }
     }
 

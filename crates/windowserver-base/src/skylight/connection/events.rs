@@ -4,10 +4,9 @@ use sugarplum_ipc::ServerMessage;
 use sugarplum_models::{Desktop, DesktopRect, ReturnCode, WindowId};
 use sugarplum_skylight_protocol::connection::{
     CoalesceEventsInMask, ConnectionSetSpinning, GetPortStreamOutofline,
-    SetBackgroundEventMaskAndShape, SetEventCapture, SetKeyTranslationTable,
-    SetPressureConfigurationOverride,
+    GetPortStreamOutoflineReply, SetBackgroundEventMaskAndShape, SetEventCapture,
+    SetKeyTranslationTable, SetPressureConfigurationOverride,
 };
-use sugarplum_skylight_protocol::replies::ArrayReply;
 
 use crate::limits::{MAX_KEY_TABLE_BYTES, MAX_STREAM_REPLY_BYTES};
 use crate::skylight::connection::helpers::stored_on_connection;
@@ -57,7 +56,7 @@ impl Handler for GetPortStreamOutofline {
             tracing::debug!("mach event wake pid={} cid={}", cx.pid.0, cx.client.0);
             cx.fx.send(cx.client, ServerMessage::MachWake { port });
         }
-        Ok(ArrayReply::new(stream))
+        Ok(GetPortStreamOutoflineReply { stream })
     }
 }
 
@@ -67,16 +66,16 @@ impl Handler for SetKeyTranslationTable {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.app()?;
-        if self.table.len() > MAX_KEY_TABLE_BYTES {
+        if self.layout.len() > MAX_KEY_TABLE_BYTES {
             return Err(Reason::Limit("key translation table bytes").with(ReturnCode::CG_FAILURE));
         }
-        if let Err(error) = cx.server.keyboard.translation().set_table(&self.table) {
+        if let Err(error) = cx.server.keyboard.translation().set_table(&self.layout) {
             peer_warn!(
                 cx.server,
                 cx.client,
                 "key translation table unusable",
                 cid = cx.client.0,
-                bytes = self.table.len(),
+                bytes = self.layout.len(),
                 %error,
                 "SetKeyTranslationTable: the table cannot be read, so the session has none"
             );
@@ -123,8 +122,8 @@ impl Handler for SetEventCapture {
         const CAPTURED: ReturnCode = ReturnCode(1014);
 
         cx.app()?;
-        if self.wid != WindowId::NONE && cx.server.find_window(self.wid).is_none() {
-            return Err(Reason::NoWindow(self.wid).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
+        if self.window != WindowId::NONE && cx.server.find_window(self.window).is_none() {
+            return Err(Reason::NoWindow(self.window).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
         }
         let capture = (!self.mask.is_empty()).then_some(self);
         if capture.is_some() && cx.server.connections.events_are_captured_from(cx.client) {

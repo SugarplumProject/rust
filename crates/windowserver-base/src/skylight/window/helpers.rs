@@ -7,7 +7,7 @@ use sugarplum_models::{ConnectionId, DesktopPoint, ReturnCode, TransformPlacemen
 use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::window::{
     FoundWindow, GetWindowOwnerReply, GetWindowRightHolder, GetWindowRightHolderReply,
-    GetWindowTransform, WindowRight, WindowTransformReply,
+    GetWindowTransform, GetWindowTransformReply, SharingState, WindowRight,
 };
 
 use crate::limits::MAX_BLOB_BYTES;
@@ -23,7 +23,7 @@ impl<B: Backings> WindowServer<B> {
     pub(super) fn found_window(&self, point: DesktopPoint, start: HitStart) -> Option<FoundWindow> {
         let hit = self.hit_test(point, start)?;
         Some(FoundWindow {
-            wid: hit.wid,
+            window: hit.wid,
             // Nobody owns the menu bar until an app is in front.
             owner: hit.owner.unwrap_or(ConnectionId(0)),
             point: hit.point,
@@ -60,12 +60,12 @@ impl<B: Backings> WindowServer<B> {
 }
 
 /// The answer to `GetWindowOwner`. The access bits and the sharing state are the recorded constants
-/// (`GetWindowOwner.toml` in skylight-protocol): no sharing state is kept.
+/// (`GetWindowOwner.sky` in skylight-protocol): no sharing state is kept.
 pub(super) const fn window_owner(owner: ConnectionId) -> GetWindowOwnerReply {
     GetWindowOwnerReply {
         owner,
         access: 0x1_0000,
-        sharing: 1,
+        sharing: SharingState::READ_ONLY,
     }
 }
 
@@ -86,16 +86,16 @@ pub(super) fn right_holder(
 pub(super) fn window_transform(
     request: GetWindowTransform,
     win: Option<&Window>,
-) -> WindowTransformReply {
+) -> GetWindowTransformReply {
     if request.placement == TransformPlacement::MAIN {
         let main = win.map_or_else(Transform2D::identity, Window::main_transform);
-        WindowTransformReply::Main(main.cast())
+        GetWindowTransformReply::main(main.cast())
     } else {
         let stored = win.and_then(|win| win.transform(request.placement));
-        WindowTransformReply::Stored {
-            options: stored.map_or(0, |held| held.options),
-            transform: stored.map_or_else(Transform2D::identity, |held| held.transform),
-        }
+        GetWindowTransformReply::stored(
+            stored.map_or(0, |held| held.options),
+            stored.map_or_else(Transform2D::identity, |held| held.transform),
+        )
     }
 }
 

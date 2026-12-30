@@ -8,8 +8,8 @@ use euclid::{Point2D, Rect, Transform2D};
 use sugarplum_models::display::BYTES_PER_PIXEL;
 use sugarplum_models::display::backing_size;
 use sugarplum_models::{
-    Bitmap, ConnectionId, ContextId, Desktop, DesktopBox, DesktopOffset, DesktopRect, DesktopSize,
-    HostTime, Pid, PixelMap, PixelOffset, PixelScale, PixelSize, PortHandle, Rows, Stride,
+    Bitmap, ConnectionId, Desktop, DesktopBox, DesktopOffset, DesktopRect, DesktopSize, HostTime,
+    LayerContextId, Pid, PixelMap, PixelOffset, PixelScale, PixelSize, PortHandle, RowBytes, Rows,
     TransformPlacement, WindowId, WindowLevel, WindowLocal, WindowTags,
 };
 
@@ -68,7 +68,7 @@ pub struct Window {
     /// The memory its client draws it into, if it asked for any.
     pub(crate) client_backing: ClientBacking,
     /// The layer context that fills it, which the render server draws below those of its surfaces.
-    pub(crate) layer_context: ContextId,
+    pub(crate) layer_context: LayerContextId,
     pub(crate) attributes: WindowAttributes,
 }
 
@@ -118,7 +118,7 @@ impl Window {
             ordered: false,
             opaque: true,
             resolution: PixelScale::new(1.0),
-            tags: WindowTags::default(),
+            tags: WindowTags::empty(),
             title: String::new(),
             dirty: Rows::NONE,
             presented: false,
@@ -133,7 +133,7 @@ impl Window {
             alpha: 1.0,
             state_page: None,
             client_backing: ClientBacking::default(),
-            layer_context: ContextId::NONE,
+            layer_context: LayerContextId::NONE,
             attributes: WindowAttributes::default(),
         }
     }
@@ -314,8 +314,8 @@ impl Window {
     }
 
     /// Bytes per row of its pixels, which are packed.
-    pub const fn stride(&self) -> Stride {
-        Stride::packed(self.backing_size.width)
+    pub const fn stride(&self) -> RowBytes {
+        RowBytes::packed(self.backing_size.width)
     }
 
     /// The latest frame in `pixels`, what [`Backings::pixels`](crate::Backings::pixels) has for the window. `None` if it
@@ -352,14 +352,14 @@ impl Window {
     }
 
     pub(crate) fn is_dock(&self) -> bool {
-        self.level == WindowLevel::Dock
+        self.level == WindowLevel::DOCK
     }
 
     /// Whether the window can be where the keyboard goes: an app window below the Dock's level.
     /// The Dock, menu bar, status items, pop-up menus and overlays are all at or above it. A menu
     /// still gets its clicks, but it never becomes the key target or moves activation.
     pub(crate) fn is_focusable(&self) -> bool {
-        i32::from(self.level) < i32::from(WindowLevel::Dock)
+        i32::from(self.level) < i32::from(WindowLevel::DOCK)
     }
 
     /// Whether the window takes a click at this point offset from its top left.

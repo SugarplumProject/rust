@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::Context as _;
-use sugarplum_models::{ContextId, PixelBox, PixelScale, PixelSize};
+use sugarplum_models::{LayerContextId, PixelBox, PixelScale, PixelSize};
 use sugarplum_presenter::presenter::Presenter;
 use sugarplum_sys::darwin::autorelease_pool;
 use sugarplum_sys::render_server::{RenderServer, Renderer};
@@ -24,7 +24,7 @@ struct Apple {
 impl Draw for Apple {
     fn draw(
         &mut self,
-        context: ContextId,
+        context: LayerContextId,
         pixels: &Pixels,
         size: PixelSize,
         scale: PixelScale,

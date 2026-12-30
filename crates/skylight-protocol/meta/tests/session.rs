@@ -3,20 +3,21 @@
 
 use euclid::{Rect, point2, size2};
 use sugarplum_models::{
-    AppearanceTheme, DockOrientation, DockReason, Pid, PortHandle, PortKind, ProcessSerialNumber,
-    ReturnCode, WindowId,
+    AppearanceTheme, ConnectionId, DockOrientation, DockReason, FrontOptions, Pid, PortHandle,
+    PortKind, ProcessSerialNumber, ReturnCode, SpaceId, WindowId,
 };
 use sugarplum_skylight_protocol::displays::display_state::DisplayStateSeed;
-use sugarplum_skylight_protocol::displays::{DisplayCall, GetDisplaySystemState};
-use sugarplum_skylight_protocol::message::{Message, encode_request};
-use sugarplum_skylight_protocol::replies::{ArrayReply, ArrayRoutine};
+use sugarplum_skylight_protocol::displays::{
+    DisplayCall, GetDisplaySystemState, GetDisplaySystemStateReply,
+};
+use sugarplum_skylight_protocol::message::{Message, encode_request, status_reply};
 use sugarplum_skylight_protocol::request::{Call, decode};
 use sugarplum_skylight_protocol::routine::{Reply, ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::session::*;
 use sugarplum_skylight_protocol::spaces::{
-    CopySpaces, CopySpacesForWindows, GetSpaceManagementMode, GetSpaceManagementModeReply,
+    CopySpacesForWindowsReply, CopySpacesReply, GetSpaceManagementMode,
+    GetSpaceManagementModeReply, SpaceManagementMode,
 };
-use zerocopy::IntoBytes;
 
 /// Requests as Big Sur's WindowServer received them (recording `goal27-mig-paired`, the hex of
 /// each kernel-delivered message, Calculator's connection where a routine has one) and the replies it built.
@@ -235,7 +236,7 @@ fn the_interest_lists_decode_from_the_recording() {
     else {
         panic!("wrong routine");
     };
-    assert_eq!(list.kinds, [0x388, 0x38b, 0x38a].map(NotifyKind));
+    assert_eq!(list.kinds, [0x388, 0x38b, 0x38a].map(NotificationKind));
     let Call::SetProcessNotifyInterests(list) =
         call(PortKind::Connection, &recorded::SET_PROCESS_INTERESTS)
     else {
@@ -243,9 +244,9 @@ fn the_interest_lists_decode_from_the_recording() {
     };
     assert_eq!(
         (list.operation, list.kinds.len()),
-        (InterestOperation::Replace, 18)
+        (InterestOperation::REPLACE, 18)
     );
-    assert_eq!(list.kinds[..3], [0xc8, 0x67, 0x66].map(NotifyKind));
+    assert_eq!(list.kinds[..3], [0xc8, 0x67, 0x66].map(NotificationKind));
     // The recorded reply of the connection list is a bare status.
     let (ours, recorded) = same_as(
         &success::<SetConnectionNotifyInterests>(),
@@ -262,7 +263,7 @@ fn the_notification_word_follows_the_stubs_formula_on_a_recorded_connection() {
         panic!("wrong routine");
     };
     assert_eq!(
-        request.psn,
+        request.process,
         ProcessSerialNumber {
             high: 0,
             low: 0x34034
@@ -283,7 +284,7 @@ fn the_notification_word_follows_the_stubs_formula_on_a_recorded_connection() {
         (0xc000, 0, 0x20d010),
     ] {
         let request = SetNotifications {
-            psn: request.psn,
+            process: request.process,
             set: ProcessNotificationMask::from_bits_retain(set),
             clear: ProcessNotificationMask::from_bits_retain(clear),
         };
@@ -292,7 +293,7 @@ fn the_notification_word_follows_the_stubs_formula_on_a_recorded_connection() {
     }
     // Clearing is the other half of the formula, checked against another recorded reply (set 0, clear 0xd000).
     let clearing = SetNotifications {
-        psn: request.psn,
+        process: request.process,
         set: ProcessNotificationMask::empty(),
         clear: ProcessNotificationMask::from_bits_retain(0xd000),
     };
@@ -301,8 +302,7 @@ fn the_notification_word_follows_the_stubs_formula_on_a_recorded_connection() {
         ProcessNotificationMask::from_bits_retain(0x200010)
     );
     let reply = SetNotificationsReply {
-        status: ReturnCode::SUCCESS,
-        word: ProcessNotificationMask::from_bits_retain(0xd010),
+        bits: ProcessNotificationMask::from_bits_retain(0xd010),
     };
     let (ours, recorded) = same_as(
         &ReplyMessage::encode(&reply),
@@ -326,7 +326,10 @@ fn the_status_only_replies_are_the_36_byte_status() {
     else {
         panic!("wrong routine");
     };
-    assert_eq!(request.mask, GestureMask(0x2000_0000_0000_0000));
+    assert_eq!(
+        request.mask,
+        GestureMask::from_bits_retain(0x2000_0000_0000_0000)
+    );
     let (ours, recorded) = same_as(
         &success::<CreateApplication>(),
         &recorded::CREATE_APPLICATION_REPLY,
@@ -381,16 +384,20 @@ fn create_application_and_set_front_process_decode_from_the_recording() {
         panic!("wrong routine");
     };
     assert_eq!(
-        app.psn,
+        app.process,
         ProcessSerialNumber {
             high: 0,
             low: 0x3_4034
         }
     );
     assert_eq!(app.pid, Pid(0x3ca));
-    assert_eq!(app.name, "Calculator");
-    assert_eq!(app.constants, [Word(0x186a6), Word(0x2030), Word(3)]);
-    assert_eq!(app.trailer, [Word(0), Word(0), Word(0x10)]);
+    assert_eq!(app.name.as_str(), Some("Calculator"));
+    assert_eq!(
+        (app.session, app.unknown_44, app.unknown_48),
+        (AuditSessionId(0x186a6), 0x2030, 3)
+    );
+    assert_eq!((app.for_other, app.connection), (false, ConnectionId(0)));
+    assert_eq!(app.notifications.bits(), 0x10);
     // The typed request encodes to the recorded bytes, apart from the header bits that carry dispositions.
     let mut want = forwarded(&recorded::CREATE_APPLICATION);
     let ours = RequestMessage::encode(&app);
@@ -401,13 +408,16 @@ fn create_application_and_set_front_process_decode_from_the_recording() {
         panic!("wrong routine");
     };
     assert_eq!(
-        front.psn,
+        front.process,
         ProcessSerialNumber {
             high: 0,
             low: 0x3_4034
         }
     );
-    assert_eq!((front.options, front.window), (Word(0), WindowId::NONE));
+    assert_eq!(
+        (front.window, front.options),
+        (WindowId::NONE, FrontOptions::empty())
+    );
 }
 
 #[test]
@@ -432,7 +442,9 @@ fn the_questions_answered_from_state_have_their_recorded_replies() {
             &pad[..],
         ),
         (
-            ReplyMessage::encode(&GetSpaceManagementModeReply { mode: 1 }),
+            ReplyMessage::encode(&GetSpaceManagementModeReply {
+                mode: SpaceManagementMode::PER_DISPLAY,
+            }),
             &recorded::SPACE_MODE_REPLY[..],
             &[][..],
         ),
@@ -445,7 +457,7 @@ fn the_questions_answered_from_state_have_their_recorded_replies() {
             &[][..],
         ),
         (
-            ReplyMessage::encode(&GetDebugOptionsReply { options: Word(0) }),
+            ReplyMessage::encode(&GetDebugOptionsReply { options: 0 }),
             &recorded::DEBUG_OPTIONS_REPLY[..],
             &[][..],
         ),
@@ -485,8 +497,8 @@ fn the_questions_answered_from_state_have_their_recorded_replies() {
 fn an_array_replys_count_is_in_the_unit_of_its_routine() {
     /// The reply with what depends on the sender's own memory and ports (the header's bits and reply port, the
     /// region's address and deallocate flag) as in `recorded`.
-    fn ours<R: ArrayRoutine>(array: R::Array, recorded: &[u8; 56]) -> Vec<u8> {
-        let mut reply = ReplyMessage::encode(&ArrayReply::<R>::new(array));
+    fn ours(reply: &impl ReplyMessage, recorded: &[u8; 56]) -> Vec<u8> {
+        let mut reply = reply.encode();
         reply.truncate(recorded.len());
         for owned in [0..4, 8..20, 28..37] {
             reply[owned.clone()].copy_from_slice(&recorded[owned]);
@@ -494,22 +506,40 @@ fn an_array_replys_count_is_in_the_unit_of_its_routine() {
         reply
     }
     // One `u64` id: 8 bytes out of line and a count of 1.
-    let one = 1u64.to_le_bytes().to_vec();
+    let one = vec![SpaceId(1)];
     assert_eq!(
-        ours::<CopySpaces>(one.clone(), &recorded::SPACES_REPLY),
+        ours(
+            &CopySpacesReply {
+                spaces: one.clone()
+            },
+            &recorded::SPACES_REPLY
+        ),
         recorded::SPACES_REPLY
     );
     assert_eq!(
-        ours::<CopySpacesForWindows>(one, &recorded::SPACES_FOR_WINDOWS_REPLY),
+        ours(
+            &CopySpacesForWindowsReply { spaces: one },
+            &recorded::SPACES_FOR_WINDOWS_REPLY
+        ),
         recorded::SPACES_FOR_WINDOWS_REPLY
     );
     // 827 bytes of property list and a count of 827.
     assert_eq!(
-        ours::<GetDevices>(RECORDED_DEVICES, &recorded::DEVICES_REPLY),
+        ours(
+            &GetDevicesReply {
+                devices: RECORDED_DEVICES
+            },
+            &recorded::DEVICES_REPLY
+        ),
         recorded::DEVICES_REPLY
     );
     // Two ids, which no recording has: 16 bytes and a count of 2.
-    let two = ours::<CopySpaces>([1u64, 2].as_bytes().to_vec(), &recorded::SPACES_REPLY);
+    let two = ours(
+        &CopySpacesReply {
+            spaces: vec![SpaceId(1), SpaceId(2)],
+        },
+        &recorded::SPACES_REPLY,
+    );
     assert_eq!((two[40], two[52]), (16, 2));
 }
 
@@ -588,10 +618,10 @@ fn the_occlusion_switch_and_the_display_system_state_decode_from_the_recording()
     else {
         panic!("wrong routine");
     };
-    assert_eq!(state.seed, DisplayStateSeed(0));
+    assert_eq!(state.seed, None);
     // The seed is one little-endian number, low word first, right after the NDR.
     let ask = GetDisplaySystemState {
-        seed: DisplayStateSeed(0x0807_0605_0403_0201),
+        seed: Some(DisplayStateSeed(0x0807_0605_0403_0201)),
     };
     let bytes = RequestMessage::encode(&ask);
     assert_eq!(bytes.len(), 40);
@@ -599,7 +629,7 @@ fn the_occlusion_switch_and_the_display_system_state_decode_from_the_recording()
     let decoded = GetDisplaySystemState::decode(&Message::parse(&bytes).unwrap());
     assert_eq!(decoded, Ok(ask));
     // The recorded reply is complex with one out-of-line descriptor, as ours is.
-    let reply = ArrayReply::<GetDisplaySystemState>::new(Vec::new());
+    let reply = GetDisplaySystemStateReply { state: Vec::new() };
     let ours = ReplyMessage::encode(&reply);
     let ours = Message::parse(&ours).unwrap();
     let theirs = Message::parse(&recorded::DISPLAY_SYSTEM_STATE_REPLY).unwrap();
@@ -622,23 +652,22 @@ fn whole_replies_the_recordings_do_not_pin() {
     assert_eq!(occlusion, payload(expected));
 
     // A status that is not success is all there is: `procNotFound`, -600.
-    let refused = SetNotificationsReply {
-        status: ReturnCode(-600),
-        word: ProcessNotificationMask::from_bits_retain(2),
-    };
+    let refused = status_reply(SetNotifications::ID, ReturnCode(-600));
     let expected = [0, 36, 0, 0, 0, 29419, 0, 1, 0xffff_fda8];
-    assert_eq!(refused.encode(), payload(expected));
+    assert_eq!(refused, payload(expected));
 
     let watch = SessionDeathWatchPortReply {
-        port: PortHandle(2),
+        watch: PortHandle(2),
     };
     let expected = [0x8000_0000, 40, 0, 0, 0, 29104, 1, 2, 0, 0x14_0000];
     assert_eq!(watch.encode(), payload(expected));
 
     let dock = GetDockRectWithReasonReply {
-        rect: Rect::new(point2(-1.0, 2.0), size2(3.0, 4.0)),
-        reason: DockReason(5),
-        orientation: DockOrientation::Other(6),
+        dock: DockFrame {
+            frame: Rect::new(point2(-1.0, 2.0), size2(3.0, 4.0)),
+            reason: DockReason(5),
+            orientation: DockOrientation(6),
+        },
     };
     #[rustfmt::skip]
     let expected = [
@@ -650,7 +679,9 @@ fn whole_replies_the_recordings_do_not_pin() {
     assert_eq!(dock.encode(), payload(expected));
 
     // Two `u64` ids: 16 bytes after the message, and a count of 2.
-    let spaces = ArrayReply::<CopySpaces>::new([3u64, 4].as_bytes().to_vec());
+    let spaces = CopySpacesReply {
+        spaces: vec![SpaceId(3), SpaceId(4)],
+    };
     #[rustfmt::skip]
     let expected = [
         0x8000_0000, 56, 0, 0, 0, 29624, 1,

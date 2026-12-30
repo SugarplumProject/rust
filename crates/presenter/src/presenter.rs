@@ -479,7 +479,8 @@ mod tests {
     use std::sync::mpsc;
 
     use sugarplum_models::{
-        BufferId, ContextArea, ContextId, FrameNumber, PixelScale, PixelSize, Rows, ShownContext,
+        BufferId, ContextArea, FrameNumber, LayerContextId, PixelScale, PixelSize, Rows,
+        ShownContext,
     };
     use tracing::field::{Field, Visit};
 
@@ -677,7 +678,7 @@ mod tests {
             size: PixelSize::new(464, 642),
             scale: PixelScale::new(2.0),
             contexts: vec![ShownContext {
-                context: ContextId(context),
+                context: LayerContextId(context),
                 area: ContextArea::Window,
             }],
         };

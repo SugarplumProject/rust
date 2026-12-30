@@ -1,30 +1,28 @@
 //! Apple's routines about Spaces, answered from the session's Spaces model and its windows.
 
-mod helpers;
-
 use euclid::Box2D;
 use sugarplum_models::{
     ConnectionId, DisplayUuid, ReturnCode, SpaceId, SpaceMask, WindowId, WindowLevel, WindowTags,
 };
 use sugarplum_skylight_protocol::fields::DisplayIdentifier;
 use sugarplum_skylight_protocol::formats::region::Region;
-use sugarplum_skylight_protocol::replies::ArrayReply;
 use sugarplum_skylight_protocol::spaces::{
-    AddWindowsToSpaces, CopyManagedDisplaySpaces, CopySpaces, CopySpacesForWindows,
-    CopyWindowsWithOptionsAndTags, EnsureSpaceSwitchToActiveProcess, GetSpaceManagementMode,
-    GetSpaceManagementModeReply, ManagedDisplayCurrentSpaceAllowsWindow,
-    ManagedDisplayGetCurrentSpace, ManagedDisplayGetCurrentSpaceReply, ManagedDisplaySetRoleWindow,
-    ManagedSpace, NewSpace, NewSpaceType, ReassociateWindowsSpacesByGeometry,
-    SetNotificationConnectionForWorkspaces, SetPreferencesForWorkspaces, ShowSpaces, SpaceCall,
-    SpaceCopyManagedShape, SpaceCopyName, SpaceCopyNameReply, SpaceCreate, SpaceCreateOptions,
-    SpaceCreateReply, SpaceDestroy, SpaceGetType, SpaceGetTypeReply, SpaceReply, WindowListOptions,
-    managed_displays,
+    AddWindowsToSpaces, CopyManagedDisplaySpaces, CopyManagedDisplaySpacesReply, CopySpaces,
+    CopySpacesForWindows, CopySpacesForWindowsReply, CopySpacesReply,
+    CopyWindowsWithOptionsAndTags, CopyWindowsWithOptionsAndTagsReply,
+    EnsureSpaceSwitchToActiveProcess, GetSpaceManagementMode, GetSpaceManagementModeReply,
+    ManagedDisplayCurrentSpaceAllowsWindow, ManagedDisplayGetCurrentSpace,
+    ManagedDisplayGetCurrentSpaceReply, ManagedDisplaySetRoleWindow, ManagedSpace, NewSpace,
+    ReassociateWindowsSpacesByGeometry, SetNotificationConnectionForWorkspaces,
+    SetPreferencesForWorkspaces, ShowSpaces, SpaceCall, SpaceCopyManagedShape,
+    SpaceCopyManagedShapeReply, SpaceCopyName, SpaceCopyNameReply, SpaceCreate, SpaceCreateOptions,
+    SpaceCreateReply, SpaceDestroy, SpaceGetType, SpaceGetTypeReply, SpaceManagementMode,
+    SpaceReply, WindowListOptions, managed_displays,
 };
 
 use crate::limits::{MAX_PROPERTY_BYTES, MAX_SPACES_PER_CONNECTION};
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome, dispatch};
 use crate::skylight::refusal::{Reason, Refusal};
-use crate::skylight::spaces::helpers::space_ids;
 use crate::{Backings, SpaceRecord, Window};
 
 pub(super) fn space_call<B: Backings>(
@@ -61,10 +59,9 @@ impl Handler for SpaceCopyName {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let name = cx.server.space_name(self.space);
-        let name = name
-            .ok_or(Reason::NoSpace(self.space).with(ReturnCode::CG_INVALID_OPERATION))?
-            .to_owned();
-        Ok(SpaceCopyNameReply { name })
+        let name =
+            name.ok_or(Reason::NoSpace(self.space).with(ReturnCode::CG_INVALID_OPERATION))?;
+        Ok(SpaceCopyNameReply::new(name))
     }
 }
 
@@ -89,7 +86,7 @@ impl Handler for SpaceCopyManagedShape {
         }
         let display = Box2D::from_size(cx.server.desktop().to_i32());
         let region = Region::from_box(display);
-        Ok(ArrayReply::new(region.encode()))
+        Ok(SpaceCopyManagedShapeReply { shape: region })
     }
 }
 
@@ -111,8 +108,8 @@ impl Handler for ManagedDisplayCurrentSpaceAllowsWindow {
     const OUTCOME: Outcome = Outcome::Provisional;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        if cx.server.find_window(self.wid).is_none() {
-            return Err(Reason::NoWindow(self.wid).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
+        if cx.server.find_window(self.window).is_none() {
+            return Err(Reason::NoWindow(self.window).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
         }
         if cx.server.current_space(self.display).is_none() {
             let reason = Reason::NoDisplayNamed(DisplayIdentifier::Uuid(self.display));
@@ -143,16 +140,16 @@ impl Handler for ManagedDisplaySetRoleWindow {
         // An empty text is the display that the window is on, so it names none without a window.
         let display = match &self.display {
             DisplayIdentifier::Other(text) if text.is_empty() => {
-                (self.wid != WindowId::NONE).then_some(DisplayUuid::MAIN)
+                (self.window != WindowId::NONE).then_some(DisplayUuid::MAIN)
             }
             identifier => identifier.uuid(),
         };
-        let set =
-            display.is_some_and(|display| cx.server.set_role_window(display, self.role, self.wid));
+        let set = display
+            .is_some_and(|display| cx.server.set_role_window(display, self.role, self.window));
         tracing::debug!(
             display = %self.display,
             role = u64::from(self.role),
-            wid = self.wid.0,
+            wid = self.window.0,
             set,
             "role window"
         );
@@ -176,32 +173,32 @@ impl Handler for CopyWindowsWithOptionsAndTags {
             let tagged = |bit| tags.contains(WindowTags::bit(bit));
             // A connection holds every right on its own windows and none on others, so asking for a right is asking for its own
             // windows, of which connection 0 has none.
-            let anyones = request.cid == ConnectionId(0) && !options.intersects(O::RIGHTS);
+            let anyones = request.connection == ConnectionId(0) && !options.intersects(O::RIGHTS);
             let exempt = options.contains(O::TAG_49_OF_ANYONE) && tagged(49);
-            if !(anyones || exempt || win.owner() == request.cid) {
+            if !(anyones || exempt || win.owner() == request.connection) {
                 return false;
             }
-            if win.level() == WindowLevel::DesktopIcon {
+            if win.level() == WindowLevel::DESKTOP_ICON {
                 return options.contains(O::DESKTOP_ICONS);
             }
-            let none = WindowTags::default();
-            let set = request.set == none
+            let none = WindowTags::empty();
+            let set = request.any_set == none
                 || if options.contains(O::ALL_SET) {
-                    tags.contains(request.set)
+                    tags.contains(request.any_set)
                 } else {
-                    tags.intersects(request.set)
+                    tags.intersects(request.any_set)
                 };
-            let clear = request.clear == none
+            let clear = request.all_clear == none
                 || if options.contains(O::ANY_CLEAR) {
-                    !tags.contains(request.clear)
+                    !tags.contains(request.all_clear)
                 } else {
-                    !tags.intersects(request.clear)
+                    !tags.intersects(request.all_clear)
                 };
             if !set || !clear || (tagged(36) && !options.contains(O::TAG_36)) {
                 return false;
             }
             if !win.is_ordered_in() {
-                return options.contains(O::ORDERED_OUT);
+                return options.contains(O::NOT_ORDERED_IN);
             }
             let sticky = (tagged(11) && !tagged(42)) || tagged(44);
             (!sticky || options.contains(O::STICKY)) && (!tagged(44) || options.contains(O::TAG_44))
@@ -224,14 +221,14 @@ impl Handler for CopyWindowsWithOptionsAndTags {
                     .iter()
                     .any(|space| known.contains(space))
         };
-        let ids = cx
+        let windows = cx
             .server
             .windows_front_to_back()
             .into_iter()
             .filter(|win| in_spaces(win) && is_listed(win, &self))
-            .flat_map(|win| win.wid().0.to_le_bytes())
+            .map(Window::wid)
             .collect();
-        Ok(ArrayReply::new(ids))
+        Ok(CopyWindowsWithOptionsAndTagsReply { windows })
     }
 }
 
@@ -249,12 +246,12 @@ impl Handler for SpaceCreate {
         let allowed = self.options.contains(SpaceCreateOptions::CONNECTION)
             && held < MAX_SPACES_PER_CONNECTION
             && identifier.len() <= MAX_PROPERTY_BYTES;
-        let space = match kind {
-            NewSpaceType::Known(kind) if allowed => cx
-                .server
-                .create_connection_space(cx.client, kind, identifier),
-            _ => None,
-        };
+        let space = (allowed && kind.is_known())
+            .then(|| {
+                let server = &mut cx.server;
+                server.create_connection_space(cx.client, kind, identifier)
+            })
+            .flatten();
         let Some(space) = space else {
             let options = self.options;
             let reason = Reason::SpaceCreate {
@@ -315,11 +312,10 @@ impl Handler for CopyManagedDisplaySpaces {
             uuid: None,
         };
         let spaces: Vec<_> = display.spaces.iter().map(managed).collect();
-        Ok(ArrayReply::new(managed_displays(
-            DisplayUuid::MAIN,
-            managed(&display.current),
-            &spaces,
-        )))
+        let current = managed(&display.current);
+        Ok(CopyManagedDisplaySpacesReply {
+            displays: managed_displays(DisplayUuid::MAIN, current, &spaces),
+        })
     }
 }
 
@@ -339,7 +335,7 @@ impl Handler for SetNotificationConnectionForWorkspaces {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        cx.server.spaces.set_spaces_listener(self.cid);
+        cx.server.spaces.set_spaces_listener(self.connection);
         Ok(())
     }
 }
@@ -348,7 +344,9 @@ impl Handler for CopySpaces {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        Ok(ArrayReply::new(space_ids(&cx.server.spaces(self.mask))))
+        Ok(CopySpacesReply {
+            spaces: cx.server.spaces(self.mask),
+        })
     }
 }
 
@@ -357,7 +355,7 @@ impl Handler for CopySpacesForWindows {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let spaces = cx.server.spaces_for_windows(self.mask, &self.windows);
-        Ok(ArrayReply::new(space_ids(&spaces)))
+        Ok(CopySpacesForWindowsReply { spaces })
     }
 }
 
@@ -366,7 +364,9 @@ impl Handler for GetSpaceManagementMode {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
-        Ok(GetSpaceManagementModeReply { mode: 1 })
+        Ok(GetSpaceManagementModeReply {
+            mode: SpaceManagementMode::PER_DISPLAY,
+        })
     }
 }
 
@@ -394,7 +394,9 @@ mod tests {
         let reply = ask(&mut server, client, sender(30, 3), &GetSpaceManagementMode);
         assert_eq!(
             reply,
-            ReplyMessage::encode(&GetSpaceManagementModeReply { mode: 1 })
+            ReplyMessage::encode(&GetSpaceManagementModeReply {
+                mode: SpaceManagementMode::PER_DISPLAY,
+            })
         );
     }
 }

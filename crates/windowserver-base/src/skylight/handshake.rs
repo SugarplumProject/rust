@@ -1,10 +1,10 @@
 //! Apple's routines that connect a client: the session's port, a connection of its own, and who a connection is.
 
-use sugarplum_models::Pid;
+use sugarplum_models::{Pid, PortHandle};
 use sugarplum_skylight_protocol::handshake::{
-    ConnectionGetPidAndVersion, ConnectionGetPidAndVersionReply, GetCoreGraphicsServerVersion,
+    ConnectionGetPIDAndVersion, ConnectionGetPIDAndVersionReply, GetCoreGraphicsServerVersion,
     GetCoreGraphicsServerVersionReply, GetSessionPort, GetSessionPortReply, NewConnectionPort,
-    NewConnectionPortReply, UnknownWord,
+    NewConnectionPortReply,
 };
 use sugarplum_skylight_protocol::message::MigError;
 
@@ -17,7 +17,9 @@ impl Handler for GetSessionPort {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
-        Ok(GetSessionPortReply)
+        Ok(GetSessionPortReply {
+            session: PortHandle::SESSION,
+        })
     }
 }
 
@@ -39,9 +41,12 @@ impl Handler for NewConnectionPort {
         let Self {
             event_port,
             bundle,
-            flags,
+            unknown_56,
+            unknown_60,
+            unknown_64,
         } = self;
         let (client, pid) = (cx.client, cx.pid);
+        let bundle = bundle.to_string();
         if pid == Pid::default() {
             return Err(Reason::NoSenderPid { bundle }.with(MigError::BadArguments));
         }
@@ -53,23 +58,24 @@ impl Handler for NewConnectionPort {
             connection.app = Some(AppConnection::new(bundle.clone(), event_port));
         }
         cx.server.front_reports.note_connection(client);
+        let flags = [unknown_56, unknown_60, unknown_64];
         tracing::info!(pid = pid.0, cid = client.0, %bundle, ?flags, "Mach connection");
-        Ok(NewConnectionPortReply { cid: client })
+        Ok(NewConnectionPortReply {
+            connection: PortHandle::CONNECTION,
+            id: client,
+        })
     }
 }
 
 /// The process of a connection, for any connection that is bound. An unknown one gets [`MigError::BadArguments`], as the
 /// stub gives.
-impl Handler for ConnectionGetPidAndVersion {
+impl Handler for ConnectionGetPIDAndVersion {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let pid = cx.server.pid_of(self.cid);
-        let pid = pid.ok_or(Reason::NoConnection(self.cid).with(MigError::BadArguments))?;
-        Ok(ConnectionGetPidAndVersionReply {
-            pid,
-            version: UnknownWord(0),
-        })
+        let pid = cx.server.pid_of(self.connection);
+        let pid = pid.ok_or(Reason::NoConnection(self.connection).with(MigError::BadArguments))?;
+        Ok(ConnectionGetPIDAndVersionReply { pid, unknown_40: 0 })
     }
 }
 
@@ -96,7 +102,12 @@ mod tests {
             PortKind::Service,
             &RequestMessage::encode(&GetSessionPort),
         );
-        assert_eq!(reply, ReplyMessage::encode(&GetSessionPortReply));
+        assert_eq!(
+            reply,
+            ReplyMessage::encode(&GetSessionPortReply {
+                session: PortHandle::SESSION
+            })
+        );
         let reply = ask(&mut server, control, who, &GetCoreGraphicsServerVersion);
         assert_eq!(
             reply,
@@ -117,7 +128,10 @@ mod tests {
         );
         assert_eq!(
             reply,
-            ReplyMessage::encode(&NewConnectionPortReply { cid: socket })
+            ReplyMessage::encode(&NewConnectionPortReply {
+                connection: PortHandle::CONNECTION,
+                id: socket,
+            })
         );
         let message = Message::parse(&reply).unwrap();
         assert_eq!(
@@ -133,20 +147,20 @@ mod tests {
         assert_eq!(app.event_port, PortHandle(3));
 
         // The control socket asks about it on the session port, as SLSConnectionGetPID does.
-        let about = ConnectionGetPidAndVersion { cid: socket };
+        let about = ConnectionGetPIDAndVersion { connection: socket };
         let reply = ask(&mut server, control, sender(0x1234, 2), &about);
         assert_eq!(
             reply,
-            ConnectionGetPidAndVersionReply {
+            ConnectionGetPIDAndVersionReply {
                 pid: Pid(0x39c),
-                version: UnknownWord(0)
+                unknown_40: 0
             }
             .encode()
         );
 
         // An unknown connection is a MIG error, and so is binding a socket twice.
-        let unknown = ConnectionGetPidAndVersion {
-            cid: ConnectionId(0xdead),
+        let unknown = ConnectionGetPIDAndVersion {
+            connection: ConnectionId(0xdead),
         };
         let reply = ask(&mut server, control, sender(1, 3), &unknown);
         assert_eq!(retcode(&reply), code(MigError::BadArguments));

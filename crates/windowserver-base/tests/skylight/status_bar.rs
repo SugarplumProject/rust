@@ -2,25 +2,24 @@
 
 use color::AlphaColor;
 use sugarplum_models::{
-    AppearanceTheme, ConnectionId, DesktopLength, DisplayId, DisplayUuid, MenuBarTitle, PortKind,
-    ProcessSerialNumber, SpaceId, StatusItemFlags, StatusItemPriority, StatusItemRegistration,
-    WindowId, WindowLevel,
+    AppearanceTheme, ConnectionId, DesktopLength, DisplayId, DisplayUuid, FrontOptions,
+    MenuBarTitle, PortKind, ProcessSerialNumber, SpaceId, StatusItemFlags, StatusItemPriority,
+    StatusItemRegistration, WindowId, WindowLevel,
 };
+use sugarplum_skylight_protocol::body::Text;
 use sugarplum_skylight_protocol::connection::event_stream::{FieldId, FieldValue, StreamRecord};
 use sugarplum_skylight_protocol::fields::{DisplayIdentifier, WideBool};
 use sugarplum_skylight_protocol::menu_bar::{
     GetMenuBarUsesRTLLayoutOnDisplayLegacy, MenuBarExists, MenuBarExistsReply,
 };
-use sugarplum_skylight_protocol::menu_bar::{
-    MenuBar, MenuBarAttributes, MenuBarImage, SetMenuBars,
-};
-use sugarplum_skylight_protocol::replies::ArrayReply;
+use sugarplum_skylight_protocol::menu_bar::{MenuBar, MenuBarAttributes, SetMenuBars};
 use sugarplum_skylight_protocol::routine::{Reply, ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::session::{
-    NotifyKind, SetConnectionNotifyInterests, SetFrontProcess, Word,
+    NotificationKind, SetConnectionNotifyInterests, SetFrontProcess,
 };
 use sugarplum_skylight_protocol::status_bar::{
-    CopySystemStatusBarMetrics, PreferredPositionReply, SystemStatusBarGetWindowPreferredPosition,
+    CopySystemStatusBarMetrics, CopySystemStatusBarMetricsReply,
+    SystemStatusBarGetWindowPreferredPosition, SystemStatusBarGetWindowPreferredPositionReply,
     status_bar_metrics,
 };
 use sugarplum_skylight_protocol::transaction::{Operation, OperationList, TransactionCommitAsync};
@@ -38,9 +37,9 @@ const SYSTEM_UI: u32 = 100;
 const CONTROL_CENTER: u32 = 200;
 const FRONT_APP: u32 = 300;
 
-const fn register(wid: WindowId, registration: StatusItemRegistration) -> Operation {
+const fn register(window: WindowId, registration: StatusItemRegistration) -> Operation {
     Operation::RegisterStatusItem {
-        wid,
+        window,
         display: Some(DisplayIdentifier::Uuid(DisplayUuid::MAIN)),
         registration,
     }
@@ -78,26 +77,31 @@ fn bar(server: &mut Server, front: ConnectionId, space: i32, rtl: bool) -> Outgo
     );
     let bars = SetMenuBars {
         bars: vec![MenuBar {
-            image: MenuBarImage::default(),
-            inactive_image: MenuBarImage::default(),
+            image_window: WindowId::NONE,
+            image_window_light: WindowId::NONE,
+            image_window_dark: WindowId::NONE,
+            inactive_image_window: WindowId::NONE,
+            inactive_image_window_light: WindowId::NONE,
+            inactive_image_window_dark: WindowId::NONE,
             flags: 2,
             display: DisplayId::MAIN,
             space: SpaceId(0),
-            reveal: 1.0,
+            revealed: 1.0,
             reveal_duration: 0.0,
-            available_space: Some(DesktopLength::new(space)),
-            titles: [title; 2],
+            status_bar_space: Some(DesktopLength::new(space)),
+            title,
+            second_title: title,
         }],
         attributes: MenuBarAttributes {
             full_screen_fill_window: WindowId::NONE,
             full_screen_apple_window: WindowId::NONE,
             filter: 0,
-            active_material: -1,
-            inactive_material: -1,
-            title_material: -1,
+            active_material: None,
+            inactive_material: None,
+            title_material: None,
             title_tint: AlphaColor::TRANSPARENT,
-            hidden_userspace_bar: false,
-            rtl,
+            has_hidden_bar: false,
+            right_to_left: rtl,
             increased_contrast: false,
             reduce_transparency: false,
         },
@@ -110,8 +114,8 @@ fn bar(server: &mut Server, front: ConnectionId, space: i32, rtl: bool) -> Outgo
 fn front_app(server: &mut Server) -> ConnectionId {
     let front = connect(server, FRONT_APP, "com.apple.calculator");
     let request = SetFrontProcess {
-        psn: ProcessSerialNumber::CURRENT_PROCESS,
-        options: Word(0),
+        process: ProcessSerialNumber::CURRENT_PROCESS,
+        options: FrontOptions::empty(),
         window: WindowId::NONE,
     };
     assert_eq!(status(server, front, FRONT_APP, &request), 0);
@@ -133,10 +137,10 @@ fn told(server: &mut Server, client: ConnectionId, pid: u32) -> Vec<Told> {
     records
         .map(|record| match record {
             StreamRecord::Notification(notification) => {
-                let wid = WindowId(u32::from_le_bytes(notification.payload.try_into().unwrap()));
+                let wid = WindowId(u32::from_le_bytes(notification.rest.try_into().unwrap()));
                 match notification.kind {
-                    NotifyKind::STATUS_ITEM_SHOWN => Told::Shown(wid),
-                    NotifyKind::STATUS_ITEM_HIDDEN => Told::Hidden(wid),
+                    NotificationKind::STATUS_ITEM_SHOWN => Told::Shown(wid),
+                    NotificationKind::STATUS_ITEM_HIDDEN => Told::Hidden(wid),
                     kind => panic!("notification {}", kind.0),
                 }
             }
@@ -147,11 +151,11 @@ fn told(server: &mut Server, client: ConnectionId, pid: u32) -> Vec<Told> {
                 };
                 // Everything but the place, the size and the numbers is as in the samples.
                 assert_eq!(event.get_int(FieldId::TYPE), Some(13));
-                assert_eq!(event.get_int(FieldId::SUBTYPE), Some(4));
-                assert_eq!(event.get_int(FieldId::FLAGS), Some(0));
-                assert_eq!(event.get_int(FieldId::BACKGROUND), Some(0));
-                assert_eq!(event.get_int(FieldId::OWNER_CONNECTION), Some(client.0));
-                assert_eq!(floats(FieldId::WINDOW_LOCATION), [0.0, 0.0]);
+                assert_eq!(event.get_int(FieldId::KIT_SUBTYPE), Some(4));
+                assert_eq!(event.get_int(FieldId::MODIFIERS), Some(0));
+                assert_eq!(event.get_int(FieldId::IS_BACKGROUND), Some(0));
+                assert_eq!(event.get_int(FieldId::WINDOW_OWNER), Some(client.0));
+                assert_eq!(floats(FieldId::LOCATION_IN_WINDOW), [0.0, 0.0]);
                 let Some(FieldValue::Int(data)) = event.get(FieldId::KIT_DATA) else {
                     panic!("no data words");
                 };
@@ -181,7 +185,7 @@ fn an_item_that_moves_another_is_heard_of_by_the_owner_of_each_only() {
     );
     assert_eq!(woken(&fx), [system_ui]);
     let level = server.find_window(eject).unwrap().level();
-    assert_eq!(level, WindowLevel::Status);
+    assert_eq!(level, WindowLevel::STATUS);
     assert_eq!(
         told(&mut server, system_ui, SYSTEM_UI),
         [
@@ -216,7 +220,7 @@ fn an_item_that_moves_another_is_heard_of_by_the_owner_of_each_only() {
     assert_eq!(told(&mut server, sibling, SYSTEM_UI), []);
 
     // Taken out again, the clock leaves its place to the other item.
-    let out = Operation::UnregisterStatusItem { wid: clock };
+    let out = Operation::UnregisterStatusItem { window: clock };
     // Only by its own app.
     let _ = commit(
         &mut server,
@@ -289,7 +293,7 @@ fn an_app_hears_when_its_item_is_hidden_and_when_it_is_back() {
 
     // An app that asked for other notifications finds this one, but is not woken for it.
     let interests = |kinds: &[u32]| SetConnectionNotifyInterests {
-        kinds: kinds.iter().copied().map(NotifyKind).collect(),
+        kinds: kinds.iter().copied().map(NotificationKind).collect(),
     };
     assert_eq!(
         status(&mut server, client, SYSTEM_UI, &interests(&[904])),
@@ -298,7 +302,7 @@ fn an_app_hears_when_its_item_is_hidden_and_when_it_is_back() {
     let _ = bar(&mut server, front, 1280, false);
     assert_eq!(told(&mut server, client, SYSTEM_UI).len(), 2);
     assert!(woken(&bar(&mut server, front, 0, false)).is_empty());
-    let wanted = NotifyKind::STATUS_ITEM_HIDDEN.0;
+    let wanted = NotificationKind::STATUS_ITEM_HIDDEN.0;
     assert_eq!(
         status(&mut server, client, SYSTEM_UI, &interests(&[904, wanted])),
         0
@@ -310,11 +314,11 @@ fn an_app_hears_when_its_item_is_hidden_and_when_it_is_back() {
 fn an_item_has_the_position_it_was_registered_with() {
     let mut server = server();
     let (client, item) = shaped_client(&mut server, SYSTEM_UI, 38, 24);
-    let position = |server: &mut Server, wid| {
-        let request = SystemStatusBarGetWindowPreferredPosition { wid };
+    let position = |server: &mut Server, window| {
+        let request = SystemStatusBarGetWindowPreferredPosition { window };
         ask(server, client, SYSTEM_UI, 5, &request.encode())
     };
-    let is = |position| PreferredPositionReply { position }.encode();
+    let is = |position| SystemStatusBarGetWindowPreferredPositionReply { position }.encode();
     // Neither a window that is no item nor one that does not exist has one.
     assert_eq!(retcode(&position(&mut server, item)), 1001);
     assert_eq!(retcode(&position(&mut server, WindowId(9999))), 1001);
@@ -331,7 +335,7 @@ fn an_item_has_the_position_it_was_registered_with() {
     };
     // The place of the highlight in the item changes nothing.
     let highlight = Operation::SetSelectedContentFrame {
-        wid: item,
+        window: item,
         frame: euclid::rect(-2.0, 0.0, 42.0, 24.0),
     };
     let operations = [highlight, register(item, at)];
@@ -354,11 +358,11 @@ fn the_questions_about_the_bar_are_answered_for_its_one_display() {
     let metrics = status_bar_metrics(DisplayUuid::MAIN, &[light], light);
     assert_eq!(
         asked(&mut server, &CopySystemStatusBarMetrics.encode()),
-        ArrayReply::<CopySystemStatusBarMetrics>::new(metrics).encode()
+        CopySystemStatusBarMetricsReply { metrics }.encode()
     );
 
     let rtl = |display: &str| {
-        let display = DisplayIdentifier::from(display.to_owned());
+        let display = DisplayIdentifier::from(Text::from(display));
         GetMenuBarUsesRTLLayoutOnDisplayLegacy { display }.encode()
     };
     let main = rtl(&DisplayUuid::MAIN.to_string());

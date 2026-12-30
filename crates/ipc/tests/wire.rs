@@ -10,9 +10,9 @@ use sugarplum_ipc::{
     ClientMessage, DecodeError, MAX_MESSAGE_LEN, MessageDecoder, ServerMessage, encode,
 };
 use sugarplum_models::{
-    BufferId, ContextArea, ContextId, FrameNumber, MemoryAccess, MessageId, Pid, PixelScale,
-    PixelSize, PortHandle, PortKind, ProcessSerialNumber, ReturnCode, Rows, ScreenshotError,
-    ScreenshotFlags, Seq, ShownContext, Stride, WindowId, WindowLayers,
+    BufferId, ContextArea, FrameNumber, LayerContextId, MemoryAccess, MessageId, Pid, PixelScale,
+    PixelSize, PortHandle, PortKind, ProcessSerialNumber, ReturnCode, RowBytes, Rows,
+    ScreenshotError, ScreenshotFlags, Seq, ShownContext, WindowId, WindowLayers,
 };
 
 const LARGEST: u32 = u32::MAX;
@@ -152,7 +152,7 @@ fn server_messages_round_trip() {
         ServerMessage::WindowBuffers {
             wid: WindowId(100),
             size: PixelSize::new(2560, 1600),
-            stride: Stride(10240),
+            stride: RowBytes(10240),
             buffers: [BufferId(7), BufferId(u64::MAX)],
         },
         ServerMessage::BuffersRefused {
@@ -180,11 +180,11 @@ fn server_messages_round_trip() {
             scale: PixelScale::new(2.0),
             contexts: vec![
                 ShownContext {
-                    context: ContextId(LARGEST),
+                    context: LayerContextId(LARGEST),
                     area: ContextArea::Window,
                 },
                 ShownContext {
-                    context: ContextId(1),
+                    context: LayerContextId(1),
                     area: ContextArea::Surface(Rect::new(
                         point2(i32::MIN, -1),
                         size2(-300, i32::MAX),

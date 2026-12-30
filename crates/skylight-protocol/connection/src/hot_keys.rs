@@ -4,13 +4,10 @@
 mod replies;
 mod requests;
 
-use bitflags::bitflags;
 use sugarplum_models::{EventFlags, VirtualKeycode};
-use sugarplum_skylight_protocol_base::body::{BodyReader, Field, Words};
-use sugarplum_skylight_protocol_base::layout::{Number, Run};
-use sugarplum_skylight_protocol_base::message::{MessageBuilder, MigError};
 use sugarplum_skylight_protocol_base::wire;
 
+pub use crate::_generated::hot_keys::*;
 pub use replies::*;
 pub use requests::*;
 
@@ -84,63 +81,108 @@ impl KeyEquivalent {
     pub const ANY_MODIFIERS: EventFlags = EventFlags::from_bits_retain(u32::MAX);
 }
 
-/// The character, the key code and the modifiers, a word each.
-impl Words for KeyEquivalent {
-    const RUNS: &'static [Run] = &[
-        Run::one(Number::U16),
-        Run::one(VirtualKeycode::NUMBER),
-        Run::one(EventFlags::NUMBER),
-    ];
-    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
-        Ok(Self {
-            character: body.value::<u32>()? as u16,
-            key_code: body.value()?,
-            modifiers: body.value()?,
-        })
-    }
-    fn write(self, message: MessageBuilder) -> MessageBuilder {
-        message
-            .value(u32::from(self.character))
-            .value(self.key_code)
-            .value(self.modifiers)
-    }
-}
+wire!(newtype u64: HotKeyNumber);
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/HotKeyId.txt"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct HotKeyId(pub u64);
-
-wire!(newtype u64: HotKeyId);
-
-bitflags! {
-    /// How [`SetHotKey`] sets a hot key. The meanings are read from the server's binary; the names are ours.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct HotKeyOptions: u32 {
-        /// No other connection may ask for the key.
-        const EXCLUSIVE = 0x1;
-        /// Kept by the server and not understood.
-        const UNDECODED = 0x2;
-    }
+impl HotKeyOptions {
+    /// Kept by the server and not understood.
+    pub const UNDECODED: Self = Self::from_bits_retain(1 << 1);
 }
 
 wire!(bitflags Field: HotKeyOptions);
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/SpecialKey.txt"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct SpecialKey(pub u32);
-
 impl SpecialKey {
     /// The last one the server knows; the first is 0.
     pub const LAST: Self = Self(6);
-    /// Any key, for [`ExitSpecialKeyMode`].
-    pub const ANY: Self = Self(0x3e7);
 }
 
-/// Which hot keys work ([`SetGlobalHotKeyOperatingMode`]): 0 all of them, by what Dock sends. 2 is not understood.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct HotKeyMode(pub u32);
-
-wire!(newtype Field: SpecialKey, HotKeyMode);
+wire!(newtype Field: SpecialKey, HotKeyKind, HotKeyMode);
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use sugarplum_skylight_protocol_base::routine::ReplyMessage;
+
+    use super::*;
+    use crate::tests::words;
+
+    /// Control-F4, which Calculator asks for while a menu is open.
+    const CONTROL_F4: KeyEquivalent = KeyEquivalent {
+        character: KeyEquivalent::ANY_CHARACTER,
+        key_code: VirtualKeycode(0x76),
+        modifiers: EventFlags::CONTROL,
+    };
+
+    #[test]
+    fn a_hot_keys_value_is_a_character_a_key_and_modifiers() {
+        // The recorded reply for `0x32`: Control-Command-Space.
+        let key = KeyEquivalent {
+            character: 0x20,
+            key_code: VirtualKeycode(0x31),
+            modifiers: EventFlags::CONTROL | EventFlags::COMMAND,
+        };
+        let reply = ReplyMessage::encode(&GetSymbolicHotKeyValueReply::from(key));
+        assert_eq!(reply.len(), 48);
+        assert_eq!(words(&reply), [0, 0x20, 0x31, 0x14_0000]);
+    }
+
+    #[test]
+    fn the_whole_reply_of_a_hot_keys_value() {
+        let reply = GetSymbolicHotKeyValueReply::from(CONTROL_F4);
+        let expected = [0, 48, 0, 0, 0, 29911, 0, 1, 0, 0xffff, 0x76, 0x4_0000];
+        assert_eq!(reply.encode(), expected.map(u32::to_le_bytes).concat());
+    }
+
+    #[test]
+    fn any_hot_keys_words_are_read_as_a_key() {
+        assert_eq!(HotKeyTrigger::Key(CONTROL_F4).as_key(), CONTROL_F4);
+        // The recorded `0xa4`, whose character is the low half of the modifiers that must be up.
+        let modifiers = HotKeyTrigger::Modifiers {
+            up: EventFlags::from_bits_retain(0xfffb_ffff),
+            down: EventFlags::CONTROL,
+        };
+        let read = KeyEquivalent {
+            character: 0xffff,
+            key_code: VirtualKeycode(0),
+            modifiers: EventFlags::empty(),
+        };
+        assert_eq!(modifiers.as_key(), read);
+    }
+
+    #[test]
+    fn hot_key_values_and_states_are_four_arrays() {
+        let hot_keys = [true, false].map(|enabled| HotKeyState {
+            key: CONTROL_F4,
+            enabled,
+        });
+        let reply = GetSymbolicHotKeyValuesAndStatesReply::from_iter(hot_keys).encode();
+        assert_eq!(reply.len(), 52 + 2 * 16);
+        let (control, any) = (0x4_0000, 0xffff);
+        assert_eq!(
+            words(&reply),
+            [0, 2, any, any, 2, 0x76, 0x76, 2, control, control, 2, 1, 0]
+        );
+        let none = GetSymbolicHotKeyValuesAndStatesReply::from_iter([]);
+        assert_eq!(words(&ReplyMessage::encode(&none)), [0; 5]);
+    }
+
+    #[test]
+    fn a_hot_key_takes_the_modifiers_of_the_stubs_mask() {
+        let valid = |modifiers| {
+            let modifiers = EventFlags::from_bits_retain(modifiers);
+            SetHotKey {
+                number: HotKeyNumber(4),
+                character: CONTROL_F4.character,
+                key: CONTROL_F4.key_code,
+                modifiers,
+                options: HotKeyOptions::empty(),
+            }
+            .has_valid_modifiers()
+        };
+        for modifiers in [0, 0x4_0000, 0xbe_0000, u32::MAX] {
+            assert!(valid(modifiers), "{modifiers:#x}");
+        }
+        // Caps Lock, the Help key's bit and a side's bit.
+        for modifiers in [0x1_0000, 0x40_0000, 0x4_0001] {
+            assert!(!valid(modifiers), "{modifiers:#x}");
+        }
+    }
+}

@@ -5,7 +5,7 @@ use skylight_idl::layout::{ItemType, Layouts, Members, OnWire, StructField};
 use skylight_idl::source::Span;
 use skylight_idl::words::{AttributeWord, Evidence, LifetimeKey, NameSource, NumberType, TypeKind};
 
-use super::field::{OF_A_FIELD, Typed};
+use super::field::{OF_A_FIELD, Typed, word_of};
 use super::places::Site;
 use super::{At, Field, Meaning, Notes, Said, Wire, misfit, values};
 use crate::problem::Problem;
@@ -35,6 +35,8 @@ pub(crate) struct Type<'a> {
 pub(crate) enum Wired {
     /// A structure of this size.
     Struct(u64),
+    /// What each use of it says, which is so for a unit and for a structure with a parameter.
+    Varies,
     /// Anything else, also in the words of the definition.
     Other { wire: Wire, words: String },
 }
@@ -84,6 +86,7 @@ impl<'a> Type<'a> {
             front,
             kind,
             name,
+            parameter,
             wire,
             members,
         } = definition;
@@ -136,9 +139,10 @@ impl<'a> Type<'a> {
                 ast::TypeMember::Field(_) | ast::TypeMember::Common(..) => {}
             }
         }
-        let (wired, fields) = match wire {
-            Some(wire) => (Wired::new(wire), Vec::new()),
-            None => structure(layouts, definition, site)?,
+        let (wired, fields) = match (wire, kind, parameter) {
+            (Some(wire), ..) => (Wired::new(wire), Vec::new()),
+            (None, TypeKind::Unit, _) | (None, _, Some(_)) => (Wired::Varies, Vec::new()),
+            (None, _, None) => structure(layouts, definition, site)?,
         };
         Ok(Self {
             kind: *kind,
@@ -184,22 +188,28 @@ fn structure<'a>(
             None => (String::new(), definition),
         };
         let typed = ty.as_ref().map(Typed::new).unwrap_or_default();
-        let of_type = layouts.types.definition(items.ty);
+        let of_type = layouts.types.definition(&items.ty);
         let of_type = of_type.and_then(|definition| definition.front.attributes.hex());
+        let wire = layouts.types.on_wire(&items.ty);
         Ok(Field {
             name,
-            kind: typed.kind,
+            kind: word_of(&items.ty),
+            ty: Some(items.ty.clone()),
             at: At {
                 offset: *at,
                 after: Vec::new(),
             },
-            // Whoever describes the field looks at its type, because a structure in a structure has other words there.
-            wire: Wire::Unknown,
+            wire: Wire::Numbers(wire.map_err(misfit(site, span))?),
             is_list: typed.is_list,
             times: typed.times(site)?,
             is_big_endian: typed.is_big_endian,
             counts: typed.counts,
+            is_size: typed.is_size,
             max: None,
+            none: front
+                .attributes
+                .none()
+                .map(|none| site.said("none", none, span)),
             meaning: Meaning::new(front, span, site),
             note: front.attributes.note().map(|note| site.text("note", note)),
             evidence: site.evidence("evidence", front, span)?,
@@ -210,8 +220,8 @@ fn structure<'a>(
 
     let at = definition.name.span;
     let ty = ItemType::Named(&definition.name.value);
-    let size = layouts.types.item_size(ty).map_err(misfit(site, at))?;
-    let members = layouts.types.members(ty).map_err(misfit(site, at))?;
+    let size = layouts.types.item_size(&ty).map_err(misfit(site, at))?;
+    let members = layouts.types.members(&ty).map_err(misfit(site, at))?;
     let mut fields = Vec::new();
     if let Members::Fields(members) = members {
         for (index, member) in members.into_iter().enumerate() {

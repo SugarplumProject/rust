@@ -6,7 +6,7 @@ use std::ops::Range;
 use serde::{Deserialize, Serialize};
 
 use crate::display::BYTES_PER_PIXEL;
-use crate::geometry::{PixelSize, Stride};
+use crate::geometry::{PixelSize, RowBytes};
 
 /// [`BYTES_PER_PIXEL`], to index a buffer with.
 const PIXEL: usize = BYTES_PER_PIXEL as usize;
@@ -18,15 +18,15 @@ pub struct Bitmap<'a> {
     /// `stride` bytes for each row, and nothing after the last.
     bytes: &'a [u8],
     size: PixelSize,
-    stride: Stride,
+    stride: RowBytes,
 }
 
 impl<'a> Bitmap<'a> {
     /// The frame of `size` pixels at the start of `bytes`, which may be longer. `None` if the size is empty, a row of
     /// pixels does not fit in `stride`, or `bytes` does not hold every row.
     #[must_use]
-    pub fn new(bytes: &'a [u8], size: PixelSize, stride: Stride) -> Option<Self> {
-        // Not `Stride::packed`, which saturates.
+    pub fn new(bytes: &'a [u8], size: PixelSize, stride: RowBytes) -> Option<Self> {
+        // Not `RowBytes::packed`, which saturates.
         let row = (size.width as usize).checked_mul(PIXEL)?;
         if size.is_empty() || stride.bytes() < row {
             return None;
@@ -134,7 +134,7 @@ impl Rows {
 
     /// Where the rows are in a buffer with `stride` bytes for each row.
     #[must_use]
-    pub const fn bytes(self, stride: Stride) -> Range<usize> {
+    pub const fn bytes(self, stride: RowBytes) -> Range<usize> {
         let start = (self.first as usize).saturating_mul(stride.bytes());
         start..(self.end() as usize).saturating_mul(stride.bytes())
     }
@@ -175,7 +175,7 @@ mod tests {
         ] {
             assert!(!outside.fit(size), "{outside:?}");
         }
-        assert_eq!(rows(2, 3).bytes(Stride(12)), 24..60);
+        assert_eq!(rows(2, 3).bytes(RowBytes(12)), 24..60);
     }
 
     /// Two rows of one pixel, each with four bytes of padding.
@@ -184,7 +184,7 @@ mod tests {
 
     #[test]
     fn padding_is_never_returned() {
-        let bitmap = Bitmap::new(&PADDED, SIZE, Stride(8)).unwrap();
+        let bitmap = Bitmap::new(&PADDED, SIZE, RowBytes(8)).unwrap();
         assert_eq!(bitmap.row(0), Some(&[1, 2, 3, 4][..]));
         assert_eq!(bitmap.row(1), Some(&[5, 6, 7, 8][..]));
         assert_eq!((bitmap.alpha(0, 0), bitmap.alpha(0, 1)), (Some(4), Some(8)));
@@ -195,7 +195,7 @@ mod tests {
 
     #[test]
     fn rows_without_padding_are_borrowed() {
-        let bitmap = Bitmap::new(&PADDED, PixelSize::new(2, 2), Stride(8)).unwrap();
+        let bitmap = Bitmap::new(&PADDED, PixelSize::new(2, 2), RowBytes(8)).unwrap();
         assert!(matches!(bitmap.packed(), Cow::Borrowed(bytes) if bytes == PADDED));
         assert_eq!(bitmap.alpha(1, 1), Some(97));
     }
@@ -203,14 +203,14 @@ mod tests {
     #[test]
     fn a_buffer_may_be_longer_than_the_frame() {
         // What follows the frame is not part of it.
-        let bitmap = Bitmap::new(&PADDED, SIZE, Stride(4)).unwrap();
+        let bitmap = Bitmap::new(&PADDED, SIZE, RowBytes(4)).unwrap();
         assert!(matches!(bitmap.packed(), Cow::Borrowed(bytes) if bytes == &PADDED[..8]));
         assert_eq!(bitmap.row(2), None);
     }
 
     #[test]
     fn nothing_outside_the_frame_is_a_pixel() {
-        let bitmap = Bitmap::new(&PADDED, PixelSize::new(2, 2), Stride(8)).unwrap();
+        let bitmap = Bitmap::new(&PADDED, PixelSize::new(2, 2), RowBytes(8)).unwrap();
         for (x, y) in [(2, 0), (0, 2), (usize::MAX, 0), (0, usize::MAX)] {
             assert_eq!(bitmap.alpha(x, y), None, "{x}, {y}");
         }
@@ -219,7 +219,7 @@ mod tests {
 
     #[test]
     fn a_frame_the_bytes_do_not_hold_is_refused() {
-        let refused = |bytes, size, stride| Bitmap::new(bytes, size, Stride(stride)).is_none();
+        let refused = |bytes, size, stride| Bitmap::new(bytes, size, RowBytes(stride)).is_none();
         assert!(!refused(&PADDED[..], SIZE, 8));
         assert!(refused(&PADDED[..15], SIZE, 8), "one byte short");
         assert!(refused(&[], SIZE, 8), "no bytes");
@@ -227,9 +227,9 @@ mod tests {
         assert!(refused(&PADDED, SIZE, 0), "no stride");
         assert!(refused(&PADDED, PixelSize::new(0, 2), 8), "no width");
         assert!(refused(&PADDED, PixelSize::new(1, 0), 8), "no height");
-        // A row of 2^30 pixels is 2^32 bytes: more than any stride, also the one `Stride::packed` saturates to.
+        // A row of 2^30 pixels is 2^32 bytes: more than any stride, also the one `RowBytes::packed` saturates to.
         let wide = PixelSize::new(1 << 30, 1);
         assert!(refused(&PADDED, wide, u32::MAX));
-        assert!(refused(&PADDED, wide, Stride::packed(1 << 30).0));
+        assert!(refused(&PADDED, wide, RowBytes::packed(1 << 30).0));
     }
 }

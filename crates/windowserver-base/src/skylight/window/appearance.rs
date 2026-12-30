@@ -1,13 +1,12 @@
 //! How a window looks: its opacity, resolution, color space and shadow, and the layer context that fills it.
 
 use sugarplum_models::PixelScale;
-use sugarplum_skylight_protocol::replies::WordsReply;
 use sugarplum_skylight_protocol::window::{
-    GetWindowColorProfile, GetWindowColorProfileReply, GetWindowDepth, GetWindowHasAlpha,
-    GetWindowResolution, ResolutionReply, SetWindowColorProfile, SetWindowHasAlpha,
-    SetWindowHasKeyAppearance, SetWindowHasMainAppearance, SetWindowLayerContext,
-    SetWindowListAlpha, SetWindowResolution, SetWindowShadowParametersWithStretch,
-    WindowSetActiveShadowLegacy, WindowSetShadowProperties,
+    GetWindowColorProfile, GetWindowColorProfileReply, GetWindowDepth, GetWindowDepthReply,
+    GetWindowHasAlpha, GetWindowResolution, GetWindowResolutionReply, SetWindowColorProfile,
+    SetWindowHasAlpha, SetWindowHasKeyAppearance, SetWindowHasMainAppearance,
+    SetWindowLayerContext, SetWindowListAlpha, SetWindowResolution,
+    SetWindowShadowParametersWithStretch, WindowSetActiveShadowLegacy, WindowSetShadowProperties,
 };
 
 use crate::limits::MAX_BLOB_BYTES;
@@ -21,8 +20,11 @@ impl WindowHandler for SetWindowListAlpha {
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         match self.duration.time() {
-            Some(duration) if !self.alpha.is_nan() => {
-                cx.fx.redraw |= cx.server.scene.set_window_alpha(key, self.alpha, duration);
+            Some(duration) if !self.opacity.is_nan() => {
+                cx.fx.redraw |= cx
+                    .server
+                    .scene
+                    .set_window_alpha(key, self.opacity, duration);
             }
             _ => peer_warn!(
                 cx.server,
@@ -30,8 +32,8 @@ impl WindowHandler for SetWindowListAlpha {
                 "window alpha",
                 cid = cx.client.0,
                 pid = cx.pid.0,
-                wid = self.wid.0,
-                alpha = self.alpha,
+                wid = self.window.0,
+                alpha = self.opacity,
                 duration_secs = self.duration.as_sent(),
                 "window alpha refused: the opacity or the duration is no usable number"
             ),
@@ -65,7 +67,7 @@ impl WindowHandler for GetWindowResolution {
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let win = cx.server.window(key);
         let resolution = win.map_or_else(|| PixelScale::new(1.0), Window::resolution);
-        Ok(ResolutionReply { resolution })
+        Ok(GetWindowResolutionReply { resolution })
     }
 }
 
@@ -96,7 +98,7 @@ impl WindowHandler for GetWindowDepth {
     on_window!(Read, Provisional);
 
     fn handle<B: Backings>(self, _: WindowKey, _: &mut Cx<'_, B>) -> Answer<Self> {
-        Ok(WordsReply::new([4]))
+        Ok(GetWindowDepthReply { depth: 4 })
     }
 }
 
@@ -111,11 +113,13 @@ impl WindowHandler for GetWindowColorProfile {
 }
 
 stored! {
-    WindowSetShadowProperties => |held, sent| held.shadow_properties = sent.plist,
-        limit (sent.plist.len() > MAX_BLOB_BYTES).then_some("shadow properties bytes");
+    WindowSetShadowProperties => |held, sent| held.shadow_properties = sent.properties,
+        limit (sent.properties.len() > MAX_BLOB_BYTES).then_some("shadow properties bytes");
     SetWindowColorProfile => |held, sent| held.color_space = sent.color_space;
-    SetWindowShadowParametersWithStretch => |held, sent| held.shadow_parameters =
-        [sent.w0, sent.w1, sent.w2, sent.w3, sent.w4, sent.w5, sent.w6];
+    SetWindowShadowParametersWithStretch => |held, sent| {
+        let [a, b, c, d, e, f] = sent.unknown_36;
+        held.shadow_parameters = [a, b, c, d, e, f, sent.unknown_60];
+    };
     WindowSetActiveShadowLegacy => |held, sent| held.active_shadow = sent.active;
     SetWindowHasKeyAppearance => |held, sent| held.key_appearance = sent.key;
     SetWindowHasMainAppearance => |held, sent| held.main_appearance = sent.main;

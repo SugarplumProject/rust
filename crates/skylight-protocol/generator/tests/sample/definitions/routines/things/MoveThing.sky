@@ -1,0 +1,17 @@
+/// Moves a thing.
+routine MoveThing = 11 on connection -> status {
+    request {
+        /// Where to.
+        #[recorded] place: Place<Dots<f32>>,
+        /// The thing that it goes with.
+        #[recorded, none = max] parent: ThingId,
+        /// How far it is from others.
+        #[recorded] space: Steps<i32>,
+        /// Whether it goes at once.
+        #[recorded] quick: Bool<u8>,
+        /// Whether it stays there.
+        #[recorded] stay: Bool<u32>,
+        /// How often it was moved.
+        #[recorded, plain] times: u32,
+    }
+}

@@ -10,18 +10,25 @@
 //!   message builder, and the codecs that lay out a request's fields.
 //! - [`fields`] and [`replies`]: the types of fields and the replies that several of the groups use.
 //! - [`layout`]: what each message has on the wire, as constants, which the tests compare with the definitions.
-//! - [`macros`]: [`request!`] and [`reply!`], which declare a request and a reply of a fixed size from the list of their
-//!   fields, [`calls!`], which declares two enums for a list of requests, one that decodes them and one of their replies, and
+//! - [`macros`]: [`request!`] and [`reply!`], which declare a request and a reply from the list of their fields,
+//!   [`structure!`], which declares a structure in one, [`calls!`], which declares two enums for a list of requests, one that
+//!   decodes them and one of their replies, and
 //!   [`wire!`], which lays out the types that only wrap a number or a set of flags.
 //! - [`routine`]: the 656 routines of the Big Sur `20G1443` server ([`table`], generated from
 //!   `20G1443.tsv` of the `skylight-protocol` repository), which port kind serves which subsystem, and the generic size and
 //!   shape check every stub makes.
 //! - [`formats`]: the data formats that messages of several groups carry:
-//!   - [`formats::plist`]: [`Plist`](formats::plist::Plist), the bytes of a binary property list, read and written by the
+//!   - [`formats::plist`]: [`PropertyList`](formats::plist::PropertyList), the bytes of a binary property list, read and written by the
 //!     `plist` crate within a size limit.
 //!   - [`formats::region`]: the serialized region format and a typed [`Region`](formats::region::Region).
 
 #![forbid(unsafe_code)]
+
+/// What the build generates from the definitions of the messages.
+#[doc(hidden)]
+mod _generated {
+    include!(concat!(env!("OUT_DIR"), "/_generated.rs"));
+}
 
 // What the macros expand to names these through `$crate`.
 pub use sugarplum_models::{MessageId, PortHandle, ReturnCode};
@@ -36,5 +43,5 @@ pub mod replies;
 pub mod routine;
 /// The server's routines as the generator wrote them; [`routine`] looks one up.
 pub mod table {
-    include!(concat!(env!("OUT_DIR"), "/table/generated.rs"));
+    pub use crate::_generated::table::*;
 }

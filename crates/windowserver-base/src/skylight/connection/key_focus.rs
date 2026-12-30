@@ -17,7 +17,7 @@ impl Handler for GetKeyFocusProcess {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.app()?;
-        let psn = match cx.server.key_focus_taker() {
+        let process = match cx.server.key_focus_taker() {
             Some(taker) => cx.server.application_of(taker),
             None => cx
                 .server
@@ -25,8 +25,8 @@ impl Handler for GetKeyFocusProcess {
                 .and_then(|pid| cx.server.connections.psn_of(pid)),
         };
         Ok(GetKeyFocusProcessReply {
-            psn: psn.unwrap_or_default(),
-            has_focus: psn.is_some(),
+            process: process.unwrap_or_default(),
+            valid: process.is_some(),
         })
     }
 }

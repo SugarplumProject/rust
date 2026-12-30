@@ -1,7 +1,8 @@
 //! The session-level routines.
 
 use sugarplum_models::{
-    ConnectionId, DesktopSize, Gid, Pid, PortKind, ProcessSerialNumber, WindowId,
+    ConnectionId, DesktopSize, FrontOptions, GroupId, Pid, PortKind, ProcessSerialNumber, UserId,
+    WindowId,
 };
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
@@ -14,8 +15,8 @@ use crate::support::{
 
 #[test]
 fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() {
-    use sugarplum_skylight_protocol::formats::plist::{Plist, Value};
-    use sugarplum_skylight_protocol::session::CopySessionClientDictionary;
+    use sugarplum_skylight_protocol::formats::plist::{PropertyList, Value};
+    use sugarplum_skylight_protocol::session::{AuditSessionId, CopySessionClientDictionary};
     let server = |long_name: &str| {
         let config = Config {
             desktop: DesktopSize::new(1280, 800),
@@ -23,7 +24,7 @@ fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() 
             hotkeys: false,
         };
         let user = SessionUser {
-            gid: Gid(20),
+            gid: GroupId(20),
             short_name: "tester".into(),
             long_name: long_name.into(),
         };
@@ -32,9 +33,9 @@ fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() 
     let ask = |server: &mut WindowServer<SharedMemory>| {
         let socket = server.connect(None).unwrap();
         let request = CopySessionClientDictionary {
-            audit_session: 100_006,
-            uid: 501,
-            zero: 0,
+            session: AuditSessionId(100_006),
+            user: UserId(501),
+            unknown_40: 0,
         };
         let answer = reply(&send(
             server,
@@ -50,7 +51,7 @@ fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() 
             u32::from_le_bytes(message.body[8..12].try_into().unwrap()) as usize,
             plist.len()
         );
-        let plist = Plist::from(plist.to_vec());
+        let plist = PropertyList::from(plist.to_vec());
         plist.read().unwrap().into_dictionary().unwrap()
     };
     let entries = ask(&mut server("Test User"));
@@ -83,16 +84,22 @@ fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() 
 
 #[test]
 fn an_application_psn_must_be_neither_reserved_nor_registered_already() {
-    use sugarplum_skylight_protocol::session::{CreateApplication, Word};
+    use sugarplum_skylight_protocol::session::{
+        AuditSessionId, CreateApplication, ProcessNotificationMask,
+    };
     let mut server = server();
     let (first, _) = client_with_window(&mut server, 2200);
     let (second, _) = client_with_window(&mut server, 2201);
     let create = |pid, low| CreateApplication {
-        psn: sugarplum_models::ProcessSerialNumber { high: 0, low },
+        process: sugarplum_models::ProcessSerialNumber { high: 0, low },
         pid: Pid(pid),
         name: "App".into(),
-        constants: [Word(0); 3],
-        trailer: [Word(0); 3],
+        session: AuditSessionId(0),
+        unknown_44: 0,
+        unknown_48: 0,
+        for_other: false,
+        connection: ConnectionId(0),
+        notifications: ProcessNotificationMask::empty(),
     };
     // The reserved numbers (kNoProcess, kSystemProcess, kCurrentProcess) are no application's.
     for (low, code) in [(0, -108), (1, -304), (2, -304)] {
@@ -135,13 +142,19 @@ fn an_application_psn_must_be_neither_reserved_nor_registered_already() {
 
 /// Register an application for a client, with the process serial number `0:low`.
 fn application(server: &mut WindowServer<SharedMemory>, client: ConnectionId, pid: u32, low: u32) {
-    use sugarplum_skylight_protocol::session::{CreateApplication, Word};
+    use sugarplum_skylight_protocol::session::{
+        AuditSessionId, CreateApplication, ProcessNotificationMask,
+    };
     let create = CreateApplication {
-        psn: psn(low),
+        process: psn(low),
         pid: Pid(pid),
         name: "App".into(),
-        constants: [Word(0); 3],
-        trailer: [Word(0); 3],
+        session: AuditSessionId(0),
+        unknown_44: 0,
+        unknown_48: 0,
+        for_other: false,
+        connection: ConnectionId(0),
+        notifications: ProcessNotificationMask::empty(),
     };
     let answer = ask(server, client, pid, 70, &create.encode());
     assert_eq!(retcode(&answer), 0);
@@ -153,7 +166,7 @@ const fn psn(low: u32) -> ProcessSerialNumber {
 
 #[test]
 fn the_next_app_is_the_one_that_was_in_front_last_and_is_still_there() {
-    use sugarplum_skylight_protocol::session::{GetNextToFrontProcess, SetFrontProcess, Word};
+    use sugarplum_skylight_protocol::session::{GetNextToFrontProcess, SetFrontProcess};
     let mut server = server();
     let clients = [60, 61, 62, 63].map(|pid| connect(&mut server, pid, "com.apple.app"));
     let [dock, finder, calculator, unregistered] = clients;
@@ -162,8 +175,8 @@ fn the_next_app_is_the_one_that_was_in_front_last_and_is_still_there() {
     }
     let front = |server: &mut _, client, pid| {
         let request = SetFrontProcess {
-            psn: ProcessSerialNumber::CURRENT_PROCESS,
-            options: Word(0),
+            process: ProcessSerialNumber::CURRENT_PROCESS,
+            options: FrontOptions::empty(),
             window: WindowId::NONE,
         };
         let _ = ask(server, client, pid, 72, &request.encode());
@@ -222,7 +235,7 @@ fn an_auxiliary_connection_belongs_to_the_application_that_names_it() {
     application(&mut server, dock, 50, 0x1000);
     application(&mut server, finder, 51, 0x2000);
     let nobody = ConnectionId(u32::MAX);
-    for (client, pid, low, cid, status) in [
+    for (client, pid, low, connection, status) in [
         (dock, 50, 0x3000, second, -600),
         // The sender is not of that application, or there is no such connection.
         (dock, 50, 0x2000, second, 1002),
@@ -235,9 +248,17 @@ fn an_auxiliary_connection_belongs_to_the_application_that_names_it() {
         // Now that it belongs to the application, it may speak for it.
         (second, 50, 0x1000, dock, 0),
     ] {
-        let request = SetAuxConn { psn: psn(low), cid }.encode();
+        let request = SetAuxConn {
+            process: psn(low),
+            connection,
+        }
+        .encode();
         let answer = ask(&mut server, client, pid, 5, &request);
-        assert_eq!(retcode(&answer), status, "psn {low:#x}, connection {cid:?}");
+        assert_eq!(
+            retcode(&answer),
+            status,
+            "psn {low:#x}, connection {connection:?}"
+        );
     }
     let belongs = server.app_connection(second).unwrap();
     assert_eq!(belongs.psn(), Some(psn(0x1000)));
@@ -287,7 +308,7 @@ fn a_registered_application_is_responsive_and_an_unknown_one_an_error() {
     let dock = connect(&mut server, 50, "com.apple.dock");
     application(&mut server, dock, 50, 0x1000);
     let mut status = |low| {
-        let request = EventAppUnresponsiveStatus { psn: psn(low) }.encode();
+        let request = EventAppUnresponsiveStatus { process: psn(low) }.encode();
         ask(&mut server, dock, 50, 5, &request)
     };
     let responsive = status(0x1000);
@@ -305,7 +326,7 @@ fn an_exclusive_event_capture_keeps_others_from_capturing() {
     let (finder, _) = client_with_window(&mut server, 51);
     let mut capture = |client, pid, wid, mask, options| {
         let request = SetEventCapture {
-            wid,
+            window: wid,
             mask: EventMask::from_bits_retain(mask),
             options,
         };
@@ -337,7 +358,7 @@ fn the_displays_may_be_enabled_again_and_again() {
 
 #[test]
 fn a_connections_interests_change_by_one_kind_at_a_time() {
-    use sugarplum_skylight_protocol::session::{NotifyKind, SetConnectionNotifyInterests};
+    use sugarplum_skylight_protocol::session::{NotificationKind, SetConnectionNotifyInterests};
     let mut server = server();
     let client = connect(&mut server, 50, "com.apple.dock");
     // The list that is sent, the status, and what is kept then.
@@ -355,7 +376,7 @@ fn a_connections_interests_change_by_one_kind_at_a_time() {
     ];
     for (sent, answered, kept) in steps {
         let request = SetConnectionNotifyInterests {
-            kinds: sent.iter().copied().map(NotifyKind).collect(),
+            kinds: sent.iter().copied().map(NotificationKind).collect(),
         };
         assert_eq!(
             status(&mut server, client, 50, &request),
@@ -366,20 +387,23 @@ fn a_connections_interests_change_by_one_kind_at_a_time() {
             .app_connection(client)
             .unwrap()
             .connection_interests();
-        let kept: Vec<_> = kept.iter().copied().map(NotifyKind).collect();
+        let kept: Vec<_> = kept.iter().copied().map(NotificationKind).collect();
         assert_eq!(interests, kept, "{sent:?}");
     }
 }
 
 #[test]
 fn a_processs_interests_change_on_all_its_connections_as_the_operation_says() {
-    use sugarplum_skylight_protocol::session::InterestOperation::{
-        Add, Confirm, Other, Remove, Replace,
-    };
     use sugarplum_skylight_protocol::session::{
-        InterestOperation, NotifyKind, SetProcessNotifyInterests,
+        InterestOperation, NotificationKind, SetProcessNotifyInterests,
     };
-    let kinds = |list: &[u32]| list.iter().copied().map(NotifyKind).collect::<Vec<_>>();
+    type Change = InterestOperation;
+    let kinds = |list: &[u32]| {
+        list.iter()
+            .copied()
+            .map(NotificationKind)
+            .collect::<Vec<_>>()
+    };
     let mut server = server();
     let first = connect(&mut server, 50, "com.apple.dock");
     let second = connect(&mut server, 50, "com.apple.dock");
@@ -396,23 +420,23 @@ fn a_processs_interests_change_on_all_its_connections_as_the_operation_says() {
         app.process_interests().map(<[_]>::to_vec)
     };
     // Before a list is taken there is nothing to add to or take from.
-    for operation in [Add, Remove, Other(4)] {
+    for operation in [Change::ADD, Change::REMOVE, InterestOperation(4)] {
         assert_eq!(set(&mut server, first, operation, &[1]), 1010);
         assert_eq!(kept(&server, first), None);
     }
     // The operation, the list, the status, and what is kept then.
     let steps: [(InterestOperation, &[u32], i32, &[u32]); 11] = [
-        (Confirm, &[1], 0, &[1]),
-        (Confirm, &[1], 0, &[1]),
-        (Confirm, &[2], 1010, &[1]),
-        (Add, &[2, 1], 0, &[1, 2]),
-        (Add, &[1, 2], 1010, &[1, 2]),
-        (Add, &[1, 2, 3, 4], 1010, &[1, 2]),
-        (Add, &[1, 3, 4], 1010, &[1, 2]),
-        (Remove, &[2], 0, &[2]),
-        (Remove, &[2], 1010, &[2]),
-        (Other(4), &[2], 1010, &[2]),
-        (Replace, &[7, 6, 5], 0, &[5, 6, 7]),
+        (Change::CONFIRM, &[1], 0, &[1]),
+        (Change::CONFIRM, &[1], 0, &[1]),
+        (Change::CONFIRM, &[2], 1010, &[1]),
+        (Change::ADD, &[2, 1], 0, &[1, 2]),
+        (Change::ADD, &[1, 2], 1010, &[1, 2]),
+        (Change::ADD, &[1, 2, 3, 4], 1010, &[1, 2]),
+        (Change::ADD, &[1, 3, 4], 1010, &[1, 2]),
+        (Change::REMOVE, &[2], 0, &[2]),
+        (Change::REMOVE, &[2], 1010, &[2]),
+        (InterestOperation(4), &[2], 1010, &[2]),
+        (Change::REPLACE, &[7, 6, 5], 0, &[5, 6, 7]),
     ];
     for (operation, sent, answered, then) in steps {
         let step = (operation, sent);
@@ -429,10 +453,10 @@ fn a_processs_interests_change_on_all_its_connections_as_the_operation_says() {
     // A new connection has no list, so the process can't add until one is set for all of it. The older connections have
     // taken the list by then.
     let third = connect(&mut server, 50, "com.apple.dock");
-    assert_eq!(set(&mut server, first, Add, &[5, 6, 7, 8]), 1010);
+    assert_eq!(set(&mut server, first, Change::ADD, &[5, 6, 7, 8]), 1010);
     assert_eq!(kept(&server, first), Some(kinds(&[5, 6, 7, 8])));
     assert_eq!(kept(&server, third), None);
-    assert_eq!(set(&mut server, third, Replace, &[9]), 0);
+    assert_eq!(set(&mut server, third, Change::REPLACE, &[9]), 0);
     for client in [first, second, third] {
         assert_eq!(kept(&server, client), Some(kinds(&[9])));
     }

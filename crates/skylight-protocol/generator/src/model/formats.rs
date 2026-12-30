@@ -31,6 +31,8 @@ pub(crate) struct Format<'a> {
 pub(crate) struct Panel<'a> {
     pub(crate) title: Text,
     pub(crate) summary: Option<Text>,
+    /// Which events have the fields that don't say it themselves.
+    pub(crate) events: Option<Text>,
     pub(crate) fields: Vec<PanelField<'a>>,
 }
 
@@ -194,7 +196,7 @@ impl<'a> Panel<'a> {
             fields: _,
         } = layout;
         // The book shows a folded one behind a line to click on.
-        site.only(front, &[AttributeWord::Folded])?;
+        site.only(front, &[AttributeWord::Folded, AttributeWord::Events])?;
         let parts = layouts.block(layout, None);
         let parts = parts.map_err(|error| site.of_diagnostic(&error))?;
         let parts = parts.iter().filter_map(|part| Some((part, part.field?)));
@@ -208,6 +210,10 @@ impl<'a> Panel<'a> {
         Ok(Self {
             title: site.text("title", title),
             summary: front.text.as_ref().map(|text| site.text("summary", text)),
+            events: front
+                .attributes
+                .events()
+                .map(|events| site.text("events", events)),
             fields,
         })
     }
@@ -235,6 +241,8 @@ impl<'a> PanelField<'a> {
             &[
                 AttributeWord::Unknown,
                 AttributeWord::Hex,
+                AttributeWord::Plain,
+                AttributeWord::None,
                 AttributeWord::Offset,
                 AttributeWord::Bits,
                 AttributeWord::Events,
@@ -248,15 +256,16 @@ impl<'a> PanelField<'a> {
         };
         let items = field.ty().map(Items::of).transpose();
         let items = items.map_err(misfit(site, panel))?.flatten();
-        let numbers_of = items.filter(|items| !layouts.types.is_bytes(items.ty));
+        let numbers_of = items.as_ref();
+        let numbers_of = numbers_of.filter(|items| !layouts.types.is_bytes(&items.ty));
         let wire = match numbers_of {
             Some(items) => {
-                let numbers = layouts.types.on_wire(items.ty);
+                let numbers = layouts.types.on_wire(&items.ty);
                 Wire::Numbers(numbers.map_err(misfit(site, panel))?)
             }
             None => Wire::Unknown,
         };
-        let of_type = items.and_then(|items| layouts.types.definition(items.ty));
+        let of_type = items.and_then(|items| layouts.types.definition(&items.ty));
         let of_type = of_type.and_then(|definition| definition.front.attributes.hex());
         let place = match part.place {
             Place::Offset(offset) => PanelPlace::Offset(offset),
@@ -279,6 +288,8 @@ impl<'a> PanelField<'a> {
         Ok(Self {
             field: Field {
                 name: part.name.clone(),
+                times: typed.times(site)?,
+                ty: typed.ty,
                 kind: typed.kind,
                 at: match place {
                     PanelPlace::Offset(Some(offset)) => At {
@@ -291,10 +302,11 @@ impl<'a> PanelField<'a> {
                 },
                 wire,
                 is_list: typed.is_list,
-                times: typed.times(site)?,
                 is_big_endian: typed.is_big_endian,
                 counts: typed.counts,
+                is_size: typed.is_size,
                 max: None,
+                none: field.none().map(|none| site.said("none", none, span)),
                 meaning: Meaning::new(front, span, site),
                 note: attributes.note().map(|note| site.text("note", note)),
                 evidence: site.evidence("evidence", front, span)?,

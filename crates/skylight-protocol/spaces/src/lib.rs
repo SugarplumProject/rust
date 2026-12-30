@@ -7,90 +7,50 @@
 
 #![forbid(unsafe_code)]
 
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/generated.rs"));
-}
 mod replies;
 mod requests;
 
-use bitflags::bitflags;
+/// What the build generates from the definitions of the messages.
+#[doc(hidden)]
+mod _generated {
+    include!(concat!(env!("OUT_DIR"), "/_generated.rs"));
+}
+
 use sugarplum_models::{Pid, SpaceType};
 use sugarplum_skylight_protocol_base::wire;
 
-pub use generated::*;
+pub use _generated::*;
 pub use replies::*;
 pub use requests::*;
 
-bitflags! {
-    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/WindowListOptions.txt"))]
-    /// The names are ours.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct WindowListOptions: u32 {
-        /// Also list windows that are not ordered in.
-        const ORDERED_OUT = 0x1;
-        /// Also list sticky windows, which are in every Space.
-        const STICKY = 0x2;
-        /// Adds one more kind of window that is not ordered in, which is not understood.
-        const UNDECODED_ORDERED_OUT = 0x4;
-        /// Also list the parent of a window with tag bit 7.
-        const PARENTS = 0x8;
-        /// Also list windows with tag bit 36.
-        const TAG_36 = 0x10;
-        /// Also list the windows at the desktop icons' level, whatever the other options and the tags are.
-        const DESKTOP_ICONS = 0x20;
-        /// Only list windows the connection holds a first kind of right on. A connection holds every right on its own
-        /// windows and none on others, unless it was given one.
-        const RIGHT_40 = 0x40;
-        /// Only list windows the connection holds a second kind of right on.
-        const RIGHT_80 = 0x80;
-        /// Only list windows the connection holds a third kind of right on.
-        const RIGHT_100 = 0x100;
-        /// Also list ordered-in windows with tag bit 44.
-        const TAG_44 = 0x200;
-        /// A window needs all of the tags that must be set, instead of any one.
-        const ALL_SET = 0x400;
-        /// A window needs any one of the tags that must be clear, instead of all.
-        const ANY_CLEAR = 0x800;
-        /// Windows with tag bit 49 are listed whatever connection owns them.
-        const TAG_49_OF_ANYONE = 0x8000_0000;
-        /// The three rights.
-        const RIGHTS = Self::RIGHT_40.bits() | Self::RIGHT_80.bits() | Self::RIGHT_100.bits();
-    }
+/// The bits that have no name in the definitions. The names are ours.
+impl WindowListOptions {
+    /// Adds one more kind of window that is not ordered in, which is not understood.
+    pub const UNDECODED_ORDERED_OUT: Self = Self::from_bits_retain(1 << 2);
+    /// Only list windows the connection holds a first kind of right on. A connection holds every right on its own
+    /// windows and none on others, unless it was given one.
+    pub const RIGHT_40: Self = Self::from_bits_retain(1 << 6);
+    /// Only list windows the connection holds a second kind of right on.
+    pub const RIGHT_80: Self = Self::from_bits_retain(1 << 7);
+    /// Only list windows the connection holds a third kind of right on.
+    pub const RIGHT_100: Self = Self::from_bits_retain(1 << 8);
+    /// Windows with tag bit 49 are listed whatever connection owns them.
+    pub const TAG_49_OF_ANYONE: Self = Self::from_bits_retain(1 << 31);
+    /// The three rights.
+    pub const RIGHTS: Self = Self::RIGHT_40.union(Self::RIGHT_80).union(Self::RIGHT_100);
 }
 
 wire!(bitflags Field: WindowListOptions);
 
-bitflags! {
-    /// How [`SpaceCreate`] makes a Space. The name is ours; the meaning is read from the server's binary.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct SpaceCreateOptions: u32 {
-        /// The Space is the connection's and goes with it.
-        const CONNECTION = 0x1;
-    }
-}
-
 wire!(bitflags Field: SpaceCreateOptions);
 
-/// The type a [`SpaceCreate`] asks for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NewSpaceType {
-    /// A type that is known.
-    Known(SpaceType),
-    /// A number that is none.
-    Other(i32),
-}
-
-impl From<i32> for NewSpaceType {
-    fn from(number: i32) -> Self {
-        SpaceType::try_from(number).map_or(Self::Other(number), Self::Known)
-    }
-}
+wire!(newtype u64: SpaceManagementMode);
 
 /// The Space a [`SpaceCreate`] asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewSpace {
     /// Its type (`type`).
-    pub kind: NewSpaceType,
+    pub kind: SpaceType,
     /// What the client calls it (`uuid`), or empty: a plain name such as `dock` in every sample, and no UUID.
     pub identifier: String,
     /// The processes it is for (`pid`): Notification Center names its own, and Dock none.

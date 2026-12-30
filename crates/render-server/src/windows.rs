@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 use euclid::Box2D;
 use rustc_hash::FxHashSet;
 use sugarplum_models::{
-    ContextArea, ContextId, FrameNumber, Pixel, PixelBox, PixelScale, PixelSize, Rows,
-    ShownContext, Stride, WindowId, WindowLayers,
+    ContextArea, FrameNumber, LayerContextId, Pixel, PixelBox, PixelScale, PixelSize, RowBytes,
+    Rows, ShownContext, WindowId, WindowLayers,
 };
 use sugarplum_presenter::buffers::{Difference, LinkId, WindowBuffers};
 use sugarplum_presenter::outbox::Outgoing;
@@ -26,7 +26,7 @@ pub(crate) trait Draw {
     /// committed the context yet, or its app is gone.
     fn draw(
         &mut self,
-        context: ContextId,
+        context: LayerContextId,
         pixels: &Pixels,
         size: PixelSize,
         scale: PixelScale,
@@ -84,7 +84,7 @@ impl Window {
             self.bitmap = None;
         } else if self.bitmap.is_none() {
             let size = self.layers.size;
-            let bytes = Rows::all(size).bytes(Stride::packed(size.width));
+            let bytes = Rows::all(size).bytes(RowBytes::packed(size.width));
             self.bitmap = Some(Pixels::new(bytes.end));
         }
     }
@@ -206,7 +206,7 @@ impl Windows {
     }
 
     /// These contexts were committed.
-    pub(crate) fn committed(&mut self, contexts: &FxHashSet<ContextId>) {
+    pub(crate) fn committed(&mut self, contexts: &FxHashSet<LayerContextId>) {
         for window in self.windows.values_mut() {
             let mut shown = window.layers.contexts.iter();
             if shown.any(|shown| contexts.contains(&shown.context)) {
@@ -272,16 +272,16 @@ mod tests {
     /// What there is in the place of Apple's server: contexts of one color each.
     #[derive(Default)]
     struct Contexts {
-        colors: BTreeMap<ContextId, u8>,
+        colors: BTreeMap<LayerContextId, u8>,
         /// Those in which something moves.
-        next: BTreeMap<ContextId, Duration>,
-        drawn: Vec<ContextId>,
+        next: BTreeMap<LayerContextId, Duration>,
+        drawn: Vec<LayerContextId>,
     }
 
     impl Draw for Contexts {
         fn draw(
             &mut self,
-            context: ContextId,
+            context: LayerContextId,
             pixels: &Pixels,
             size: PixelSize,
             _: PixelScale,
@@ -290,7 +290,7 @@ mod tests {
             let color = *self.colors.get(&context)?;
             self.drawn.push(context);
             for y in area.y_range() {
-                let row = y as usize * Stride::packed(size.width).bytes();
+                let row = y as usize * RowBytes::packed(size.width).bytes();
                 let columns = area.min.x as usize * 4..area.max.x as usize * 4;
                 pixels.paint(row + columns.start..row + columns.end, color);
             }
@@ -317,7 +317,7 @@ mod tests {
 
     const fn own(context: u32) -> ShownContext {
         ShownContext {
-            context: ContextId(context),
+            context: LayerContextId(context),
             area: ContextArea::Window,
         }
     }
@@ -325,7 +325,7 @@ mod tests {
     /// A context in a surface.
     const fn surface(context: u32, bounds: Rect<i32, WindowLocal>) -> ShownContext {
         ShownContext {
-            context: ContextId(context),
+            context: LayerContextId(context),
             area: ContextArea::Surface(bounds),
         }
     }
@@ -370,8 +370,8 @@ mod tests {
         }
 
         fn commit(&mut self, context: u32, color: u8) {
-            self.contexts.colors.insert(ContextId(context), color);
-            let commits = [ContextId(context)].into_iter().collect();
+            self.contexts.colors.insert(LayerContextId(context), color);
+            let commits = [LayerContextId(context)].into_iter().collect();
             self.windows.committed(&commits);
         }
 
@@ -426,7 +426,7 @@ mod tests {
 
         /// Give a window a pair of buffers. Returns the memory of the first.
         fn give_pair(&mut self, wid: u32, first: u64, size: PixelSize) -> File {
-            let stride = Stride::packed(size.width);
+            let stride = RowBytes::packed(size.width);
             let files = [(); 2].map(|()| memory(Rows::all(size).bytes(stride).end));
             let kept = files[0].try_clone().unwrap();
             let ids = [BufferId(first), BufferId(first + 1)];
@@ -536,13 +536,16 @@ mod tests {
         let mut session = Session::new(&[contents(5, 1, SIZE)]);
         let _ = session.draw();
         let _file = session.give_pair(5, 1, SIZE);
-        session.contexts.next.insert(ContextId(1), Duration::ZERO);
+        session
+            .contexts
+            .next
+            .insert(LayerContextId(1), Duration::ZERO);
         session.commit(1, 1);
         let (sent, next) = session.draw();
         assert_eq!(next, Some(FRAME));
         session.release(&sent, true);
         session.now += FRAME;
-        session.contexts.next.insert(ContextId(1), 100 * MS);
+        session.contexts.next.insert(LayerContextId(1), 100 * MS);
         assert_eq!(session.draw().1, Some(100 * MS));
         session.now += 100 * MS;
         session.contexts.next.clear();
@@ -698,7 +701,7 @@ mod tests {
             session.commit(context, 1);
         }
         session.contexts.next = [(1, 300), (2, 100)]
-            .map(|(context, next)| (ContextId(context), next * MS))
+            .map(|(context, next)| (LayerContextId(context), next * MS))
             .into();
         let _ = session.draw();
         let _file = session.give_pair(5, 1, SIZE);

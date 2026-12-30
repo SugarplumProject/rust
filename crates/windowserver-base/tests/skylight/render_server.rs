@@ -3,9 +3,9 @@
 use euclid::{Rect, point2, size2};
 use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_models::{
-    ConnectionId, ContextArea, ContextId, DesktopSize, DisplayScale, FrameNumber, OrderMode,
-    OrderPlace, Pid, PixelScale, PixelSize, PortKind, Rows, ShownContext, SurfaceId, WindowId,
-    WindowLayers, WindowLocal,
+    ConnectionId, ContextArea, DesktopSize, DisplayScale, FrameNumber, LayerContextId, OrderMode,
+    Pid, PixelScale, PixelSize, PortKind, Rows, ShownContext, SurfaceId, WindowId, WindowLayers,
+    WindowLocal,
 };
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::session::SessionUser;
@@ -54,10 +54,11 @@ fn shape(
     (width, height): (i32, i32),
 ) -> Outgoing {
     let request = ShapeWindow {
-        wid,
+        window: wid,
         shape: window_region(width, height),
-        mode: 1,
-        flag: false,
+        unknown_72: 1,
+        unknown_76: 0,
+        second_shape: Vec::new(),
     };
     let request = request.encode();
     send(server, client, pid, 0, PortKind::Connection, &request)
@@ -96,7 +97,7 @@ const fn layers_of(
 /// A window's own context.
 const fn own(context: u32) -> ShownContext {
     ShownContext {
-        context: ContextId(context),
+        context: LayerContextId(context),
         area: ContextArea::Window,
     }
 }
@@ -104,7 +105,7 @@ const fn own(context: u32) -> ShownContext {
 /// A context in a surface.
 const fn in_surface(context: u32, bounds: Rect<i32, WindowLocal>) -> ShownContext {
     ShownContext {
-        context: ContextId(context),
+        context: LayerContextId(context),
         area: ContextArea::Surface(bounds),
     }
 }
@@ -150,31 +151,31 @@ impl Surfaced {
     }
 
     fn add(self, server: &mut WindowServer<SharedMemory>) -> SurfaceId {
-        let request = AddSurface { wid: self.wid }.encode();
+        let request = AddSurface { window: self.wid }.encode();
         SurfaceId(word(&ask(server, self.client, self.pid, 5, &request), 12))
     }
 
     const fn bind(self, surface: SurfaceId, content: Asked) -> BindSurface {
         BindSurface {
-            wid: self.wid,
+            window: self.wid,
             surface,
             content,
-            flags: 0,
+            unknown_44: 0,
         }
     }
 
-    const fn order(self, surface: SurfaceId, place: OrderPlace) -> OrderSurface {
+    const fn order(self, surface: SurfaceId, place: OrderMode) -> OrderSurface {
         OrderSurface {
-            wid: self.wid,
+            window: self.wid,
             surface,
-            place: OrderMode::Place(place),
-            relative: SurfaceId::NONE,
+            place,
+            against: SurfaceId::NONE,
         }
     }
 
     const fn shape(self, surface: SurfaceId, bounds: Rect<i32, WindowLocal>) -> ShapeSurfaceInline {
         ShapeSurfaceInline {
-            wid: self.wid,
+            window: self.wid,
             surface,
             bounds,
             shape: None,
@@ -190,9 +191,9 @@ impl Surfaced {
     ) -> SurfaceId {
         let surface = self.add(server);
         let _ = self.send(server, &self.shape(surface, bounds));
-        let content = Asked::LayerContext(ContextId(context));
+        let content = Asked::LayerContext(LayerContextId(context));
         let _ = self.send(server, &self.bind(surface, content));
-        let _ = self.send(server, &self.order(surface, OrderPlace::Above));
+        let _ = self.send(server, &self.order(surface, OrderMode::ABOVE));
         surface
     }
 }
@@ -305,7 +306,7 @@ fn it_is_told_of_every_change_of_a_surface_that_shows_a_context_and_of_no_other(
     let (renderer, _) = attach(&mut server);
     let window = Surfaced::new(&mut server, 1000, (50, 40));
     let wid = window.wid;
-    let context = |context| Asked::LayerContext(ContextId(context));
+    let context = |context| Asked::LayerContext(LayerContextId(context));
     let shows = |contexts: &[ShownContext]| [layers_of(wid, contexts.to_vec(), (100, 80), 2.0)];
     let surface = window.add(&mut server);
     let server = &mut server;
@@ -314,7 +315,7 @@ fn it_is_told_of_every_change_of_a_surface_that_shows_a_context_and_of_no_other(
     let (first, all) = (window.bind(surface, context(1)), window.shape(surface, ALL));
     assert_eq!(window.changes(server, renderer, &first), []);
     assert_eq!(window.changes(server, renderer, &all), []);
-    let above = window.order(surface, OrderPlace::Above);
+    let above = window.order(surface, OrderMode::ABOVE);
     let told = window.changes(server, renderer, &above);
     assert_eq!(told, shows(&[in_surface(1, ALL)]));
     let part = window.shape(surface, PART);
@@ -329,13 +330,13 @@ fn it_is_told_of_every_change_of_a_surface_that_shows_a_context_and_of_no_other(
     assert_eq!(window.changes(server, renderer, &part), []);
     assert_eq!(window.changes(server, renderer, &second), []);
     let opacity = SetSurfaceOpacity {
-        wid,
+        window: wid,
         surface,
         opaque: true,
     };
     assert_eq!(window.changes(server, renderer, &opacity), []);
     let resolution = SetSurfaceResolution {
-        wid,
+        window: wid,
         surface,
         resolution: PixelScale::new(2.0),
     };
@@ -343,8 +344,8 @@ fn it_is_told_of_every_change_of_a_surface_that_shows_a_context_and_of_no_other(
 
     // The window's own context is below it, whichever came first, and the surface does not need it.
     let own_context = |context| SetWindowLayerContext {
-        wid,
-        context: ContextId(context),
+        window: wid,
+        context: LayerContextId(context),
     };
     let told = window.changes(server, renderer, &own_context(9));
     assert_eq!(told, shows(&[own(9), in_surface(2, PART)]));
@@ -352,7 +353,7 @@ fn it_is_told_of_every_change_of_a_surface_that_shows_a_context_and_of_no_other(
     assert_eq!(told, shows(&[in_surface(2, PART)]));
 
     // Each way to show nothing, and back.
-    let out = window.order(surface, OrderPlace::Out);
+    let out = window.order(surface, OrderMode::OUT);
     assert_eq!(window.changes(server, renderer, &out), [gone(wid)]);
     let told = window.changes(server, renderer, &above);
     assert_eq!(told, shows(&[in_surface(2, PART)]));
@@ -364,7 +365,10 @@ fn it_is_told_of_every_change_of_a_surface_that_shows_a_context_and_of_no_other(
         let told = window.changes(server, renderer, &second);
         assert_eq!(told, shows(&[in_surface(2, PART)]));
     }
-    let remove = RemoveSurface { wid, surface };
+    let remove = RemoveSurface {
+        window: wid,
+        surface,
+    };
     assert_eq!(window.changes(server, renderer, &remove), [gone(wid)]);
 }
 
@@ -382,11 +386,11 @@ fn the_surfaces_of_a_window_are_told_with_the_lowest_first() {
     let (low, high) = (in_surface(1, ALL), in_surface(2, PART));
     let all = shows(&[own(9), low, high], (100, 80));
     assert_eq!(told(&fx, renderer)[1..], all);
-    let below = window.order(second, OrderPlace::Below);
+    let below = window.order(second, OrderMode::BELOW);
     let told_of = window.changes(&mut server, renderer, &below);
     assert_eq!(told_of, shows(&[own(9), high, low], (100, 80)));
     let remove = RemoveSurface {
-        wid: window.wid,
+        window: window.wid,
         surface: first,
     };
     let told_of = window.changes(&mut server, renderer, &remove);
@@ -394,7 +398,7 @@ fn the_surfaces_of_a_window_are_told_with_the_lowest_first() {
     // The bounds stay as they are when the window gets another size.
     let fx = shape(&mut server, window.client, 1000, window.wid, (60, 40));
     assert_eq!(told(&fx, renderer), shows(&[own(9), high], (120, 80)));
-    let remove_all = RemoveAllSurfaces { wid: window.wid };
+    let remove_all = RemoveAllSurfaces { window: window.wid };
     let told_of = window.changes(&mut server, renderer, &remove_all);
     assert_eq!(told_of, shows(&[own(9)], (120, 80)));
 }
@@ -412,7 +416,7 @@ fn it_presents_a_window_that_only_has_a_surface_and_again_after_the_surface_was_
     let fx = present_frame(&mut server, renderer, wid, size, &[1]);
     assert!(taken(&fx, renderer));
 
-    let out = window.order(surface, OrderPlace::Out);
+    let out = window.order(surface, OrderMode::OUT);
     let told_of = window.changes(&mut server, renderer, &out);
     assert!(matches!(
         told_of[..],
@@ -422,7 +426,7 @@ fn it_presents_a_window_that_only_has_a_surface_and_again_after_the_surface_was_
         ]
     ));
     assert!(server.backings().pixels(key).is_some());
-    let above = window.order(surface, OrderPlace::Above);
+    let above = window.order(surface, OrderMode::ABOVE);
     assert_eq!(window.changes(&mut server, renderer, &above).len(), 1);
     // The server takes the whole frame, whatever the render server says is new in it.
     let request = ClientMessage::RequestBuffers { wid, size };
@@ -466,7 +470,7 @@ fn a_new_size_or_resolution_is_told_after_the_buffers_are_dropped() {
     assert!(told(&fx, renderer).is_empty());
 
     let request = SetWindowResolution {
-        wid,
+        window: wid,
         resolution: PixelScale::new(3.0),
     };
     let request = request.encode();

@@ -1,6 +1,6 @@
 //! Apple's data formats that messages of more than one group carry, as opposed to the messages themselves.
 //!
-//! - [`plist`]: [`plist::Plist`], the bytes of a binary property list.
+//! - [`plist`]: [`plist::PropertyList`], the bytes of a binary property list.
 //! - [`region`]: the serialized region format and a typed [`region::Region`].
 //!
 //! A format that only one group uses is in the crate of that group: `connection::event_stream` and

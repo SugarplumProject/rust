@@ -84,13 +84,13 @@ impl<B: Backings> WindowServer<B> {
 
 #[cfg(test)]
 mod tests {
-    use sugarplum_models::{ContextArea, ContextId, PixelScale, PixelSize, ShownContext};
+    use sugarplum_models::{ContextArea, LayerContextId, PixelScale, PixelSize, ShownContext};
 
     use super::*;
 
     fn layers(wid: u32, contexts: &[u32]) -> WindowLayers {
         let own = |&context| ShownContext {
-            context: ContextId(context),
+            context: LayerContextId(context),
             area: ContextArea::Window,
         };
         WindowLayers {

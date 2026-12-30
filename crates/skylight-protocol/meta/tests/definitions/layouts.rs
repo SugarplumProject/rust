@@ -33,7 +33,7 @@ fn every_field_is_where_its_definition_has_it() {
             report.problem(name, format!("no type has its id, {}", routine.id));
             continue;
         };
-        if !names::is_routine(ours.name, name) {
+        if ours.name != name {
             report.problem(name, format!("the type is called {}", ours.name));
         }
         compare(&mut report, &layouts, routine, ours);
@@ -42,12 +42,7 @@ fn every_field_is_where_its_definition_has_it() {
         let text = format!("no definition has its id, {}", ours.id);
         report.problem(ours.name, text);
     }
-    report.finish(|what| {
-        matches!(
-            what,
-            What::RequestByHand | What::ReplyByHand | What::NoStatus | What::Number { .. }
-        )
-    });
+    report.finish(|what| matches!(what, What::NoStatus | What::Number { .. }));
 }
 
 /// The size that the server's stub takes, and the name it has there.
@@ -81,22 +76,13 @@ fn compare(
 ) {
     let name = routine.name;
     let request = format!("{name}.request");
-    match ours.request {
-        None => report.unless_excepted(&What::RequestByHand, name, "its request has no layout"),
-        Some(layout) => {
-            let mut message = Comparison {
-                report,
-                routine: name,
-                message: &request,
-            };
-            message.compare(layout, &routine.request, layouts);
-        }
-    }
+    let mut message = Comparison {
+        report,
+        routine: name,
+        message: &request,
+    };
+    message.compare(ours.request, &routine.request, layouts);
     let layout = match ours.reply {
-        ReplyLayout::ByHand => {
-            report.unless_excepted(&What::ReplyByHand, name, "its reply has no layout");
-            &[]
-        }
         ReplyLayout::None => &[],
         ReplyLayout::Fields(layout) => layout,
     };
@@ -114,7 +100,6 @@ fn compare(
         (Some(_), ReplyLayout::None) => {
             report.problem(name, "it has a reply, and its type has none");
         }
-        (Some(_), ReplyLayout::ByHand) => {}
         (Some(theirs), ReplyLayout::Fields(_)) => {
             let reply = format!("{name}.reply");
             let mut message = Comparison {
@@ -205,6 +190,10 @@ impl Comparison<'_> {
             (Kind::Number(ours), Kind::Number(theirs)) => {
                 self.report.number(&label, ours, theirs, text);
             }
+            (Kind::List(ours), Kind::List(theirs)) => match (&**ours, &**theirs) {
+                ([ours], [theirs]) => self.report.number(&label, ours, theirs, text),
+                _ => self.report.problem(&label, text),
+            },
             _ => self.report.problem(&label, text),
         }
     }

@@ -1,27 +1,26 @@
-//! Where the generated files go, and the checks that the crates include them and that Git has none of them.
+//! Where the generated files go, and the checks that the crates use them and that Git has none of them.
 //!
-//! A file is called what it would be called in the repository: `crates/skylight-protocol/window/src/lists/requests/generated.rs`.
-//! The build script of a crate has its files in `OUT_DIR` instead, without the crate and `src/`.
+//! A file is called what it would be called in the repository: `crates/skylight-protocol/window/src/_generated/lists/requests.rs`.
+//! The build script of a crate has its files in `OUT_DIR` instead: `_generated.rs`, which `lib.rs` includes, and the modules in it beside it,
+//! where Rust looks for them.
 
 #[cfg(feature = "cli")]
-mod included;
+mod used;
 
 #[cfg(feature = "cli")]
-pub use included::not_included;
+pub use used::not_used;
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::{Problem, TEXTS};
-
-const RUST_FILE: &str = "generated.rs";
+use crate::Problem;
 
 /// The crate of a file, and where the file is below the `OUT_DIR` of the crate.
 fn in_crate(path: &str) -> (&str, &str) {
     if let Some((home, rest)) = path.split_once("/src/") {
-        return (home, rest);
+        return (home, rest.strip_prefix("_generated/").unwrap_or(rest));
     }
     match path.find("/tests/") {
         Some(at) => (&path[..at], &path[at + 1..]),
@@ -39,19 +38,14 @@ pub fn of_crate<'f>(files: &'f BTreeMap<String, String>, home: &str) -> BTreeMap
     own.collect()
 }
 
-/// Writes the files of one crate to its `OUT_DIR`, without those of an earlier build. Cargo keeps the folder, so one that is no
-/// longer made would still be included.
+/// Writes the files of one crate to its `OUT_DIR`, without those of an earlier build, which Cargo keeps.
 ///
 /// # Errors
 ///
 /// A file can't be written or removed.
 pub fn write_to_out_dir(files: &BTreeMap<&str, &str>, out_dir: &Path) -> Result<(), Problem> {
     for path in files_below(out_dir)? {
-        let is_text = path.extension().is_some_and(|extension| extension == "txt")
-            && path.parent().is_some_and(|folder| folder.ends_with(TEXTS));
-        if path.ends_with(RUST_FILE) || is_text {
-            fs::remove_file(&path).map_err(|error| failed(&path, "remove", &error))?;
-        }
+        fs::remove_file(&path).map_err(|error| failed(&path, "remove", &error))?;
     }
     write(files.iter().map(|(path, text)| (*path, *text)), out_dir)
 }
@@ -126,7 +120,7 @@ pub fn committed(root: &Path) -> Result<Vec<String>, Problem> {
         Ok(String::from_utf8_lossy(&done.stdout).into_owned())
     };
     // The files that only a build has, and those that say that something writes them.
-    let named = git(&["ls-files", "--", "*generated.rs", "*generated/*.txt"])?;
+    let named = git(&["ls-files", "--", "*_generated.rs", "*/_generated/*.rs"])?;
     let marked = "^(//|#).*@generated";
     let marked = git(&["grep", "--cached", "-lE", marked, "--", "*.rs"])?;
     let paths: std::collections::BTreeSet<_> = named.lines().chain(marked.lines()).collect();
@@ -155,10 +149,10 @@ pub(crate) mod tests {
     #[test]
     fn a_crate_has_its_own_files() {
         let paths = [
-            "crates/a/src/generated/One.txt",
-            "crates/a/src/part/generated.rs",
-            "crates/a/tests/all/generated.rs",
-            "crates/a-b/src/generated.rs",
+            "crates/a/src/_generated.rs",
+            "crates/a/src/_generated/part/requests.rs",
+            "crates/a/tests/all/_generated.rs",
+            "crates/a-b/src/_generated.rs",
         ];
         let files = paths.map(|path| (path.to_owned(), String::new()));
         let files = BTreeMap::from(files);
@@ -166,27 +160,24 @@ pub(crate) mod tests {
         assert_eq!(
             own("crates/a"),
             [
-                "generated/One.txt",
-                "part/generated.rs",
-                "tests/all/generated.rs"
+                "_generated.rs",
+                "part/requests.rs",
+                "tests/all/_generated.rs"
             ]
         );
-        assert_eq!(own("crates/a-b"), ["generated.rs"]);
+        assert_eq!(own("crates/a-b"), ["_generated.rs"]);
     }
 
     #[test]
     fn files_of_an_earlier_build_are_removed() {
         let out = empty_folder("out");
-        let old = [
-            ("generated/Old.txt", ""),
-            ("part/generated.rs", ""),
-            ("kept.txt", ""),
-        ];
+        let old = [("_generated.rs", ""), ("part/requests.rs", "")];
         write(old, &out).expect("written");
-        write_to_out_dir(&BTreeMap::from([("generated.rs", "new")]), &out).expect("written");
-        let mut left = files_below(&out).expect("a folder");
-        left.sort();
-        assert_eq!(left, [out.join("generated.rs"), out.join("kept.txt")]);
+        write_to_out_dir(&BTreeMap::from([("_generated.rs", "new")]), &out).expect("written");
+        assert_eq!(
+            files_below(&out).expect("a folder"),
+            [out.join("_generated.rs")]
+        );
         fs::remove_dir_all(out).expect("removed");
     }
 
@@ -194,8 +185,8 @@ pub(crate) mod tests {
     fn git_has_no_generated_file() {
         let root = empty_folder("git");
         let files = [
-            ("src/generated.rs", ""),
-            ("src/generated/One.txt", ""),
+            ("src/_generated.rs", ""),
+            ("src/_generated/one.rs", ""),
             ("src/table.rs", "// @generated by a tool.\n"),
             ("src/mine.rs", "\"@generated\""),
         ];
@@ -215,9 +206,9 @@ pub(crate) mod tests {
             .collect();
         assert_eq!(
             names,
-            ["src/generated.rs", "src/generated/One.txt", "src/table.rs"]
+            ["src/_generated.rs", "src/_generated/one.rs", "src/table.rs"]
         );
-        fs::remove_file(root.join("src/generated.rs")).expect("removed");
+        fs::remove_file(root.join("src/_generated.rs")).expect("removed");
         assert_eq!(committed(&root).expect("Git answers").len(), 2);
         fs::remove_dir_all(root).expect("removed");
     }

@@ -8,18 +8,15 @@
 //! `encode(decode(bytes)) == bytes` holds for every stream that decodes (the unit tests check it over the recorded streams and over
 //! arbitrary bytes).
 
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/event_stream/generated.rs"));
-}
 #[cfg(any(test, feature = "test-support"))]
 pub mod shapes;
 
 use sugarplum_models::{DesktopSize, EventType, WindowId};
-use sugarplum_skylight_protocol_session::{NotifyKind, ProcessNotificationMask};
+use sugarplum_skylight_protocol_session::{NotificationKind, ProcessNotificationMask};
 
-/// The record kinds of a stream.
-const KIND_EVENT: u32 = 0;
-const KIND_NOTIFICATION: u32 = 1;
+use crate::_generated::doc;
+
+pub use crate::_generated::event_stream::*;
 
 /// The most values one field can hold (the count is 16 bits).
 pub const MAX_FIELD_VALUES: usize = 0xffff;
@@ -56,22 +53,7 @@ impl ActivationReason {
     pub const CLICK: Self = Self(9);
 }
 
-/// What a process notification ([`EventType::PROCESS_NOTIFICATION`]) is about (`CPSNotificationCode`). There are more; the names
-/// of these are ours.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(transparent)]
-pub struct ProcessNotification(pub u32);
-
 impl ProcessNotification {
-    /// The receiver lost the keys to another connection for good.
-    pub const KEY_FOCUS_DISPLACED: Self = Self(0x1000);
-    /// The receiver lost the keys to another connection, until that releases them.
-    pub const KEY_FOCUS_TAKEN: Self = Self(0x4000);
-    /// The receiver has the keys back.
-    pub const KEY_FOCUS_RETURNED: Self = Self(0x8000);
-    /// The receiver gained (1) or lost (0) the typing focus.
-    pub const TYPING_FOCUS_CHANGED: Self = Self(0xf105);
-
     /// The bit of the connection's notification word
     /// ([`SetNotifications`](sugarplum_skylight_protocol_session::SetNotifications)) without which it is not sent, read from
     /// the server's binary: the same number, and for the kinds from `0xf100` up the bits from `0x10000` on.
@@ -105,7 +87,7 @@ pub enum KitEvent {
 }
 
 impl KitEvent {
-    /// The subtype ([`FieldId::SUBTYPE`]).
+    /// The subtype ([`FieldId::KIT_SUBTYPE`]).
     #[must_use]
     pub const fn subtype(self) -> u32 {
         match self {
@@ -179,7 +161,7 @@ pub struct Field {
     pub value: FieldValue,
 }
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/EventRecord.txt"))]
+#[doc = doc!(EventRecord)]
 /// The fields keep the order that they have on the wire.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EventRecord {
@@ -265,29 +247,29 @@ impl EventRecord {
     }
 }
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/NotificationRecord.txt"))]
+#[doc = doc!(NotificationRecord)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NotificationRecord {
-    /// Its type.
-    pub kind: NotifyKind,
+    /// Its type, which the definition calls `type`. That is a keyword in Rust.
+    pub kind: NotificationKind,
     /// Its number, counted across the session: a notification has the same one for every connection.
     pub sequence: u32,
     /// What is after the number and a word that is 0 in every sample, by type: empty for 1507 and 1508.
-    pub payload: Vec<u8>,
+    pub rest: Vec<u8>,
 }
 
 impl NotificationRecord {
-    /// The menu bar has room for the status item `wid` now (`shown`), or no more.
+    /// The menu bar has room for the status item `window` now (`shown`), or no more.
     #[must_use]
-    pub fn status_item(wid: WindowId, shown: bool, sequence: u32) -> Self {
+    pub fn status_item(window: WindowId, shown: bool, sequence: u32) -> Self {
         Self {
             kind: if shown {
-                NotifyKind::STATUS_ITEM_SHOWN
+                NotificationKind::STATUS_ITEM_SHOWN
             } else {
-                NotifyKind::STATUS_ITEM_HIDDEN
+                NotificationKind::STATUS_ITEM_HIDDEN
             },
             sequence,
-            payload: wid.0.to_le_bytes().to_vec(),
+            rest: window.0.to_le_bytes().to_vec(),
         }
     }
 
@@ -299,9 +281,9 @@ impl NotificationRecord {
             return Err(StreamError::NotificationWord { at, word: zero });
         }
         Ok(Self {
-            kind: NotifyKind(kind),
+            kind: NotificationKind(kind),
             sequence,
-            payload: body[12..].to_vec(),
+            rest: body[12..].to_vec(),
         })
     }
 
@@ -311,12 +293,12 @@ impl NotificationRecord {
             .into_iter()
             .flat_map(u32::to_le_bytes)
             .collect();
-        body.extend(&self.payload);
+        body.extend(&self.rest);
         body
     }
 }
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/StreamRecord.txt"))]
+#[doc = doc!(StreamRecord)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum StreamRecord {
     /// An input or system event.
@@ -489,10 +471,12 @@ impl StreamRecord {
                 .and_then(|len| start.checked_add(len))
                 .and_then(|end| bytes.get(start..end))
                 .ok_or(StreamError::RecordPastEnd { at, len })?;
-            records.push(match kind {
-                KIND_EVENT => Self::Event(decode_event(body, at)?),
-                KIND_NOTIFICATION => Self::Notification(NotificationRecord::decode(body, at)?),
-                kind => return Err(StreamError::UnknownKind { at, kind }),
+            records.push(match StreamRecordKind(kind) {
+                StreamRecordKind::EVENT => Self::Event(decode_event(body, at)?),
+                StreamRecordKind::NOTIFICATION => {
+                    Self::Notification(NotificationRecord::decode(body, at)?)
+                }
+                _ => return Err(StreamError::UnknownKind { at, kind }),
             });
             at = start + body.len();
         }
@@ -538,16 +522,16 @@ impl StreamRecord {
                         }
                     }
                 }
-                KIND_EVENT
+                StreamRecordKind::EVENT
             }
             Self::Notification(notification) => {
                 body = notification.encode();
-                KIND_NOTIFICATION
+                StreamRecordKind::NOTIFICATION
             }
         };
         let len = u32::try_from(body.len()).map_err(|_| EncodeError::TooLong)?;
         let mut bytes = Vec::with_capacity(8 + body.len());
-        bytes.extend(kind.to_le_bytes());
+        bytes.extend(kind.0.to_le_bytes());
         bytes.extend(len.to_le_bytes());
         bytes.extend(body);
         Ok(bytes)
@@ -677,9 +661,9 @@ mod tests {
         // Slow notches down and up, two of fast runs down and up, a notch right and left, and one down behind Calculator.
         assert_eq!(
             amounts(
-                FieldId::SCROLL_LINES_VERTICAL,
-                FieldId::SCROLL_FIXED_LINES_VERTICAL,
-                FieldId::SCROLL_POINTS_VERTICAL
+                FieldId::SCROLL_LINES,
+                FieldId::SCROLL_FIXED_LINES,
+                FieldId::SCROLL_POINTS
             ),
             [
                 [1, 6554, 1],
@@ -700,15 +684,15 @@ mod tests {
             [[1, 6554, 1], [-1, -6554, -1]]
         );
         for scroll in &scrolls {
-            let Some(FieldValue::Bytes(device_event)) = scroll.get(FieldId::HID_EVENT) else {
+            let Some(FieldValue::Bytes(device_event)) = scroll.get(FieldId::DEVICE_EVENT) else {
                 panic!("no bytes in {scroll:?}")
             };
             assert_eq!(device_event.len(), 236);
             // It starts with the time of the event.
             let time = scroll.get_wide(FieldId::TIMESTAMP).unwrap();
             assert_eq!(device_event[..8], time.to_le_bytes());
-            assert_eq!(scroll.get_int(FieldId::SCROLL_CONTINUOUS), Some(0));
-            assert_eq!(scroll.get_int(FieldId::SCROLL_INVERTED), Some(1));
+            assert_eq!(scroll.get_int(FieldId::IS_SCROLL_CONTINUOUS), Some(0));
+            assert_eq!(scroll.get_int(FieldId::IS_SCROLL_INVERTED), Some(1));
         }
     }
 
@@ -720,7 +704,10 @@ mod tests {
             .floats(FieldId::LOCATION, &[956.0, 68.0])
             .wide(FieldId::TIMESTAMP, 0x0102_0304_0506)
             .ints(FieldId::KIT_DATA, &[7, 8])
-            .push(FieldId::HID_EVENT, FieldValue::Bytes(vec![1, 2, 3, 4, 5]));
+            .push(
+                FieldId::DEVICE_EVENT,
+                FieldValue::Bytes(vec![1, 2, 3, 4, 5]),
+            );
         let bytes = StreamRecord::Event(event.clone()).encode().unwrap();
         let mut expected = vec![0, 0, 0, 0];
         expected.extend(((4 + 8 + 12 + 12 + 12 + 9) as u32).to_le_bytes());
@@ -783,11 +770,11 @@ mod tests {
 
     #[test]
     fn a_notification_keeps_its_type_number_and_payload() {
-        for (kind, payload) in [(1508, vec![]), (912, vec![0x44, 0, 0, 0])] {
+        for (kind, rest) in [(1508, vec![]), (912, vec![0x44, 0, 0, 0])] {
             let record = StreamRecord::Notification(NotificationRecord {
-                kind: NotifyKind(kind),
+                kind: NotificationKind(kind),
                 sequence: 0x86,
-                payload,
+                rest,
             });
             let bytes = record.encode().unwrap();
             let length = (bytes.len() - 8) as u32;
@@ -810,9 +797,9 @@ mod tests {
         // A header cut short, at the start and after a whole record.
         assert_eq!(decode(&[0, 0, 0]), Err(StreamError::ShortHeader { at: 0 }));
         let whole = StreamRecord::Notification(NotificationRecord {
-            kind: NotifyKind(1),
+            kind: NotificationKind(1),
             sequence: 0,
-            payload: vec![],
+            rest: vec![],
         })
         .encode()
         .unwrap();

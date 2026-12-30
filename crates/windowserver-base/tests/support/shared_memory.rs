@@ -8,7 +8,7 @@ use std::os::fd::OwnedFd;
 
 use rustc_hash::FxHashMap;
 use sugarplum_ipc::{ClientMessage, ServerMessage};
-use sugarplum_models::{BufferId, ConnectionId, FrameNumber, PixelSize, Rows, Stride, WindowId};
+use sugarplum_models::{BufferId, ConnectionId, FrameNumber, PixelSize, RowBytes, Rows, WindowId};
 use sugarplum_windowserver_base::{Backings, Outgoing, WindowKey, WindowServer};
 
 /// Shared buffers and window pixels as the compositor keeps them. A row outside a buffer or a frame panics, because the
@@ -50,7 +50,7 @@ impl SharedMemory {
 }
 
 fn frame_bytes(size: PixelSize) -> usize {
-    Rows::all(size).bytes(Stride::packed(size.width)).len()
+    Rows::all(size).bytes(RowBytes::packed(size.width)).len()
 }
 
 /// Draw a window as the render server does that has no buffers for it yet: ask for them, write the frame's first `pixels` to
@@ -99,7 +99,7 @@ impl Backings for SharedMemory {
     }
 
     fn copy_rows(&mut self, key: WindowKey, size: PixelSize, buffer: BufferId, rows: Rows) {
-        let rows = rows.bytes(Stride::packed(size.width));
+        let rows = rows.bytes(RowBytes::packed(size.width));
         let source = self.buffers.get_mut()[&buffer][rows.clone()].to_vec();
         self.owned(key, size)[rows].copy_from_slice(&source);
     }
@@ -109,7 +109,7 @@ impl Backings for SharedMemory {
     }
 
     fn store(&mut self, key: WindowKey, size: PixelSize, first_row: u32, rows: &[u8]) {
-        let at = Stride::packed(size.width).bytes() * first_row as usize;
+        let at = RowBytes::packed(size.width).bytes() * first_row as usize;
         self.owned(key, size)[at..at + rows.len()].copy_from_slice(rows);
     }
 

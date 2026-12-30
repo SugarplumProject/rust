@@ -2,11 +2,12 @@
 #[recorded]
 record Event from server {
     layout "Every event" {
-        #[recorded] format: Be<u32>,
+        #[recorded, plain] format: Be<u32>,
         /// All fields.
         #[recorded] fields: bytes,
     }
 
+    #[events = "mouse events"]
     layout "Mouse" {
         /// See [EventType] and [ThingId].
         #[recorded] type: EventType = 9,
@@ -15,12 +16,12 @@ record Event from server {
 
     layout "Others" {
         /// Text.
-        #[inferred, events = "key, scroll"] text: [u32] = 5,
+        #[inferred, plain, events = "key, scroll"] text: [u32] = 5,
         /// Bytes.
         #[binary, events = "posted events"] blob: bytes = 6,
         /// Where.
-        #[tested, events = "types 1 and 2"] place: [Be<f32>; 2] = 7,
-        #[header, events = "all", seen = "0"] phase: u64 = 8 {
+        #[tested, plain, events = "types 1 and 2"] place: [Be<f32>; 2] = 7,
+        #[header, plain, events = "all", seen = "0"] phase: u64 = 8 {
             /// No phase.
             #[recorded] 0,
             /// Began.

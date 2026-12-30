@@ -29,7 +29,7 @@ use std::os::fd::OwnedFd;
 use std::time::Instant;
 
 use sugarplum_ipc::{BUFFERS_PER_WINDOW, ClientMessage, ServerMessage};
-use sugarplum_models::{BufferId, FrameNumber, PixelSize, Rows, Stride, WindowId};
+use sugarplum_models::{BufferId, FrameNumber, PixelSize, RowBytes, Rows, WindowId};
 use sugarplum_sys::shm::{Pixels, SharedPixels};
 
 use crate::RESEND_AFTER;
@@ -59,7 +59,7 @@ struct Free(Buffer);
 
 impl Free {
     /// Write a frame, of which `changed` rows differ from the newest one, and give the buffer to the compositor.
-    fn lend(self, drawing: &Pixels, changed: Rows, stride: Stride, frame: FrameNumber) -> Lent {
+    fn lend(self, drawing: &Pixels, changed: Rows, stride: RowBytes, frame: FrameNumber) -> Lent {
         let Self(mut buffer) = self;
         let behind = buffer.stale.union(changed);
         buffer.memory.copy_from(drawing, behind.bytes(stride));
@@ -206,7 +206,7 @@ pub struct Pair {
     wid: WindowId,
     ids: [BufferId; BUFFERS_PER_WINDOW],
     size: PixelSize,
-    stride: Stride,
+    stride: RowBytes,
     free: Vec<Free>,
     lent: Vec<Lent>,
     /// The buffer with the newest frame, once there is one.
@@ -226,11 +226,11 @@ impl Pair {
     pub fn map(
         link: LinkId,
         wid: WindowId,
-        (size, stride): (PixelSize, Stride),
+        (size, stride): (PixelSize, RowBytes),
         buffers: [BufferId; BUFFERS_PER_WINDOW],
         descriptors: [OwnedFd; BUFFERS_PER_WINDOW],
     ) -> io::Result<Self> {
-        if stride != Stride::packed(size.width) {
+        if stride != RowBytes::packed(size.width) {
             return Err(io::ErrorKind::InvalidData.into());
         }
         let whole = Rows::all(size);
@@ -538,7 +538,7 @@ mod tests {
     impl Peer {
         /// Make a pair, which replaces the last one.
         fn make(&mut self, link: LinkId, size: PixelSize) -> Pair {
-            let stride = Stride::packed(size.width);
+            let stride = RowBytes::packed(size.width);
             let bytes = Rows::all(size).bytes(stride).end;
             let files = [memory(bytes), memory(bytes)];
             let ids = [self.made + 1, self.made + 2].map(BufferId);
@@ -594,7 +594,7 @@ mod tests {
             assert_eq!(now, announced, "a buffer changed while it was being read");
             if taken {
                 self.screen.resize(now.len(), 0);
-                let range = rows.bytes(Stride::packed(SIZE.width));
+                let range = rows.bytes(RowBytes::packed(SIZE.width));
                 self.screen[range.clone()].copy_from_slice(&now[range]);
             }
             let message = ServerMessage::BufferReleased {
@@ -620,7 +620,7 @@ mod tests {
             let mut buffers = WindowBuffers::new(SIZE);
             buffers.follow(LINK);
             Self {
-                drawing: Pixels::new(Rows::all(SIZE).bytes(Stride::packed(SIZE.width)).end),
+                drawing: Pixels::new(Rows::all(SIZE).bytes(RowBytes::packed(SIZE.width)).end),
                 buffers,
                 frame: FrameNumber(0),
                 now: Instant::now(),

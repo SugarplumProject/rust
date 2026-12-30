@@ -100,6 +100,45 @@ pub const fn words(runs: &[Run]) -> usize {
     words
 }
 
+/// The numbers of a structure with these fields, as its [`Words`](crate::body::Words) has them. `N` is how many there are, which
+/// [`count_in`] says.
+///
+/// # Panics
+///
+/// Panics, which is an error when this compiles, if a field varies in length, or if `N` is another number.
+#[must_use]
+pub const fn runs_in<const N: usize>(fields: &[Shape]) -> [Run; N] {
+    let mut all = [Run::one(Number::U32); N];
+    let (mut filled, mut index) = (0, 0);
+    while index < fields.len() {
+        let Shape::Fixed(runs) = fields[index] else {
+            panic!("a field of a structure is a fixed number of words");
+        };
+        let mut run = 0;
+        while run < runs.len() {
+            all[filled] = runs[run];
+            filled += 1;
+            run += 1;
+        }
+        index += 1;
+    }
+    assert!(filled == N, "it has another number of runs");
+    all
+}
+
+/// How many [`Run`]s these fields have.
+#[must_use]
+pub const fn count_in(fields: &[Shape]) -> usize {
+    let (mut count, mut index) = (0, 0);
+    while index < fields.len() {
+        if let Shape::Fixed(runs) = fields[index] {
+            count += runs.len();
+        }
+        index += 1;
+    }
+    count
+}
+
 /// What a field takes on the wire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shape {
@@ -142,7 +181,7 @@ impl Shape {
 /// One field of a message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FieldLayout {
-    /// Its name in the type, or `None` if it has none of its own, as in a reply that several routines share.
+    /// Its name in the type, or `None` for the boolean of a reply that is nothing else, which is a `bool`.
     pub name: Option<&'static str>,
     /// What it takes.
     pub shape: Shape,
@@ -196,6 +235,22 @@ pub const fn least_size(fields: &[FieldLayout]) -> usize {
     HEADER_LEN + descriptors + body
 }
 
+/// The size of a message with these fields, in which everything that varies in length is as long as it can be.
+#[must_use]
+pub const fn most_size(fields: &[FieldLayout]) -> usize {
+    let mut size = least_size(fields);
+    let mut index = 0;
+    while index < fields.len() {
+        size += match fields[index].shape {
+            Shape::Text { max } | Shape::Bytes { max } => max.next_multiple_of(WORD),
+            Shape::List { item, max } => WORD * words(item) * max,
+            Shape::Fixed(_) | Shape::Memory { .. } | Shape::Port(_) => 0,
+        };
+        index += 1;
+    }
+    size
+}
+
 /// What a routine sends back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReplyLayout {
@@ -203,8 +258,6 @@ pub enum ReplyLayout {
     None,
     /// A reply with these fields, the status among them.
     Fields(&'static [FieldLayout]),
-    /// A reply that is encoded by hand, whose layout is only in its code.
-    ByHand,
 }
 
 /// What the messages of a routine have on the wire.
@@ -214,8 +267,8 @@ pub struct RoutineLayout {
     pub id: MessageId,
     /// The name of the request's type.
     pub name: &'static str,
-    /// The request's fields, or `None` if it is decoded by hand.
-    pub request: Option<&'static [FieldLayout]>,
+    /// The request's fields.
+    pub request: &'static [FieldLayout],
     /// The reply.
     pub reply: ReplyLayout,
 }

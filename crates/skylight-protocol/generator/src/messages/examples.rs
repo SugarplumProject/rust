@@ -1,7 +1,6 @@
 //! The recorded messages of a routine: the values of their fields, and their bytes.
 
 use skylight_idl::definitions::{Origin, Way};
-use skylight_idl::value::Value;
 
 use super::Docs;
 use crate::context::Context;
@@ -46,33 +45,6 @@ fn lines(rows: &[Row<'_>]) -> Vec<Text> {
         }
     }
     lines
-}
-
-/// The values of a message with Rust's names of their fields, those of a field that is several in the definitions put together:
-/// `point.0` and `point.1` are the parts of `point`.
-fn joined(values: Vec<(String, Text)>) -> Vec<Text> {
-    let mut whole: Vec<(String, Vec<Text>)> = Vec::new();
-    for (name, value) in values {
-        let split = name.rsplit_once('.');
-        let part = split.and_then(|(field, at)| Some((field, at.parse::<usize>().ok()?)));
-        match (part, whole.last_mut()) {
-            (Some((field, 0)), _) => whole.push((field.to_owned(), vec![value])),
-            (Some((field, at)), Some((last, parts))) if last == field && parts.len() == at => {
-                parts.push(value);
-            }
-            _ => whole.push((name, vec![value])),
-        }
-    }
-    let said = whole.into_iter().map(|(name, mut parts)| {
-        let value = if parts.len() == 1 {
-            parts.remove(0)
-        } else {
-            let list = Text::joined(parts, ", ");
-            list.reworded(|list| format!("`[{}]`", list.replace('`', "")))
-        };
-        said!("`", name, "` = ", value)
-    });
-    said.collect()
 }
 
 impl Context<'_> {
@@ -204,15 +176,11 @@ impl<'g, 'c> Reader<'g, 'c> {
     }
 
     /// What Rust calls a field.
-    fn ours(&self, field: &Field<'_>) -> Vec<String> {
+    fn ours(&self, field: &Field<'_>) -> String {
         let names = self.docs.names;
-        if let Some(name) = names.called(self.routine, &field.name) {
-            vec![name.to_owned()]
-        } else if let Some(names) = names.nameless(self.routine, &field.name) {
-            names.to_vec()
-        } else {
-            vec![self.names.of(&field.name)]
-        }
+        let called = names.called(self.routine, &field.name);
+        let called = called.or_else(|| names.nameless(self.routine, &field.name));
+        called.map_or_else(|| self.names.of(&field.name), str::to_owned)
     }
 
     /// Each field with its value. What the definitions don't read is shown as bytes. A size, a count or an offset is only in the
@@ -245,13 +213,13 @@ impl<'g, 'c> Reader<'g, 'c> {
                     let (bytes, cut) = start_of(bytes, size);
                     let note = cut.map_or_else(String::new, |cut| format!(" … ({cut})"));
                     rows.push(Row {
-                        label: ours.join("`, `"),
+                        label: ours.clone(),
                         bytes,
                         note: Text::from(note).showing(held.place),
                     });
                 } else {
                     let value = Text::from(bytes_as_code(bytes, size)).showing(held.place);
-                    values.push((ours.join("`, `"), value));
+                    values.push((ours.clone(), value));
                 }
             }
             if is_hidden(field) {
@@ -261,61 +229,24 @@ impl<'g, 'c> Reader<'g, 'c> {
                 continue;
             }
             if let Some(found) = found {
-                let mut parts = self.parts(field, ours, &found.value)?;
-                if let Some((_, last)) = parts.last_mut() {
-                    *last = std::mem::take(last).showing(found.place);
-                }
-                values.extend(parts);
+                let value = Text::from(code(Some(field), &found.value)?);
+                values.push((ours, value.showing(found.place)));
             } else if self.vector.status.is_some() {
                 // A refused request has a reply without fields.
             } else if field.wire == Wire::Bytes {
                 let value = self.bytes_in_body(field, fields, data)?;
-                values.push((ours.join("`, `"), value.into()));
+                values.push((ours, value.into()));
             } else if held.is_none() && !field.is_port() {
                 return Err(self.problem(&field.name, "has no value for it"));
             }
         }
-        let mut said = joined(values);
+        let said = values.into_iter();
+        let said = said.map(|(name, value)| said!("`", name, "` = ", value));
+        let mut said: Vec<_> = said.collect();
         if let Some(last) = said.last_mut() {
             *last = std::mem::take(last).showing_all(&hidden);
         }
         Ok(said)
-    }
-
-    /// The value of a field with its name, or the values of the fields that it is in Rust.
-    fn parts(
-        &self,
-        field: &Field<'c>,
-        ours: Vec<String>,
-        value: &Value,
-    ) -> Result<Vec<(String, Text)>, Problem> {
-        let members = self.docs.context.members(self.routine, self.way, field)?;
-        if members.is_empty() && ours.len() == 1 {
-            let value = Text::from(code(Some(field), value)?);
-            return Ok(ours.into_iter().map(|ours| (ours, value.clone())).collect());
-        }
-        let named: Vec<_> = if members.is_empty() {
-            ours.into_iter().map(|ours| (ours, field)).collect()
-        } else {
-            let name = |member: &Field<'_>| {
-                let called = self.docs.names.called(self.routine, &member.name);
-                called.unwrap_or(&member.name).to_owned()
-            };
-            members
-                .iter()
-                .map(|member| (name(member), member))
-                .collect()
-        };
-        let Value::List(values) = value else {
-            return Err(self.problem(&field.name, "has one value for several fields"));
-        };
-        if values.len() != named.len() {
-            return Err(self.problem(&field.name, "has another number of values than fields"));
-        }
-        let parts = named.into_iter().zip(values);
-        let parts =
-            parts.map(|((name, field), value)| Ok((name, code(Some(field), value)?.into())));
-        parts.collect()
     }
 
     /// The bytes of a field in the body, whose size and place other fields say.
@@ -354,20 +285,6 @@ impl<'g, 'c> Reader<'g, 'c> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_parts_of_a_field_are_one_value() {
-        let values = [
-            ("point.0", "`1`"),
-            ("point.1", "`2`"),
-            ("a.1", "`3`"),
-            ("b", "`4`"),
-        ];
-        let values = values.map(|(name, value)| (name.to_owned(), value.into()));
-        let said = joined(values.to_vec());
-        let said: Vec<_> = said.iter().map(Text::as_str).collect();
-        assert_eq!(said, ["`point` = `[1, 2]`", "`a.1` = `3`", "`b` = `4`"]);
-    }
 
     #[test]
     fn the_labels_of_bytes_have_one_width() {

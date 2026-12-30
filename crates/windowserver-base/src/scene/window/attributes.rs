@@ -2,9 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use euclid::Size2D;
-use sugarplum_models::{ColorSpaceId, Desktop, EventMask, WindowLocal};
-use sugarplum_skylight_protocol::formats::plist::Plist;
+use euclid::{Length, Rect, Size2D, UnknownUnit};
+use sugarplum_models::{ColorSpaceId, Desktop, EventMask, Pixel, WindowLocal};
+use sugarplum_skylight_protocol::body::Text;
+use sugarplum_skylight_protocol::formats::plist::PropertyList;
 use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::window::PropertyValue;
 
@@ -28,7 +29,7 @@ pub struct WindowAttributes {
     /// `SetWindowShadowParametersWithStretch`: seven words, as sent.
     pub shadow_parameters: [u32; 7],
     /// `WindowSetShadowProperties`, as sent.
-    pub shadow_properties: Plist,
+    pub shadow_properties: PropertyList,
     /// `WindowSetActiveShadowLegacy`.
     pub active_shadow: bool,
     /// `SetWindowHasKeyAppearance`.
@@ -40,18 +41,24 @@ pub struct WindowAttributes {
     /// `SetWindowCornerMask`; nothing rounds the window's corners with it yet.
     pub corner_mask: Option<CornerMask>,
     /// `SetWindowRegionInline`: named regions in window coordinates (`kPkgDragRegion`, `kPkgButtonRegion`, ...).
-    pub regions: BTreeMap<String, Region<WindowLocal>>,
+    pub regions: BTreeMap<Text, Region<WindowLocal>>,
     /// `PackagesSetWindowConstraints`.
     pub constraints: SizeConstraints,
 }
 
 /// The mask that rounds a window's corners, as sent.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct CornerMask {
-    /// What describes the mask: the request's body after the mask's byte count, not decoded.
-    pub parameters: Vec<u8>,
     /// The mask's own bytes.
     pub mask: Vec<u8>,
+    /// Its width.
+    pub width: Length<u32, Pixel>,
+    /// Its height.
+    pub height: Length<u32, Pixel>,
+    /// Not understood.
+    pub corners: u32,
+    /// The part of it that stretches, in parts of the whole.
+    pub stretch: Rect<f64, UnknownUnit>,
 }
 
 /// The sizes that a client gives a window, as sent. Nothing holds the window to them yet.
@@ -80,7 +87,7 @@ impl Default for WindowAttributes {
             occlusion_notifications: false,
             properties: BTreeMap::new(),
             shadow_parameters: [0; 7],
-            shadow_properties: Plist::default(),
+            shadow_properties: PropertyList::default(),
             active_shadow: false,
             key_appearance: false,
             main_appearance: false,

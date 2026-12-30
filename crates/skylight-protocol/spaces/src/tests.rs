@@ -1,12 +1,10 @@
 use sugarplum_models::{
-    ConnectionId, Desktop, DisplayUuid, Pid, SpaceId, SpaceType, SpaceUuid, WindowId, WindowRole,
-    WindowTags,
+    ConnectionId, DisplayUuid, Pid, SpaceId, SpaceType, SpaceUuid, WindowId, WindowRole, WindowTags,
 };
-use sugarplum_skylight_protocol_base::fields::DisplayIdentifier;
-use sugarplum_skylight_protocol_base::formats::plist::{Dictionary, Plist, Value};
+use sugarplum_skylight_protocol_base::body::Text;
+use sugarplum_skylight_protocol_base::formats::plist::{Dictionary, PropertyList, Value};
 use sugarplum_skylight_protocol_base::formats::region::Region;
 use sugarplum_skylight_protocol_base::message::Message;
-use sugarplum_skylight_protocol_base::replies::ArrayReply;
 use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
 
 use super::*;
@@ -22,7 +20,7 @@ fn values(reply: &[u8]) -> Vec<u8> {
 fn the_space_replies_are_the_recorded_ones() {
     // Space 1 is a user Space, and the main display shows it.
     let user = SpaceGetTypeReply {
-        kind: SpaceType::User,
+        kind: SpaceType::USER,
     }
     .encode();
     assert_eq!((user.len(), values(&user)), (40, vec![0; 4]));
@@ -35,7 +33,7 @@ fn the_space_replies_are_the_recorded_ones() {
 fn the_whole_replies_about_one_space() {
     let bytes = |words: &[u32]| -> Vec<u8> { words.iter().flat_map(|w| w.to_le_bytes()).collect() };
     let kind = SpaceGetTypeReply {
-        kind: SpaceType::Fullscreen,
+        kind: SpaceType::FULL_SCREEN,
     }
     .encode();
     assert_eq!(kind, bytes(&[0, 40, 0, 0, 0, 29635, 0, 1, 0, 4]));
@@ -44,10 +42,7 @@ fn the_whole_replies_about_one_space() {
     }
     .encode();
     assert_eq!(current, bytes(&[0, 44, 0, 0, 0, 29658, 0, 1, 0, 3, 2]));
-    let name = SpaceCopyNameReply {
-        name: "Work".into(),
-    }
-    .encode();
+    let name = SpaceCopyNameReply::new("Work").encode();
     let text = u32::from_le_bytes(*b"Work");
     assert_eq!(
         name,
@@ -57,7 +52,7 @@ fn the_whole_replies_about_one_space() {
 
 #[test]
 fn a_spaces_name_is_an_inline_string() {
-    let space_name_reply = |name: &str| SpaceCopyNameReply { name: name.into() }.encode();
+    let space_name_reply = |name: &str| SpaceCopyNameReply::new(name).encode();
     // The recorded reply, whose uninitialized bytes (the string's offset word and padding) are 0 here.
     let unnamed = space_name_reply("");
     assert_eq!(unnamed.len(), 48);
@@ -74,12 +69,12 @@ fn a_spaces_name_is_an_inline_string() {
 #[test]
 fn a_role_window_is_named_after_its_displays_text() {
     // No recording has this request: the bytes are what the client's disassembly writes for Finder's call.
-    let request = |display: &str, role, wid| ManagedDisplaySetRoleWindow {
-        display: DisplayIdentifier::from(display.to_string()),
+    let request = |display: &str, role, window| ManagedDisplaySetRoleWindow {
+        display: Text::from(display).into(),
         role,
-        wid,
+        window,
     };
-    let desktop = request("Main", WindowRole::Desktop, WindowId(0xfb));
+    let desktop = request("Main", WindowRole::DESKTOP, WindowId(0xfb));
     let words = [0, 60, 0, 0, 0, 29577, 0, 1, 0, 5].map(u32::to_le_bytes);
     let bytes = [
         &words.concat()[..],
@@ -89,8 +84,8 @@ fn a_role_window_is_named_after_its_displays_text() {
     .concat();
     assert_eq!(desktop.encode(), bytes);
     // The smallest and the largest request the table allows.
-    let empty = request("", WindowRole::Other(1 << 32), WindowId::NONE);
-    let uuid = request(&"A".repeat(0x7f), WindowRole::Desktop, WindowId(1));
+    let empty = request("", WindowRole(1 << 32), WindowId::NONE);
+    let uuid = request(&"A".repeat(0x7f), WindowRole::DESKTOP, WindowId(1));
     for (request, size) in [(desktop, 60), (empty, 56), (uuid, 180)] {
         let payload = request.encode();
         assert_eq!(payload.len(), size);
@@ -102,11 +97,11 @@ fn a_role_window_is_named_after_its_displays_text() {
 #[test]
 fn a_window_list_names_its_spaces_out_of_line() {
     let request = CopyWindowsWithOptionsAndTags {
-        cid: ConnectionId(7),
+        connection: ConnectionId(7),
         spaces: vec![SpaceId(1), SpaceId(1 << 32)],
         options: WindowListOptions::from_bits_retain(0x2a2),
-        set: WindowTags::bit(40),
-        clear: WindowTags::default(),
+        any_set: WindowTags::bit(40),
+        all_clear: WindowTags::empty(),
     };
     let payload = request.encode();
     let message = Message::parse(&payload).unwrap();
@@ -132,8 +127,8 @@ fn a_spaces_shape_is_asked_for_and_answered_as_recorded() {
     assert_eq!(SpaceCopyManagedShape::decode(&message), Ok(request));
 
     let display = euclid::Box2D::new(euclid::point2(0, 0), euclid::point2(1280, 800));
-    let region = Region::<Desktop>::from_box(display).encode();
-    let reply = ArrayReply::<SpaceCopyManagedShape>::new(region).encode();
+    let shape = Region::from_box(display);
+    let reply = SpaceCopyManagedShapeReply { shape }.encode();
     let message = Message::parse(&reply).unwrap();
     assert_eq!(message.header.size, 56);
     let words = [0x8000_0000, 2, 0, 4, 0, 0x500, 0x320, 2, 0x7fff_ffff_u32];
@@ -145,9 +140,9 @@ fn a_spaces_shape_is_asked_for_and_answered_as_recorded() {
 }
 
 /// The attributes of a [`SpaceCreate`].
-fn attributes(entries: &[(&str, Value)]) -> Plist {
+fn attributes(entries: &[(&str, Value)]) -> PropertyList {
     let entries = entries.iter().map(|(key, value)| (*key, value.clone()));
-    Plist::write(&Value::Dictionary(Dictionary::from_iter(entries)))
+    PropertyList::write(&Value::Dictionary(Dictionary::from_iter(entries)))
 }
 
 #[test]
@@ -165,7 +160,7 @@ fn docks_space_is_made_from_its_attributes() {
     assert_eq!(message.header.size, 60);
     assert_eq!(SpaceCreate::decode(&message).as_ref(), Ok(&request));
     let want = NewSpace {
-        kind: NewSpaceType::Known(SpaceType::Connection),
+        kind: SpaceType::CONNECTION,
         identifier: "dock".into(),
         pids: vec![],
     };
@@ -186,21 +181,21 @@ fn docks_space_is_made_from_its_attributes() {
     let none = SpaceCreateOptions::empty();
     assert_eq!(
         [0, 1, 2, 3, 4, 5].map(|t| kind(connection, t)),
-        [3, 3, 3, 3, 3, 5].map(NewSpaceType::from)
+        [3, 3, 3, 3, 3, 5].map(SpaceType)
     );
     assert_eq!(
         [0, 1, 2, 3, 4, 5].map(|t| kind(none, t)),
-        [0, 1, 2, 0, 4, 0].map(NewSpaceType::from)
+        [0, 1, 2, 0, 4, 0].map(SpaceType)
     );
 
     // Attributes that are no dictionary, or have other types, count as none.
     for wrong in [
-        Plist::default(),
-        Plist::write(&Value::Array(vec![])),
+        PropertyList::default(),
+        PropertyList::write(&Value::Array(vec![])),
         attributes(&[("type", "3".into()), ("uuid", 1.into()), ("pid", 1.into())]),
     ] {
         let want = NewSpace {
-            kind: NewSpaceType::Known(SpaceType::Connection),
+            kind: SpaceType::CONNECTION,
             identifier: String::new(),
             pids: vec![],
         };
@@ -222,10 +217,7 @@ fn a_type_below_zero_is_none_of_the_servers_own() {
         options: SpaceCreateOptions::empty(),
         attributes: attributes(&[("type", (-1).into())]),
     };
-    assert_eq!(
-        request.new_space().kind,
-        NewSpaceType::Known(SpaceType::User)
-    );
+    assert_eq!(request.new_space().kind, SpaceType::USER);
 }
 
 #[test]
@@ -241,13 +233,13 @@ fn the_managed_display_and_its_spaces_are_the_recorded_plists() {
     ];
     let user = ManagedSpace {
         id: SpaceId(1),
-        kind: SpaceType::User,
+        kind: SpaceType::USER,
         uuid: None,
     };
     let ours = managed_displays(DisplayUuid::MAIN, user, &[user]);
     assert_eq!(
         ours.read().unwrap(),
-        Plist::from(DISPLAYS.concat()).read().unwrap()
+        PropertyList::from(DISPLAYS.concat()).read().unwrap()
     );
     // Another Space has its UUID as text.
     let uuid = SpaceUuid::random();
@@ -262,7 +254,10 @@ fn the_managed_display_and_its_spaces_are_the_recorded_plists() {
     let spaces = spaces.get("Spaces").unwrap().as_array().unwrap();
     let written = spaces[1].as_dictionary().unwrap().get("uuid");
     assert_eq!(written.unwrap().as_string(), Some(&*uuid.to_string()));
-    let reply = ArrayReply::<CopyManagedDisplaySpaces>::new(ours.clone()).encode();
+    let reply = CopyManagedDisplaySpacesReply {
+        displays: ours.clone(),
+    }
+    .encode();
     let message = Message::parse(&reply).unwrap();
     assert_eq!(message.header.size, 56);
     assert_eq!(message.body[8..], (ours.len() as u32).to_le_bytes());
@@ -275,7 +270,7 @@ fn switching_on_activation_is_a_boolean_of_the_preferences() {
     let key = "WorkspaceSwitchOnAppActivation";
     assert_eq!(switches(attributes(&[(key, true.into())])), Some(true));
     assert_eq!(switches(attributes(&[(key, 1.into())])), None);
-    assert_eq!(switches(Plist::default()), None);
+    assert_eq!(switches(PropertyList::default()), None);
 }
 
 #[test]
@@ -300,7 +295,7 @@ fn windows_are_reassociated_by_a_list_out_of_line() {
 #[test]
 fn the_management_mode_is_eight_bytes() {
     let mode = GetSpaceManagementModeReply {
-        mode: 0x0807_0605_0403_0201,
+        mode: SpaceManagementMode(0x0807_0605_0403_0201),
     };
     assert_eq!(values(&mode.encode()), [1, 2, 3, 4, 5, 6, 7, 8]);
 }

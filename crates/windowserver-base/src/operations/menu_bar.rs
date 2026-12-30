@@ -60,7 +60,7 @@ impl<B: Backings> WindowServer<B> {
             }
         };
         fx.redraw = true;
-        self.scene.change_level(key, WindowLevel::Status);
+        self.scene.change_level(key, WindowLevel::STATUS);
         self.layout_status(new.then_some(key), fx);
         if new {
             self.order_window(key, OrderPlace::Above, WindowId::NONE, fx);

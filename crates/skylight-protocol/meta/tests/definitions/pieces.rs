@@ -53,8 +53,7 @@ pub struct After {
 #[derive(Debug)]
 pub struct Piece {
     /// The field that it is part of, if that has a name. A count is part of what it counts. One of several numbers in a field
-    /// is named after its place, such as `point.1`, or in a definition after the member of the structure, such as
-    /// `dock.reason`.
+    /// is named after its place, such as `point.1`.
     pub field: Option<String>,
     /// Its offset, if the fields of variable length before it are empty.
     pub at: usize,
@@ -252,7 +251,7 @@ pub fn of_definition(message: &Message<'_>, layouts: &Layouts<'_>) -> Vec<Piece>
         let field = part.field.and_then(PartField::written);
         let numbers = || {
             let items = part.field.and_then(PartField::items);
-            items.map_or_else(Vec::new, |items| numbers(items, &layouts.types))
+            items.map_or_else(Vec::new, |items| numbers(&items, &layouts.types))
         };
         match part.role {
             Role::Header | Role::DescriptorCount | Role::Ndr | Role::Padding => {}
@@ -284,8 +283,10 @@ pub fn of_definition(message: &Message<'_>, layouts: &Layouts<'_>) -> Vec<Piece>
                     Some(PartField::TextOffset(string)) => name_of(string),
                     _ => &part.name,
                 };
-                for number in numbers() {
-                    let name = format!("{name}{}", number.name);
+                let numbers = numbers();
+                let all = numbers.len();
+                for (index, number) in numbers.into_iter().enumerate() {
+                    let name = format!("{name}{}", place(index, all));
                     add(&name, part.at + number.at, Kind::Number(number.kind));
                 }
             }
@@ -318,7 +319,7 @@ fn counted<'a>(
                 let mut fields = message.fields();
                 let array = fields.find(|(part, _)| part.name == of.value);
                 let items = array.and_then(|(_, array)| array.items());
-                let size = items.and_then(|items| layouts.types.item_size(items.ty).ok());
+                let size = items.and_then(|items| layouts.types.item_size(&items.ty).ok());
                 // There is padding after each item.
                 (field, of.value.as_str(), bytes(padded(size.unwrap_or(0))))
             }
@@ -332,26 +333,22 @@ fn counted<'a>(
 
 /// One number of a field in a definition.
 struct Number {
-    /// What it is called after the name of the field: `.reason`, `.0`, or nothing if it is all of the field.
-    name: String,
     /// Its offset in the field.
     at: u64,
     /// Which number it is.
     kind: String,
 }
 
-/// The numbers in the items of a field.
+/// The numbers in the items of a field, those of a structure one by one.
 ///
 /// # Panics
 ///
 /// Panics if a type has no size. The message would have no layout then.
-fn numbers(items: Items<'_>, types: &Types<'_>) -> Vec<Number> {
-    let size = types.item_size(items.ty).expect("the size of a type");
-    match types.members(items.ty).expect("the members of a type") {
+fn numbers(items: &Items<'_>, types: &Types<'_>) -> Vec<Number> {
+    let size = types.item_size(&items.ty).expect("the size of a type");
+    match types.members(&items.ty).expect("the members of a type") {
         Members::Numbers(number, count) => {
-            let all = bytes(count * items.times);
-            let numbers = (0..all).zip(0..).map(|(index, before)| Number {
-                name: place(index, all),
+            let numbers = (0..count * items.times).map(|before| Number {
                 at: before * number_size(number),
                 kind: number.word().to_owned(),
             });
@@ -360,11 +357,9 @@ fn numbers(items: Items<'_>, types: &Types<'_>) -> Vec<Number> {
         Members::Fields(fields) => {
             let mut result = Vec::new();
             for index in 0..items.times {
-                let of = place(bytes(index), bytes(items.times));
                 for member in &fields {
-                    let inner = numbers(member.items, types).into_iter();
+                    let inner = numbers(&member.items, types).into_iter();
                     result.extend(inner.map(|number| Number {
-                        name: format!("{of}.{}{}", name_of(member.field), number.name),
                         at: index * size + member.at + number.at,
                         ..number
                     }));

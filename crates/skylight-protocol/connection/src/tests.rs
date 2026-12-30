@@ -1,9 +1,9 @@
 use sugarplum_models::{
-    ColorSpaceId, ConnectionId, EventMask, ProcessSerialNumber, StructuralRegionId, SymbolicHotKey,
-    WindowId,
+    ColorSpaceId, ConnectionId, EventMask, HotKeyId, ProcessSerialNumber, ShowHideOperation,
+    StructuralRegionId, WindowId,
 };
 use sugarplum_skylight_protocol_base::fields::WideBool;
-use sugarplum_skylight_protocol_base::formats::plist::{Dictionary, Plist, Value};
+use sugarplum_skylight_protocol_base::formats::plist::{Dictionary, PropertyList, Value};
 use sugarplum_skylight_protocol_base::message::Message;
 use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol_session::RECORDED_DEVICES;
@@ -26,7 +26,7 @@ fn obscuring_the_cursor_and_spinning_are_one_word_each() {
             .concat()
     };
     let obscure = ObscureCursor {
-        cid: ConnectionId(0x3793),
+        connection: ConnectionId(0x3793),
     };
     let recorded = request(29818, 0x3793);
     assert_eq!(obscure.encode(), recorded);
@@ -42,7 +42,7 @@ fn obscuring_the_cursor_and_spinning_are_one_word_each() {
 
 #[test]
 fn a_pressure_configuration_has_a_version_and_behaviors_with_ids() {
-    let valid = |plist: Plist| PressureConfiguration::from(plist).is_valid();
+    let valid = |plist: PropertyList| PressureConfiguration::from(plist).is_valid();
     let dictionary = |entries: &[(&str, Value)]| {
         let entries = entries.iter().map(|(key, value)| (*key, value.clone()));
         Value::Dictionary(Dictionary::from_iter(entries))
@@ -55,9 +55,9 @@ fn a_pressure_configuration_has_a_version_and_behaviors_with_ids() {
         configuration(1.into(), Value::Array(vec![behavior.clone()])),
         configuration(1.into(), Value::Array(Vec::new())),
     ] {
-        assert!(valid(Plist::write(&taken)), "{taken:?}");
+        assert!(valid(PropertyList::write(&taken)), "{taken:?}");
     }
-    assert!(valid(Plist::default()), "none");
+    assert!(valid(PropertyList::default()), "none");
     let nameless = dictionary(&[("BehaviorID", "4".into())]);
     for refused in [
         configuration(2.into(), Value::Array(vec![behavior.clone()])),
@@ -68,7 +68,7 @@ fn a_pressure_configuration_has_a_version_and_behaviors_with_ids() {
         dictionary(&[("Behaviors", Value::Array(vec![behavior]))]),
         Value::Array(Vec::new()),
     ] {
-        assert!(!valid(Plist::write(&refused)), "{refused:?}");
+        assert!(!valid(PropertyList::write(&refused)), "{refused:?}");
     }
     assert!(!valid(vec![1, 2, 3].into()));
 }
@@ -89,17 +89,17 @@ pub(crate) fn assert_recorded<R: RequestMessage + PartialEq + std::fmt::Debug>(
 
 #[test]
 fn docks_connection_requests_are_as_recorded() {
-    let psn = ProcessSerialNumber {
+    let process = ProcessSerialNumber {
         high: 0,
         low: 0x3_8038,
     };
     let aux = SetAuxConn {
-        psn,
-        cid: ConnectionId(0x1_eb1b),
+        process,
+        connection: ConnectionId(0x1_eb1b),
     };
     assert_recorded(&aux, &[0, 0x3_8038, 0x1_eb1b]);
     let register = RegisterForKey {
-        psn,
+        psn: process,
         key: SpecialKey(2),
         register: WideBool(true),
     };
@@ -113,7 +113,7 @@ fn docks_connection_requests_are_as_recorded() {
     };
     assert_recorded(&exit, &[0x3e7]);
     let capture = SetEventCapture {
-        wid: WindowId::NONE,
+        window: WindowId::NONE,
         mask: EventMask::from_bits_retain(0x3fc0_10fe),
         options: EventCaptureOptions::from_bits_retain(1),
     };
@@ -140,11 +140,15 @@ fn the_whole_replies_that_are_ids_or_a_show_or_hide_request() {
         assert_eq!(reply.encode(), expected, "{id}");
     }
     let id = ColorSpaceId(0x7ba0_6ee3);
-    whole(&RegisterColorSpaceReply { id }, 29953, &[0x7ba0_6ee3]);
+    whole(
+        &RegisterColorSpaceReply { color_space: id },
+        29953,
+        &[0x7ba0_6ee3],
+    );
     let request = DequeueHideOrShowServiceReqReply {
-        op: 3,
+        operation: ShowHideOperation::SHOW,
         id: ServiceRequestId(0xc),
-        psn: ProcessSerialNumber {
+        process: ProcessSerialNumber {
             high: 1,
             low: 0x2f02f,
         },
@@ -172,7 +176,7 @@ fn a_flag_is_the_part_of_its_word_that_the_stub_reads() {
         register: WideBool(false),
     };
     let enable = SetSymbolicHotKeyEnabled {
-        hot_key: SymbolicHotKey(1),
+        hot_key: HotKeyId(1),
         enabled: WideBool(false),
     };
     let disable = DisableUpdateForConnection {

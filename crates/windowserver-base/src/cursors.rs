@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 
+use sugarplum_skylight_protocol::body::Text;
 use sugarplum_skylight_protocol::connection::CursorSeed;
 
 /// The cursor names registered before any client registers one: the ones the recordings asked about and always found (16 and
@@ -18,15 +19,19 @@ const SYSTEM_CURSORS: [&str; 2] = [
 pub(crate) struct Cursors {
     /// `RegisterCursorImages`: the names of the cursors that are for every connection. They outlive the one that registered
     /// them.
-    pub names: BTreeSet<String>,
+    pub names: BTreeSet<Text>,
     /// How many times a cursor was taken as it was registered, also one for its connection alone. It wraps.
     pub seed: CursorSeed,
 }
 
 impl Cursors {
-    /// Whether every connection can use a cursor by this name: one registered for the session or one of the system's.
-    pub fn knows(&self, name: &str) -> bool {
-        self.names.contains(name) || SYSTEM_CURSORS.contains(&name)
+    /// Whether every connection can use a cursor by this name: one registered for the session or one of the system's. The bytes
+    /// of the names are compared, also of one that is not UTF-8.
+    pub fn knows(&self, name: &Text) -> bool {
+        self.names.contains(name)
+            || name
+                .as_str()
+                .is_some_and(|name| SYSTEM_CURSORS.contains(&name))
     }
 
     /// Count a cursor that was taken as it was registered.

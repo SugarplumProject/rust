@@ -3,18 +3,16 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use sugarplum_models::{
-    ConnectionId, EventFlags, ProcessSerialNumber, SymbolicHotKey, VirtualKeycode,
-};
+use sugarplum_models::{ConnectionId, EventFlags, HotKeyId, ProcessSerialNumber, VirtualKeycode};
 use sugarplum_skylight_protocol::connection::{
-    HotKeyRepresentation, HotKeyTrigger, KeyEquivalent, LAST_SYMBOLIC_HOT_KEY, SpecialKey,
+    HotKeyRepresentation, HotKeyTrigger, KeyEquivalent, SpecialKey,
 };
 
 /// What clients said about the session's hot keys. Nothing here presses one yet.
 #[derive(Debug, Default)]
 pub(crate) struct HotKeys {
     /// The symbolic hot keys that a client turned off. They stay off when it leaves.
-    disabled: BTreeSet<SymbolicHotKey>,
+    disabled: BTreeSet<HotKeyId>,
     /// `RegisterForKey`: the process that a special key is for, and the connection that said so last. The key is free again
     /// once that connection closes.
     special: BTreeMap<SpecialKey, (ProcessSerialNumber, ConnectionId)>,
@@ -22,7 +20,7 @@ pub(crate) struct HotKeys {
 
 impl HotKeys {
     /// Turn a symbolic hot key on or off. Returns whether that changed anything.
-    pub fn set_enabled(&mut self, hot_key: SymbolicHotKey, enabled: bool) -> bool {
+    pub fn set_enabled(&mut self, hot_key: HotKeyId, enabled: bool) -> bool {
         if enabled {
             self.disabled.remove(&hot_key)
         } else {
@@ -31,8 +29,8 @@ impl HotKeys {
     }
 
     /// Whether a symbolic hot key is on: every one the server knows of, until a client turns it off.
-    pub fn is_enabled(&self, hot_key: SymbolicHotKey) -> bool {
-        hot_key <= LAST_SYMBOLIC_HOT_KEY && !self.disabled.contains(&hot_key)
+    pub fn is_enabled(&self, hot_key: HotKeyId) -> bool {
+        hot_key <= HotKeyId::LAST && !self.disabled.contains(&hot_key)
     }
 
     /// Give a special key to a process until `client`, the connection it asks with, closes. If the process has the key
@@ -75,7 +73,7 @@ impl HotKeys {
 
 /// What a symbolic hot key is pressed with before anyone changes it: an entry of the defaults table in Apple's
 /// server. Only those a recorded client asks about are here. Nothing in this server changes one.
-pub(crate) const fn default_hot_key(hot_key: SymbolicHotKey) -> Option<HotKeyRepresentation> {
+pub(crate) const fn default_hot_key(hot_key: HotKeyId) -> Option<HotKeyRepresentation> {
     const fn key(character: u16, key_code: u16, modifiers: u32) -> HotKeyTrigger {
         HotKeyTrigger::Key(KeyEquivalent {
             character,
@@ -102,7 +100,7 @@ pub(crate) const fn default_hot_key(hot_key: SymbolicHotKey) -> Option<HotKeyRep
         0x62 => key(0x2f, 0x2c, 0x12_0000),
         0xa4 => HotKeyTrigger::Modifiers {
             up: EventFlags::from_bits_retain(0x1e_0000),
-            down: EventFlags::SECONDARY_FN,
+            down: EventFlags::FN,
         },
         _ => return None,
     };
@@ -127,7 +125,7 @@ mod tests {
     #[test]
     fn turning_a_hot_key_on_or_off_says_whether_it_was_otherwise() {
         let mut hot_keys = HotKeys::default();
-        let mut set = |enabled| hot_keys.set_enabled(SymbolicHotKey(7), enabled);
+        let mut set = |enabled| hot_keys.set_enabled(HotKeyId(7), enabled);
         assert_eq!(
             [true, false, false, true].map(&mut set),
             [false, true, false, true]
@@ -184,7 +182,7 @@ mod tests {
 
     #[test]
     fn a_hot_key_has_the_recorded_default_or_none() {
-        let default = default_hot_key(SymbolicHotKey(0x32)).expect("in the table");
+        let default = default_hot_key(HotKeyId(0x32)).expect("in the table");
         let key = KeyEquivalent {
             character: 0x20,
             key_code: VirtualKeycode(0x31),
@@ -192,6 +190,6 @@ mod tests {
         };
         assert_eq!(default.trigger, HotKeyTrigger::Key(key));
         assert_eq!(default.flags, 8);
-        assert_eq!(default_hot_key(LAST_SYMBOLIC_HOT_KEY), None);
+        assert_eq!(default_hot_key(HotKeyId::LAST), None);
     }
 }

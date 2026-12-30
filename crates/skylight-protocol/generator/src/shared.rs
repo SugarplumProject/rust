@@ -4,12 +4,13 @@ mod formats;
 mod types;
 
 use indexmap::IndexMap;
+use skylight_idl::words::TypeKind;
 
 use crate::context::Context;
-use crate::links::BOOK;
-use crate::model::Field;
-use crate::names::FieldNames;
+use crate::links::in_book;
+use crate::model::Type;
 use crate::problem::Problem;
+use crate::settings::words;
 use crate::text::{Paragraph, listing, snake};
 
 /// One of the two kinds of definitions that a type of ours can be.
@@ -31,6 +32,16 @@ pub(crate) struct OurType<'c> {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Definitions<'c>(Vec<(Kind, &'c str)>);
 
+impl<'c> Definitions<'c> {
+    /// The type, if it is all that there is.
+    pub(crate) fn only_type(&self) -> Option<&'c str> {
+        match *self.0 {
+            [(Kind::Type, name)] => Some(name),
+            _ => None,
+        }
+    }
+}
+
 /// What is written about one of them. A type of ours can be both a type and a format, and starts with what both are.
 #[derive(Debug, Default)]
 struct Section {
@@ -39,7 +50,7 @@ struct Section {
 }
 
 /// The crate of a module, as a subject names it.
-fn crate_of(module: &str) -> Option<String> {
+pub(crate) fn crate_of(module: &str) -> Option<String> {
     let name = module.split("::").next().unwrap_or(module);
     if name == "sugarplum_models" {
         return Some("models".to_owned());
@@ -64,6 +75,10 @@ pub(crate) fn our_types<'c>(
         if settings.only_in_book.use_name(name) {
             continue;
         }
+        if kind == Kind::Type && context.is_foreign(name) {
+            settings.types.words(name);
+            continue;
+        }
         let ours = match kind {
             Kind::Type => Some(context.rust_type(name)),
             Kind::Format => settings.formats.words(name),
@@ -84,66 +99,53 @@ pub(crate) fn our_types<'c>(
         };
         // Naming it here is what the setting is for.
         settings.types.words(name);
+        settings.units.words(name);
         context.use_type(ours.name);
         found.entry(ours).or_default().0.push((kind, name));
     }
     Ok(found)
 }
 
-/// The documentation of a type of ours.
+/// The definition of a type of ours, if the generator writes it: a number, or a structure. If not, only its documentation is
+/// generated, and the settings say why.
+pub(crate) fn generated<'c>(context: &Context<'c>, name: &str) -> Option<&'c Type<'c>> {
+    let definition = context.definition(name)?;
+    let is_declared = matches!(
+        definition.kind,
+        TypeKind::Id | TypeKind::Quantity | TypeKind::Enum | TypeKind::Flags | TypeKind::Struct
+    );
+    let settings = context.settings.numbers.get(name);
+    let is_by_hand = || settings.is_some_and(|settings| words(settings.by_hand.as_ref()).is_some());
+    (is_declared && !is_by_hand()).then_some(definition)
+}
+
+/// The documentation of a type of ours. One that `is_generated` has its fields and its named values there.
 pub(crate) fn docs(
     context: &Context<'_>,
     definitions: &Definitions<'_>,
     home: &str,
+    is_generated: bool,
 ) -> Result<Vec<Paragraph>, Problem> {
-    /// The address of the entry in the book.
-    fn page_of(context: &Context<'_>, kind: Kind, name: &str) -> Result<String, Problem> {
-        if kind == Kind::Type {
-            return Ok(format!(
-                "{BOOK}/reference/types.html#{}",
-                name.to_lowercase()
-            ));
-        }
-        let page = context.settings.book.words(name);
-        let page =
-            page.ok_or_else(|| Problem::new(format!("book.{name}: the format has no page")))?;
-        let place = snake(name).replace('_', "-");
-        Ok(format!("{BOOK}/reference/{page}.html#{place}"))
-    }
-
     let Definitions(definitions) = definitions;
     let (mut intro, mut rest, mut pages) = (Vec::new(), Vec::new(), Vec::new());
     for (kind, name) in definitions {
         let section = match kind {
-            Kind::Type => types::section(context, name, home)?,
+            Kind::Type => types::section(context, name, home, is_generated)?,
             Kind::Format => formats::section(context, name, home)?,
         };
         intro.extend(section.intro);
         // What is special to the format is before the facts about the type.
         rest.splice(0..0, section.rest);
-        pages.push(format!("[{name}]({})", page_of(context, *kind, name)?));
+        let page = match kind {
+            Kind::Type => in_book(name),
+            Kind::Format => in_book(&format!("format:{}", snake(name).replace('_', "-"))),
+        };
+        pages.push(format!("[{name}]({page})"));
     }
     intro.extend(rest);
     let pages = listing(&pages, "and");
     intro.push(Paragraph::one(format!("In the book: {pages}.")));
     Ok(intro)
-}
-
-/// Rust's names of the fields of a type or a format, where they differ from those of the definitions.
-fn field_names<'f>(
-    context: &Context<'_>,
-    name: &str,
-    fields: impl IntoIterator<Item = &'f Field<'f>>,
-) -> FieldNames {
-    let mut names = FieldNames::default();
-    if let Some(settings) = context.settings.shared.get(name) {
-        for field in fields {
-            if let Some(ours) = settings.words(&field.name) {
-                names.insert(&field.name, ours);
-            }
-        }
-    }
-    names
 }
 
 #[cfg(test)]

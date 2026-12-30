@@ -1,45 +1,32 @@
-//! The requests about cursors that are decoded by hand.
+//! How the request that registers a cursor is converted.
 
-use sugarplum_models::MessageId;
-use sugarplum_skylight_protocol_base::body::{BodyReader, MAX_NAME, Words};
-use sugarplum_skylight_protocol_base::message::{Message, MessageBuilder, MigError};
-use sugarplum_skylight_protocol_base::routine::RequestMessage;
+use sugarplum_skylight_protocol_base::message::MigError;
 
-use super::RegisterCursorImages;
-use super::helpers::MAX_CURSOR_IMAGE_WORDS;
-use crate::{CursorImage, RegisterCursorImagesReply};
+use super::{RegisterCursorImages, RegisterCursorImagesWire};
+use crate::CursorImage;
 
 /// The bytes of a cursor's pixel.
 const PIXEL_BYTES: usize = 4;
 
-impl RequestMessage for RegisterCursorImages {
-    const ID: MessageId = MessageId(29493);
-    type Reply = RegisterCursorImagesReply;
+/// Four words are an image, which has to be inside the pixels (else status 1001). The stub ignores the words after the last whole
+/// image.
+impl TryFrom<RegisterCursorImagesWire> for RegisterCursorImages {
+    type Error = MigError;
 
-    /// The stub ignores the words after the last whole image.
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let mut body = BodyReader::with_regions(message, 1)?;
-        let name = body.string(MAX_NAME)?;
-        let name = body.text(name, MigError::BadArguments);
-        let for_session = body.value()?;
-        let make_current = body.value()?;
-        let size: [f32; 2] = body.value()?;
-        let hot_spot: [f32; 2] = body.value()?;
-        let frames = body.value()?;
-        let frame_duration = body.value()?;
-        let words: Vec<u32> = body.list(MAX_CURSOR_IMAGE_WORDS)?;
-        let pixels = body.region(PIXEL_BYTES)?.to_vec();
-        body.finish()?;
-        let (images, _) = words.as_chunks();
-        let images: Vec<_> = images
-            .iter()
-            .map(|&[width, height, first, count]| CursorImage {
-                width,
-                height,
-                first,
-                count,
-            })
-            .collect();
+    fn try_from(wire: RegisterCursorImagesWire) -> Result<Self, MigError> {
+        let RegisterCursorImagesWire {
+            name,
+            for_session,
+            make_current,
+            size,
+            hot_spot,
+            frames,
+            frame_time,
+            images,
+            pixels,
+        } = wire;
+        let (images, _) = images.as_chunks();
+        let images: Vec<_> = images.iter().copied().map(CursorImage::from).collect();
         let held = pixels.len() / PIXEL_BYTES;
         if !images.iter().all(|image| image.fits(held)) {
             return Err(MigError::CgIllegalArgument);
@@ -48,31 +35,40 @@ impl RequestMessage for RegisterCursorImages {
             name,
             for_session,
             make_current,
-            size: size.into(),
-            hot_spot: hot_spot.into(),
+            size,
+            hot_spot,
             frames,
-            frame_duration,
+            frame_time,
             images,
             pixels,
         })
     }
+}
 
-    fn encode(&self) -> Vec<u8> {
-        let words = (self.images.len() * CursorImage::WORDS) as u32;
-        let message = MessageBuilder::request(Self::ID)
-            .ndr()
-            .string(&self.name)
-            .value(self.for_session)
-            .value(self.make_current)
-            .value(self.size.to_array())
-            .value(self.hot_spot.to_array())
-            .value(self.frames)
-            .value(self.frame_duration)
-            .value(words);
-        self.images
-            .iter()
-            .fold(message, |message, &image| message.value(image))
-            .counted_region(&self.pixels, PIXEL_BYTES)
-            .build()
+impl From<&RegisterCursorImages> for RegisterCursorImagesWire {
+    fn from(request: &RegisterCursorImages) -> Self {
+        let RegisterCursorImages {
+            name,
+            for_session,
+            make_current,
+            size,
+            hot_spot,
+            frames,
+            frame_time,
+            images,
+            pixels,
+        } = request;
+        let images = images.iter().copied().flat_map(<[u32; 4]>::from);
+        Self {
+            name: name.clone(),
+            for_session: *for_session,
+            make_current: *make_current,
+            size: *size,
+            hot_spot: *hot_spot,
+            frames: *frames,
+            frame_time: *frame_time,
+            images: images.collect(),
+            pixels: pixels.clone(),
+        }
     }
 }

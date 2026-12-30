@@ -1,79 +1,88 @@
-//! The surface requests that are decoded by hand.
+//! How the requests that are types of our own are converted.
 
-use sugarplum_models::MessageId;
-use sugarplum_skylight_protocol_base::body::BodyReader;
 use sugarplum_skylight_protocol_base::formats::region::Region;
-use sugarplum_skylight_protocol_base::message::{Message, MessageBuilder, MigError};
-use sugarplum_skylight_protocol_base::routine::RequestMessage;
+use sugarplum_skylight_protocol_base::message::MigError;
 
-use super::helpers::MAX_SHAPE;
-use super::{BindSurface, ShapeSurfaceInline};
+use super::{BindSurface, BindSurfaceWire, ShapeSurfaceInline, ShapeSurfaceInlineWire};
 use crate::SurfaceContent;
 
-impl RequestMessage for BindSurface {
-    const ID: MessageId = MessageId(29293);
-    type Reply = ();
+/// The content is made from two fields that have another one between them.
+impl TryFrom<BindSurfaceWire> for BindSurface {
+    type Error = MigError;
 
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let mut body = BodyReader::new(message)?;
-        let wid = body.value()?;
-        let surface = body.value()?;
-        let kind = body.value()?;
-        let flags = body.value()?;
-        let id = body.value()?;
-        body.finish()?;
-        Ok(Self {
-            wid,
+    fn try_from(wire: BindSurfaceWire) -> Result<Self, MigError> {
+        let BindSurfaceWire {
+            window,
             surface,
-            content: SurfaceContent::from_words(kind, id),
-            flags,
+            kind,
+            unknown_44,
+            content,
+        } = wire;
+        Ok(Self {
+            window,
+            surface,
+            content: SurfaceContent::from_words(kind, content),
+            unknown_44,
         })
-    }
-
-    fn encode(&self) -> Vec<u8> {
-        let (kind, id) = self.content.words();
-        MessageBuilder::request(Self::ID)
-            .ndr()
-            .value(self.wid)
-            .value(self.surface)
-            .value(kind)
-            .value(self.flags)
-            .value(id)
-            .build()
     }
 }
 
-impl RequestMessage for ShapeSurfaceInline {
-    const ID: MessageId = MessageId(29300);
-    type Reply = ();
+impl From<&BindSurface> for BindSurfaceWire {
+    fn from(request: &BindSurface) -> Self {
+        let &BindSurface {
+            window,
+            surface,
+            content,
+            unknown_44,
+        } = request;
+        let (kind, content) = content.words();
+        Self {
+            window,
+            surface,
+            kind,
+            unknown_44,
+            content,
+        }
+    }
+}
 
-    /// The stub answers status 1000 for bytes that are not a region.
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let mut body = BodyReader::new(message)?;
-        let wid = body.value()?;
-        let surface = body.value()?;
-        let bounds = body.value()?;
-        let shape = body.bytes(MAX_SHAPE)?;
-        body.finish()?;
+/// The stub answers status 1000 for bytes that are no region, which no codec does, and no bytes are the whole surface.
+impl TryFrom<ShapeSurfaceInlineWire> for ShapeSurfaceInline {
+    type Error = MigError;
+
+    fn try_from(wire: ShapeSurfaceInlineWire) -> Result<Self, MigError> {
+        let ShapeSurfaceInlineWire {
+            window,
+            surface,
+            bounds,
+            shape,
+        } = wire;
         let shape = (!shape.is_empty())
-            .then(|| Region::decode(shape).map_err(|_| MigError::CgFailure))
-            .transpose()?;
+            .then(|| Region::decode(&shape))
+            .transpose()
+            .map_err(|_| MigError::CgFailure)?;
         Ok(Self {
-            wid,
+            window,
             surface,
             bounds,
             shape,
         })
     }
+}
 
-    fn encode(&self) -> Vec<u8> {
-        let shape = self.shape.as_ref().map(Region::encode);
-        MessageBuilder::request(Self::ID)
-            .ndr()
-            .value(self.wid)
-            .value(self.surface)
-            .value(self.bounds)
-            .bytes(&shape.unwrap_or_default())
-            .build()
+impl From<&ShapeSurfaceInline> for ShapeSurfaceInlineWire {
+    fn from(request: &ShapeSurfaceInline) -> Self {
+        let ShapeSurfaceInline {
+            window,
+            surface,
+            bounds,
+            shape,
+        } = request;
+        Self {
+            window: *window,
+            surface: *surface,
+            bounds: *bounds,
+            shape: shape.as_ref().map_or_else(Vec::new, Region::encode),
+        }
     }
 }

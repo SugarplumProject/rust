@@ -7,16 +7,18 @@
 
 #![forbid(unsafe_code)]
 
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/generated.rs"));
-}
-mod replies;
 mod requests;
 
-use sugarplum_models::{ContextId, DisplayId, WindowId};
+/// What the build generates from the definitions of the messages.
+#[doc(hidden)]
+mod _generated {
+    include!(concat!(env!("OUT_DIR"), "/_generated.rs"));
+}
 
-pub use generated::*;
-pub use replies::*;
+use sugarplum_models::{DisplayId, LayerContextId, WindowId};
+use sugarplum_skylight_protocol_base::wire;
+
+pub use _generated::{replies::*, *};
 pub use requests::*;
 
 /// What a surface shows: a kind and an id, whose type the kind decides. The names are ours.
@@ -27,47 +29,45 @@ pub enum SurfaceContent {
     /// Kind 2: a display.
     Display(DisplayId),
     /// Kind 4: a `CAContext`, the only one in the samples.
-    LayerContext(ContextId),
-    /// Any other kind, with the id as sent: [`NOTHING`](Self::NOTHING), [`REFUSED`](Self::REFUSED), or one that the server
-    /// takes and that changes nothing.
+    LayerContext(LayerContextId),
+    /// Any other kind, with the id as sent: [`NOTHING`](SurfaceContentKind::NOTHING), which ends a binding,
+    /// [`REFUSED`](SurfaceContentKind::REFUSED), or one that the server takes and that changes nothing.
     Other {
         /// The kind.
-        kind: u32,
+        kind: SurfaceContentKind,
         /// The id, which means nothing.
         id: u32,
     },
 }
 
 impl SurfaceContent {
-    /// The kind of no content, which ends a binding.
-    pub const NOTHING: u32 = 0;
-    /// The kind that the server refuses with status 1001.
-    pub const REFUSED: u32 = 3;
-
-    const WINDOW: u32 = 1;
-    const DISPLAY: u32 = 2;
-    const LAYER_CONTEXT: u32 = 4;
-
     /// The content of a kind and an id.
-    const fn from_words(kind: u32, id: u32) -> Self {
+    const fn from_words(kind: SurfaceContentKind, id: u32) -> Self {
         match kind {
-            Self::WINDOW => Self::Window(WindowId(id)),
-            Self::DISPLAY => Self::Display(DisplayId(id)),
-            Self::LAYER_CONTEXT => Self::LayerContext(ContextId(id)),
-            _ => Self::Other { kind, id },
+            SurfaceContentKind::WINDOW => Self::Window(WindowId(id)),
+            SurfaceContentKind::DISPLAY => Self::Display(DisplayId(id)),
+            SurfaceContentKind::LAYER_CONTEXT => Self::LayerContext(LayerContextId(id)),
+            kind => Self::Other { kind, id },
         }
     }
 
     /// Its kind and its id.
-    const fn words(self) -> (u32, u32) {
+    const fn words(self) -> (SurfaceContentKind, u32) {
         match self {
-            Self::Window(wid) => (Self::WINDOW, wid.0),
-            Self::Display(display) => (Self::DISPLAY, display.0),
-            Self::LayerContext(context) => (Self::LAYER_CONTEXT, context.0),
+            Self::Window(window) => (SurfaceContentKind::WINDOW, window.0),
+            Self::Display(display) => (SurfaceContentKind::DISPLAY, display.0),
+            Self::LayerContext(context) => (SurfaceContentKind::LAYER_CONTEXT, context.0),
             Self::Other { kind, id } => (kind, id),
         }
     }
 }
+
+impl SurfaceContentKind {
+    /// The kind that the server refuses with status 1001.
+    pub const REFUSED: Self = Self(3);
+}
+
+wire!(newtype Field: SurfaceContentKind);
 
 #[cfg(test)]
 mod tests;

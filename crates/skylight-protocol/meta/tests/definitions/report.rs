@@ -3,6 +3,8 @@
 use std::collections::BTreeSet;
 use std::ops::Range;
 
+use skylight_idl::definitions::Way;
+
 use crate::exceptions::{EXCEPTIONS, Exception, What};
 
 /// The differences that a test found, and the exceptions that it needed.
@@ -32,9 +34,20 @@ impl Report {
         self.unless(same, name, text);
     }
 
-    /// The bytes of a message differ at `ranges`.
-    pub fn bytes(&mut self, name: &str, ranges: &[Range<usize>], text: impl std::fmt::Display) {
-        let same = |what: &What| matches!(what, What::ReplyBytes(known) if *known == ranges);
+    /// The bytes of a request or a reply differ at `ranges`.
+    pub fn bytes(
+        &mut self,
+        way: Way,
+        name: &str,
+        ranges: &[Range<usize>],
+        text: impl std::fmt::Display,
+    ) {
+        let same = |what: &What| match (way, what) {
+            (Way::Request, What::RequestBytes(known)) | (Way::Reply, What::ReplyBytes(known)) => {
+                *known == ranges
+            }
+            _ => false,
+        };
         self.unless(same, name, text);
     }
 

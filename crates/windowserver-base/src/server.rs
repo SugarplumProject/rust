@@ -594,7 +594,7 @@ impl<B: Backings> WindowServer<B> {
 mod tests {
     use euclid::{Rect, point2, size2};
     use sugarplum_models::{
-        ContextId, DesktopRect, DockOrientation, DockReason, EventMask, PortHandle,
+        DesktopRect, DockOrientation, DockReason, EventMask, LayerContextId, PortHandle,
         ProcessSerialNumber, StructuralRegionId, StructuralRegionType,
     };
     use sugarplum_skylight_protocol::connection::SpecialKey;
@@ -612,7 +612,7 @@ mod tests {
     const DOCK_PLACE: DockPlace = DockPlace {
         rect: Rect::new(point2(40.0, 730.0), size2(1200.0, 70.0)),
         reason: DockReason::NONE,
-        orientation: DockOrientation::Bottom,
+        orientation: DockOrientation::BOTTOM,
     };
 
     #[test]
@@ -643,21 +643,21 @@ mod tests {
             owner: client,
             wid: WindowId::NONE,
             parent: StructuralRegionId::NONE,
-            layer_context: ContextId(0x9),
-            kind: StructuralRegionType::Tracking,
+            layer_context: LayerContextId(0x9),
+            kind: StructuralRegionType::TRACKING,
             shape: Region::default(),
             event_mask: EventMask::empty(),
-            clipped_by: WindowId::NONE,
+            clipped_by_word: 0,
             enabled: false,
         };
         assert_eq!(server.structural_regions.insert(id, region), Ok(()));
         let tap = PlaceTap {
-            port: PortHandle(5),
+            tap: PortHandle(5),
             location: EventTapLocation::SESSION,
             priority: EventTapPriority(0),
             placement: EventTapPlacement::HEAD,
             options: EventTapOptions::LISTEN_ONLY,
-            mask: EventMask::MOUSE_MOVED,
+            events: EventMask::MOUSE_MOVED,
         };
         let relay = server.connect(None).unwrap();
         assert!(server.event_taps.place(relay, pid, &tap).is_some());
@@ -668,7 +668,7 @@ mod tests {
         assert!(server.claim_universal_owner(client));
         server.set_dock_place(client, DOCK_PLACE);
         assert_ne!(server.dock_place(), before);
-        let space = server.create_connection_space(client, SpaceType::System, String::new());
+        let space = server.create_connection_space(client, SpaceType::SYSTEM, String::new());
         assert!(space.is_some());
         // An app hears once that the pointer is over its region.
         let position = server.pointer_position();

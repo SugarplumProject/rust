@@ -6,7 +6,7 @@ use sugarplum_skylight_protocol::displays::{
     CopyDisplayInfoDictionary, DisplayGetPresetCount, DisplayIsThermallyLimited,
     ServiceForDisplayNumber,
 };
-use sugarplum_skylight_protocol::formats::plist::{Dictionary, Plist, Value};
+use sugarplum_skylight_protocol::formats::plist::{Dictionary, PropertyList, Value};
 use sugarplum_skylight_protocol::menu_bar::InterruptMenuBarReveal;
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
@@ -32,7 +32,7 @@ fn the_display_state_is_sent_to_a_client_that_has_none_and_withheld_from_one_tha
     let (client, _) = client_with_window(&mut server, 900);
     let ask = |server: &mut WindowServer<SharedMemory>, seed: u64, token: u32| {
         let request = RequestMessage::encode(&GetDisplaySystemState {
-            seed: DisplayStateSeed(seed),
+            seed: (seed != 0).then_some(DisplayStateSeed(seed)),
         });
         reply(&send(
             server,
@@ -112,7 +112,7 @@ fn the_displays_info_agrees_with_what_the_server_says_of_it_elsewhere() {
     ]
     .into_iter()
     .collect();
-    assert_eq!(Plist::from(info).read(), Some(Value::from(expected)));
+    assert_eq!(PropertyList::from(info).read(), Some(Value::from(expected)));
     let unknown = CopyDisplayInfoDictionary { display: NONE };
     assert_eq!(status(&mut server, client, 1200, &unknown), 1001);
 }

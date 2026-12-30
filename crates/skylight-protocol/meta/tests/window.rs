@@ -1,14 +1,20 @@
 //! The window requests of the recordings, decoded by [`decode`] and encoded again, and their replies.
 
+mod support {
+    pub mod padding;
+}
+
 use sugarplum_models::{
-    ColorSpaceId, ConnectionId, HostTime, MessageId, PortHandle, PortKind, SpaceMask,
-    TransformPlacement, WindowId, WindowLevel,
+    ColorSpaceId, ConnectionId, HostTime, MessageId, PortHandle, PortKind, ShowHideOperation,
+    SpaceMask, TransformPlacement, UserId, WindowId, WindowLevel,
 };
 use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::request::{Call, decode};
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::window::*;
+
+use crate::support::padding::with_clear_padding;
 
 /// Calculator's window requests from the Big Sur recording `goal27-mig-paired-3`, in the relay's forwarded form
 /// (`harness/macos-probe/mig-fixture.py`); the same file the server's replay test uses.
@@ -57,7 +63,7 @@ fn every_recorded_request_of_a_menu_decodes_and_encodes_back_to_the_recorded_byt
         seen.insert(id.0);
         assert_eq!(
             decoded.encode(),
-            Some(request),
+            Some(with_clear_padding(id, request)),
             "encode of the decoded {id}"
         );
     }
@@ -95,7 +101,7 @@ fn a_window_transform_is_asked_for_and_answered_as_recorded() {
     ));
     let decoded = decode(PortKind::Connection, GetWindowTransform::ID, &recorded).unwrap();
     let request = GetWindowTransform {
-        wid: WindowId(0x3f),
+        window: WindowId(0x3f),
         placement: TransformPlacement::MAIN,
     };
     assert_eq!(
@@ -105,11 +111,8 @@ fn a_window_transform_is_asked_for_and_answered_as_recorded() {
     assert_eq!(decoded.encode(), Some(recorded));
     // Its reply, and the one of `goal27-mig-paired-nohost` while the window was scaled, from the status on.
     // Those are main transforms; a stored one has its options in front.
-    let main = |numbers| WindowTransformReply::Main(euclid::Transform2D::from_array(numbers));
-    let stored = WindowTransformReply::Stored {
-        options: 4,
-        transform: euclid::Transform2D::scale(0.5, 1.0),
-    };
+    let main = |numbers| GetWindowTransformReply::main(euclid::Transform2D::from_array(numbers));
+    let stored = GetWindowTransformReply::stored(4, euclid::Transform2D::scale(0.5, 1.0));
     for (reply, words) in [
         (
             main([1.0, 0.0, 0.0, 1.0, -118.0, -54.0]),
@@ -139,7 +142,7 @@ fn a_window_right_is_asked_for_and_answered_as_recorded() {
     ));
     let decoded = decode(PortKind::Connection, GetWindowRightHolder::ID, &recorded).unwrap();
     let request = GetWindowRightHolder {
-        wid: WindowId(0x49),
+        window: WindowId(0x49),
         right: WindowRight(1),
     };
     assert_eq!(
@@ -189,24 +192,24 @@ fn recorded_requests_have_the_fields_the_stubs_read() {
             .bounds()
             .is_none_or(|bounds| bounds.width() == 1 && bounds.height() == 1)
     );
-    assert_eq!((create.tags.low_u64(), create.extra), (0, 0));
+    assert_eq!((create.tags.bits(), create.unknown_72), (0, 0));
     let message = Message::parse(reply).unwrap();
     assert_eq!(message.header.size, 68);
     assert_eq!(&message.body[16..20], &0x3_0007_u32.to_le_bytes());
     // A reply built here has the recorded size.
     let ours = ReplyMessage::encode(&CreateWindowReply {
         state: PortHandle::memory(0).unwrap(),
-        wid: WindowId(0x56),
-        connection: ConnectionId(0x1f423),
-        unknown: 0x3_0007,
-        one: 1,
+        window: WindowId(0x56),
+        owner: ConnectionId(0x1f423),
+        unknown_56: 0x3_0007,
+        unknown_60: 1,
         color_space: ColorSpaceId(0xdf7d_28d9),
     });
     assert_eq!(Message::parse(&ours).unwrap().header.size, 68);
     assert_eq!(Message::parse(&ours).unwrap().body[..8], message.body[..8]);
     // GetWindowLevel's reply is a status and one word, 40 bytes.
     let reply = ReplyMessage::encode(&GetWindowLevelReply {
-        level: WindowLevel::Normal,
+        level: WindowLevel::NORMAL,
     });
     assert_eq!(reply.len(), 40);
     // The kCGSWindowTitle property: key and a one-object plist.
@@ -216,7 +219,7 @@ fn recorded_requests_have_the_fields_the_stubs_read() {
     else {
         panic!()
     };
-    assert_eq!(property.key, "kCGSWindowTitle");
+    assert_eq!(property.key.as_str(), Some("kCGSWindowTitle"));
     assert!(matches!(property.value, PropertyValue::String(_)));
 }
 
@@ -226,22 +229,26 @@ fn the_routines_the_fixture_lacks_round_trip_too() {
         AppShowHideOp, CompleteServiceReq, ConnectionCall, CopyColorSpace,
         DequeueHideOrShowServiceReq, ServiceRequestId,
     };
-    use sugarplum_skylight_protocol::session::CopySessionClientDictionary;
+    use sugarplum_skylight_protocol::session::{AuditSessionId, CopySessionClientDictionary};
     use sugarplum_skylight_protocol::spaces::{CopySpaces, CopySpacesForWindows, SpaceCall};
     let windows = [
-        WindowCall::GetWindowOwner(GetWindowOwner { wid: WindowId(7) }),
-        WindowCall::WindowIsOrderedIn(WindowIsOrderedIn { wid: WindowId(7) }),
+        WindowCall::GetWindowOwner(GetWindowOwner {
+            window: WindowId(7),
+        }),
+        WindowCall::WindowIsOrderedIn(WindowIsOrderedIn {
+            window: WindowId(7),
+        }),
         WindowCall::ReorderWindows(ReorderWindows),
         WindowCall::OrderFrontConditionally(OrderFrontConditionally {
             psn: sugarplum_models::ProcessSerialNumber {
                 high: 0,
                 low: 0x2f02f,
             },
-            wid: WindowId(9),
-            event_time: HostTime::from_nanos(0x12_7e19_cb79),
+            window: WindowId(9),
+            time: HostTime::from_nanos(0x12_7e19_cb79),
         }),
         WindowCall::SetWindowRegionInline(SetWindowRegionInline {
-            wid: WindowId(3),
+            window: WindowId(3),
             name: "kPkgDragRegion".into(),
             region: Region::from_box(sugarplum_models::WindowBox::new(
                 euclid::point2(0, 0),
@@ -249,7 +256,7 @@ fn the_routines_the_fixture_lacks_round_trip_too() {
             )),
         }),
         WindowCall::DeleteWindowRegion(DeleteWindowRegion {
-            wid: WindowId(3),
+            window: WindowId(3),
             name: "kPkgButtonRegion".into(),
         }),
     ];
@@ -262,19 +269,19 @@ fn the_routines_the_fixture_lacks_round_trip_too() {
     }
     let connection = [
         ConnectionCall::AppShowHideOp(AppShowHideOp {
-            op: 7,
-            psn: sugarplum_models::ProcessSerialNumber {
+            operation: ShowHideOperation(7),
+            process: sugarplum_models::ProcessSerialNumber {
                 high: 0,
                 low: 0x33033,
             },
         }),
         ConnectionCall::CompleteServiceReq(CompleteServiceReq {
             id: ServiceRequestId(0xc),
-            zero: 0,
+            result: 0,
         }),
         ConnectionCall::DequeueHideOrShowServiceReq(DequeueHideOrShowServiceReq),
         ConnectionCall::CopyColorSpace(CopyColorSpace {
-            id: ColorSpaceId(0x7ba0_6ee3),
+            color_space: ColorSpaceId(0x7ba0_6ee3),
         }),
     ];
     for call in connection {
@@ -306,9 +313,9 @@ fn the_routines_the_fixture_lacks_round_trip_too() {
         (
             PortKind::Session,
             Call::CopySessionClientDictionary(CopySessionClientDictionary {
-                audit_session: 100_006,
-                uid: 501,
-                zero: 0,
+                session: AuditSessionId(100_006),
+                user: UserId(501),
+                unknown_40: 0,
             }),
         ),
     ];

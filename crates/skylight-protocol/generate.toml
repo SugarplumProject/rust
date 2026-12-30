@@ -1,32 +1,38 @@
 # What sugarplum-skylight-protocol-generator has to know about Rust to declare the messages of the groups below. What a message
-# has on the wire and what it means is in the definitions, and never here. The one exception is `client`, the function of SkyLight
-# that sends a message, for which the definitions have no key. A setting that nothing needs is an error.
+# has on the wire and what it means is in the definitions, and never here. A setting that nothing needs is an error.
 
 # The types and formats of the definitions that have no type of ours. Only the book describes them, and the documentation links there.
+# So it is with a type that is a number or one of euclid's below, without being here.
 # A text, an evidence or a value seen that should be in no documentation goes in a table `unsaid`, by its place and with the reason. There is none.
 only_in_book = [
-    "AuditSessionId",
+    "AuditToken",
     "Callbacks",
+    "DeadKeyState",
+    "DeviceId",
     "DisplayInfo",
     "DisplayState",
-    "DockFrame",
     "EventSource",
-    "HotKeyKind",
+    "EventSourceState",
+    "FixedScrollLines",
+    "KeyContents",
     "KeyFocusEvents",
+    "KeyboardEventSeed",
+    "KitEventSubtype",
+    "MomentumPhase",
+    "MouseButton",
+    "MouseSubtype",
+    "NotificationNumber",
     "RealtimeDisplayData",
     "RealtimeDisplayInfo",
-    "Rect",
     "Scoreboard",
-    "SharingState",
-    "ShowHideOperation",
+    "ScrollLines",
+    "ScrollPhase",
     "StatusItemEvents",
-    "SurfaceContentKind",
-    "Transform",
     "Wakeup",
 ]
 
-# The routines of each group and subject, in the order of the generated file: `spaces` is spaces/src/requests/generated.rs and
-# replies/generated.rs, and `window/shape` is window/src/shape/requests/generated.rs. A build has them in `OUT_DIR`.
+# The routines of each group and subject, in the order of the generated file: `spaces` is the modules `requests` and `replies`
+# in the module `_generated` of the crate, and `window/shape` is `shape::requests` and `shape::replies` there.
 [subjects]
 backing = [
     "SynchronizeWindowBackingStore",
@@ -296,259 +302,187 @@ SurfaceCall = { crates = ["surface"], group = "Surface", about = "routine of a w
 MenuBarCall = { crates = ["menu-bar"], group = "MenuBar", about = "routine about the menu bar" }
 StatusBarCall = { crates = ["status-bar"], group = "StatusBar", about = "routine about the menu bar's status items" }
 
-# The page of the book that has the entries of a subject, below reference/, and of the routines that are on another one.
-[book]
-backing = "windows/backing"
-"connection/color_spaces" = "displays-and-spaces/color"
-"connection/cursors" = "events/cursors"
-"connection/events" = "events/choosing"
-"connection/hot_keys" = "events/keyboard"
-"connection/key_focus" = "connections/processes"
-"connection/properties" = "connections/state"
-"connection/show_hide" = "connections/processes"
-"connection/structural_regions" = "events/regions"
-"connection/updates" = "connections/state"
-displays = "displays-and-spaces/displays"
-handshake = "connections/handshake"
-menu-bar = "displays-and-spaces/menu-bar"
-"session/applications" = "connections/processes"
-"session/dock" = "displays-and-spaces/appearance-and-dock"
-"session/environment" = "connections/handshake"
-"session/event_taps" = "events/taps"
-"session/notifications" = "connections/state"
-shmem = "displays-and-spaces/displays"
-spaces = "displays-and-spaces/spaces"
-status-bar = "displays-and-spaces/menu-bar"
-surface = "windows/surfaces"
-transaction = "windows/ordering"
-"window/appearance" = "windows/attributes"
-"window/events" = "events/hit-testing"
-"window/lifetime" = "windows/attributes"
-"window/lists" = "windows/ordering"
-"window/ordering" = "windows/ordering"
-"window/ownership" = "windows/attributes"
-"window/placement" = "windows/geometry"
-"window/properties" = "windows/attributes"
-"window/shape" = "windows/geometry"
-AddWindowToWindowMovementGroup = "windows/ordering"
-ClearWindowMovementGroup = "windows/ordering"
-ConnectionSetSpinning = "connections/state"
-CopyManagedDisplayForWindow = "displays-and-spaces/displays"
-CopyWindowsWithOptionsAndTags = "windows/ordering"
-GetAppearanceTheme = "displays-and-spaces/appearance-and-dock"
-GetDevices = "events/receiving"
-GetEventShmem = "events/receiving"
-GetPortStreamOutofline = "events/receiving"
-GetSystemUIHasRTLDirection = "displays-and-spaces/appearance-and-dock"
-GetWindowMovementGroup = "windows/ordering"
-InitialEnableOfDisplayUpdates = "displays-and-spaces/displays"
-PackagesEnableWindowOcclusionNotifications = "windows/attributes"
-PackagesSetWindowConstraints = "windows/attributes"
-PostBroadcastNotification = "events/choosing"
-RemoveWindowFromWindowMovementGroup = "windows/ordering"
-ServerMightHaveAcceleration = "displays-and-spaces/displays"
-SetGestureEventSubmask = "events/choosing"
-SetKeyTranslationTable = "events/keyboard"
-SetNotifications = "connections/processes"
-SetProcessNotifyInterests = "connections/processes"
-SetUniversalOwner = "connections/state"
-SetWindowEventMask = "events/choosing"
-SetWindowHasKeyAppearance = "windows/appearance"
-SetWindowHasMainAppearance = "windows/appearance"
-SetWindowShadowParametersWithStretch = "windows/appearance"
-WindowSetActiveShadowLegacy = "windows/appearance"
-WindowSetShadowProperties = "windows/appearance"
-WindowSetTrustedForObscuring = "windows/attributes"
-
-# And of the formats.
-Event = "formats/events"
-EventStream = "formats/events"
-Notification = "formats/events"
-PropertyList = "formats/data"
-Region = "formats/data"
-
-# Where the book has what a link with words of its own is about.
-[topics]
-"flow:drawing" = "reference/formats/sequences.html#window-backing"
-"format:display-state" = "reference/displays-and-spaces/displays.html#display-state"
-"format:event" = "reference/formats/events.html#event"
-"format:event-stream" = "reference/formats/events.html#event-stream"
-"format:key-focus-events" = "reference/formats/events.html#key-focus-events"
-"format:notification" = "reference/formats/events.html#notification"
-"format:operations" = "reference/windows/ordering.html#the-list-of-operations"
-"format:property-list" = "reference/formats/data.html#property-list"
-"format:region" = "reference/formats/data.html#region"
-"format:shared-pages" = "reference/formats/shared-pages.html#shared-pages"
-"format:status-item-events" = "reference/formats/events.html#status-item-events"
-"format:wakeup" = "reference/formats/events.html#wakeup"
-"note:background-events" = "desktop/background-events.html"
-"note:key-characters" = "appendix/evidence.html#key-characters"
-"note:levels" = "desktop/ordering.html#transactions"
-"note:menu-bar" = "desktop/menu-bar.html#the-apps-side"
-"note:ordering" = "desktop/ordering.html#how-the-order-works"
-"note:status-items" = "desktop/status-items.html"
-
 # --- Types ---
 
-# Where each type, codec and constant is that a declaration names. The path of the crate itself becomes `crate`.
+# Where each type, codec and constant is that a declaration names. The path of the crate itself becomes `crate`. It is the
+# module that has the type also if that is private: a crate has the types of its subjects at its root too, where others find them. What
+# is generated for the type is in the same module of `_generated`.
 [use]
-euclid = ["Rect", "Size2D", "Transform2D", "Vector2D"]
-sugarplum_models = [
-    "BackingType",
-    "AppearanceTheme",
+euclid = ["Length", "Point2D", "Rect", "Size2D", "Transform2D", "UnknownUnit"]
+"std::time" = ["Duration"]
+sugarplum_models = ["GroupOrdering"]
+"sugarplum_models::display" = ["DockOrientation", "DockReason"]
+"sugarplum_models::geometry" = ["Desktop", "Pixel", "PixelScale", "RowBytes", "WindowLocal"]
+"sugarplum_models::id" = [
     "ColorSpaceId",
     "ConnectionId",
-    "ContextId",
-    "Desktop",
-    "DesktopPoint",
     "DisplayChangedSeed",
     "DisplayId",
     "DisplayUuid",
-    "DockOrientation",
-    "DockReason",
+    "EventNumber",
+    "GroupId",
+    "HotKeyId",
+    "LayerContextId",
+    "Pid",
+    "PortName",
+    "SpaceId",
+    "StructuralRegionId",
+    "SurfaceId",
+    "TransformPlacement",
+    "UpdateSeed",
+    "UserId",
+    "WindowId",
+]
+"sugarplum_models::input" = [
     "EventFlags",
     "EventMask",
     "EventType",
-    "GroupOrdering",
-    "HostTime",
     "KeyFocusId",
     "KeyFocusOptions",
-    "OrderMode",
-    "Pid",
-    "PixelScale",
-    "ProcessSerialNumber",
-    "SpaceId",
-    "SpaceMask",
-    "SpaceType",
-    "Stride",
-    "StructuralRegionId",
-    "StructuralRegionType",
-    "SurfaceId",
-    "SymbolicHotKey",
-    "TransformPlacement",
-    "UpdateSeed",
+    "KeyboardType",
     "VirtualKeycode",
-    "WindowId",
+]
+"sugarplum_models::menu_bar" = ["MenuBarLocal"]
+"sugarplum_models::process" = ["ProcessSerialNumber", "ShowHideOperation"]
+"sugarplum_models::space" = ["SpaceMask", "SpaceType"]
+"sugarplum_models::status_item" = ["AppearanceTheme"]
+"sugarplum_models::time" = ["HostTime"]
+"sugarplum_models::window" = [
+    "BackingType",
+    "FrontOptions",
+    "OrderMode",
+    "StructuralRegionType",
     "WindowLevel",
-    "WindowLocal",
     "WindowRole",
     "WindowTags",
 ]
 "sugarplum_skylight_protocol_base::body" = [
-    "ArgumentName",
     "InlineBytes",
     "InlineRegion",
+    "InlineText",
     "List",
-    "LossyText",
-    "MAX_NAME",
-    "Name",
+    "NoneIs",
     "OutOfLine",
     "OutOfLineList",
+    "OutOfLineSized",
+    "OutOfLineStructures",
+    "OutOfLineUnits",
+    "Text",
 ]
-"sugarplum_skylight_protocol_base::fields" = ["DisplayIdentifier", "WideBool"]
-"sugarplum_skylight_protocol_base::formats::plist" = ["Plist"]
-"sugarplum_skylight_protocol_base::formats::region" = ["Region", "Unestablished"]
-"sugarplum_skylight_protocol_base::replies" = ["ArrayReply", "WordsReply"]
-sugarplum_skylight_protocol_connection = [
-    "CursorSeed",
-    "EventCaptureOptions",
-    "HotKeyId",
-    "HotKeyMode",
-    "HotKeyOptions",
-    "KeyEquivalent",
-    "MAX_ASKED_HOT_KEYS",
-    "PressureConfiguration",
-    "SerializedColorSpace",
-    "ServiceRequestId",
-    "SpecialKey",
+"sugarplum_skylight_protocol_base::fields" = ["DisplayIdentifier", "Nanoseconds", "Seconds", "WideBool"]
+"sugarplum_skylight_protocol_base::formats::plist" = ["PropertyList"]
+"sugarplum_skylight_protocol_base::formats::region" = ["Region"]
+"sugarplum_skylight_protocol_base::replies" = ["NoReply"]
+sugarplum_skylight_protocol_connection = ["PressureConfiguration", "SerializedColorSpace"]
+"sugarplum_skylight_protocol_connection::cursors" = ["CursorSeed"]
+"sugarplum_skylight_protocol_connection::event_stream" = [
+    "EventRecord",
+    "FieldId",
+    "NotificationRecord",
+    "ProcessNotification",
+    "StreamRecord",
+    "StreamRecordKind",
 ]
-"sugarplum_skylight_protocol_connection::event_stream" = ["EventRecord", "FieldId", "NotificationRecord", "StreamRecord"]
+"sugarplum_skylight_protocol_connection::events" = ["EventCaptureOptions"]
+"sugarplum_skylight_protocol_connection::hot_keys" = ["HotKeyKind", "HotKeyMode", "HotKeyNumber", "HotKeyOptions", "SpecialKey"]
+"sugarplum_skylight_protocol_connection::show_hide" = ["ServiceRequestId"]
 sugarplum_skylight_protocol_displays = ["AcceleratorId"]
 "sugarplum_skylight_protocol_displays::display_state" = ["DisplayStateSeed", "DisplayUnit"]
-sugarplum_skylight_protocol_handshake = ["ServerVersion", "UnknownByte", "UnknownWord"]
-sugarplum_skylight_protocol_menu_bar = ["MenuBar"]
-sugarplum_skylight_protocol_session = [
+sugarplum_skylight_protocol_handshake = ["ServerVersion"]
+sugarplum_skylight_protocol_menu_bar = ["MenuBar", "MenuBarMaterial"]
+"sugarplum_skylight_protocol_session::applications" = ["UnresponsiveFlags"]
+"sugarplum_skylight_protocol_session::dock" = ["DockFrame"]
+"sugarplum_skylight_protocol_session::environment" = ["AuditSessionId"]
+"sugarplum_skylight_protocol_session::event_taps" = [
     "EventTapId",
     "EventTapLocation",
     "EventTapOptions",
     "EventTapPlacement",
     "EventTapPriority",
+]
+"sugarplum_skylight_protocol_session::notifications" = [
     "GestureMask",
     "InterestOperation",
-    "NotifyKind",
+    "NotificationKind",
     "ProcessNotificationMask",
-    "Word",
 ]
-"sugarplum_skylight_protocol_session::notifications::requests::helpers" = ["MAX_BROADCAST", "MAX_KINDS"]
-sugarplum_skylight_protocol_spaces = ["SpaceCreateOptions", "WindowListOptions"]
-sugarplum_skylight_protocol_window = ["FadeTime", "MAX_LIST_WINDOWS", "PropertyValue", "SnappingEdges", "WindowRight"]
-"sugarplum_skylight_protocol_window::shape::requests::helpers" = ["MAX_INLINE_REGION"]
+sugarplum_skylight_protocol_spaces = ["SpaceCreateOptions", "SpaceManagementMode", "WindowListOptions"]
+sugarplum_skylight_protocol_surface = ["SurfaceContentKind"]
+sugarplum_skylight_protocol_window = ["PropertyValue"]
+"sugarplum_skylight_protocol_window::ownership" = ["SharingState", "WindowRight"]
+"sugarplum_skylight_protocol_window::placement" = ["SnapEdges"]
 
-# The usual Rust type for a type of the definitions, if it is not one of the same name in `use`.
+# The Rust type for a type of the definitions, if it is not one of the same name in `use`. `{number}` is the number that a field
+# gives with the type, or its usual one, and `{unit}` is what `units` has for the unit there. `Bool<u8>` is `bool`, because the
+# stubs read its low byte, and `Bool<u32>` is `WideBool`, of which they read the whole word.
 [types]
-AuditSessionId = "u32"
-HotKeyId = "SymbolicHotKey"
-HotKeyNumber = "HotKeyId"
-KeyCode = "VirtualKeycode"
-LayerContextId = "ContextId"
-NotificationKind = "NotifyKind"
-PropertyList = "Plist"
-Region = "Region<WindowLocal>"
-ShowHideOperation = "u32"
-SnapEdges = "SnappingEdges"
-Transform = "Transform2D<f32, WindowLocal, WindowLocal>"
+KeyCode = "VirtualKeycode" # `KeyCode` is a key of Linux, in the crate `evdev`.
+Pixels = "Length<{number}, Pixel>"
+PixelsPerPoint = "PixelScale"
+Seconds = "Seconds"
+Nanoseconds = "Duration"
+Point = "Point2D<{number}, {unit}>"
+Points = "Length<{number}, Desktop>"
+Rect = "Rect<{number}, {unit}>"
+Region = "Region<{unit}>"
+Size = "Size2D<{number}, {unit}>"
+WindowPoints = "Length<{number}, WindowLocal>"
+Transform = "Transform2D<{number}, {unit}, {unit}>"
 bytes = "Vec<u8>"
-u8 = "bool" # The stub reads its low byte. A yes or no of which it reads the whole word is a `WideBool`, below.
+str = "Text"
+# These stay bare numbers: the bits of the first three are not understood, and of the others the number is all there is to know.
+DebugOptions = "{number}"
+TransformOptions = "{number}"
+WindowAccess = "{number}"
+Bytes = "{number}"
+Fraction = "{number}"
+Utf16Unit = "{number}"
 
-# The usual codec for a field that has a count or a length.
+# What euclid counts in for a unit of the definitions. A unit is here if it is one of a point, a rectangle or a region, and above if
+# a field is a number of it.
+[units]
+DesktopPoints = "Desktop"
+MenuBarPoints = "MenuBarLocal"
+Pixels = "Pixel"
+Points = "Desktop"
+WindowPoints = "WindowLocal"
+
+# The codec for a field that has a count, a length, or a number that means that there is none. `{max}` and `{none}` are the numbers in
+# the definition, and `{unit}` is how many bytes one unit of the count stands for.
 [codecs]
+blob = "InlineRegion<{max}>"
+bytes = "InlineBytes<{max}>"
+list = "List<{max}>"
 memory = "OutOfLine"
 memory_list = "OutOfLineList"
-text = "Name"
+memory_sized = "OutOfLineSized"
+memory_structures = "OutOfLineStructures"
+memory_units = "OutOfLineUnits<{unit}>"
+none = "NoneIs<{none}>"
+text = "InlineText<{max}>"
 
 # The types that are not `Copy` or not `Eq`. A request derives what all of its fields have.
 [not]
-Copy = ["DisplayIdentifier", "Plist", "PressureConfiguration", "PropertyValue", "Region", "SerializedColorSpace", "String", "Vec"]
-Eq = ["FadeTime", "PixelScale", "PropertyValue", "f32", "f64"]
+Copy = ["DisplayIdentifier", "PressureConfiguration", "PropertyList", "PropertyValue", "Region", "SerializedColorSpace", "Text", "Vec"]
+Eq = ["DockFrame", "PixelScale", "PropertyValue", "Seconds", "f32", "f64"]
 
-# --- Names ---
-
-# The usual name in Rust for a field of the definitions, where they differ. The tests in meta/tests/definitions/ get these too,
-# also for the messages that are written by hand.
-[names]
-against = "relative"
-connection = "cid"
-events = "mask"
-number = "id"
-operation = "op"
-process = "psn"
-region = "id"
-tap = "id"
-time = "event_time"
-type = "kind"
-window = "wid"
-
-# Fields that are one in Rust, wherever they follow each other. `each` is their type in the definitions, and `doc` takes the
-# place of their texts, which it needs if those differ.
-[joined]
-point = { fields = ["x", "y"], each = "i32", type = "DesktopPoint", doc = "The point on the desktop." }
-
-# The names in Rust of the fields of a type or a format, where they differ. The names above are only for messages.
-[shared.MenuBar]
-image_window = "image.window"
-image_window_light = "image.light"
-image_window_dark = "image.dark"
-inactive_image_window = "inactive_image.window"
-inactive_image_window_light = "inactive_image.light"
-inactive_image_window_dark = "inactive_image.dark"
-revealed = "reveal"
-status_bar_space = "available_space"
-title = "titles[0]"
-second_title = "titles[1]"
-
-[shared.Notification]
-type = "kind"
-rest = "payload"
+# The ids, quantities, enums, flags and structures of the definitions are written by the generator, unless `by_hand` says why one is not. `doc` is what
+# only we know about one.
+[numbers]
+CursorSeed = { doc = "A client compares the number it got for its cursor with the one in the scoreboard (`shmem::Page::EventScoreboard`), at 0x10, to see whether that cursor is still the current one." }
+DisplayUuid = { by_hand = "it is 16 bytes, and a `Uuid` prints and parses them" }
+EventFlags = { doc = "[`Modifiers::event_flags`](crate::Modifiers::event_flags) makes those of the keys that are held." }
+EventMask = { doc = "[`EventType::mask`] makes the set of one type." }
+EventNumber = { doc = "One more than the press before. Zero is no press." }
+GroupId = { doc = "It is the one of the Linux host." }
+HostTime = { by_hand = "it is a `Duration`, so that it can be compared with the host's clock" }
+KeyCode = { by_hand = "it is the `u16` of Apple's header, which is all that the server reads of its word" }
+ProcessSerialNumber = { by_hand = "it is in `sugarplum-models`, which `base` with the layouts builds on, and our own messages and the logs have it too" }
+Pid = { by_hand = "`postcard` writes an `i32` in other bytes than a `u32`, so our own messages with a pid would change" }
+PortName = { by_hand = "it is shown in hexadecimal" }
+ProcessNotificationMask = { doc = "There is a bit for each kind (`connection::event_stream::ProcessNotification::interest`)." }
+RowBytes = { doc = "It is at least the row's pixels." }
+UpdateSeed = { doc = "What issues it is not understood; the ones Calculator sent in a recording only grow." }
 
 # --- Types and formats that are described ---
 
@@ -557,107 +491,10 @@ rest = "payload"
 Event = "EventRecord"
 EventStream = "StreamRecord"
 Notification = "NotificationRecord"
-PropertyList = "Plist"
+PropertyList = "PropertyList"
 Region = "Region"
 
 # --- Events ---
-
-# What the constants of `FieldId` are called, by the number of the field. Those of `EventType` have the names of the definition.
-[events.names]
-0 = "MOUSE_NUMBER"
-1 = "MOUSE_CLICK"
-2 = "MOUSE_PRESSURE"
-3 = "MOUSE_BUTTON_NUMBER"
-4 = "MOUSE_DELTA_X"
-5 = "MOUSE_DELTA_Y"
-6 = "MOUSE_INSTANT_MOUSER"
-7 = "MOUSE_SUBTYPE"
-8 = "KEY_AUTOREPEAT"
-9 = "KEY_CODE"
-10 = "KEY_KEYBOARD_TYPE"
-11 = "SCROLL_LINES_VERTICAL"
-12 = "SCROLL_LINES_HORIZONTAL"
-13 = "SCROLL_LINES_THIRD"
-39 = "TARGET_PSN"
-40 = "TARGET_PID"
-41 = "SOURCE_PID"
-42 = "SOURCE_USER_DATA"
-43 = "SOURCE_UID"
-44 = "SOURCE_GID"
-45 = "SOURCE_STATE"
-51 = "WINDOW"
-52 = "OWNER_CONNECTION"
-53 = "CONSTANT_3"
-54 = "ZERO_54"
-55 = "TYPE"
-56 = "LOCATION"
-57 = "WINDOW_LOCATION"
-58 = "TIMESTAMP"
-59 = "FLAGS"
-60 = "TRACKING_60"
-61 = "TRACKING_REGION"
-62 = "TRACKING_62"
-63 = "TRACKING_63"
-64 = "PROCESS_FLAGS"
-65 = "PROCESS_65"
-66 = "PROCESS_66"
-67 = "PROCESS_PSN_LOW"
-68 = "PROCESS_PSN_HIGH"
-69 = "PROCESS_REASON"
-70 = "PROCESS_70"
-71 = "PROCESS_71"
-72 = "PROCESS_72"
-73 = "PROCESS_PID"
-74 = "PROCESS_74"
-75 = "PROCESS_75"
-76 = "KEY_CHARACTER_SET"
-77 = "KEY_CHARACTER"
-78 = "KEY_PLAIN_CHARACTER"
-79 = "KEY_79"
-80 = "KEY_CONTENTS"
-81 = "KEY_DEAD_STATE"
-82 = "KEY_TEXT"
-83 = "SUBTYPE"
-84 = "KIT_DATA"
-85 = "RECEIVER_CONNECTION"
-87 = "DEVICE"
-88 = "SCROLL_CONTINUOUS"
-89 = "MOUSE_89"
-90 = "MOUSE_90"
-91 = "MOUSE_WINDOW"
-92 = "MOUSE_WINDOW_2"
-93 = "SCROLL_FIXED_LINES_VERTICAL"
-94 = "SCROLL_FIXED_LINES_HORIZONTAL"
-95 = "SCROLL_FIXED_LINES_THIRD"
-96 = "SCROLL_POINTS_VERTICAL"
-97 = "SCROLL_POINTS_HORIZONTAL"
-98 = "SCROLL_POINTS_THIRD"
-99 = "SCROLL_PHASE"
-100 = "SCROLL_COUNT"
-101 = "FIELD_101"
-102 = "FIELD_102"
-103 = "ZERO_103"
-104 = "ZERO_104"
-105 = "BACKGROUND"
-106 = "WINDOW_HEIGHT"
-107 = "DISPLAY_HEIGHT"
-108 = "MOUSE_BUTTON_DOWN"
-109 = "HID_EVENT"
-123 = "SCROLL_MOMENTUM_PHASE"
-127 = "KEY_127"
-128 = "KEY_128"
-137 = "SCROLL_INVERTED"
-169 = "TIMESTAMP_COPY"
-172 = "SOURCE_AUDIT_TOKEN"
-
-# Which events have the fields of a group of the definition that don't say it themselves, as it goes on after "in".
-[events.groups]
-"Every event" = "every event"
-Mouse = "mouse events"
-Scrolling = "scroll events"
-"Entered and exited" = "entered, exited and mouse events"
-"Types 19, 20 and 21" = "events of types 19, 20 and 21"
-"Type 13" = "events of type 13"
 
 # What only we know about a field, such as a type for its values.
 [events.docs]
@@ -670,57 +507,20 @@ Scrolling = "scroll events"
 # --- Routines ---
 
 # For one routine:
-# - `name`: what Rust calls it.
-# - `client`: the function of SkyLight that sends it, as it goes on after "Client:".
-# - `by_hand`: why its request is written by hand.
-# - `reply_by_hand`: why its reply is.
-# - `reply`: the type of its reply, if that is one that many routines share, or a hand-written one that is not called after the
-#   routine. `()`, `bool`, `ArrayReply<Self>` and a type of its own for a reply of a fixed size need no setting.
-# - `request` and `reply_fields`: for a field of its definition, another `name`, `type` or `codec` than the usual, or `names` for
-#   one that is several fields in Rust. `split = true` puts the fields of a structure in its place, as `dock.x`, if Rust has no
-#   type for it. `constant` is the `PortHandle` that our server always sends as a port.
-# - `joined`: as above, for this routine. `each` is a list if the types differ.
+# - `converted`: why our type of its request is one of our own, written by hand and converted from the fields on the wire, which are in a
+#   generated type `ROUTINEWire`.
+# - `reply`: the type of the reply of a routine that has none in the definitions, if a client that asks for one gets no status.
+#   Every other reply is worked out: `()`, `bool`, or a type of the routine's own.
+# - `request` and `reply_fields`: for a field of its definition. Another `name`, `type` or `codec` than the usual needs a comment with the reason.
 # - `doc`, also for a field: a sentence about our code to add to the comment, such as a link. Facts about macOS go in the
-#   definitions. That of a join only sums up what the definition says.
-
-[routines.AcceleratorForDisplayNumber.reply_fields]
-accelerator = { constant = "NULL" }
-id = { type = "AcceleratorId" }
-
-[routines.AddStructuralRegionOfType.request]
-y_points_up = { name = "origin_at_bottom" }
-
-[routines.AddWindowToWindowMovementGroup.request]
-parent = { name = "wid" }
-window = { name = "member" }
+#   definitions.
 
 [routines.AddWindowToWindowOrderingGroup.request]
-place = { name = "ordering", type = "GroupOrdering" }
+# Every number but -1 is above here, and `OrderMode` has no others than its own.
+place = { type = "GroupOrdering" }
 
 [routines.BindSurface]
-by_hand = "`content` is made from the kind and the id, and the flags are between the two"
-
-[routines.BindSurface.request]
-unknown_44 = { name = "flags" }
-
-[routines.BlockWindowOrdering]
-reply = "WordsReply<Self, 1>"
-
-[routines.BlockWindowOrdering.request]
-number = { name = "number" }
-
-[routines.CoalesceEventsInMask.request]
-mask = { type = "u32" }
-
-[routines.CompleteServiceReq.request]
-result = { name = "zero" }
-
-[routines.ConnectionGetPIDAndVersion]
-name = "ConnectionGetPidAndVersion"
-
-[routines.ConnectionGetPIDAndVersion.reply_fields]
-pid = { type = "Pid" }
-unknown_40 = { name = "version", type = "UnknownWord", doc = "Our server sends 0." }
+converted = "`content` is made from the kind and the id, and the flags are between the two"
 
 [routines.CopyActiveMenuBarDisplayIdentifier]
 doc = "[`display_identifier`](crate::display_identifier) makes the property list."
@@ -728,8 +528,9 @@ doc = "[`display_identifier`](crate::display_identifier) makes the property list
 [routines.CopyColorSpace]
 doc = "[`recorded_color_space`](crate::recorded_color_space) has the replies for both."
 
-[routines.CopyColorSpace.request]
-color_space = { name = "id" }
+[routines.CopyColorSpace.reply_fields]
+# What the server keeps of a color space.
+plist = { type = "SerializedColorSpace" }
 
 [routines.CopyDisplayInfoDictionary]
 doc = "[`display_info_dictionary`](crate::display_info_dictionary) makes the property list."
@@ -740,104 +541,47 @@ doc = "[`managed_displays`](crate::managed_displays) makes the property list."
 [routines.CopySessionClientDictionary]
 doc = "[`session_dictionary`](crate::session_dictionary) makes the property list."
 
-[routines.CopySessionClientDictionary.request]
-session = { name = "audit_session" }
-unknown_40 = { name = "zero" }
-user = { name = "uid" }
-
 [routines.CopySystemStatusBarMetrics]
 doc = "[`status_bar_metrics`](crate::status_bar_metrics) makes the property list."
 
 [routines.CopyWindowsWithOptionsAndTags.request]
-all_clear = { name = "clear", doc = "See also [`WindowListOptions::ANY_CLEAR`]." }
-any_set = { name = "set", doc = "See also [`WindowListOptions::ALL_SET`]." }
-
-[routines.CreateApplication.joined]
-constants = { fields = ["session", "unknown_44", "unknown_48"], each = ["AuditSessionId", "u32", "u32"], type = "[Word; 3]", doc = "Probably the audit session, then two words that are not understood. The last has to be 2, 3 or 4." }
-trailer = { fields = ["for_other", "connection", "notifications"], each = ["u32", "ConnectionId", "u32"], type = "[Word; 3]", doc = "Whether to register the app for another connection of its process, that connection, and the first word of notification bits." }
-
-[routines.CreateApplication.request]
-name = { codec = "LossyText<MAX_NAME>" }
-pid = { type = "Pid" }
+all_clear = { doc = "See also [`WindowListOptions::ANY_CLEAR`]." }
+any_set = { doc = "See also [`WindowListOptions::ALL_SET`]." }
 
 [routines.CreateWindow]
-by_hand = "a `backing` other than 2, 3 or 5 and a `shape` that is no region each get a status that the codecs don't give"
+converted = "a `backing` other than 2, 3 or 5 and a `shape` that is no region each get a status that the codecs don't give"
 
 [routines.CreateWindow.request]
-unknown_72 = { name = "extra" }
+# What is no region gets another status than the codec's, after the backing was looked at.
+shape = { type = "Vec<u8>" }
+
+[routines.DisplayGetRefreshTiming.reply_fields]
+# A `Duration` doesn't say what it is counted in on the wire.
+interval = { codec = "Nanoseconds" }
 
 [routines.CreateWindow.reply_fields]
-owner = { name = "connection" }
 state = { doc = "The relay makes the memory entry, and this is the relay's handle." }
-unknown_56 = { name = "unknown" }
-unknown_60 = { name = "one" }
-
-[routines.DequeueHideOrShowServiceReq]
-doc = "Our server answers zeros when no request waits."
-
-[routines.DisableUpdateForConnection]
-doc = "Our server only counts these requests. It holds nothing back yet, and ignores `begin_transaction`."
-
-[routines.DisplayGetPresetCount]
-reply = "WordsReply<Self, 1>"
-
-[routines.DisplayGetRefreshTiming]
-reply = "WordsReply<Self, 4>"
-
-[routines.DoDeferredOrdering.request]
-activate = { type = "WideBool" }
-force = { type = "WideBool" }
 
 [routines.EnableEventTap.request]
-enable = { type = "WideBool" }
-tap = { type = "EventTapId", doc = "0 is [`EventTapId::ALL`]." }
+tap = { doc = "0 is [`EventTapId::ALL`]." }
 
 [routines.EventAppUnresponsiveStatus]
-reply_by_hand = "it has a `Duration`, which is an `f32` of seconds on the wire"
-
-[routines.EventAppUnresponsiveStatus.reply_fields]
-seconds = { name = "unresponsive_for" }
-
-[routines.EventTapIsEnabled.request]
-tap = { type = "EventTapId" }
-
-[routines.EventTapIsEnabled.reply_fields]
-enabled = { type = "WideBool" }
+doc = "[`EventAppUnresponsiveStatusReply::new`](crate::EventAppUnresponsiveStatusReply::new) makes it from a `Duration`."
 
 [routines.ExitSpecialKeyMode.request]
 key = { doc = "It can be [`SpecialKey::ANY`]." }
 
-[routines.FindWindow]
-reply_by_hand = "no window is `None` in Rust, and zeros and the smallest `i32` on the wire"
-
 [routines.FindWindow.request]
-relation = { type = "OrderMode", doc = "-1 is [`OrderPlace::Below`](sugarplum_models::OrderPlace::Below)." }
-unknown_48 = { name = "flag_a" }
-unknown_52 = { name = "flag_b" }
+relation = { doc = "-1 is [`OrderPlace::Below`](sugarplum_models::OrderPlace::Below)." }
 
 [routines.FlushRegion]
-by_hand = "a shape of no bytes is `None`, one that is no region gets another error than the codec has, and our server never sends a reply"
+converted = "a region of no bytes is `None`, and one that is no region gets another status than the codec's"
+# Every other one-way routine sends a status to a client that asks for a reply. This one sends that only if it is refused.
+reply = "NoReply"
 
 [routines.FlushRegion.request]
-region = { name = "shape" }
-
-[routines.GetAppearanceTheme.reply_fields]
-theme = { type = "AppearanceTheme" }
-
-[routines.GetConnectionProperty.request]
-key = { name = "name" }
-
-[routines.GetCoreGraphicsServerVersion.reply_fields]
-session = { constant = "SESSION" }
-unknown_52 = { name = "unknown", type = "UnknownWord" }
-unknown_56 = { name = "session_flag", type = "UnknownByte" }
-version = { type = "ServerVersion" }
-
-[routines.GetCursorScale]
-reply_by_hand = "its scale is an `f32`, which is not `Eq`, and `reply!` derives that"
-
-[routines.GetDebugOptions.reply_fields]
-options = { type = "Word" }
+# What is no region gets another status than the codec's.
+region = { type = "Vec<u8>" }
 
 [routines.GetDisplayShmem.reply_fields]
 state = { doc = "It is [`Page::DisplayState`](crate::Page::DisplayState)." }
@@ -847,24 +591,13 @@ callbacks = { doc = "It is [`Page::DisplayCallbacks`](crate::Page::DisplayCallba
 [routines.GetDisplaySystemState]
 doc = "[`DisplaySystemState`](crate::display_state::DisplaySystemState) is the state."
 
-[routines.GetDisplaySystemState.request]
-seed = { type = "DisplayStateSeed" }
-
-[routines.GetDockRectWithReason]
-reply_by_hand = "its rectangle has `f32`s, which are not `Eq`, and `reply!` derives that"
-
 [routines.GetEventShmem.reply_fields]
 scoreboard = { doc = "It is [`Page::EventScoreboard`](crate::Page::EventScoreboard)." }
 event_source = { doc = "It is [`Page::EventSource`](crate::Page::EventSource)." }
 
-[routines.GetKeyFocusProcess.reply_fields]
-valid = { name = "has_focus" }
-
 [routines.GetMenuBarUsesRTLLayoutOnDisplayLegacy.request]
-display = { type = "DisplayIdentifier", codec = "LossyText<MAX_NAME>", doc = "That is [`DisplayUuid::MAIN`](sugarplum_models::DisplayUuid::MAIN)." }
-
-[routines.GetOnScreenWindowCount]
-reply = "WordsReply<Self, 1>"
+# The definition has a text. Our type knows which ones name a display.
+display = { type = "DisplayIdentifier", doc = "That is [`DisplayUuid::MAIN`](sugarplum_models::DisplayUuid::MAIN)." }
 
 [routines.GetPortStreamOutofline]
 doc = "[`event_stream`](crate::event_stream) reads and writes the stream."
@@ -872,318 +605,96 @@ doc = "[`event_stream`](crate::event_stream) reads and writes the stream."
 [routines.GetRealtimeDisplayInfoShmem.reply_fields]
 info = { doc = "It is [`Page::RealtimeDisplayInfo`](crate::Page::RealtimeDisplayInfo)." }
 
-[routines.GetRevealedMenuBarBounds]
-reply_by_hand = "no bounds are `None` in Rust, and infinite and empty on the wire"
-
-[routines.GetSessionPort]
-reply_by_hand = "it is a unit struct, which `reply!` can't make"
-
 [routines.GetSymbolicHotKeyRepresentation]
-reply_by_hand = "what its words are depends on the kind, and Rust has an enum for that"
-doc = "0xbd is [`LAST_SYMBOLIC_HOT_KEY`](crate::LAST_SYMBOLIC_HOT_KEY)."
+doc = "0xbd is [`HotKeyId::LAST`](sugarplum_models::HotKeyId::LAST)."
 
 [routines.GetSymbolicHotKeyValue]
-doc = "0xbd is [`LAST_SYMBOLIC_HOT_KEY`](crate::LAST_SYMBOLIC_HOT_KEY)."
-
-[routines.GetSymbolicHotKeyValue.joined]
-key = { fields = ["character", "key", "modifiers"], each = ["u32", "KeyCode", "EventFlags"], type = "KeyEquivalent", doc = "The character in UTF-16, or 0xffff for none, the key code and the modifiers." }
+doc = "0xbd is [`HotKeyId::LAST`](sugarplum_models::HotKeyId::LAST)."
 
 [routines.GetSymbolicHotKeyValuesAndStates]
-reply_by_hand = "it has four lists, which `reply!` can't have, and Rust has one of `HotKeyState`"
-doc = "0xbd is [`LAST_SYMBOLIC_HOT_KEY`](crate::LAST_SYMBOLIC_HOT_KEY)."
-
-[routines.GetSymbolicHotKeyValuesAndStates.request]
-hot_keys = { codec = "List<MAX_ASKED_HOT_KEYS>" }
-
-[routines.GetWindowBackingInfo.reply_fields]
-page = { name = "info" }
-
-[routines.GetWindowBackingPort.reply_fields]
-row_bytes = { type = "Stride" }
-
-[routines.GetWindowDepth]
-reply = "WordsReply<Self, 1>"
-
-[routines.GetWindowListWithTags]
-reply_by_hand = "it has a list, which `reply!` can't have"
-
-[routines.GetWindowMovementGroup]
-reply = "MovementGroupReply"
-reply_by_hand = "it holds window ids, and an `ArrayReply` holds bytes"
-
-[routines.GetWindowOrderingGroup]
-reply = "OrderingGroupReply"
-reply_by_hand = "it holds window ids, and an `ArrayReply` holds bytes"
-
-[routines.GetWindowOwner.reply_fields]
-sharing = { type = "u32" }
-
-[routines.GetWindowResolution]
-reply = "ResolutionReply"
-reply_by_hand = "its scale is not `Eq`, which `reply!` derives"
-
-[routines.GetWindowShapeBounds]
-reply = "ShapeBoundsReply"
-reply_by_hand = "it is one `DesktopRect`, which `reply!` can't write because it has no `Words`"
+doc = "0xbd is [`HotKeyId::LAST`](sugarplum_models::HotKeyId::LAST)."
 
 [routines.GetWindowSnappingRects2]
-doc = "[`MAX_SNAPPING_RECTS`](crate::MAX_SNAPPING_RECTS) is the server's limit for both."
-reply_by_hand = "it has lists, which `reply!` can't have, and the bounds of no window are `None` in Rust and all ones on the wire"
-
-[routines.GetWindowSnappingRects2.request]
-max_displays = { name = "max_screens" }
-max_rectangles = { name = "max_rects" }
-
-[routines.GetWindowSnappingRects2.reply_fields]
-all_displays = { name = "total_screens" }
-all_rectangles = { name = "total_rects" }
-displays = { name = "screens" }
-frame = { name = "bounds" }
-
-[routines.GetWindowTransform]
-reply = "WindowTransformReply"
-reply_by_hand = "it depends on the request whether it is the main transform or a stored one with its options"
+doc = "The server's limits are [`MAX_RECTANGLES`](crate::GetWindowSnappingRects2Reply::MAX_RECTANGLES) and [`MAX_DISPLAYS`](crate::GetWindowSnappingRects2Reply::MAX_DISPLAYS)."
 
 [routines.GetWindowTransform.request]
 placement = { doc = "The main one is [`TransformPlacement::MAIN`]." }
 
 [routines.IsSymbolicHotKeyEnabled]
-reply = "WordsReply<Self, 1>"
-doc = "0xbd is [`LAST_SYMBOLIC_HOT_KEY`](crate::LAST_SYMBOLIC_HOT_KEY)."
+doc = "0xbd is [`HotKeyId::LAST`](sugarplum_models::HotKeyId::LAST)."
 
 [routines.ManagedDisplaySetRoleWindow.request]
-display = { type = "DisplayIdentifier", codec = "LossyText<MAX_NAME>" }
-role = { type = "WindowRole" }
-
-[routines.MenuBarExists.reply_fields]
-exists = { type = "WideBool" }
+# The definition has a text. Our type knows which ones name a display.
+display = { type = "DisplayIdentifier" }
 
 [routines.NewConnectionPort]
-by_hand = "the relay treats it specially, which the comments of its id and its decoder explain"
-
-[routines.NewConnectionPort.request]
-unknown_56 = { name = "flags.0" }
-unknown_60 = { name = "flags.1" }
-unknown_64 = { name = "flags.2" }
-
-[routines.NewConnectionPort.reply_fields]
-connection = { constant = "CONNECTION" }
-id = { name = "cid", doc = "Our server chooses a number of its own, which is no port's name." }
-
-[routines.OrderSurface.request]
-place = { type = "OrderMode" }
-
-[routines.PackagesSetWindowConstraints.joined]
-max = { fields = ["max_width", "max_height"], each = "f64", type = "Size2D<f64, Desktop>", doc = "The largest width and height. Each is 100000 or the largest double for no limit." }
-min = { fields = ["min_width", "min_height"], each = "f64", type = "Size2D<f64, Desktop>", doc = "The smallest width and height." }
-size = { fields = ["width", "height"], each = "f64", type = "Size2D<f64, Desktop>", doc = "The width and height now." }
+doc = "It is the one request that the relay treats specially. If it arrives on the session port, the relay opens a new socket and forwards the request there, and not on its control socket. The reply decides whether the socket stays: if it has [`PortHandle::CONNECTION`](sugarplum_models::PortHandle::CONNECTION), the relay makes the connection port for that socket, and otherwise it closes the socket."
 
 [routines.PlaceTap.request]
-events = { type = "EventMask" }
-location = { type = "EventTapLocation" }
-options = { type = "EventTapOptions" }
-placement = { type = "EventTapPlacement" }
-priority = { type = "EventTapPriority" }
-tap = { name = "port", doc = "It is the relay's handle, which is only valid until the request is answered." }
-
-[routines.PlaceTap.reply_fields]
-events = { type = "EventMask" }
-id = { type = "EventTapId" }
+tap = { doc = "It is the relay's handle, which is only valid until the request is answered." }
 
 [routines.PostBroadcastNotification]
-doc = "[`NotifyKind::BROADCASTS`](crate::NotifyKind::BROADCASTS) has these kinds."
-
-[routines.PostBroadcastNotification.request]
-payload = { codec = "InlineBytes<MAX_BROADCAST>" }
-
-[routines.ReenableUpdateForConnectionSync.request]
-coalescing = { name = "coalescing_port" }
-seed = { type = "UpdateSeed" }
+doc = "[`NotificationKind::BROADCASTS`](crate::NotificationKind::BROADCASTS) has these kinds."
 
 [routines.RegisterColorSpace.request]
-plist = { name = "color_space", type = "SerializedColorSpace" }
-
-[routines.RegisterColorSpace.reply_fields]
-color_space = { name = "id" }
+# What the server keeps of a color space.
+plist = { type = "SerializedColorSpace" }
 
 [routines.RegisterCursorImages]
-by_hand = "its words are put together into images, and each has to be inside the pixels in its memory"
+converted = "its words are put together into images, and each has to be inside the pixels in its memory"
 
 [routines.RegisterCursorImages.request]
-frame_time = { name = "frame_duration" }
-hot_x = { name = "hot_spot.0" }
-hot_y = { name = "hot_spot.1" }
-
-[routines.RegisterCursorImages.reply_fields]
-seed = { type = "CursorSeed" }
-
-[routines.RegisterForKey.request]
-register = { type = "WideBool" }
-
-[routines.ReleaseEventTap.request]
-tap = { type = "EventTapId" }
-
-[routines.RemoveWindowFromWindowMovementGroup.request]
-parent = { name = "wid" }
-window = { name = "member" }
-
-[routines.ReserveStructuralRegionIDRange.request]
-unknown_36 = { name = "zero" }
-
-[routines.ServiceForDisplayNumber.reply_fields]
-service = { constant = "NULL" }
-
-[routines.SessionDeathWatchPort.reply_fields]
-watch = { name = "port", doc = "Our server sends the relay's session port, because it dies with the relay, which ends the session." }
+# The bytes as they are, because the server copies them into a texture and looks at no pixel.
+pixels = { type = "Vec<u8>" }
 
 [routines.SetActiveMenuBarDisplayIdentifier.request]
-display = { type = "DisplayIdentifier", codec = "LossyText<MAX_NAME>", doc = "That is [`DisplayUuid::MAIN`](sugarplum_models::DisplayUuid::MAIN)." }
-time = { name = "time" }
-
-[routines.SetBackgroundEventMaskAndShape.request]
-shape = { type = "Region<Unestablished>" }
-
-[routines.SetConnectionNotifyInterests.request]
-kinds = { codec = "List<MAX_KINDS>" }
-
-[routines.SetConnectionProperty.request]
-key = { codec = "ArgumentName" }
-value = { name = "plist" }
-
-[routines.SetDockRectWithReason.joined]
-rect = { fields = ["dock.x", "dock.y", "dock.width", "dock.height"], each = "f32", type = "Rect<f32, Desktop>", doc = "The Dock's bounds in points." }
-
-[routines.SetDockRectWithReason.request]
-"dock.orientation" = { name = "orientation", type = "DockOrientation" }
-"dock.reason" = { name = "reason", type = "DockReason" }
-dock = { split = true }
-
-[routines.SetEventCapture.request]
-options = { type = "EventCaptureOptions" }
-
-[routines.SetFrontProcess.request]
-unknown_40 = { name = "options", type = "Word" }
-window = { name = "window", type = "WindowId" }
-
-[routines.SetGestureEventSubmask.request]
-mask = { type = "GestureMask" }
-
-[routines.SetGlobalHotKeyOperatingMode.request]
-mode = { type = "HotKeyMode" }
+# The definition has a text. Our type knows which ones name a display.
+display = { type = "DisplayIdentifier", doc = "That is [`DisplayUuid::MAIN`](sugarplum_models::DisplayUuid::MAIN)." }
 
 [routines.SetHotKey]
-doc = "[`Self::has_valid_modifiers`] checks the modifiers."
-
-[routines.SetHotKey.joined]
-key = { fields = ["character", "key", "modifiers"], each = ["u16", "KeyCode", "EventFlags"], type = "KeyEquivalent", doc = "The character in UTF-16, or 0xffff for any, the key code, and the modifiers, or 0xffffffff for any." }
-
-[routines.SetHotKey.request]
-options = { type = "HotKeyOptions" }
-
-[routines.SetKeyTranslationTable.request]
-layout = { name = "table" }
+doc = "[`Self::has_valid_modifiers`] checks the modifiers, and [`Self::key_equivalent`] puts the three fields of the key together."
 
 [routines.SetMenuBars]
-by_hand = "its memory is an array of structures, which are no words and which Rust has as `MenuBar`"
-
-[routines.SetMenuBars.request]
-has_hidden_bar = { name = "hidden_userspace_bar" }
-right_to_left = { name = "rtl" }
-
-[routines.SetNotifications]
-reply_by_hand = "its status can be another than 0, and then it has no word"
-
-[routines.SetNotifications.reply_fields]
-bits = { name = "word" }
-
-[routines.SetNotifications.request]
-clear = { type = "ProcessNotificationMask" }
-set = { type = "ProcessNotificationMask" }
+converted = "what applies to all bars is one value in Rust, which the server keeps, and the color in it is a color"
 
 [routines.SetPreferencesForWorkspaces.request]
 preferences = { doc = "[`Self::switches_on_activation`] reads it." }
 
 [routines.SetPressureConfigurationOverride.request]
+# Our type knows what is a valid configuration.
 configuration = { type = "PressureConfiguration" }
 
-[routines.SetProcessNotifyInterests.request]
-kinds = { codec = "List<MAX_KINDS>" }
-operation = { name = "operation" }
-
-[routines.SetSurfaceResolution.request]
-resolution = { type = "PixelScale" }
-
 [routines.SetSymbolicHotKeyEnabled]
-doc = "0xbd is [`LAST_SYMBOLIC_HOT_KEY`](crate::LAST_SYMBOLIC_HOT_KEY)."
+doc = "0xbd is [`HotKeyId::LAST`](sugarplum_models::HotKeyId::LAST)."
 
-[routines.SetSymbolicHotKeyEnabled.request]
-enabled = { type = "WideBool" }
-
-[routines.SetWindowCornerMask]
-by_hand = "the words and doubles after the mask's size are kept as the bytes they are"
-
-[routines.SetWindowListAlpha.request]
-duration = { type = "FadeTime" }
-opacity = { name = "alpha" }
-
-[routines.SetWindowListTags.request]
-windows = { codec = "List<MAX_LIST_WINDOWS>" }
-
-[routines.SetWindowOriginRelativeToWindow.joined]
-offset = { fields = ["x", "y"], each = "f32", type = "Vector2D<f32, Desktop>" }
-
-[routines.SetWindowOriginRelativeToWindow.request]
-attach = { type = "WideBool" }
+[routines.SetWindowCornerMask.request]
+# Parts of a whole, which count in no unit.
+stretch = { type = "Rect<f64, UnknownUnit>" }
 
 [routines.SetWindowProperty.request]
+# Our type knows the kinds of values that the server reads.
 value = { type = "PropertyValue" }
 
-[routines.SetWindowRegionInline.request]
-region = { name = "region", codec = "InlineRegion<MAX_INLINE_REGION>" }
-
-[routines.SetWindowResolution.request]
-resolution = { type = "PixelScale" }
-
-[routines.SetWindowShadowParametersWithStretch.request]
-unknown_36 = { names = ["w0", "w1", "w2", "w3", "w4", "w5"] }
-unknown_60 = { name = "w6" }
-
 [routines.ShapeSurfaceInline]
-by_hand = "a shape of no bytes is `None`, and one that is no region gets another error than the codec has"
+converted = "a shape of no bytes is `None`, and one that is no region gets another status than the codec's"
 
-[routines.ShapeWindow]
-by_hand = "the server reads a second region, which the type leaves out"
+[routines.ShapeSurfaceInline.request]
+# What is no region gets another status than the codec's.
+shape = { type = "Vec<u8>" }
 
 [routines.ShapeWindow.request]
-unknown_72 = { name = "mode" }
-unknown_76 = { name = "flag" }
-
-[routines.ShowCursor.request]
-reset = { name = "force" }
-
-[routines.SpaceCopyName]
-reply_by_hand = "it has a text, which `reply!` can't have, and one that is too long is cut where it is written"
+# The server only compares its size, and never reads it as a region.
+second_shape = { type = "Vec<u8>" }
 
 [routines.SpaceCreate.request]
 attributes = { doc = "[`Self::new_space`] reads it." }
-options = { type = "SpaceCreateOptions" }
-
-[routines.StructuralRegionSetClippedByWindow.request]
-unknown_40 = { name = "window", type = "WindowId" }
-
-[routines.SystemStatusBarGetWindowPreferredPosition]
-reply_by_hand = "no position is `None` in Rust, and the largest `f32` on the wire"
-reply = "PreferredPositionReply"
 
 [routines.TrackingRegionSetForceConfig.request]
+# Our type knows what is a valid configuration.
 configuration = { type = "PressureConfiguration" }
 
 [routines.TransactionCommitAsync]
-client = "`SLSTransactionCommit`"
-by_hand = "the list of operations is in the message or in memory of its own, depending on its length"
+converted = "the list of operations is in the message or in memory of its own, depending on its length"
 
 [routines.WindowRoutingRecordsForScreenLocation]
 doc = "[`routing_records`](crate::routing_records) makes the property list."
-
-[routines.WindowSetShadowProperties.request]
-properties = { name = "plist" }

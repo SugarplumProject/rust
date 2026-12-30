@@ -156,6 +156,12 @@ impl<T> Table<T> {
     }
 }
 
+impl<T> Table<T> {
+    pub(crate) fn contains(&self, key: &str) -> bool {
+        self.entries.contains_key(key)
+    }
+}
+
 impl Table<Setting<Words>> {
     /// The words for a name, which something needs now.
     pub(crate) fn words(&self, key: &str) -> Option<&str> {

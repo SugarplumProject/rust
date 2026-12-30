@@ -19,18 +19,24 @@ pub mod surfaces;
 pub mod time;
 pub mod window;
 
+/// What the build generates from the definitions of the messages.
+#[doc(hidden)]
+mod _generated {
+    include!(concat!(env!("OUT_DIR"), "/_generated.rs"));
+}
+
 pub use bitmap::{Bitmap, Rows};
 pub use display::{DisplayConfig, DisplayScale, DockOrientation, DockReason, RefreshRate};
 pub use geometry::{
     Desktop, DesktopBox, DesktopBox32, DesktopLength, DesktopOffset, DesktopPoint, DesktopRect,
     DesktopSize, DesktopVector, Pixel, PixelBox, PixelMap, PixelOffset, PixelScale, PixelSize,
-    Stride, WindowBox, WindowLocal, WindowPoint, WindowSize, window_to_desktop,
+    RowBytes, WindowBox, WindowLocal, WindowPoint, WindowSize, window_to_desktop,
 };
 pub use id::{
-    BufferId, ColorSpaceId, ConnectionId, ContextId, DisplayChangedSeed, DisplayId, DisplayUuid,
-    EventNumber, FrameNumber, Gid, MessageId, Pid, PortHandle, PortName, ReturnCode, Seq,
-    SessionId, SpaceId, SpaceUuid, StructuralRegionId, SurfaceId, SymbolicHotKey,
-    TransformPlacement, UpdateSeed, WindowId,
+    BufferId, ColorSpaceId, ConnectionId, DisplayChangedSeed, DisplayId, DisplayUuid, EventNumber,
+    FrameNumber, GroupId, HotKeyId, LayerContextId, MessageId, Pid, PortHandle, PortName,
+    ReturnCode, Seq, SessionId, SpaceId, SpaceUuid, StructuralRegionId, SurfaceId,
+    TransformPlacement, UpdateSeed, UserId, WindowId,
 };
 pub use input::{
     EvdevCode, EventFlags, EventMask, EventType, InputSnapshot, KEYBOARD_TYPE, KeyAction,
@@ -40,7 +46,7 @@ pub use input::{
 pub use layers::{ContextArea, ShownContext, WindowLayers};
 pub use mach::{MemoryAccess, PortKind};
 pub use menu_bar::{MENU_BAR_HEIGHT, MenuBarLocal, MenuBarRecord, MenuBarRect, MenuBarTitle};
-pub use process::ProcessSerialNumber;
+pub use process::{ProcessSerialNumber, ShowHideOperation};
 pub use space::{SpaceMask, SpaceType};
 pub use status::{CgError, ScreenshotError, ScreenshotFlags};
 pub use status_item::{
@@ -49,6 +55,6 @@ pub use status_item::{
 pub use surfaces::{Surface, Surfaces};
 pub use time::HostTime;
 pub use window::{
-    BackingType, FrontOptions, GroupOrdering, InvalidOrderMode, OrderMode, OrderPlace,
-    StructuralRegionType, WindowLevel, WindowRole, WindowTags,
+    BackingType, FrontOptions, GroupOrdering, OrderMode, OrderPlace, StructuralRegionType,
+    WindowLevel, WindowRole, WindowTags,
 };

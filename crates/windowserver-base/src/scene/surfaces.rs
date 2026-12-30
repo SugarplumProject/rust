@@ -3,8 +3,8 @@
 
 use euclid::Rect;
 use sugarplum_models::{
-    ContextArea, ContextId, DisplayId, OrderPlace, PixelScale, ShownContext, SurfaceId, WindowId,
-    WindowLocal,
+    ContextArea, DisplayId, LayerContextId, OrderPlace, PixelScale, ShownContext, SurfaceId,
+    WindowId, WindowLocal,
 };
 
 use crate::scene::Scene;
@@ -53,7 +53,7 @@ pub enum SurfaceContent {
     /// A display.
     Display(DisplayId),
     /// The layers of a CoreAnimation context.
-    LayerContext(ContextId),
+    LayerContext(LayerContextId),
 }
 
 impl Window {
@@ -81,7 +81,7 @@ impl Window {
 
         std::iter::once(own)
             .chain(surfaces)
-            .filter(|shown| shown.context != ContextId::NONE)
+            .filter(|shown| shown.context != LayerContextId::NONE)
     }
 
     /// Whether it shows a layer context, so that the render server draws it.

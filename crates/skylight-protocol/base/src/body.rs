@@ -14,20 +14,22 @@
 //!
 //! # Codecs
 //!
-//! A [`Codec`] is the way one field of a request is laid out, for the `request!` macro, which most requests are declared
-//! with:
+//! A [`Codec`] is the way one field of a message is laid out, for the `request!` and `reply!` macros:
 //!
 //! | Codec | Field | On the wire |
 //! | --- | --- | --- |
 //! | [`Plain`] | [`Words`] | its words |
-//! | [`Text`], [`Name`] | [`String`] | an inline string, refused if it is not UTF-8 |
-//! | [`ArgumentName`] | [`String`] | the same, refused with `kCGErrorIllegalArgument` |
-//! | [`LossyText`] | [`String`] | an inline string, with U+FFFD for what is not UTF-8 |
+//! | [`NoneIs`] | [`Option`] of [`Words`] | its words, or the number that means that there is none |
+//! | [`Nanoseconds`](crate::fields::Nanoseconds) | [`Duration`](std::time::Duration) | a `u32` of nanoseconds |
+//! | [`InlineText`] | [`Text`] and types made from it, such as [`DisplayIdentifier`](crate::fields::DisplayIdentifier) | an inline string |
 //! | [`List`] | [`Vec`] of [`Words`] | a count, then the values |
 //! | [`InlineBytes`] | [`Vec<u8>`] | counted bytes, padded to four |
 //! | [`InlineRegion`] | [`Region`] | counted bytes, padded to four |
-//! | [`OutOfLine`] | [`Vec<u8>`] and types made from it, such as [`Plist`](crate::formats::plist::Plist), [`Region`], `window::PropertyValue` | a count, whose bytes are out of line |
-//! | [`OutOfLineList`] | [`Vec`] of [`Field`] | a count, whose words are out of line |
+//! | [`OutOfLine`] | [`Vec<u8>`] and types made from it, such as [`PropertyList`](crate::formats::plist::PropertyList), [`Region`], `window::PropertyValue` | a count, whose bytes are out of line |
+//! | [`OutOfLineUnits`] | [`Vec<u8>`] | a count of units of some bytes, which are out of line |
+//! | [`OutOfLineList`] | [`Vec`] of [`Words`] | a count, whose values are out of line |
+//! | [`OutOfLineSized`] | [`Vec`] of [`Words`] | a size in bytes, whose values are out of line |
+//! | [`OutOfLineStructures`] | [`Vec`] of [`Words`] | a count, whose values are out of line and nothing else |
 //!
 //! # Descriptors
 //!
@@ -43,33 +45,31 @@
 //! [`BodyReader::finish`] the message's size and rule 3. What a region holds is the routine's own business, so a decoder
 //! looks at that last.
 //!
-//! The stubs search a string for its NUL, and make text of it, only after those three rules. So `finish` also gives what was
-//! wrong with a string.
+//! The stubs search a string for its NUL only after those three rules, so `finish` also refuses one without it. They refuse no
+//! string for its encoding. What a routine does with one that is not UTF-8 is its own business, so a [`Text`] keeps what was sent.
 //!
 //! A stub refuses a request that is not exactly as long as its fields say, so a decoder ends with
 //! [`BodyReader::finish`]. The rules are from the disassembly of the server stubs in SkyLight 20G1443;
 //! `meta/tests/stub_errors.rs` names the stubs and tests each rule.
 
-use euclid::{Rect, Size2D, Transform2D, Vector2D};
+use std::fmt;
+
+use euclid::{Length, Point2D, Rect, Size2D, Transform2D};
 use sugarplum_models::{
-    AppearanceTheme, ColorSpaceId, ConnectionId, ContextId, DesktopPoint, DesktopRect,
-    DisplayChangedSeed, DisplayId, DisplayUuid, DockOrientation, DockReason, EventFlags, EventMask,
-    GroupOrdering, HostTime, KeyFocusId, KeyFocusOptions, OrderMode, Pid, PixelScale, PortHandle,
-    ProcessSerialNumber, SpaceId, SpaceMask, SpaceType, Stride, StructuralRegionId,
-    StructuralRegionType, SurfaceId, SymbolicHotKey, TransformPlacement, UpdateSeed,
-    VirtualKeycode, WindowId, WindowLevel, WindowRole, WindowTags,
+    AppearanceTheme, BackingType, ColorSpaceId, ConnectionId, DisplayChangedSeed, DisplayId,
+    DisplayUuid, DockOrientation, DockReason, EventFlags, EventMask, EventNumber, FrontOptions,
+    GroupOrdering, HostTime, HotKeyId, KeyFocusId, KeyFocusOptions, LayerContextId, OrderMode, Pid,
+    PixelScale, PortHandle, ProcessSerialNumber, RowBytes, ShowHideOperation, SpaceId, SpaceMask,
+    SpaceType, StructuralRegionId, StructuralRegionType, SurfaceId, TransformPlacement, UpdateSeed,
+    UserId, VirtualKeycode, WindowId, WindowLevel, WindowRole, WindowTags,
 };
 use zerocopy::FromBytes;
-use zerocopy::little_endian::{F64, U32, U64};
+use zerocopy::little_endian::{U32, U64};
 
 use crate::formats::region::Region;
 use crate::layout::{FieldLayout, Number, Run, Shape, words};
 use crate::message::{Descriptor, Disposition, Message, MessageBuilder, MigError, NdrRecord};
 use crate::wire;
-
-/// The longest name, with its NUL, that a stub takes in a property, region, cursor or application request: each compares
-/// the string's count with `0x80` (`cmp edx, 0x80; ja` in `__XSetWindowProperty`).
-pub const MAX_NAME: usize = 0x80;
 
 /// One word of a request or reply, as the type it carries.
 pub trait Field: Copy {
@@ -123,10 +123,10 @@ impl<T: Field, const N: usize> Words for [T; N] {
 }
 
 /// A point: x, then y.
-impl Words for DesktopPoint {
-    const RUNS: &'static [Run] = <[i32; 2]>::RUNS;
+impl<T: Field, U> Words for Point2D<T, U> {
+    const RUNS: &'static [Run] = <[T; 2]>::RUNS;
     fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
-        body.value::<[i32; 2]>().map(Self::from)
+        body.value::<[T; 2]>().map(Self::from)
     }
     fn write(self, message: MessageBuilder) -> MessageBuilder {
         message.value(self.to_array())
@@ -146,17 +146,6 @@ impl<T: Field, U> Words for Rect<T, U> {
     fn write(self, message: MessageBuilder) -> MessageBuilder {
         let Self { origin, size } = self;
         message.value([origin.x, origin.y, size.width, size.height])
-    }
-}
-
-/// An offset: x, then y.
-impl<T: Field, U> Words for Vector2D<T, U> {
-    const RUNS: &'static [Run] = <[T; 2]>::RUNS;
-    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
-        body.value::<[T; 2]>().map(Self::from)
-    }
-    fn write(self, message: MessageBuilder) -> MessageBuilder {
-        message.value(self.to_array())
     }
 }
 
@@ -207,7 +196,34 @@ impl Words for f64 {
     }
 }
 
+/// A rectangle of doubles: x, y, the width and the height.
+impl<U> Words for Rect<f64, U> {
+    const RUNS: &'static [Run] = &[Run {
+        number: Number::F64,
+        times: 4,
+    }];
+    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
+        let origin = euclid::point2(body.value()?, body.value()?);
+        Ok(Self::new(origin, body.value()?))
+    }
+    fn write(self, message: MessageBuilder) -> MessageBuilder {
+        let Self { origin, size } = self;
+        message.value(origin.x).value(origin.y).value(size)
+    }
+}
+
 /// A size: the width, then the height.
+impl<T: Field, U> Words for Size2D<T, U> {
+    const RUNS: &'static [Run] = <[T; 2]>::RUNS;
+    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
+        body.value::<[T; 2]>().map(Self::from)
+    }
+    fn write(self, message: MessageBuilder) -> MessageBuilder {
+        message.value(self.to_array())
+    }
+}
+
+/// A size of doubles: the width, then the height.
 impl<U> Words for Size2D<f64, U> {
     const RUNS: &'static [Run] = &[Run {
         number: Number::F64,
@@ -232,23 +248,17 @@ impl Words for HostTime {
     }
 }
 
-wire!(newtype u64: StructuralRegionId, SpaceId);
-
-impl Words for WindowRole {
-    const RUNS: &'static [Run] = u64::RUNS;
-    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
-        body.value::<u64>().map(Self::from)
-    }
-    fn write(self, message: MessageBuilder) -> MessageBuilder {
-        message.value(u64::from(self))
-    }
-}
+wire!(newtype u64: StructuralRegionId, SpaceId, WindowRole);
+wire!(bitflags u64: WindowTags);
 
 /// A Space's type, as an `i32`. Any other number than those of the types is refused.
 impl Words for SpaceType {
     const RUNS: &'static [Run] = i32::RUNS;
     fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
-        Self::try_from(body.value::<i32>()?).map_err(|_| MigError::BadArguments)
+        let kind = Self(body.value()?);
+        kind.is_known()
+            .then_some(kind)
+            .ok_or(MigError::BadArguments)
     }
     fn write(self, message: MessageBuilder) -> MessageBuilder {
         message.value(i32::from(self))
@@ -266,17 +276,6 @@ impl Words for DisplayUuid {
     }
     fn write(self, message: MessageBuilder) -> MessageBuilder {
         message.fixed(&self.into_bytes())
-    }
-}
-
-/// The low 64 tag bits, which are all a message has room for, as a `u64`.
-impl Words for WindowTags {
-    const RUNS: &'static [Run] = u64::RUNS;
-    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
-        body.value().map(Self::from_low_u64)
-    }
-    fn write(self, message: MessageBuilder) -> MessageBuilder {
-        message.value(self.low_u64())
     }
 }
 
@@ -317,6 +316,16 @@ impl Field for f32 {
         self.to_bits()
     }
 }
+/// A number of points.
+impl<T: Field, U> Field for Length<T, U> {
+    const NUMBER: Number = T::NUMBER;
+    fn from_word(word: u32) -> Self {
+        Self::new(T::from_word(word))
+    }
+    fn word(self) -> u32 {
+        self.get().word()
+    }
+}
 /// An `f32` on the wire.
 impl Field for PixelScale {
     const NUMBER: Number = Number::F32;
@@ -337,23 +346,14 @@ impl Field for bool {
         u32::from(self)
     }
 }
-/// A Mac virtual key code is the low half of its word, which is all the stubs read.
-impl Field for VirtualKeycode {
+/// The low half of its word, such as a UTF-16 unit or a Mac virtual key code, which is all the stubs read.
+impl Field for u16 {
     const NUMBER: Number = Number::U16;
     fn from_word(word: u32) -> Self {
-        Self(word as u16)
+        word as Self
     }
     fn word(self) -> u32 {
-        self.0.into()
-    }
-}
-impl Field for OrderMode {
-    const NUMBER: Number = Number::I32;
-    fn from_word(word: u32) -> Self {
-        i32::from_word(word).into()
-    }
-    fn word(self) -> u32 {
-        i32::from(self).word()
+        self.into()
     }
 }
 impl Field for GroupOrdering {
@@ -365,51 +365,33 @@ impl Field for GroupOrdering {
         i32::from(self).word()
     }
 }
-impl Field for DockOrientation {
-    const NUMBER: Number = Number::I32;
-    fn from_word(word: u32) -> Self {
-        i32::from_word(word).into()
-    }
-    fn word(self) -> u32 {
-        i32::from(self).word()
-    }
-}
 wire!(newtype Field:
     AppearanceTheme,
+    BackingType,
+    EventNumber,
     Pid,
     ConnectionId,
     DisplayId,
     DisplayChangedSeed,
+    DockOrientation,
     DockReason,
     KeyFocusId,
     UpdateSeed,
     ColorSpaceId,
-    ContextId,
+    LayerContextId,
     SurfaceId,
-    SymbolicHotKey,
-    Stride,
+    OrderMode,
+    StructuralRegionType,
+    HotKeyId,
+    RowBytes,
+    ShowHideOperation,
     TransformPlacement,
+    UserId,
+    VirtualKeycode,
     WindowId,
+    WindowLevel,
 );
-wire!(bitflags Field: EventFlags, EventMask, KeyFocusOptions, SpaceMask);
-impl Field for StructuralRegionType {
-    const NUMBER: Number = Number::U32;
-    fn from_word(word: u32) -> Self {
-        Self::from(word)
-    }
-    fn word(self) -> u32 {
-        self.into()
-    }
-}
-impl Field for WindowLevel {
-    const NUMBER: Number = Number::I32;
-    fn from_word(word: u32) -> Self {
-        Self::from(word as i32)
-    }
-    fn word(self) -> u32 {
-        i32::from(self) as u32
-    }
-}
+wire!(bitflags Field: EventFlags, EventMask, FrontOptions, KeyFocusOptions, SpaceMask);
 
 /// Reads the fields of a message body in order, from after the NDR record.
 #[derive(Clone, Debug)]
@@ -548,7 +530,7 @@ impl<'a> BodyReader<'a> {
     /// # Errors
     ///
     /// Returns [`MigError::BadArguments`] if the count is larger than `max` or the body ends before the padding does.
-    pub fn string(&mut self, max: usize) -> Result<InlineString<'a>, MigError> {
+    pub fn string(&mut self, max: usize) -> Result<Text, MigError> {
         let _offset: u32 = self.value()?;
         let count = self.count(max)?;
         let padded = self.padded(count)?;
@@ -556,16 +538,7 @@ impl<'a> BodyReader<'a> {
         if end.is_none() {
             self.refused.get_or_insert(MigError::BadArguments);
         }
-        Ok(InlineString(&padded[..end.unwrap_or_default()]))
-    }
-
-    /// A string as text. A stub makes text of one only after it has compared the sizes, so one that is not UTF-8 reads as
-    /// empty here, and [`finish`](Self::finish) returns `error`.
-    pub fn text(&mut self, string: InlineString<'_>, error: MigError) -> String {
-        string.to_utf8().unwrap_or_else(|_| {
-            self.refused.get_or_insert(error);
-            String::new()
-        })
+        Ok(Text(padded[..end.unwrap_or_default()].to_vec()))
     }
 
     /// The next out-of-line region, whose size the next field counts in units of `unit` bytes. A size that is not a multiple
@@ -612,6 +585,14 @@ impl<'a> BodyReader<'a> {
             return Err(MigError::BadArguments);
         }
         Ok(count)
+    }
+
+    /// The region in these bytes. What is none is refused by [`finish`](Self::finish), after the sizes, which are compared first.
+    fn region_in<U>(&mut self, bytes: &[u8]) -> Region<U> {
+        Region::decode(bytes).unwrap_or_else(|_| {
+            self.refused.get_or_insert(MigError::BadArguments);
+            Region::default()
+        })
     }
 
     /// The next `count` bytes with their padding to four.
@@ -701,26 +682,52 @@ impl<'a> ReplyReader<'a> {
     }
 }
 
-/// An inline string as [`BodyReader::string`] reads it: the bytes up to the first NUL. The caller picks how they become text.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InlineString<'a>(&'a [u8]);
+/// A text as it was sent, which is not always UTF-8: the bytes of an inline string up to its first NUL.
+#[derive(Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Text(Vec<u8>);
 
-impl InlineString<'_> {
-    /// The text, for a name the server looks things up by.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`MigError::BadArguments`] if the bytes are not UTF-8.
-    pub fn to_utf8(self) -> Result<String, MigError> {
-        str::from_utf8(self.0)
-            .map(str::to_owned)
-            .map_err(|_| MigError::BadArguments)
+impl Text {
+    /// The text, or `None` if it is not UTF-8, of which `CFStringCreateWithCString` makes no string.
+    #[must_use]
+    pub fn as_str(&self) -> Option<&str> {
+        str::from_utf8(&self.0).ok()
     }
 
-    /// The text with U+FFFD for what is not UTF-8, for a name that is only shown or logged and must not refuse the request.
+    /// Whether it has no bytes.
     #[must_use]
-    pub fn to_lossy(self) -> String {
-        String::from_utf8_lossy(self.0).into_owned()
+    pub const fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl AsRef<[u8]> for Text {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl From<&str> for Text {
+    fn from(text: &str) -> Self {
+        Self(text.into())
+    }
+}
+
+impl From<String> for Text {
+    fn from(text: String) -> Self {
+        Self(text.into_bytes())
+    }
+}
+
+/// With U+FFFD for what is not UTF-8.
+impl fmt::Display for Text {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&String::from_utf8_lossy(&self.0))
+    }
+}
+
+impl fmt::Debug for Text {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "\"{}\"", self.0.escape_ascii())
     }
 }
 
@@ -759,8 +766,8 @@ impl MessageBuilder {
 
     /// Append an inline string: an offset word of 0, then the text and its NUL as counted bytes.
     #[must_use]
-    pub fn string(self, text: &str) -> Self {
-        self.value(0u32).bytes(&[text.as_bytes(), &[0]].concat())
+    pub fn string(self, text: impl AsRef<[u8]>) -> Self {
+        self.value(0u32).bytes(&[text.as_ref(), &[0]].concat())
     }
 
     /// Append an out-of-line region: a descriptor with the bytes, and a count of units of `unit` bytes in the body.
@@ -770,19 +777,7 @@ impl MessageBuilder {
     }
 }
 
-/// A rectangle as four doubles: x, y, the width and the height.
-#[must_use]
-pub fn double_rect(rect: DesktopRect) -> [F64; 4] {
-    [
-        rect.origin.x.into(),
-        rect.origin.y.into(),
-        rect.size.width.into(),
-        rect.size.height.into(),
-    ]
-    .map(F64::new)
-}
-
-/// How one field of a request is laid out, for the `request!` macro: what the field is on the wire, where `T` is what it is
+/// How one field of a message is laid out, for the `request!` and `reply!` macros: what the field is on the wire, where `T` is what it is
 /// in the type. A codec is only named, so it has no values.
 pub trait Codec<T> {
     /// What the field takes on the wire, which is what `read` takes and `write` appends.
@@ -814,47 +809,53 @@ impl<T: Words + Copy> Codec<T> for Plain {
     }
 }
 
-/// [`Codec`] of an inline string of at most `MAX` bytes with its NUL, which must be UTF-8 ([`BodyReader::text`]).
-pub enum Text<const MAX: usize> {}
+/// [`Codec`] of one number, of which `NONE` means that there is none. `NONE` has the number's bits, those of a float too, and no
+/// more bits than the number.
+pub enum NoneIs<const NONE: u64> {}
 
-/// [`Codec`] of a name that the server looks things up by.
-pub type Name = Text<MAX_NAME>;
-
-impl<const MAX: usize> Codec<String> for Text<MAX> {
-    const SHAPE: Shape = Shape::Text { max: MAX };
-    fn read(body: &mut BodyReader<'_>) -> Result<String, MigError> {
-        let string = body.string(MAX)?;
-        Ok(body.text(string, MigError::BadArguments))
+impl<T: Words + Copy, const NONE: u64> Codec<Option<T>> for NoneIs<NONE> {
+    const SHAPE: Shape = {
+        assert!(
+            matches!(T::RUNS, [Run { times: 1, .. }]),
+            "it is not one number"
+        );
+        Shape::Fixed(T::RUNS)
+    };
+    fn read(body: &mut BodyReader<'_>) -> Result<Option<T>, MigError> {
+        let mut ahead = body.clone();
+        let is_none = match T::RUNS {
+            [
+                Run {
+                    number: Number::U8, ..
+                },
+            ] => u64::from(ahead.value::<u8>()?) == NONE,
+            _ if T::WORDS == 1 => u64::from(ahead.value::<u32>()?) == NONE,
+            _ => ahead.value::<u64>()? == NONE,
+        };
+        if is_none {
+            *body = ahead;
+            return Ok(None);
+        }
+        body.value().map(Some)
     }
-    fn write(value: &String, message: MessageBuilder) -> MessageBuilder {
-        message.string(value)
+    fn write(value: &Option<T>, message: MessageBuilder) -> MessageBuilder {
+        match value {
+            Some(value) => message.value(*value),
+            None if T::WORDS == 1 => message.value(NONE as u32),
+            None => message.value(NONE),
+        }
     }
 }
 
-/// [`Codec`] of a name that is an argument of its own: one that is not UTF-8 is `kCGErrorIllegalArgument`. The stub of
-/// `SetConnectionProperty` answers that when `CFStringCreateWithCString` makes no string of its key.
-pub enum ArgumentName {}
+/// [`Codec`] of an inline string of at most `MAX` bytes with its NUL.
+pub enum InlineText<const MAX: usize> {}
 
-impl Codec<String> for ArgumentName {
-    const SHAPE: Shape = Name::SHAPE;
-    fn read(body: &mut BodyReader<'_>) -> Result<String, MigError> {
-        let string = body.string(MAX_NAME)?;
-        Ok(body.text(string, MigError::CgIllegalArgument))
-    }
-    fn write(value: &String, message: MessageBuilder) -> MessageBuilder {
-        Name::write(value, message)
-    }
-}
-
-/// [`Codec`] of an inline string of at most `MAX` bytes with its NUL, whatever its bytes are ([`InlineString::to_lossy`]).
-pub enum LossyText<const MAX: usize> {}
-
-impl<const MAX: usize> Codec<String> for LossyText<MAX> {
+impl<const MAX: usize> Codec<Text> for InlineText<MAX> {
     const SHAPE: Shape = Shape::Text { max: MAX };
-    fn read(body: &mut BodyReader<'_>) -> Result<String, MigError> {
-        Ok(body.string(MAX)?.to_lossy())
+    fn read(body: &mut BodyReader<'_>) -> Result<Text, MigError> {
+        body.string(MAX)
     }
-    fn write(value: &String, message: MessageBuilder) -> MessageBuilder {
+    fn write(value: &Text, message: MessageBuilder) -> MessageBuilder {
         message.string(value)
     }
 }
@@ -894,7 +895,8 @@ pub enum InlineRegion<const MAX: usize> {}
 impl<U, const MAX: usize> Codec<Region<U>> for InlineRegion<MAX> {
     const SHAPE: Shape = Shape::Bytes { max: MAX };
     fn read(body: &mut BodyReader<'_>) -> Result<Region<U>, MigError> {
-        Region::decode(body.bytes(MAX)?).map_err(|_| MigError::BadArguments)
+        let bytes = body.bytes(MAX)?;
+        Ok(body.region_in(bytes))
     }
     fn write(value: &Region<U>, message: MessageBuilder) -> MessageBuilder {
         message.bytes(&value.encode())
@@ -918,53 +920,102 @@ impl<T: From<Vec<u8>> + AsRef<[u8]>> Codec<T> for OutOfLine {
 impl<U> Codec<Region<U>> for OutOfLine {
     const SHAPE: Shape = Shape::Memory { unit: 1 };
     fn read(body: &mut BodyReader<'_>) -> Result<Region<U>, MigError> {
-        Region::decode(body.region(1)?).map_err(|_| MigError::BadArguments)
+        let bytes = body.region(1)?;
+        Ok(body.region_in(bytes))
     }
     fn write(value: &Region<U>, message: MessageBuilder) -> MessageBuilder {
         message.counted_region(&value.encode(), 1)
     }
 }
 
-/// [`Codec`] of out-of-line values of one word each, or of Space ids, whose number is in the body where the field is.
-pub enum OutOfLineList {}
+/// [`Codec`] of out-of-line bytes that the count in the body counts in units of `UNIT` bytes, such as pixels.
+pub enum OutOfLineUnits<const UNIT: usize> {}
 
-impl<T: Field> Codec<Vec<T>> for OutOfLineList {
-    const SHAPE: Shape = Shape::Memory {
-        unit: size_of::<U32>(),
-    };
-    fn read(body: &mut BodyReader<'_>) -> Result<Vec<T>, MigError> {
-        // What is left of a size that is not a multiple of four is not read.
-        let (words, _) = body.region(size_of::<U32>())?.as_chunks();
-        Ok(words
-            .iter()
-            .map(|&word| T::from_word(u32::from_le_bytes(word)))
-            .collect())
+/// The bytes as they are, also what is left of a size that is not a multiple of the unit.
+impl<const UNIT: usize> Codec<Vec<u8>> for OutOfLineUnits<UNIT> {
+    const SHAPE: Shape = Shape::Memory { unit: UNIT };
+    fn read(body: &mut BodyReader<'_>) -> Result<Vec<u8>, MigError> {
+        body.region(UNIT).map(<[u8]>::to_vec)
     }
-    fn write(value: &Vec<T>, message: MessageBuilder) -> MessageBuilder {
-        let bytes: Vec<u8> = value
-            .iter()
-            .flat_map(|value| value.word().to_le_bytes())
-            .collect();
-        message.counted_region(&bytes, size_of::<U32>())
+    fn write(value: &Vec<u8>, message: MessageBuilder) -> MessageBuilder {
+        message.counted_region(value, UNIT)
     }
 }
 
-/// Space ids, of two words each.
-impl Codec<Vec<SpaceId>> for OutOfLineList {
+/// The bytes of one value.
+const fn size_in_bytes<T: Words>() -> usize {
+    T::WORDS * size_of::<U32>()
+}
+
+/// The values in out-of-line memory. What is left after the last whole one is not read.
+fn values_in<T: Words>(bytes: &[u8]) -> Result<Vec<T>, MigError> {
+    let values = bytes.chunks_exact(size_in_bytes::<T>());
+    values
+        .map(|bytes| {
+            T::read(&mut BodyReader {
+                rest: bytes,
+                regions: Vec::new().into_iter(),
+                mismatched: false,
+                refused: None,
+            })
+        })
+        .collect()
+}
+
+/// Append values as out-of-line memory, whose count is in units of `unit` bytes.
+fn write_values<T: Words + Copy>(
+    values: &[T],
+    unit: usize,
+    message: MessageBuilder,
+) -> MessageBuilder {
+    let words = values.iter().fold(
+        MessageBuilder::request(sugarplum_models::MessageId(0)),
+        |message, &value| message.value(value),
+    );
+    message.counted_region(words.written(), unit)
+}
+
+/// [`Codec`] of out-of-line values, whose number is in the body where the field is.
+pub enum OutOfLineList {}
+
+impl<T: Words + Copy> Codec<Vec<T>> for OutOfLineList {
     const SHAPE: Shape = Shape::Memory {
-        unit: size_of::<U64>(),
+        unit: size_in_bytes::<T>(),
     };
-    fn read(body: &mut BodyReader<'_>) -> Result<Vec<SpaceId>, MigError> {
-        // What is left of a size that is not a multiple of eight is not read.
-        let (ids, _) = body.region(size_of::<U64>())?.as_chunks();
-        Ok(ids
-            .iter()
-            .map(|&id| SpaceId(u64::from_le_bytes(id)))
-            .collect())
+    fn read(body: &mut BodyReader<'_>) -> Result<Vec<T>, MigError> {
+        values_in(body.region(size_in_bytes::<T>())?)
     }
-    fn write(value: &Vec<SpaceId>, message: MessageBuilder) -> MessageBuilder {
-        let bytes: Vec<u8> = value.iter().flat_map(|id| id.0.to_le_bytes()).collect();
-        message.counted_region(&bytes, size_of::<U64>())
+    fn write(value: &Vec<T>, message: MessageBuilder) -> MessageBuilder {
+        write_values(value, size_in_bytes::<T>(), message)
+    }
+}
+
+/// [`Codec`] of out-of-line values, whose size in bytes is in the body where the field is.
+pub enum OutOfLineSized {}
+
+impl<T: Words + Copy> Codec<Vec<T>> for OutOfLineSized {
+    const SHAPE: Shape = Shape::Memory { unit: 1 };
+    fn read(body: &mut BodyReader<'_>) -> Result<Vec<T>, MigError> {
+        values_in(body.region(1)?)
+    }
+    fn write(value: &Vec<T>, message: MessageBuilder) -> MessageBuilder {
+        write_values(value, 1, message)
+    }
+}
+
+/// [`Codec`] of out-of-line structures, whose number is in the body where the field is. Memory that ends in a part of one is refused
+/// as memory of another size is, with [`MigError::TypeError`], which [`OutOfLineList`] does not do.
+pub enum OutOfLineStructures {}
+
+impl<T: Words + Copy> Codec<Vec<T>> for OutOfLineStructures {
+    const SHAPE: Shape = <OutOfLineList as Codec<Vec<T>>>::SHAPE;
+    fn read(body: &mut BodyReader<'_>) -> Result<Vec<T>, MigError> {
+        let bytes = body.region(size_in_bytes::<T>())?;
+        body.mismatched |= !bytes.len().is_multiple_of(size_in_bytes::<T>());
+        values_in(bytes)
+    }
+    fn write(value: &Vec<T>, message: MessageBuilder) -> MessageBuilder {
+        OutOfLineList::write(value, message)
     }
 }
 
@@ -1014,6 +1065,38 @@ mod tests {
     }
 
     #[test]
+    fn one_number_can_mean_that_there_is_none() {
+        fn check<const NONE: u64, T: Words + Copy + PartialEq + std::fmt::Debug>(
+            bytes: &[u8],
+            value: Option<T>,
+        ) {
+            let back = read(bytes, NoneIs::<NONE>::read);
+            assert_eq!(back, Ok(value));
+            let fields = written(|message| NoneIs::<NONE>::write(&value, message));
+            assert_eq!(fields, bytes);
+        }
+        check::<0, u32>(&[0; 4], None);
+        check::<0, WindowId>(&[7, 0, 0, 0], Some(WindowId(7)));
+        check::<0xffff_ffff, i32>(&[0xff; 4], None);
+        check::<0xffff_ffff, i32>(&[0; 4], Some(0));
+        check::<0xff, u8>(&[0xff, 0, 0, 0], None);
+        check::<0x7f7f_ffff, f32>(&f32::MAX.to_le_bytes(), None);
+        check::<0x7f7f_ffff, f32>(&1.5f32.to_le_bytes(), Some(1.5));
+        // Both words count.
+        check::<0, u64>(&[0; 8], None);
+        check::<0, u64>(&[0, 0, 0, 0, 1, 0, 0, 0], Some(1 << 32));
+        // Of a byte, what is behind it does not.
+        let flag = read(&[0, 9, 9, 9], |body| {
+            <NoneIs<0> as Codec<Option<u8>>>::read(body)
+        });
+        assert_eq!(flag, Ok(None));
+        let short = read(&[0; 4], |body| {
+            <NoneIs<0> as Codec<Option<u64>>>::read(body)
+        });
+        assert_eq!(short, Err(MigError::BadArguments));
+    }
+
+    #[test]
     fn strings_and_bytes_are_padded_to_four() {
         // The padded length of a text of 0 to 5 bytes, whose NUL is counted.
         for (text, padded) in [
@@ -1028,8 +1111,8 @@ mod tests {
             want.resize(8 + padded, 0);
             let fields = written(|message| message.string(text));
             assert_eq!(fields, want, "{text:?}");
-            let back = read(&fields, |body| body.string(MAX_NAME)?.to_utf8());
-            assert_eq!(back.as_deref(), Ok(text));
+            let back = read(&fields, |body| body.string(8));
+            assert_eq!(back, Ok(Text::from(text)));
         }
         // Bytes of 0 to 5, and a field after them that starts where the padding ends.
         for (len, padded) in [(0, 0), (1, 4), (2, 4), (3, 4), (4, 4), (5, 8)] {
@@ -1047,9 +1130,10 @@ mod tests {
 
     #[test]
     fn values_and_lists_have_their_words_in_the_order_of_the_wire() {
-        let psn = ProcessSerialNumber { high: 1, low: 2 };
+        let process = ProcessSerialNumber { high: 1, low: 2 };
         let time = HostTime::from_nanos(0x4_0000_0003);
-        let fields = written(|message| message.value(psn).value(time).list(&[psn, psn]));
+        let fields =
+            written(|message| message.value(process).value(time).list(&[process, process]));
         assert_eq!(
             <[U32]>::ref_from_bytes(&fields).unwrap(),
             [1, 2, 3, 4, 2, 1, 2, 1, 2]
@@ -1057,7 +1141,7 @@ mod tests {
         let back = read(&fields, |body| {
             Ok((body.value()?, body.value()?, body.list(2)?))
         });
-        assert_eq!(back, Ok((psn, time, vec![psn, psn])));
+        assert_eq!(back, Ok((process, time, vec![process, process])));
         // A flag is its low byte: the other three are not initialized.
         assert_eq!(read(&[0, 0xaa, 0xaa, 0xaa], |body| body.value()), Ok(false));
         assert_eq!(read(&[1, 0xaa, 0xaa, 0xaa], |body| body.value()), Ok(true));
@@ -1085,6 +1169,38 @@ mod tests {
         let fields = written(|message| message.value(size));
         assert_eq!(fields, [1.0_f64, 2.0].map(f64::to_le_bytes).concat());
         assert_eq!(read(&fields, |body| body.value()), Ok(size));
+    }
+
+    #[test]
+    fn a_rectangle_of_doubles_is_its_origin_and_then_its_size() {
+        let rect = euclid::rect::<f64, ()>(1.0, 2.0, 3.0, 4.0);
+        let fields = written(|message| message.value(rect));
+        let doubles = [1.0_f64, 2.0, 3.0, 4.0].map(f64::to_le_bytes);
+        assert_eq!(fields, doubles.concat());
+        assert_eq!(read(&fields, |body| body.value()), Ok(rect));
+    }
+
+    #[test]
+    fn the_count_of_memory_is_of_bytes_of_units_or_of_values() {
+        /// The count that a codec writes for this value, and that it reads the value back from its message.
+        fn count<C: Codec<T>, T: PartialEq + fmt::Debug>(value: &T, unit: usize) -> u32 {
+            assert_eq!(C::SHAPE, Shape::Memory { unit });
+            let payload = C::write(value, MessageBuilder::request(ID).ndr()).build();
+            let message = Message::parse(&payload).unwrap();
+            let mut body = BodyReader::with_regions(&message, 1).unwrap();
+            assert_eq!(C::read(&mut body).as_ref(), Ok(value));
+            assert_eq!(body.finish(), Ok(()));
+            u32::from_le_bytes(message.body[8..].try_into().unwrap())
+        }
+        let bytes = vec![7_u8; 11];
+        assert_eq!(count::<OutOfLine, _>(&bytes, 1), 11);
+        assert_eq!(count::<OutOfLineUnits<4>, _>(&bytes, 4), 2);
+        let windows = vec![WindowId(7), WindowId(8)];
+        assert_eq!(count::<OutOfLineList, _>(&windows, 4), 2);
+        assert_eq!(count::<OutOfLineSized, _>(&windows, 1), 8);
+        let spaces = vec![SpaceId(7), SpaceId(1 << 32)];
+        assert_eq!(count::<OutOfLineList, _>(&spaces, 8), 2);
+        assert_eq!(count::<OutOfLineSized, _>(&spaces, 1), 16);
     }
 
     #[test]
@@ -1123,7 +1239,7 @@ mod tests {
                 assert_eq!(pairs, Err(bad), "a list of {count:#x} pairs");
             }
             let long = string(0, count.saturating_add(6), b"abcd\0\0\0\0");
-            for max in [MAX_NAME, usize::MAX] {
+            for max in [0x80, usize::MAX] {
                 assert!(read(&long, |body| body.string(max).map(|_| ())).is_err());
                 assert!(read(&long[4..], |body| body.bytes(max).map(|_| ())).is_err());
             }
@@ -1149,7 +1265,7 @@ mod tests {
                 body.value::<u32>()?,
                 body.fixed::<[U32; 2]>()?.map(U32::get),
                 body.list::<u32>(4)?,
-                body.string(MAX_NAME)?.to_utf8()?,
+                body.string(8)?,
                 body.bytes(8)?.to_vec(),
             ))
         };
@@ -1161,7 +1277,7 @@ mod tests {
                 .string("name")
                 .bytes(b"bytes")
         });
-        let whole = (1, [2, 3], vec![4, 5], "name".to_owned(), b"bytes".to_vec());
+        let whole = (1, [2, 3], vec![4, 5], Text::from("name"), b"bytes".to_vec());
         assert_eq!(read(&fields, all), Ok(whole));
         // Cut anywhere, inside a field, between two or in the last one's padding.
         for len in 0..fields.len() {
@@ -1180,13 +1296,13 @@ mod tests {
 
     #[test]
     fn a_string_ends_at_its_first_nul() {
-        let text = |fields: &[u8]| read(fields, |body| body.string(MAX_NAME)?.to_utf8());
+        let text = |fields: &[u8]| read(fields, |body| body.string(8));
         // The offset word is not read.
-        assert_eq!(text(&string(9, 3, b"ab\0\0")).as_deref(), Ok("ab"));
+        assert_eq!(text(&string(9, 3, b"ab\0\0")), Ok("ab".into()));
         // The NUL is only in the padding.
-        assert_eq!(text(&string(0, 3, b"abc\0")).as_deref(), Ok("abc"));
+        assert_eq!(text(&string(0, 3, b"abc\0")), Ok("abc".into()));
         // There is one in the middle.
-        assert_eq!(text(&string(0, 6, b"ab\0cd\0\0\0")).as_deref(), Ok("ab"));
+        assert_eq!(text(&string(0, 6, b"ab\0cd\0\0\0")), Ok("ab".into()));
         // There is none, or no bytes to have one.
         for none in [string(0, 4, b"abcd"), string(0, 0, b"")] {
             assert_eq!(text(&none), Err(MigError::BadArguments));
@@ -1194,15 +1310,16 @@ mod tests {
     }
 
     #[test]
-    fn a_string_that_is_not_utf_8_is_refused_or_replaced_as_the_caller_picks() {
+    fn a_text_that_is_not_utf_8_is_kept_as_it_was_sent() {
         let fields = string(0, 3, b"a\xff\0\0");
-        let strict = read(&fields, |body| body.string(MAX_NAME)?.to_utf8());
-        assert_eq!(strict, Err(MigError::BadArguments));
-        let lossy = read(&fields, |body| Ok(body.string(MAX_NAME)?.to_lossy()));
-        assert_eq!(lossy.as_deref(), Ok("a\u{fffd}"));
-        // What follows the NUL is not part of the string, so it need not be UTF-8.
-        let after = string(0, 4, b"a\0\xff\xff");
-        let strict = read(&after, |body| body.string(MAX_NAME)?.to_utf8());
-        assert_eq!(strict.as_deref(), Ok("a"));
+        let text: Text = read(&fields, InlineText::<3>::read).unwrap();
+        assert_eq!(AsRef::<[u8]>::as_ref(&text), b"a\xff");
+        assert_eq!(text.as_str(), None);
+        assert_eq!(text.to_string(), "a\u{fffd}");
+        assert_eq!(format!("{text:?}"), r#""a\xff""#);
+        assert_eq!(written(|message| message.string(&text)), fields);
+        // What follows the NUL is not part of the text, so it need not be UTF-8.
+        let text = read(&string(0, 4, b"a\0\xff\xff"), InlineText::<4>::read);
+        assert_eq!(text, Ok(Text::from("a")));
     }
 }

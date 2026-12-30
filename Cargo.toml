@@ -106,9 +106,8 @@ serde_bytes = "0.11"
 serde_json = "1"
 sha2 = { version = "0.11", default-features = false }
 signal-hook = { version = "0.4", default-features = false }
-skylight-idl = { git = "https://github.com/SugarplumProject/skylight-idl", rev = "f65b7d07b22dc298b229aae6a4ef0cadf24bfc6a", default-features = false }
+skylight-idl = { git = "https://github.com/SugarplumProject/skylight-idl", rev = "fce3c35e6ecef2f2b5563be8b9e7005d86194cf7", default-features = false }
 smithay = { git = "https://github.com/Smithay/smithay", rev = "66ded2f19c47c6ac9f1f9ce131a66d641ef17b68", default-features = false, features = ["backend_drm", "backend_egl", "backend_gbm", "backend_libinput", "backend_session_libseat", "backend_udev", "backend_winit", "renderer_gl", "renderer_glow", "wayland_frontend"] }
-syn = { version = "3", features = ["full"] }
 thiserror = "2"
 toml = { version = "1.2", default-features = false, features = ["parse", "preserve_order", "serde", "std"] }
 tracing = "0.1"

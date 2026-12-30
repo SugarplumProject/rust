@@ -2,7 +2,7 @@
 
 use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_models::{
-    BufferId, ContextId, FrameNumber, PixelSize, Rows, Stride, WindowId, WindowLevel,
+    BufferId, FrameNumber, LayerContextId, PixelSize, RowBytes, Rows, WindowId, WindowLevel,
 };
 use sugarplum_windowserver_base::limits::MAX_CONTENT_BYTES_PER_PROCESS;
 use sugarplum_windowserver_base::{Backings, WindowKey};
@@ -43,7 +43,7 @@ fn buffers(server: &mut Server, window: WindowKey, size: PixelSize) -> [BufferId
         } => {
             assert_eq!(
                 (wid, of, stride),
-                (window.1, size, Stride::packed(size.width))
+                (window.1, size, RowBytes::packed(size.width))
             );
             buffers
         }
@@ -83,7 +83,7 @@ fn present(server: &mut Server, window: WindowKey, buffer: BufferId, rows: Rows)
 
 /// A frame with this byte everywhere.
 fn fill(server: &Server, buffer: BufferId, size: PixelSize, byte: u8) {
-    let bytes = vec![byte; Rows::all(size).bytes(Stride::packed(size.width)).len()];
+    let bytes = vec![byte; Rows::all(size).bytes(RowBytes::packed(size.width)).len()];
     server.backings().write(buffer, 0, &bytes);
 }
 
@@ -235,7 +235,7 @@ fn a_new_pair_replaces_the_old_one_at_once() {
 fn a_resized_window_shows_its_last_frame_until_one_of_the_new_size_comes() {
     let mut server = server();
     let app = connect(&mut server, 10);
-    let level = WindowLevel::Normal;
+    let level = WindowLevel::NORMAL;
     let window = add_window(&mut server, app, "App", level, rect(0, 0, 4, 3));
     let old = buffers(&mut server, window, SIZE);
     fill(&server, old[0], SIZE, 1);
@@ -333,12 +333,12 @@ fn the_buffers_go_with_the_window_and_with_its_layer_context_whose_last_frame_st
 
     fill(&server, first, SIZE, 1);
     let _ = present(&mut server, window, first, Rows::all(SIZE));
-    let gone = set_context(&mut server, window, ContextId::NONE);
+    let gone = set_context(&mut server, window, LayerContextId::NONE);
     assert_eq!(gone.buffers_dropped.len(), 1);
     assert_eq!(server.backings().buffers(), of_other);
     assert_eq!(copied(&server, window), [1, 1, 1]);
     // With the next context it gets new buffers. An old one is none of them.
-    let _ = set_context(&mut server, window, ContextId(8));
+    let _ = set_context(&mut server, window, LayerContextId(8));
     assert_eq!(present(&mut server, window, first, Rows::all(SIZE)), None);
     let [new, _] = buffers(&mut server, window, SIZE);
     fill(&server, new, SIZE, 3);
@@ -364,7 +364,7 @@ fn window_with_buffers(server: &mut Server, app: Client, size: PixelSize) -> Opt
 
 /// The bytes of this many frames.
 fn frames(count: usize, size: PixelSize) -> usize {
-    count * Rows::all(size).bytes(Stride::packed(size.width)).len()
+    count * Rows::all(size).bytes(RowBytes::packed(size.width)).len()
 }
 
 #[test]
@@ -400,7 +400,7 @@ fn a_copy_counts_although_the_buffers_of_its_window_are_gone() {
     let drawn = window_with_buffers(&mut server, app, largest).expect("buffers");
     let [buffer, _] = buffers(&mut server, drawn, largest);
     assert_eq!(present(&mut server, drawn, buffer, rows(0, 1)), Some(true));
-    let _ = set_context(&mut server, drawn, ContextId::NONE);
+    let _ = set_context(&mut server, drawn, LayerContextId::NONE);
     assert!(server.backings().buffers().is_empty());
     // The buffers are gone and the copy is not. There is room for one more window like this, and then for none.
     let _second = window_with_buffers(&mut server, app, largest).expect("buffers");

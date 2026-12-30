@@ -75,7 +75,7 @@ mod tests {
             let wid = server.create_window(client, pid, bounds, &mut fx).unwrap();
             let key = (pid, wid);
             server.register_status_item(client, key, StatusItemRegistration::default(), &mut fx);
-            assert!(server.set_role_window(DisplayUuid::MAIN, WindowRole::Desktop, wid));
+            assert!(server.set_role_window(DisplayUuid::MAIN, WindowRole::DESKTOP, wid));
             server.focus.click(key, true);
             server.focus.wait_for_click(Some(key));
             assert_eq!(server.focus.key_window(), Some(key));
@@ -85,7 +85,7 @@ mod tests {
             assert!(server.window(key).is_none());
             assert!(server.status_item(key).is_none());
             assert_eq!(
-                server.role_window(DisplayUuid::MAIN, WindowRole::Desktop),
+                server.role_window(DisplayUuid::MAIN, WindowRole::DESKTOP),
                 None
             );
             assert_eq!(server.focus.key_window(), None);
@@ -114,7 +114,7 @@ mod tests {
         server.mark_presented(panel);
         server.set_window_tags(panel, WindowTags::PREVENTS_ACTIVATION, false);
         assert!(server.complete_click(panel, &mut fx));
-        server.set_window_level(panel, WindowLevel::PopUpMenu, &mut fx);
+        server.set_window_level(panel, WindowLevel::POP_UP_MENU, &mut fx);
         assert_eq!(server.active_pid(), Some(Pid(10)));
 
         server.remove_connection(front, &mut Outgoing::default());

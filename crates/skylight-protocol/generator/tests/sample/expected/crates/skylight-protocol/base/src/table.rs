@@ -1,7 +1,7 @@
 // `sugarplum-skylight-protocol-generator` writes this from the definitions of the messages, when the crate is built.
 
 use crate::routine::{RequestSize, Routine, Subsystem};
-use sugarplum_models::MessageId;
+use sugarplum_models::{MessageId};
 
 /// Every routine, sorted by message id.
 #[rustfmt::skip]
