@@ -9,6 +9,7 @@ mod displays;
 mod dock;
 mod key_focus;
 mod presenter;
+mod render_server;
 mod replay;
 mod request;
 mod session;

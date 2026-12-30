@@ -1,5 +1,5 @@
 [package]
-name = "sugarplum-layer-readback"
+name = "sugarplum-presenter"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -7,18 +7,15 @@ license.workspace = true
 [lints]
 workspace = true
 
-[lib]
-crate-type = ["staticlib", "rlib"]
+[features]
+# `test_support`, for the tests of other crates.
+test-support = []
 
 [target.'cfg(target_os = "macos")'.dependencies]
 sugarplum-ipc.workspace = true
-sugarplum-logging.workspace = true
 sugarplum-models.workspace = true
-sugarplum-paths.workspace = true
 sugarplum-sys = { workspace = true, features = ["frameworks"] }
 
-euclid.workspace = true
-rustc-hash.workspace = true
 rustix.workspace = true
 tracing.workspace = true
 

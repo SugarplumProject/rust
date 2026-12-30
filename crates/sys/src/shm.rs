@@ -4,27 +4,22 @@
 use memmap2::{MmapOptions, MmapRaw};
 use std::cell::UnsafeCell;
 use std::fs::File;
-use std::hash::Hasher;
 use std::io;
 use std::ops::Range;
 use std::os::fd::OwnedFd;
 
 use sugarplum_models::{Rows, Stride};
 
-/// Pixels that CoreGraphics draws into, in memory of this process. [`SharedPixels::copy_from`] copies them to WindowServer's.
+/// Pixels that Apple's renderer draws into, in memory of this process. [`SharedPixels::copy_from`] copies them to
+/// WindowServer's.
 ///
-/// Reads and writes of the pixels are synchronized by the caller: the render
-/// path and the bitmap context's AppKit owner. No pixel reference escapes.
+/// The value stays on the thread that made it, which draws, reads and clears them one after the other. No pixel reference
+/// escapes.
 pub struct Pixels {
     _draw: Box<[UnsafeCell<u32>]>,
     address: *mut u8,
     bytes: usize,
 }
-
-// SAFETY: the allocation is stable and owned by this value.
-unsafe impl Send for Pixels {}
-// SAFETY: the caller synchronizes pixel access, as the type documents.
-unsafe impl Sync for Pixels {}
 
 impl Pixels {
     /// Zeroed pixels of `bytes` length, rounded up to whole 32-bit words.
@@ -55,8 +50,7 @@ impl Pixels {
 
     /// Zero the drawing buffer.
     pub const fn clear(&self) {
-        // SAFETY: the buffer is `bytes` long, and the caller's render lock
-        // prevents overlapping work on it.
+        // SAFETY: the buffer is `bytes` long, and nothing else is done with it now: it stays on one thread.
         unsafe { self.address.write_bytes(0, self.bytes) };
     }
 
@@ -79,7 +73,7 @@ impl Pixels {
         // SAFETY: the index was checked, and the buffer is a `u32` allocation.
         let pointer = unsafe { self.address.cast::<u32>().add(index) };
         // SAFETY: the pointer is valid. The read is volatile because
-        // CoreGraphics writes these bytes behind Rust's back.
+        // the renderer writes these bytes behind Rust's back.
         unsafe { pointer.read_volatile() }
     }
 
@@ -88,22 +82,12 @@ impl Pixels {
         (0..self.bytes / 4).all(|i| self.word(i) == 0)
     }
 
-    /// Feed the drawing buffer to `hasher`, to tell one frame from the next without keeping it.
-    pub fn hash_drawn(&self, hasher: &mut impl Hasher) {
-        hasher.write(self.drawn());
-    }
-
-    const fn drawn(&self) -> &[u8] {
-        // SAFETY: the buffer is `bytes` long and initialized, and the slice does
-        // not outlive `self`. The caller does not draw while reading.
-        unsafe { std::slice::from_raw_parts(self.address, self.bytes) }
-    }
-
     /// A copy of what is drawn, for tests.
     #[cfg(any(test, feature = "link-frameworks"))]
     #[doc(hidden)]
     pub fn to_vec(&self) -> Vec<u8> {
-        self.drawn().to_vec()
+        // SAFETY: the buffer is `bytes` long and initialized, and nothing draws while it is copied.
+        unsafe { std::slice::from_raw_parts(self.address, self.bytes) }.to_vec()
     }
 }
 

@@ -9,4 +9,3 @@ workspace = true
 
 [dependencies]
 sugarplum-env.workspace = true
-sugarplum-models.workspace = true

@@ -1,7 +1,7 @@
 //! The server: its state, what the compositor calls when a client connects, sends something or leaves and when there is
 //! input, and how what happened becomes messages.
 
-use sugarplum_ipc::{ClientMessage, ServerMessage};
+use sugarplum_ipc::ClientMessage;
 use sugarplum_models::{
     ConnectionId, DesktopPoint, DesktopSize, DisplayConfig, DisplayScale, DisplayUuid, HostTime,
     Pid, RefreshRate, Rows, SpaceId, SpaceMask, SpaceType, StructuralRegionId, WindowId,
@@ -29,9 +29,10 @@ use crate::shared_buffers::SharedBuffers;
 use crate::spaces::Spaces;
 use crate::status_items::StatusItems;
 use crate::structural_regions::{StructuralRegion, StructuralRegions};
+use crate::told_layers::ToldLayers;
 use crate::{
-    AppConnection, Backings, Event, EventTap, Input, MenuBarView, Outgoing, Window, WindowKey,
-    tools,
+    AppConnection, Backings, Event, EventTap, Input, MenuBarView, Outgoing, Peer, Window,
+    WindowKey, tools,
 };
 
 /// How often a fade wants a new frame: about 34 ms, as Big Sur's WindowServer steps its fades.
@@ -100,6 +101,8 @@ pub struct WindowServer<B> {
     pub(crate) cursors: Cursors,
     /// What LaunchServices is told about the front app, through the relay.
     pub(crate) front_reports: FrontReports,
+    /// What the render server was last told of the windows it draws.
+    pub(crate) told_layers: ToldLayers,
 }
 
 impl<B: Backings> WindowServer<B> {
@@ -131,26 +134,27 @@ impl<B: Backings> WindowServer<B> {
             event_taps: EventTaps::default(),
             cursors: Cursors::default(),
             front_reports: FrontReports::default(),
+            told_layers: ToldLayers::default(),
         }
     }
 
     /// Add a client socket, which the process `peer` opened. `None` once connection IDs run out.
     ///
-    /// `peer` is what the caller found out about the socket itself, not what the client says, and `None` if it couldn't. A
-    /// client presents frames for that process only (`ClientMessage::Present`), so one of an unknown process for none.
-    pub fn connect(&mut self, peer: Option<Pid>) -> Option<ConnectionId> {
-        self.connections.connect(peer)
+    /// `peer` is what the caller found out about the socket itself, not what the client says. Only a [`Peer::RenderServer`]
+    /// presents the windows that show a layer context (`ClientMessage::PresentLayerContexts`).
+    pub fn connect(&mut self, peer: impl Into<Peer>) -> Option<ConnectionId> {
+        self.connections.connect(peer.into())
     }
 
     /// Handle one message from a client.
     pub fn handle(&mut self, client: ConnectionId, message: ClientMessage) -> Outgoing {
-        let fx = if let Some(presenting) = self.connections.presents_for(client)
-            && !matches!(message, ClientMessage::Present { .. })
+        let mut fx = if self.is_render_server(client)
+            && message != ClientMessage::PresentLayerContexts
         {
-            self.presenter_message(client, presenting, message)
+            self.presenter_message(client, message)
         } else {
             match message {
-                ClientMessage::Present { pid } => self.attach_presenter(client, pid),
+                ClientMessage::PresentLayerContexts => self.attach_render_server(client),
                 // The relay's control socket carries requests of many processes and has no pid of its own; a connection socket
                 // has the pid its `NewConnectionPort` named. So a Mach request names its sender, is checked against the
                 // socket's pid (if it has one) in `mach_request`, and binds none.
@@ -188,6 +192,7 @@ impl<B: Backings> WindowServer<B> {
             fx.events.is_empty(),
             "a handler did not call `tell_clients` after an operation"
         );
+        self.tell_render_server(&mut fx);
         fx
     }
 
@@ -207,8 +212,9 @@ impl<B: Backings> WindowServer<B> {
             background,
             scroll_gesture,
             // These also change what clients are told or what is drawn, so `front_report_client_left`,
-            // `presenter_left` and `remove_connection` see to them.
+            // `render_server_left` and `remove_connection` see to them.
             front_reports: _,
+            told_layers: _,
             connections: _,
             focus: _,
             menu_bars: _,
@@ -233,11 +239,12 @@ impl<B: Backings> WindowServer<B> {
         spaces.forget_connection(client);
         background.remove_client(client);
         scroll_gesture.forget_connection(client);
-        if let Some(presenting) = self.connections.presents_for(client) {
-            self.presenter_left(presenting);
+        if self.is_render_server(client) {
+            Self::render_server_left(client, &mut fx);
         }
         self.remove_connection(client, &mut fx);
         self.tell_clients(&mut fx);
+        self.tell_render_server(&mut fx);
         fx
     }
 
@@ -266,9 +273,9 @@ impl<B: Backings> WindowServer<B> {
         self.event_taps.iter()
     }
 
-    /// Whether a connection is a presenter, which no app pid is bound to.
-    pub fn is_presenter(&self, client: ConnectionId) -> bool {
-        self.connections.presents_for(client).is_some()
+    /// Whether a connection is the render server's, which no app pid is bound to.
+    pub fn is_render_server(&self, client: ConnectionId) -> bool {
+        self.connections.render_server() == Some(client)
     }
 
     /// Queue messages about what happened. Call it after each operation that takes an [`Outgoing`], so that a client has what
@@ -297,15 +304,13 @@ impl<B: Backings> WindowServer<B> {
                 Event::ProcessLeft(pid) => {
                     self.drop_pages(pid, fx);
                     self.event_taps.forget_process(pid);
-                    self.detach_presenter(pid);
                 }
             }
         }
     }
 
-    /// A window is gone: its memory objects and structural regions go too, and its presenter is told.
+    /// A window is gone: its memory objects and structural regions go too. [`Self::tell_render_server`] tells the render server.
     fn window_released(&mut self, win: &Window, fx: &mut Outgoing) {
-        let (pid, wid) = win.key();
         let owner = win.owner();
         // The objects of a connection that closed went with its socket.
         if self.pid_of(owner).is_some() {
@@ -316,10 +321,7 @@ impl<B: Backings> WindowServer<B> {
             }
             let _ = self.memory.take_deferred(owner, win.key());
         }
-        if let Some(presenter) = self.connections.presenter_of(pid) {
-            fx.send(presenter, ServerMessage::WindowGone { wid });
-        }
-        self.structural_regions.forget_window(wid);
+        self.structural_regions.forget_window(win.wid());
     }
 
     /// The logical desktop size.

@@ -8,22 +8,22 @@ use sugarplum_models::{
 
 use crate::mach::FrontAppOutcome;
 
-/// A message to WindowServer from the Mach relay, an app's readback library or one of the harness's tools.
+/// A message to WindowServer from the Mach relay, the render server or one of the harness's tools.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ClientMessage {
-    /// This connection is the **presenter** of a process: it draws the windows that process's Mach connections made (Apple's
-    /// SkyLight owns the windows; a small library in the app reads its layers back). Not an app: no registration, activation or
-    /// events. After it the connection may send [`RequestBuffers`](Self::RequestBuffers) and [`Flush`](Self::Flush) for the
-    /// windows of that process, and nothing else. A connection presents once, for one process, and a process has one
-    /// presenter; the presenter goes with the process's last Mach connection. Answered with
-    /// [`PresenterAttached`](crate::ServerMessage::PresenterAttached) or
-    /// [`PresenterRefused`](crate::ServerMessage::PresenterRefused). An attached presenter is then sent the answers to those
-    /// two messages, and [`WindowGone`](crate::ServerMessage::WindowGone) for each window that goes.
-    Present {
-        /// The process it presents for, which must be the one that opened the socket.
-        pid: Pid,
-    },
-    /// Ask for shared buffers to draw a window of the presenter's process into. Answered with
+    /// This connection is that of the **render server**, the process that draws the layers of all apps
+    /// (`com.apple.CARenderServer`): it draws every window that shows a layer context, its own or a surface's, whichever process
+    /// owns it. WindowServer accepts it only from the program that it was started to trust as the render server, which it
+    /// recognizes by the process that opened the socket, and only once in a session, which ends when the connection closes.
+    /// Answered with [`PresenterAttached`](crate::ServerMessage::PresenterAttached) or
+    /// [`PresenterRefused`](crate::ServerMessage::PresenterRefused).
+    ///
+    /// After it the connection may send [`RequestBuffers`](Self::RequestBuffers) and [`Flush`](Self::Flush) for those windows,
+    /// and nothing else. A window that shows no layer context is answered with
+    /// [`WindowGone`](crate::ServerMessage::WindowGone), like one that does not exist. It is told of the windows with
+    /// [`WindowLayers`](crate::ServerMessage::WindowLayers).
+    PresentLayerContexts,
+    /// Ask for shared buffers to draw a window. Answered with
     /// [`WindowBuffers`](crate::ServerMessage::WindowBuffers), with
     /// [`BuffersRefused`](crate::ServerMessage::BuffersRefused), or with
     /// [`WindowGone`](crate::ServerMessage::WindowGone) for a window that does not exist.

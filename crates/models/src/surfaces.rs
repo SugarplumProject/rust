@@ -1,5 +1,4 @@
-//! The surfaces of a window: layers of the window that each show something of their own. The server keeps them, and so does
-//! the readback library of the app, which draws them.
+//! The surfaces of a window: layers of the window that each show something of their own. The server keeps them.
 
 use euclid::Rect;
 

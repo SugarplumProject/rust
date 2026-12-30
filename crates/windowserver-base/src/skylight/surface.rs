@@ -1,5 +1,5 @@
-//! Apple's routines for the surfaces of a window, which are kept in the session's state. An app's readback
-//! library draws what they show into the window's frame.
+//! Apple's routines for the surfaces of a window, which are kept in the session's state. The render server draws the layer
+//! contexts that they show into the window's frame.
 //!
 //! Every handler first checks that the sender may change the window. If it may not, the status is 1000, or 0 from the
 //! routines that Apple's server answers so whatever happens.

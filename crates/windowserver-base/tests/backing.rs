@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use color::{AlphaColor, Rgba8};
 use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_models::{
-    BackingType, ColorSpaceId, ConnectionId, DesktopLength, DesktopPoint, DesktopSize,
+    BackingType, ColorSpaceId, ConnectionId, ContextId, DesktopLength, DesktopPoint, DesktopSize,
     DisplayChangedSeed, DisplayId, DisplayScale, EvdevCode, EventType, HostTime, MemoryAccess,
     MenuBarRect, MenuBarTitle, OrderMode, OrderPlace, Pid, PixelScale, PixelSize, PortHandle,
     PortKind, ProcessSerialNumber, Seq, SpaceId, Stride, SymbolicHotKey, WindowBox, WindowId,
@@ -36,14 +36,16 @@ use sugarplum_skylight_protocol::session::SessionUser;
 use sugarplum_skylight_protocol::session::{SetFrontProcess, Word};
 use sugarplum_skylight_protocol::window::{
     CreateWindow, DoDeferredOrdering, GetWindowHasAlpha, MoveWindowOnMatchingDisplayChangedSeed,
-    OrderWindow, SetWindowHasAlpha, SetWindowLevel, SetWindowListTags, SetWindowResolution,
-    ShapeWindow, TerminateWindow,
+    OrderWindow, SetWindowHasAlpha, SetWindowLayerContext, SetWindowLevel, SetWindowListTags,
+    SetWindowResolution, ShapeWindow, TerminateWindow,
 };
 use sugarplum_skylight_protocol::window::{GetOnScreenWindowCount, GetWindowListWithTags};
 use sugarplum_windowserver_base::limits::{
     MAX_BACKING_READS_PER_CONNECTION, MAX_COLOR_SPACE_BYTES, MAX_COLOR_SPACES,
 };
-use sugarplum_windowserver_base::{Backings, Config, Input, Outgoing, WindowKey, WindowServer};
+use sugarplum_windowserver_base::{
+    Backings, Config, Input, Outgoing, Peer, WindowKey, WindowServer,
+};
 
 use shared_memory::{SharedMemory, present_frame};
 
@@ -743,20 +745,29 @@ fn a_released_window_and_a_closed_connection_free_the_backing() {
 }
 
 #[test]
-fn a_frame_of_the_readback_library_wins_over_what_the_client_flushes() {
+fn a_frame_of_the_render_server_wins_over_what_the_client_flushes() {
     let (mut server, client, wid, _) = backed_window();
     let key = (client.pid, wid);
+    let set_context = |server: &mut Server, context| {
+        let request = SetWindowLayerContext {
+            wid,
+            context: ContextId(context),
+        };
+        let _ = call(server, client, &request);
+    };
+    let render_server = server.connect(Peer::RenderServer(Pid(900))).unwrap();
+    let _ = server.handle(render_server, ClientMessage::PresentLayerContexts);
+    set_context(&mut server, 7);
+    // Until there is one, the client's count.
     let read = reads(&flush(&mut server, client, wid, None))[0];
-    let presenter = socket(&mut server, client.pid.0);
-    let _ = server.handle(presenter.id, ClientMessage::Present { pid: client.pid });
     let size = PixelSize::new(10, 4);
-    let _ = present_frame(&mut server, presenter.id, wid, size, &[7; 160]);
+    let _ = present_frame(&mut server, render_server, wid, size, &[7; 160]);
     assert_eq!(server.backings().pixels(key), Some(&[7; 160][..]));
     assert!(!answer(&mut server, client, read, 0xff).redraw);
     assert_eq!(server.backings().pixels(key), Some(&[7; 160][..]));
     assert!(flush(&mut server, client, wid, None).deliveries.is_empty());
-    // With the library gone the client's flushes count again.
-    let _ = server.disconnect(presenter.id);
+    // They count again once the window shows no layer context.
+    set_context(&mut server, 0);
     assert_eq!(reads(&flush(&mut server, client, wid, None)).len(), 1);
 }
 

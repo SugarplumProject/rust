@@ -1,4 +1,4 @@
-//! File descriptors on the stream: the shared buffers that [`ServerMessage::WindowBuffers`] hands to the readback library.
+//! File descriptors on the stream: the shared buffers that [`ServerMessage::WindowBuffers`] hands to the render server.
 //!
 //! The kernel carries descriptors beside the bytes of a Unix socket (`SCM_RIGHTS`), and does not say which message they are
 //! for. The rules that do:

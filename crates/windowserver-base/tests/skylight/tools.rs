@@ -6,7 +6,7 @@ use sugarplum_models::{
 };
 use sugarplum_windowserver_base::{Delivery, Outgoing};
 
-use crate::support::{client_with_window, presenter, server};
+use crate::support::{client_with_window, render_server, server};
 
 const APP: u32 = 1900;
 
@@ -78,10 +78,10 @@ fn a_tool_gets_its_answer_and_is_not_taken_for_an_app() {
 }
 
 #[test]
-fn a_presenter_may_not_ask_and_a_frame_of_no_presenter_is_dropped() {
+fn the_render_server_may_not_ask_and_a_frame_of_another_client_is_dropped() {
     let mut server = server();
     let (app, wid) = client_with_window(&mut server, APP);
-    let presenting = presenter(&mut server, APP);
+    let presenting = render_server(&mut server);
     for message in [screenshot("a.png"), window_list("w.json")] {
         let fx = server.handle(presenting, message);
         assert!(fx.deliveries.is_empty());

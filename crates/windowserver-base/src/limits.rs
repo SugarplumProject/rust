@@ -66,13 +66,13 @@ pub const MAX_QUEUED_EVENT_BYTES: usize = 64 * 1024;
 /// payload limit. Observed: 122880.
 pub const MAX_BACKING_BYTES_PER_WINDOW: usize = sugarplum_ipc::mach::MAX_PAYLOAD_LEN;
 /// The bytes of the contents of one process's windows: the two shared buffers of each, and the server's own copy of its last
-/// frame, which counts as soon as the window has buffers. The copies stay when a presenter goes, so the next one starts from
-/// them. The largest window there is, 8192x8192 pixels, takes 768 MiB, and one that fills a 2560x1600 screen 47 MiB.
+/// frame, which counts as soon as the window has buffers. The largest window there is, 8192x8192 pixels, takes 768 MiB, and one
+/// that fills a 2560x1600 screen 47 MiB.
 ///
-/// Every buffer counts whole, although a page of one takes up memory only once the app or the server touched it. (The server's
-/// reads count: copying a page that nobody wrote to makes it.) What is on its way to a client does not count. The kernel
-/// holds the descriptors in messages that the client has not read, and the memory with them, even if the server has dropped
-/// the buffers since. Nothing here bounds that, only the size of the socket's buffer does.
+/// Every buffer counts whole, although a page of one takes up memory only once the render server drew to it or this server
+/// read it. (Copying a page that nobody wrote to makes it.) What is on its way to the render server does not count. The kernel
+/// holds the descriptors in messages that it has not read, and the memory with them, even if this server has dropped the
+/// buffers since. Nothing here bounds that, only the size of the socket's buffer does.
 pub const MAX_CONTENT_BYTES_PER_PROCESS: usize = 1024 * 1024 * 1024;
 /// The bytes of all of one connection's pixel objects, each of which the server keeps a copy of. Observed: 737280 (6
 /// windows).

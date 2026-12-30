@@ -6,11 +6,12 @@ members = [
     "crates/installer/setup",
     "crates/ipc",
     "crates/keyboard",
-    "crates/layer-readback",
     "crates/logging",
     "crates/mach-relay",
     "crates/models",
     "crates/paths",
+    "crates/presenter",
+    "crates/render-server",
     "crates/skylight-protocol/backing",
     "crates/skylight-protocol/base",
     "crates/skylight-protocol/connection",
@@ -44,11 +45,12 @@ sugarplum-installer-cli = { path = "crates/installer/cli" }
 sugarplum-installer-setup = { path = "crates/installer/setup" }
 sugarplum-ipc = { path = "crates/ipc" }
 sugarplum-keyboard = { path = "crates/keyboard" }
-sugarplum-layer-readback = { path = "crates/layer-readback" }
 sugarplum-logging = { path = "crates/logging" }
 sugarplum-mach-relay = { path = "crates/mach-relay" }
 sugarplum-models = { path = "crates/models" }
 sugarplum-paths = { path = "crates/paths" }
+sugarplum-presenter = { path = "crates/presenter" }
+sugarplum-render-server = { path = "crates/render-server" }
 sugarplum-skylight-protocol = { path = "crates/skylight-protocol/meta" }
 sugarplum-skylight-protocol-backing = { path = "crates/skylight-protocol/backing" }
 sugarplum-skylight-protocol-base = { path = "crates/skylight-protocol/base" }
@@ -72,14 +74,12 @@ anstream = "1"
 anyhow = "1"
 apple-aar = "0.1"
 bitflags = { version = "2", features = ["serde"] }
-block2 = "0.6"
 blowfish = { version = "0.10", default-features = false, features = ["bcrypt", "zeroize"] }
 calloop = { version = "0.14", features = ["signals"] }
 clap = { version = "4", features = ["derive", "env"] }
 color = "0.3.3"
 derive_more = { version = "2", features = ["as_ref", "debug", "display", "from", "into"] }
 directories = "6"
-dispatch2 = "0.3"
 euclid = { version = "0.22", features = ["serde"] }
 evdev = "0.13"
 hfsplus = "0.7"
@@ -91,10 +91,8 @@ mach2 = "0.8"
 memmap2 = "0.9"
 num_enum = "0.7"
 objc2 = "0.6"
-objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "CFArray", "CFBase", "CFCGTypes", "CFData", "CFDictionary", "CFRunLoop", "CFString"] }
-objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGBitmapContext", "CGColor", "CGColorSpace", "CGContext", "CGImage", "CGPath"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString"] }
-objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer", "CATransaction", "objc2-core-graphics"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFBase", "CFCGTypes", "CFData", "CFDictionary", "CFString", "objc2"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGColor", "CGColorSpace", "objc2"] }
 owo-colors = "4"
 pbzx = { version = "0.5", default-features = false, features = ["pack"] }
 plist = { version = "1.11", default-features = false }

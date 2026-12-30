@@ -12,15 +12,7 @@ use crate::darwin::Raw;
 #[derive(Clone)]
 pub struct Object(CFRetained<CFType>);
 
-// SAFETY: only refcount operations are exposed on shared handles. Mutable CF
-// objects are used by the owner or require separate synchronization.
-unsafe impl Send for Object {}
-
 impl Object {
-    pub(crate) fn from_retained(object: impl Into<CFRetained<CFType>>) -> Self {
-        Self(object.into())
-    }
-
     /// Take over a reference the caller owns.
     ///
     /// # Safety

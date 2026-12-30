@@ -4,7 +4,7 @@
 //! # Who has a buffer
 //!
 //! WindowServer makes two buffers for a window and may read one from the moment a frame in it is presented until it says that
-//! it does not any more. The types keep the library from writing meanwhile: only a `Free` buffer can be written to, and
+//! it does not any more. The types keep this process from writing meanwhile: only a `Free` buffer can be written to, and
 //! presenting it turns it into a `Lent` one, which can only be compared with. A [`Flush`] is made nowhere else, so a buffer
 //! that is announced is always lent, and only the [`Released`] that names its frame makes it free again.
 //!
@@ -21,8 +21,8 @@
 //!
 //! # A pair that the compositor dropped
 //!
-//! The compositor drops a pair together with what it had of the window, also if the window has its old size again before the
-//! library looks. It says so ([`Dropped`]), and the library then asks for a new pair, which starts with a whole frame.
+//! The compositor drops a pair together with what it had of the window, also if the window has its old size again before this
+//! process looks. It says so ([`Dropped`]), and is then asked for a new pair, which starts with a whole frame.
 
 use std::io;
 use std::os::fd::OwnedFd;
@@ -32,7 +32,7 @@ use sugarplum_ipc::{BUFFERS_PER_WINDOW, ClientMessage, ServerMessage};
 use sugarplum_models::{BufferId, FrameNumber, PixelSize, Rows, Stride, WindowId};
 use sugarplum_sys::shm::{Pixels, SharedPixels};
 
-use crate::present::RESEND_AFTER;
+use crate::RESEND_AFTER;
 
 /// One connection to the compositor. A buffer is only good on the one it came on, and another one can have the same ids.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -334,7 +334,7 @@ pub struct Changes(Rows);
 pub enum Difference {
     /// Nothing new to show.
     None,
-    /// It has no pixels, and an empty frame is not shown.
+    /// It has no pixels, and the window has shown nothing yet that it would take the place of.
     Blank,
     /// It is a frame to [present](WindowBuffers::present).
     Changed(Changes),
@@ -349,8 +349,10 @@ pub struct WindowBuffers {
     asked: Option<Instant>,
     /// The last drawing is a frame that waits for a buffer.
     waits: bool,
-    /// The last drawing was blank, so nothing is missing.
+    /// The last drawing was [blank](Difference::Blank), so nothing is missing.
     blank: bool,
+    /// The window has shown a frame, in these buffers or earlier ones. Its last one stays on screen until another comes.
+    shown: bool,
 }
 
 impl WindowBuffers {
@@ -364,6 +366,16 @@ impl WindowBuffers {
             asked: None,
             waits: false,
             blank: false,
+            shown: false,
+        }
+    }
+
+    /// No buffers yet for frames of the same window in another size. The compositor stretches the last frame meanwhile.
+    #[must_use]
+    pub fn resized(&self, size: PixelSize) -> Self {
+        Self {
+            shown: self.shown,
+            ..Self::new(size)
         }
     }
 
@@ -437,10 +449,33 @@ impl WindowBuffers {
     }
 
     /// Whether the compositor misses the window as it was last drawn, whatever it is waiting for.
-    #[must_use]
-    pub fn unfinished(&self) -> bool {
+    #[cfg(test)]
+    fn unfinished(&self) -> bool {
         let missing = |pair: &Pair| pair.newest.is_none() || pair.repair.is_some();
         !self.blank && (self.waits || self.pair.as_ref().is_none_or(missing))
+    }
+
+    /// Whether the window has buffers, lent or not.
+    #[must_use]
+    pub const fn has_pair(&self) -> bool {
+        self.pair.is_some()
+    }
+
+    /// Whether there is a buffer to give a drawing in.
+    #[must_use]
+    pub fn free(&self) -> bool {
+        self.pair.as_ref().is_some_and(|pair| !pair.free.is_empty())
+    }
+
+    /// When to [ask](Self::ask) again, or to look again whether a frame is [owed](Self::owes), if the compositor says nothing
+    /// until then. `None` if that changes nothing.
+    #[must_use]
+    pub fn look_again(&self) -> Option<Instant> {
+        let at = match &self.pair {
+            None => self.asked.map(|at| at + RESEND_AFTER),
+            Some(pair) => pair.repair.filter(|_| !pair.free.is_empty()),
+        };
+        at.filter(|_| !self.blank)
     }
 
     /// Compare a drawing with the newest frame. A frame that waited is forgotten: the drawing took its place.
@@ -454,7 +489,7 @@ impl WindowBuffers {
         if changed.is_empty() && !repair {
             return Difference::None;
         }
-        self.blank = drawing.is_blank();
+        self.blank = !self.shown && drawing.is_blank();
         if self.blank {
             return Difference::Blank;
         }
@@ -472,6 +507,7 @@ impl WindowBuffers {
         let pair = self.pair.as_mut();
         let flush = pair.and_then(|pair| pair.lend(drawing, rows, frame));
         self.waits = flush.is_none();
+        self.shown |= flush.is_some();
         flush
     }
 }
@@ -571,7 +607,7 @@ mod tests {
         }
     }
 
-    /// The library's side: a drawing and its buffers.
+    /// This process's side: a drawing and its buffers.
     struct App {
         drawing: Pixels,
         buffers: WindowBuffers,
@@ -826,7 +862,7 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_drawing_is_not_shown() {
+    fn an_empty_drawing_is_shown_only_in_the_place_of_another() {
         let (mut app, mut peer) = (App::new(), Peer::default());
         app.buffers.arrive(peer.make(LINK, SIZE), 1);
         assert_eq!(
@@ -835,9 +871,23 @@ mod tests {
         );
         app.paint(0, 1);
         peer.announce(&app.show().unwrap());
+        let released = peer.answer(true);
+        app.buffers.release(&released, app.now);
         app.paint(0, 0);
+        peer.announce(&app.show().unwrap());
+        let released = peer.answer(true);
+        app.buffers.release(&released, app.now);
+        assert_eq!(peer.screen, app.drawn());
         assert!(app.show().is_none());
         assert!(!app.buffers.unfinished());
+        // The old picture also stays while the window gets another size.
+        for (shown, expected) in [(app.buffers, true), (WindowBuffers::new(SIZE), false)] {
+            let mut buffers = shown.resized(PixelSize::new(1, 5));
+            buffers.follow(LINK);
+            buffers.arrive(other_size(&mut peer), 1);
+            let difference = buffers.compare(&Pixels::new(5 * 4), app.now);
+            assert_eq!(difference != Difference::Blank, expected);
+        }
     }
 
     #[test]
@@ -875,8 +925,8 @@ mod tests {
                     _ => app.now += RESEND_AFTER / 3,
                 }
             }
-            // The app pauses. The library draws once more, and from then on only when it is told that it owes the window
-            // something, or a tick is due because something is unfinished.
+            // The app pauses. It is drawn once more, and from then on only when it is told that it owes the window
+            // something, or because something is unfinished.
             app.paint(3, 201);
             let (mut draw, mut turns) = (true, 0);
             while draw || !peer.unread.is_empty() || app.buffers.unfinished() {

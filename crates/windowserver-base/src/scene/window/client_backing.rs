@@ -33,7 +33,7 @@ pub(crate) struct ClientBacking {
     pub size: PixelSize,
     /// Changes whenever the pixel size does.
     pub generation: BackingGeneration,
-    /// The process's readback library published a frame of this window, which wins over what the client flushes.
+    /// The render server published a frame of this window, which wins over what the client flushes.
     pub presented: bool,
 }
 

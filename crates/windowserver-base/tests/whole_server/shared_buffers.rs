@@ -1,13 +1,15 @@
 //! The shared buffers of the windows: who gets which, what the server copies out of them and when, and when they go.
 
 use sugarplum_ipc::{ClientMessage, ServerMessage};
-use sugarplum_models::{BufferId, FrameNumber, PixelSize, Rows, Stride, WindowId, WindowLevel};
+use sugarplum_models::{
+    BufferId, ContextId, FrameNumber, PixelSize, Rows, Stride, WindowId, WindowLevel,
+};
 use sugarplum_windowserver_base::limits::MAX_CONTENT_BYTES_PER_PROCESS;
 use sugarplum_windowserver_base::{Backings, WindowKey};
 
 use crate::support::{
-    Client, Outcome, Server, add_window, close_presenter, connect, create, open_presenter, rect,
-    release, resize, server, server_with_scale, set_resolution, tell_from_presenter,
+    Client, Outcome, Server, add_window, connect, create, rect, release, resize, server,
+    server_with_scale, set_context, set_resolution, tell_from_render_server,
 };
 
 /// The windows of most tests are this big, on a display whose scale is 1.
@@ -23,7 +25,7 @@ fn request(server: &mut Server, window: WindowKey, size: PixelSize) -> ServerMes
         wid: window.1,
         size,
     };
-    let fx = tell_from_presenter(server, window.0, message);
+    let fx = tell_from_render_server(server, message);
     assert!(!fx.redraw);
     let [answer] = <[_; 1]>::try_from(fx.deliveries).expect("one answer");
     assert_eq!(answer.descriptors.len(), answer.message.descriptors());
@@ -58,7 +60,7 @@ fn present(server: &mut Server, window: WindowKey, buffer: BufferId, rows: Rows)
         frame,
         rows,
     };
-    let fx = tell_from_presenter(server, window.0, message);
+    let fx = tell_from_render_server(server, message);
     let answer = match &fx.deliveries[..] {
         [] => None,
         [answer] => match answer.message {
@@ -109,7 +111,7 @@ fn a_frame_is_copied_when_it_is_presented_and_the_buffer_is_never_read_again() {
         present(&mut server, window, first, Rows::all(SIZE)),
         Some(true)
     );
-    // Whatever the app writes from here on, the window shows the frame that it presented.
+    // Whatever is written from here on, the window shows the frame that was presented.
     fill(&server, first, SIZE, 9);
     assert_eq!(copied(&server, window), [1, 1, 1]);
     // Of the next one only the rows that it names are copied, from the buffer that it names.
@@ -171,18 +173,8 @@ fn a_frame_in_a_buffer_that_is_not_the_windows_own_changes_nothing() {
             "{buffer}"
         );
     }
-    // Nor does its own buffer draw another process's window: that window is unknown to it.
-    let message = ClientMessage::Flush {
-        wid: foreign.1,
-        buffer: own,
-        frame: FrameNumber(1),
-        rows: Rows::all(SIZE),
-    };
-    let fx = tell_from_presenter(&mut server, window.0, message);
-    assert_eq!(
-        fx.deliveries[0].message,
-        ServerMessage::WindowGone { wid: foreign.1 }
-    );
+    // Nor does its own buffer draw another process's window.
+    assert_eq!(present(&mut server, foreign, own, Rows::all(SIZE)), None);
     for window in [window, sibling, foreign] {
         assert!(copied(&server, window).is_empty());
     }
@@ -255,7 +247,7 @@ fn a_resized_window_shows_its_last_frame_until_one_of_the_new_size_comes() {
     let shown = |server: &Server| server.drawn_windows().any(|win| win.key() == window);
     assert!(shown(&server));
     assert_eq!(server.dirty_windows().count(), 0);
-    // A frame drawn before the app knew does not fit, and its buffer is gone.
+    // A frame drawn before the render server knew does not fit, and its buffer is gone.
     assert_eq!(present(&mut server, window, old[1], Rows::all(SIZE)), None);
     assert!(shown(&server) && server.dirty_windows().count() == 0);
 
@@ -283,7 +275,8 @@ fn a_window_that_gets_its_old_size_back_at_once_shows_its_last_frame_again() {
         let (mut server, window, pair) = session();
         fill(&server, pair[0], SIZE, 1);
         let _ = present(&mut server, window, pair[0], Rows::all(SIZE));
-        // The renderer has not drawn the frame yet. The app cannot see the change: the window has the size that it knows.
+        // The renderer has not drawn the frame yet. The render server cannot see the change: the window has the size
+        // that it knows.
         let [away, back] = change(&mut server, window);
         assert_eq!(server.dirty_windows().count(), 0, "the frame is lost");
         // So it is told, once.
@@ -292,7 +285,7 @@ fn a_window_that_gets_its_old_size_back_at_once_shows_its_last_frame_again() {
         assert!(server.backings().buffers().is_empty());
         // A frame that was under way changes nothing.
         assert_eq!(present(&mut server, window, pair[1], rows(1, 1)), None);
-        // The app shows what it has, in new buffers.
+        // It presents what it has, in new buffers.
         let [new, _] = buffers(&mut server, window, SIZE);
         fill(&server, new, SIZE, 1);
         assert_eq!(
@@ -325,7 +318,7 @@ fn buffers_that_a_window_was_never_shown_in_go_only_if_they_do_not_fit_it() {
 }
 
 #[test]
-fn the_buffers_go_with_the_window_and_with_the_presenter_whose_last_frames_stay() {
+fn the_buffers_go_with_the_window_and_with_its_layer_context_whose_last_frame_stays() {
     let (mut server, window, [first, _]) = session();
     let app = connect(&mut server, 10);
     let closing = create(&mut server, app, SIZE.width, SIZE.height);
@@ -340,11 +333,12 @@ fn the_buffers_go_with_the_window_and_with_the_presenter_whose_last_frames_stay(
 
     fill(&server, first, SIZE, 1);
     let _ = present(&mut server, window, first, Rows::all(SIZE));
-    close_presenter(&mut server, window.0);
+    let gone = set_context(&mut server, window, ContextId::NONE);
+    assert_eq!(gone.buffers_dropped.len(), 1);
     assert_eq!(server.backings().buffers(), of_other);
     assert_eq!(copied(&server, window), [1, 1, 1]);
-    // The next presenter starts with buffers of its own. An old one is none of them.
-    open_presenter(&mut server, window.0);
+    // With the next context it gets new buffers. An old one is none of them.
+    let _ = set_context(&mut server, window, ContextId(8));
     assert_eq!(present(&mut server, window, first, Rows::all(SIZE)), None);
     let [new, _] = buffers(&mut server, window, SIZE);
     fill(&server, new, SIZE, 3);
@@ -396,7 +390,7 @@ fn the_windows_of_a_process_take_only_so_much_memory() {
 }
 
 #[test]
-fn a_new_presenter_starts_with_the_copies_that_the_server_has() {
+fn a_copy_counts_although_the_buffers_of_its_window_are_gone() {
     let mut server = server();
     let app = connect(&mut server, 10);
     // Two buffers and a copy of these take three quarters of what a process may have, and the copy alone a quarter.
@@ -406,9 +400,8 @@ fn a_new_presenter_starts_with_the_copies_that_the_server_has() {
     let drawn = window_with_buffers(&mut server, app, largest).expect("buffers");
     let [buffer, _] = buffers(&mut server, drawn, largest);
     assert_eq!(present(&mut server, drawn, buffer, rows(0, 1)), Some(true));
-    close_presenter(&mut server, app.pid);
+    let _ = set_context(&mut server, drawn, ContextId::NONE);
     assert!(server.backings().buffers().is_empty());
-    open_presenter(&mut server, app.pid);
     // The buffers are gone and the copy is not. There is room for one more window like this, and then for none.
     let _second = window_with_buffers(&mut server, app, largest).expect("buffers");
     assert_eq!(window_with_buffers(&mut server, app, dot), None);

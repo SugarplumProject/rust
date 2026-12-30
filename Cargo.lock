@@ -599,8 +599,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1e0e367e4e7da84520dedcac1901e4da967309406d1e51017ae1abfb97adbd38"
 dependencies = [
  "bitflags",
- "block2",
- "libc",
  "objc2",
 ]
 
@@ -1513,18 +1511,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "objc2-quartz-core"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "96c1358452b371bf9f104e21ec536d37a650eb10f7ee379fff67d2e08d537f1f"
-dependencies = [
- "bitflags",
- "objc2",
- "objc2-core-graphics",
- "objc2-foundation",
-]
-
-[[package]]
 name = "objc2-ui-kit"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2310,6 +2296,7 @@ dependencies = [
 name = "sugarplum-ipc"
 version = "0.1.0"
 dependencies = [
+ "euclid",
  "postcard",
  "rustix 1.1.7",
  "serde",
@@ -2329,21 +2316,6 @@ dependencies = [
  "thiserror 2.0.27",
  "tracing",
  "zerocopy",
-]
-
-[[package]]
-name = "sugarplum-layer-readback"
-version = "0.1.0"
-dependencies = [
- "euclid",
- "rustc-hash",
- "rustix 1.1.7",
- "sugarplum-ipc",
- "sugarplum-logging",
- "sugarplum-models",
- "sugarplum-paths",
- "sugarplum-sys",
- "tracing",
 ]
 
 [[package]]
@@ -2393,7 +2365,33 @@ name = "sugarplum-paths"
 version = "0.1.0"
 dependencies = [
  "sugarplum-env",
+]
+
+[[package]]
+name = "sugarplum-presenter"
+version = "0.1.0"
+dependencies = [
+ "rustix 1.1.7",
+ "sugarplum-ipc",
  "sugarplum-models",
+ "sugarplum-sys",
+ "tracing",
+]
+
+[[package]]
+name = "sugarplum-render-server"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "euclid",
+ "rustc-hash",
+ "sugarplum-ipc",
+ "sugarplum-logging",
+ "sugarplum-models",
+ "sugarplum-paths",
+ "sugarplum-presenter",
+ "sugarplum-sys",
+ "tracing",
 ]
 
 [[package]]
@@ -2592,8 +2590,6 @@ dependencies = [
 name = "sugarplum-sys"
 version = "0.1.0"
 dependencies = [
- "block2",
- "dispatch2",
  "euclid",
  "libc",
  "mach2",
@@ -2601,8 +2597,6 @@ dependencies = [
  "objc2",
  "objc2-core-foundation",
  "objc2-core-graphics",
- "objc2-foundation",
- "objc2-quartz-core",
  "sugarplum-models",
  "thiserror 2.0.27",
  "zerocopy",
@@ -2615,6 +2609,7 @@ dependencies = [
  "anyhow",
  "calloop",
  "clap",
+ "derive_more",
  "directories",
  "euclid",
  "memmap2",

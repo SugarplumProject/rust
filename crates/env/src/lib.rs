@@ -88,18 +88,6 @@ pub mod harness {
     }
 }
 
-/// The layer readback library's variables (`sugarplum-layer-readback`, inserted into apps that run on Apple's SkyLight).
-pub mod layer_readback {
-    use super::{OsString, PathBuf, path};
-
-    variables! {
-        /// The compositor socket the library presents frames on.
-        SOCKET = "SUGARPLUM_LAYER_READBACK_SOCKET" => fn socket -> Option<PathBuf> = path;
-        /// The library's log file.
-        LOG_FILE = "SUGARPLUM_LAYER_READBACK_LOG_FILE" => fn log_file -> Option<PathBuf> = path;
-    }
-}
-
 /// The Mach relay's variables.
 pub mod mach_relay {
     use super::{OsString, PathBuf, path};
@@ -109,6 +97,18 @@ pub mod mach_relay {
         SOCKET = "SUGARPLUM_MACH_RELAY_SOCKET" => fn socket -> Option<PathBuf> = path;
         /// The relay's log file.
         LOG_FILE = "SUGARPLUM_MACH_RELAY_LOG_FILE" => fn log_file -> Option<PathBuf> = path;
+    }
+}
+
+/// The render server's variables.
+pub mod render_server {
+    use super::{OsString, PathBuf, path};
+
+    variables! {
+        /// The compositor socket the render server presents frames on.
+        SOCKET = "SUGARPLUM_RENDER_SERVER_SOCKET" => fn socket -> Option<PathBuf> = path;
+        /// The render server's log file.
+        LOG_FILE = "SUGARPLUM_RENDER_SERVER_LOG_FILE" => fn log_file -> Option<PathBuf> = path;
     }
 }
 
@@ -132,6 +132,10 @@ pub mod windowserver {
     /// it has no function here.
     pub const SCALE: &str = "SUGARPLUM_WINDOWSERVER_SCALE";
 
+    /// The program that WindowServer trusts to be the render server, as the kernel names it. Unset, it takes none. Clap reads it
+    /// too.
+    pub const RENDER_SERVER: &str = "SUGARPLUM_WINDOWSERVER_RENDER_SERVER";
+
     variables! {
         /// WindowServer's log file.
         LOG_FILE = "SUGARPLUM_WINDOWSERVER_LOG_FILE" => fn log_file -> Option<PathBuf> = path;
@@ -147,7 +151,7 @@ mod tests {
     #[test]
     fn unset_variables_give_defaults() {
         with_vars(&[], || {
-            assert_eq!(layer_readback::socket(), None);
+            assert_eq!(render_server::socket(), None);
             assert_eq!(log_filter(), None);
         });
     }
@@ -156,11 +160,11 @@ mod tests {
     fn empty_paths_count_as_unset() {
         with_vars(
             &[
-                (layer_readback::LOG_FILE, ""),
+                (render_server::LOG_FILE, ""),
                 (windowserver::LOG_FILE, "/x/y"),
             ],
             || {
-                assert_eq!(layer_readback::log_file(), None);
+                assert_eq!(render_server::log_file(), None);
                 assert_eq!(windowserver::log_file().as_deref(), Some(Path::new("/x/y")));
             },
         );

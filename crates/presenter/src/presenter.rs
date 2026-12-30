@@ -1,12 +1,12 @@
-//! The presenter connection: a socket to the compositor that says which process it presents for, asks for the windows'
+//! The presenter connection: a socket to the compositor on which the render server says that it is that, asks for the windows'
 //! shared buffers and announces the frames in them.
 //!
-//! The app's main thread never touches the socket. [`Presenter::submit`] and the other methods the tick calls only lock
+//! The main thread, which draws, never touches the socket. [`Presenter::submit`] and the other methods that it calls only lock
 //! short critical sections. One **writer thread** ([`Presenter::run`]) owns the connection: it connects, sends the
-//! hello (`Present`), then what is queued once the compositor has said its display, and reconnects when the link
-//! goes. Each connection has one **reader thread** that takes what the compositor says, and maps the buffers it sends. It
-//! waits on the socket and on a pipe; dropping a connection closes the pipe's other end, which ends that thread, and waits
-//! for it.
+//! hello ([`ClientMessage::PresentLayerContexts`]), then what is queued once the compositor has accepted it, and
+//! reconnects when the link goes. Each connection has one **reader thread** that takes what the compositor says, and maps the
+//! buffers it sends. It waits on the socket and on a pipe; dropping a connection closes the pipe's other end, which ends that
+//! thread, and waits for it.
 //!
 //! What the main thread has to act on is [`News`]. The reader thread calls the presenter's `wake` when there is some.
 
@@ -14,7 +14,7 @@ use std::io::{self, PipeReader, PipeWriter, Write};
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::io::Errno;
 use sugarplum_ipc::{ClientMessage, DecodeError, Received, ServerMessage, ServerStream, encode};
-use sugarplum_models::{DisplayConfig, Pid, WindowId};
+use sugarplum_models::{WindowId, WindowLayers};
 use sugarplum_sys::darwin;
 
 use crate::buffers::{Dropped, LinkId, Pair, Released};
@@ -33,15 +33,6 @@ pub const RECONNECT_INTERVAL: Duration = Duration::from_millis(250);
 
 /// How long a write to the compositor may stall before the connection is given up and made again.
 pub const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
-
-/// The connection, and what the compositor said when it accepted the presenter on it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Attached {
-    /// The connection.
-    pub link: LinkId,
-    /// The session's display.
-    pub display: DisplayConfig,
-}
 
 /// What the main thread has not heard of yet, all of the same connection.
 #[derive(Default)]
@@ -54,6 +45,9 @@ pub struct News {
     pub released: Vec<Released>,
     /// The pairs it dropped, in order. Each of them came before.
     pub dropped: Vec<Dropped>,
+    /// The windows to draw layer contexts into, in order. One that is gone since is not in it, so one that
+    /// [`Presenter::take_all`] says is gone too has come back.
+    pub layers: Vec<WindowLayers>,
 }
 
 /// What the compositor has said on the connection, and what waits to be sent.
@@ -62,7 +56,8 @@ struct Inner {
     /// The current connection, or the last one.
     link: LinkId,
     outbox: Outbox,
-    display: Option<DisplayConfig>,
+    /// The compositor accepted the presenter on it.
+    accepted: bool,
     news: News,
     /// Windows the compositor has said are gone, until the main thread takes them. They are gone on every connection.
     gone: Vec<WindowId>,
@@ -70,21 +65,19 @@ struct Inner {
     link_lost: bool,
     /// Why the reader could not read any further, if that is what ended the connection.
     unreadable: Option<DecodeError>,
-    /// The compositor refused the hello, for example while it still holds this process's previous presenter: the link
-    /// is given up and made again after [`RECONNECT_INTERVAL`].
+    /// The compositor refused the hello, because it does not take this process for its render server or has one: the link is
+    /// given up and made again after [`RECONNECT_INTERVAL`].
     refused: bool,
     stop: bool,
 }
 
-/// The presenter: the shared state the tick and the connection threads meet in.
+/// The presenter: the shared state the main thread and the connection threads meet in.
 pub struct Presenter {
     path: PathBuf,
-    pid: Pid,
     /// Called on the reader thread when there is news for the main thread.
     wake_main: Box<dyn Fn() + Send + Sync>,
     inner: Mutex<Inner>,
     wake: Condvar,
-    started: AtomicBool,
     readers: AtomicUsize,
 }
 
@@ -120,20 +113,18 @@ impl Drop for Alive<'_> {
 }
 
 impl Presenter {
-    /// A presenter for the compositor socket at `path`, speaking for this process. It does nothing until
-    /// [`Presenter::run`] runs on a thread; [`Presenter::ensure_running`] starts that thread.
+    /// A presenter for the compositor socket at `path`. It does nothing until
+    /// [`Presenter::run`] runs on a thread; [`Presenter::start`] starts that thread.
     ///
     /// The reader thread calls `wake_main` after each piece of [`News`] and for each window that is gone. It has to see to it
-    /// that the main thread calls [`Presenter::take_news`] and [`Presenter::take_gone`] soon, and must not wait for it.
+    /// that the main thread calls [`Presenter::take_all`] soon, and must not wait for it.
     #[must_use]
     pub fn new(path: PathBuf, wake_main: impl Fn() + Send + Sync + 'static) -> Arc<Self> {
         Arc::new(Self {
             path,
-            pid: Pid::current(),
             wake_main: Box::new(wake_main),
             inner: Mutex::new(Inner::default()),
             wake: Condvar::new(),
-            started: AtomicBool::new(false),
             readers: AtomicUsize::new(0),
         })
     }
@@ -142,28 +133,17 @@ impl Presenter {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Start the writer thread, once. The thread is started from a dispatch queue of its own, never on the calling
-    /// thread, which is the app's main thread; `dispatch` is the log the thread writes to.
-    pub fn ensure_running(self: &Arc<Self>, dispatch: tracing::Dispatch) {
-        if self.started.swap(true, Ordering::SeqCst) {
-            return;
-        }
+    /// Start the writer thread, which logs to the caller's subscriber. Call this once.
+    ///
+    /// # Errors
+    /// If the system gives no thread.
+    pub fn start(self: &Arc<Self>) -> io::Result<()> {
         let presenter = Arc::clone(self);
-        darwin::background(move || {
-            let writer = Arc::clone(&presenter);
-            let scope = dispatch.clone();
-            let spawned = thread::Builder::new()
-                .name("sugarplum-readback-writer".into())
-                .spawn(move || {
-                    tracing::dispatcher::with_default(&dispatch, || writer.run());
-                });
-            if let Err(error) = spawned {
-                presenter.started.store(false, Ordering::SeqCst);
-                tracing::dispatcher::with_default(&scope, || {
-                    tracing::warn!(%error, "cannot start the presenter's writer thread");
-                });
-            }
-        });
+        let dispatch = tracing::dispatcher::get_default(Clone::clone);
+        thread::Builder::new()
+            .name("sugarplum-presenter-writer".into())
+            .spawn(move || tracing::dispatcher::with_default(&dispatch, || presenter.run()))?;
+        Ok(())
     }
 
     /// Queue a message for the compositor, unless it is for a connection that is gone. Never blocks.
@@ -178,20 +158,19 @@ impl Presenter {
     }
 
     /// The current connection, once the compositor has accepted the presenter on it.
-    pub fn attached(&self) -> Option<Attached> {
+    pub fn attached(&self) -> Option<LinkId> {
         let inner = self.lock();
-        let link = inner.link;
-        inner.display.map(|display| Attached { link, display })
+        inner.accepted.then_some(inner.link)
     }
 
-    /// What there is for the main thread since the last call.
-    pub fn take_news(&self) -> News {
-        std::mem::take(&mut self.lock().news)
-    }
-
-    /// The windows the compositor has said are gone since the last call.
-    pub fn take_gone(&self) -> Vec<WindowId> {
-        std::mem::take(&mut self.lock().gone)
+    /// The windows the compositor has said are gone since the last call, and what else there is for the main thread. The
+    /// windows in [`News::layers`] were told of after those that are gone.
+    pub fn take_all(&self) -> (Vec<WindowId>, News) {
+        let mut inner = self.lock();
+        (
+            std::mem::take(&mut inner.gone),
+            std::mem::take(&mut inner.news),
+        )
     }
 
     /// Ask the writer thread to end, which it does within a write timeout.
@@ -227,7 +206,7 @@ impl Presenter {
                             return;
                         }
                         let unreadable = inner.unreadable.take();
-                        (inner.display.is_some(), inner.refused, unreadable)
+                        (inner.accepted, inner.refused, unreadable)
                     };
                     reported = true;
                     if accepted {
@@ -283,7 +262,7 @@ impl Presenter {
             let mut inner = self.lock();
             inner.link = inner.link.next();
             inner.outbox.clear();
-            inner.display = None;
+            inner.accepted = false;
             inner.news = News::default();
             inner.link_lost = false;
             inner.unreadable = None;
@@ -296,7 +275,7 @@ impl Presenter {
         let presenter = Arc::clone(self);
         let dispatch = tracing::dispatcher::get_default(Clone::clone);
         let reader = thread::Builder::new()
-            .name("sugarplum-readback-reader".into())
+            .name("sugarplum-presenter-reader".into())
             .spawn(move || {
                 let _alive = Alive(&presenter.readers);
                 tracing::dispatcher::with_default(&dispatch, || presenter.read(reading, &closed));
@@ -310,16 +289,16 @@ impl Presenter {
             open: Some(open),
             reader: Some(reader),
         };
-        // The compositor answers with the display.
+        // The compositor accepts or refuses it.
         write(
             &link.stream,
-            &ClientMessage::Present { pid: self.pid },
+            &ClientMessage::PresentLayerContexts,
             &mut Vec::new(),
         )?;
         Ok(link)
     }
 
-    /// Send what is queued, once the display is known, until the link breaks or the presenter is stopped.
+    /// Send what is queued, once the compositor has accepted the presenter, until the link breaks or the presenter is stopped.
     fn serve(&self, link: &Link) {
         // Kept, so that a message costs no allocation.
         let mut bytes = Vec::new();
@@ -330,9 +309,8 @@ impl Presenter {
                     if inner.stop || inner.link_lost {
                         return;
                     }
-                    // No frame before the compositor has said its display: a window's backing size depends on it, and a
-                    // frame of any other size is refused.
-                    if inner.display.is_some() && !inner.outbox.is_empty() {
+                    // Until it has, the compositor ignores everything else.
+                    if inner.accepted && !inner.outbox.is_empty() {
                         break inner.outbox.drain();
                     }
                     inner = self
@@ -429,9 +407,9 @@ impl Presenter {
         let mut inner = self.lock();
         let is_news = match received.message {
             // One of these two answers the hello.
-            ServerMessage::PresenterAttached { display } => {
+            ServerMessage::PresenterAttached => {
                 tracing::info!(path = %self.path.display(), "presenter connected");
-                inner.display = Some(display);
+                inner.accepted = true;
                 inner.news.attached = true;
                 true
             }
@@ -446,7 +424,7 @@ impl Presenter {
                 mapped
             }
             ServerMessage::BuffersRefused { wid, size } => {
-                // The next tick asks again.
+                // The window's buffers ask again.
                 tracing::debug!(
                     wid = wid.0,
                     width = size.width,
@@ -467,7 +445,12 @@ impl Presenter {
             }
             ServerMessage::WindowGone { wid } => {
                 inner.outbox.remove(wid);
+                inner.news.layers.retain(|layers| layers.wid != wid);
                 inner.gone.push(wid);
+                true
+            }
+            ServerMessage::WindowLayers(layers) => {
+                inner.news.layers.push(layers);
                 true
             }
             _ => return,
@@ -495,14 +478,14 @@ mod tests {
     use std::os::unix::net::UnixListener;
     use std::sync::mpsc;
 
-    use euclid::Size2D;
-    use sugarplum_models::{BufferId, FrameNumber, PixelScale, PixelSize, Rows};
+    use sugarplum_models::{
+        BufferId, ContextArea, ContextId, FrameNumber, PixelScale, PixelSize, Rows, ShownContext,
+    };
     use tracing::field::{Field, Visit};
 
     use super::*;
-    use crate::present::plan;
     use crate::test_support::{
-        Announced, Compositor, Fake, hello, read_message, say, say_display, scratch_dir, turn,
+        Announced, Compositor, Fake, hello, read_message, say, say_attached, scratch_dir, turn,
     };
 
     /// A presenter whose writer thread runs, stopped and joined when this is dropped (also when a test fails).
@@ -548,10 +531,6 @@ mod tests {
         }
     }
 
-    fn display(running: &Running) -> Option<DisplayConfig> {
-        Some(running.presenter.attached()?.display)
-    }
-
     fn wait_for(mut condition: impl FnMut() -> bool) -> bool {
         for _ in 0..400 {
             if condition() {
@@ -579,23 +558,15 @@ mod tests {
     }
 
     #[test]
-    fn the_hello_names_the_process_and_nothing_else_goes_out_before_the_display_reply() {
+    fn nothing_but_the_hello_goes_out_before_it_is_accepted() {
         let _turn = turn();
         let fake = Fake::new();
         let running = Running::new(fake.path());
         let mut compositor = fake.accept();
         assert_eq!(read_message(&mut compositor).unwrap(), hello());
 
-        // Before the display reply there is no plan, and a message handed over anyway stays queued.
+        // Before the compositor answers there is no connection to speak of, and a message handed over anyway stays queued.
         assert_eq!(running.presenter.attached(), None);
-        assert_eq!(
-            plan(
-                display(&running),
-                Size2D::new(232.0, 321.0),
-                PixelScale::new(1.0)
-            ),
-            None
-        );
         running.presenter.submit(request(1, 100));
         compositor
             .set_read_timeout(Some(Duration::from_millis(400)))
@@ -606,20 +577,12 @@ mod tests {
                 error.kind(),
                 io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
             )),
-            "a message was sent before the display reply"
+            "a message was sent before the answer"
         );
 
-        // The compositor says its display, whose scale is 2: the buffer follows the scale the compositor will expect, and
-        // the queued message goes out.
-        say_display(&mut compositor, 2);
+        // The compositor accepts it, and the queued message goes out.
+        say_attached(&mut compositor);
         assert!(wait_for(|| running.presenter.attached().is_some()));
-        let planned = plan(
-            display(&running),
-            Size2D::new(232.0, 321.0),
-            PixelScale::new(1.0),
-        )
-        .unwrap();
-        assert_eq!(planned.pixels, PixelSize::new(464, 642));
         compositor
             .set_read_timeout(Some(Duration::from_secs(3)))
             .unwrap();
@@ -634,14 +597,14 @@ mod tests {
         let running = Running::new(fake.path());
         let mut compositor = fake.accept();
         read_message(&mut compositor).unwrap();
-        // Queued: the display is not known yet.
+        // Queued: there is no answer yet.
         running.presenter.submit(request(1, 5));
         running.presenter.submit(request(1, 6));
         say(
             &mut compositor,
             &ServerMessage::WindowGone { wid: WindowId(5) },
         );
-        say_display(&mut compositor, 1);
+        say_attached(&mut compositor);
         // Only window 6's message goes out.
         let asked = read_message(&mut compositor).unwrap();
         assert_eq!(asked, request(1, 6).message());
@@ -649,8 +612,8 @@ mod tests {
             .set_read_timeout(Some(Duration::from_millis(300)))
             .unwrap();
         assert!(read_message(&mut compositor).is_err(), "window 5 was sent");
-        assert_eq!(running.presenter.take_gone(), [WindowId(5)]);
-        assert!(running.presenter.take_gone().is_empty());
+        assert_eq!(running.presenter.take_all().0, [WindowId(5)]);
+        assert!(running.presenter.take_all().0.is_empty());
     }
 
     #[test]
@@ -667,13 +630,13 @@ mod tests {
         let news = || {
             let patience = Duration::from_secs(3);
             woken.recv_timeout(patience).expect("a call");
-            running.presenter.take_news()
+            running.presenter.take_all()
         };
         let mut compositor = Compositor::attach(&fake, WindowId(5));
-        let first = news();
+        let (_, first) = news();
         assert!(first.attached && first.pairs.is_empty() && first.released.is_empty());
         compositor.send_buffers(PixelSize::new(2, 2));
-        let made = news();
+        let (_, made) = news();
         assert!(!made.attached);
         assert_eq!(made.pairs[0].wid(), WindowId(5));
         let announced = Announced {
@@ -682,19 +645,60 @@ mod tests {
             rows: Rows::NONE,
         };
         compositor.release(announced, true);
-        assert_eq!(news().released[0].wid(), WindowId(5));
+        assert_eq!(news().1.released[0].wid(), WindowId(5));
         compositor.drop_buffers();
-        assert_eq!(news().dropped[0].wid(), WindowId(5));
+        assert_eq!(news().1.dropped[0].wid(), WindowId(5));
         compositor.drop_window();
-        news();
-        assert_eq!(running.presenter.take_gone(), [WindowId(5)]);
+        assert_eq!(news().0, [WindowId(5)]);
         // A new connection knows nothing of what the old one said last.
         compositor.release(announced, false);
         woken.recv_timeout(Duration::from_secs(3)).expect("a call");
         drop(compositor);
         let _again = Compositor::attach(&fake, WindowId(5));
-        let again = news();
+        let (_, again) = news();
         assert!(again.attached && again.released.is_empty());
+    }
+
+    #[test]
+    fn it_hears_which_contexts_a_window_shows_and_which_window_came_back() {
+        let _turn = turn();
+        let fake = Fake::new();
+        let (wake, woken) = mpsc::channel();
+        let presenter = Presenter::new(fake.path(), move || wake.send(()).unwrap());
+        let writer = Arc::clone(&presenter);
+        let running = Running {
+            presenter,
+            writer: Some(thread::spawn(move || writer.run())),
+        };
+        let mut compositor = fake.accept();
+        assert_eq!(read_message(&mut compositor).unwrap(), hello());
+        let layers = |wid, context| WindowLayers {
+            wid: WindowId(wid),
+            size: PixelSize::new(464, 642),
+            scale: PixelScale::new(2.0),
+            contexts: vec![ShownContext {
+                context: ContextId(context),
+                area: ContextArea::Window,
+            }],
+        };
+        let mut hears = |message| {
+            say(&mut compositor, &message);
+            let patience = Duration::from_secs(3);
+            woken.recv_timeout(patience).expect("a call");
+        };
+        hears(ServerMessage::WindowLayers(layers(5, 1)));
+        hears(ServerMessage::WindowLayers(layers(6, 2)));
+        hears(ServerMessage::WindowGone { wid: WindowId(5) });
+        // Only the window that is there is one to draw.
+        let (gone, news) = running.presenter.take_all();
+        assert_eq!((gone, news.layers), (vec![WindowId(5)], vec![layers(6, 2)]));
+        // One that comes back is told of after it went.
+        hears(ServerMessage::WindowGone { wid: WindowId(6) });
+        hears(ServerMessage::WindowLayers(layers(6, 3)));
+        let (gone, news) = running.presenter.take_all();
+        assert_eq!((gone, news.layers), (vec![WindowId(6)], vec![layers(6, 3)]));
+        let (gone, news) = running.presenter.take_all();
+        assert!(gone.is_empty() && news.layers.is_empty());
     }
 
     #[test]
@@ -704,7 +708,7 @@ mod tests {
         let running = Running::new(fake.path());
         let mut first = fake.accept();
         read_message(&mut first).unwrap();
-        say_display(&mut first, 2);
+        say_attached(&mut first);
         assert!(wait_for(|| running.presenter.attached().is_some()));
         assert_eq!(running.presenter.live_readers(), 1);
         let baseline = open_sockets();
@@ -722,7 +726,7 @@ mod tests {
                 "round {round}: reconnected after {waited:?}"
             );
             previous = Instant::now();
-            // What the old link said is forgotten: the new one has to say the display itself.
+            // What the old link said is forgotten: the new one has to be accepted itself.
             assert_eq!(running.presenter.attached(), None, "round {round}");
             assert_eq!(
                 running.presenter.live_readers(),
@@ -734,7 +738,7 @@ mod tests {
                 baseline,
                 "round {round}: a socket was left open"
             );
-            say_display(&mut compositor, 2);
+            say_attached(&mut compositor);
             assert!(wait_for(|| running.presenter.attached().is_some()));
         }
         // The new link, the sixth, carries messages, but none that were meant for the one before.
@@ -757,7 +761,7 @@ mod tests {
         let _turn = turn();
         let fake = Fake::new();
         let running = Running::new(fake.path());
-        // The compositor still holds this process's previous presenter and refuses the hello, keeping the socket open.
+        // The compositor refuses the hello, keeping the socket open.
         let mut refused = fake.accept();
         assert_eq!(read_message(&mut refused).unwrap(), hello());
         say(&mut refused, &ServerMessage::PresenterRefused);
@@ -776,7 +780,7 @@ mod tests {
             "the refused link is still open"
         );
         assert_eq!(running.presenter.attached(), None);
-        say_display(&mut compositor, 2);
+        say_attached(&mut compositor);
         assert!(wait_for(|| running.presenter.attached().is_some()));
         running.presenter.submit(request(2, 100));
         let asked = read_message(&mut compositor).unwrap();
@@ -797,15 +801,14 @@ mod tests {
         let dir = scratch_dir("late");
         let path = dir.join("windowserver.sock");
         let running = Running::new(path.clone());
-        // Every call the tick makes returns at once, however often and with nobody to talk to.
+        // Every call the main thread makes returns at once, however often and with nobody to talk to.
         let started = Instant::now();
         for number in 0..5_000 {
             running
                 .presenter
                 .submit(request(number % 2, number as u32 % 100));
             let _ = running.presenter.attached();
-            let _ = running.presenter.take_news();
-            let _ = running.presenter.take_gone();
+            let _ = running.presenter.take_all();
         }
         assert!(
             started.elapsed() < Duration::from_millis(500),
@@ -831,7 +834,7 @@ mod tests {
         let running = Running::new(fake.path());
         let mut compositor = fake.accept();
         read_message(&mut compositor).unwrap();
-        say_display(&mut compositor, 1);
+        say_attached(&mut compositor);
         assert!(wait_for(|| running.presenter.attached().is_some()));
         // The compositor takes nothing more. 64 windows' messages at a time, enough rounds to fill the socket's buffers
         // several times over: the writer ends up stuck in a write, and the callers still return at once.
@@ -869,7 +872,7 @@ mod tests {
         let running = Running::new(fake.path());
         let mut stalled = fake.accept();
         read_message(&mut stalled).unwrap();
-        say_display(&mut stalled, 1);
+        say_attached(&mut stalled);
         assert!(wait_for(|| running.presenter.attached().is_some()));
         assert_eq!(running.presenter.live_readers(), 1);
         let baseline = open_sockets();
@@ -1038,7 +1041,7 @@ mod tests {
         let running = Running::with_log(fake.path(), &dispatch);
         let mut compositor = fake.accept();
         read_message(&mut compositor).unwrap();
-        say_display(&mut compositor, 1);
+        say_attached(&mut compositor);
         // One byte, which is no message.
         compositor.write_all(&[1, 0, 0, 0, 0xff]).unwrap();
         let mut again = fake.accept();
