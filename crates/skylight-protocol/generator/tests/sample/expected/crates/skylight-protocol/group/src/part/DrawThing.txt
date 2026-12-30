@@ -8,7 +8,7 @@
 
 - `mask`: the bits. *(recorded)* At 36, bytes. `mask_size` at 32, a `u32`: the mask size. *(recorded)*
 - `mode`: Its mode, as `ON`. *(recorded)* At 36 plus `mask_size` padded to 4, a `u32`
-  ([`State`](https://sugarplumproject.github.io/macos-internals/reference/types.html#state)).
+  ([`State`](https://sugarplumproject.github.io/macos-internals/reference/find.html#State)).
 
 # Example
 
@@ -23,4 +23,4 @@ reply    00120000 24000000 00000000 00000000 00000000 6c000000 00000000 01000000
          00000000
 ```
 
-In the book: [DrawThing](https://sugarplumproject.github.io/macos-internals/reference/page.html#drawthing).
+In the book: [DrawThing](https://sugarplumproject.github.io/macos-internals/reference/find.html#DrawThing).

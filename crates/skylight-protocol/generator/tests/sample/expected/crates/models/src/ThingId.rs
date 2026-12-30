@@ -8,7 +8,7 @@ newtype! {
     ///
     /// # Lifetime
     ///
-    /// - **Made by:** [`GetThing`](https://sugarplumproject.github.io/macos-internals/reference/page.html#getthing).
+    /// - **Made by:** [`GetThing`](https://sugarplumproject.github.io/macos-internals/reference/find.html#GetThing).
     /// - **Ends with:** The end. *(binary)*
     ///
     /// # Rules for the server
@@ -23,7 +23,7 @@ newtype! {
     ///
     /// `CopyThings`, `GetThing`, `ListThings`, `MoveThing`, `PlaceTHING` and `SetThings`.
     ///
-    /// In the book: [ThingId](https://sugarplumproject.github.io/macos-internals/reference/types.html#thingid).
+    /// In the book: [ThingId](https://sugarplumproject.github.io/macos-internals/reference/find.html#ThingId).
     ///
     /// Ours.
     ThingId(u32)

@@ -9,7 +9,7 @@ newtype! {
     ///
     /// - Any other: not sent. *(binary)*
     ///
-    /// In the book: [EventType](https://sugarplumproject.github.io/macos-internals/reference/types.html#eventtype).
+    /// In the book: [EventType](https://sugarplumproject.github.io/macos-internals/reference/find.html#EventType).
     EventType(u32)
 }
 

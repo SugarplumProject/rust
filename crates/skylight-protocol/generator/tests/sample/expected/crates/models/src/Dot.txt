@@ -6,4 +6,4 @@ Dots on a screen. *(recorded)*
 
 `MoveThing`.
 
-In the book: [Dots](https://sugarplumproject.github.io/macos-internals/reference/types.html#dots).
+In the book: [Dots](https://sugarplumproject.github.io/macos-internals/reference/find.html#Dots).

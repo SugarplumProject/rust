@@ -26,4 +26,4 @@ One event, recorded in `one-1`.
 - Bytes: `00000003 09400100 14000000 07c00200 3f800000 40000000 06100500 0a0b0c0d 0e`.
 - Values: `format` = `3`, `TYPE` = `20`, `PLACE` = `[1, 2]`, `BLOB` = `0a0b0c0d 0e`.
 
-In the book: [Event](https://sugarplumproject.github.io/macos-internals/reference/formats/events.html#event).
+In the book: [Event](https://sugarplumproject.github.io/macos-internals/reference/find.html#format:event).

@@ -1,12 +1,10 @@
 # What the tests change is found by its text, so each part that they change is here once.
 only_in_book = ["Page", "State", "EventStream"]
 subjects = { "group/part" = ["GetThing", "SetThings", "HasThing", "CopyThings", "CountThings", "PlaceTHING", "DrawThing", "MoveThing", "GetEvents", "ListThings"] }
-book = { "group/part" = "page", SetThings = "other", Mode = "formats/modes", Event = "formats/events" }
 formats = { Mode = "WireMode", Event = "EventRecord" }
 types = { Mode = "WireMode", Pair = "Two", Frame = "Box", Place = "Point2D<{number}, {unit}>", Steps = "Gap", State = "{number}", bytes = "Vec<u8>", str = "String" }
 units = { Dots = "Dot" }
 codecs = { list = "Several<{max}>", memory = "Bytes", memory_list = "Outside", text = "Text<{max}>", none = "NoneIs<{none}>" }
-topics = { "note:things" = "notes.html#things", "note:mode" = "modes.html" }
 numbers = { ThingId = { doc = "Ours." }, Frame = { by_hand = "it is odd" } }
 
 [events]

@@ -23,7 +23,8 @@ reply! {
         ///
         /// At 44, a `u32`.
         hue: WireMode,
-        /// Not understood: a [mode](https://sugarplumproject.github.io/macos-internals/modes.html). *(recorded)* Ours.
+        /// Not understood: a [mode](https://sugarplumproject.github.io/macos-internals/reference/find.html#note:mode).
+        /// *(recorded)* Ours.
         ///
         /// At 48, a `u32`.
         mode: WireMode,

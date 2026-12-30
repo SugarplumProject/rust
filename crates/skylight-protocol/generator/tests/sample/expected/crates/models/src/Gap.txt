@@ -6,4 +6,4 @@ Steps from one thing to the next. *(recorded)*
 
 `MoveThing`.
 
-In the book: [Steps](https://sugarplumproject.github.io/macos-internals/reference/types.html#steps).
+In the book: [Steps](https://sugarplumproject.github.io/macos-internals/reference/find.html#Steps).

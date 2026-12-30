@@ -131,11 +131,6 @@ fn a_setting_that_nothing_needs_is_left_over() {
         (
             "\"EventStream\"]",
             "\"EventStream\", \"ThingId\", \"Mode\"]",
-            "book.Mode",
-        ),
-        (
-            "\"EventStream\"]",
-            "\"EventStream\", \"ThingId\", \"Mode\"]",
             "formats.Mode",
         ),
         (
@@ -188,21 +183,6 @@ fn every_name_is_in_one_place() {
             "use: WireMode is in both",
         ),
         (
-            "\"group/part\" = \"page\", ",
-            "",
-            "book.GetThing: group/part has no page",
-        ),
-        (
-            "SetThings = \"other\"",
-            "SetThings = \"page\"",
-            "book.SetThings: group/part has that page",
-        ),
-        (
-            "\"note:mode\" = \"modes.html\"",
-            "\"note:mood\" = \"modes.html\"",
-            "topics: no page of the book is about note:mode",
-        ),
-        (
             "\"State\", \"EventStream\"",
             "\"State\"",
             "formats.EventStream: no type of ours is that",
@@ -211,11 +191,6 @@ fn every_name_is_in_one_place() {
             "formats = { Mode = \"WireMode\", ",
             "formats = { ",
             "formats.Mode: no type of ours is that",
-        ),
-        (
-            ", Mode = \"formats/modes\"",
-            "",
-            "book.Mode: the format has no page",
         ),
     ] {
         assert_problem((SETTINGS, old, new), wanted);

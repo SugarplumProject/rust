@@ -5,6 +5,7 @@ mod examples;
 use skylight_idl::definitions::Way;
 
 use crate::context::Context;
+use crate::links::in_book;
 use crate::model::{Message, Routine};
 use crate::names::{FieldNames, Names};
 use crate::problem::Problem;
@@ -163,7 +164,7 @@ impl<'c> Docs<'_, 'c> {
         let names = self.names_of(name)?;
         let mut ending = context.ending(&routine.notes, home, &names)?;
         ending.extend(self.examples(name, home, &names)?);
-        let page = context.page_of(name)?;
+        let page = in_book(name);
         ending.push(Paragraph::one(format!("In the book: [{name}]({page}).")));
         let settings = context.settings.routine(name);
         if let Some(doc) = settings.and_then(|settings| words(settings.doc.as_ref())) {

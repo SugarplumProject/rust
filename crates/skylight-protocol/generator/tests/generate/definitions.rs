@@ -16,10 +16,7 @@ fn requests(changes: &[Change<'_>]) -> String {
 
 #[test]
 fn a_problem_has_its_place() {
-    // Of a file that can't be read, and of a text that can't be written.
     assert_problem((GET, "thing: ThingId", "thing ThingId"), "GetThing.sky:5:");
-    let problem = "GetThing.sky:15:9: topics: no page of the book is about note:mood";
-    assert_problem((GET, "[mode](note:mode)", "[mode](note:mood)"), problem);
 }
 
 #[test]

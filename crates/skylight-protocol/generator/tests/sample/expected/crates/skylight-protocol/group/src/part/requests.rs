@@ -16,8 +16,8 @@ request! {
     ///
     /// # What Big Sur does
     ///
-    /// - The `thing` stays. See [the notes](https://sugarplumproject.github.io/macos-internals/notes.html#things).
-    ///   *(binary)*
+    /// - The `thing` stays. See [the
+    ///   notes](https://sugarplumproject.github.io/macos-internals/reference/find.html#note:things). *(binary)*
     ///
     /// # Rules for callers
     ///
@@ -55,7 +55,7 @@ request! {
     ///          00000000
     /// ```
     ///
-    /// In the book: [GetThing](https://sugarplumproject.github.io/macos-internals/reference/page.html#getthing).
+    /// In the book: [GetThing](https://sugarplumproject.github.io/macos-internals/reference/find.html#GetThing).
     #[derive(Copy, Eq)]
     GetThing = 1 -> GetThingReply {
         /// The thing. *(recorded)*
@@ -86,7 +86,7 @@ request! {
     ///          00000000 0000c03f
     /// ```
     ///
-    /// In the book: [SetThings](https://sugarplumproject.github.io/macos-internals/reference/other.html#setthings).
+    /// In the book: [SetThings](https://sugarplumproject.github.io/macos-internals/reference/find.html#SetThings).
     SetThings = 2 -> NoReply {
         /// The pair. *(recorded)*
         ///
@@ -123,7 +123,7 @@ request! {
     ///   - Or a status: 1000 if there is none. *(recorded)*
     /// - **Samples:** none.
     ///
-    /// In the book: [HasThing](https://sugarplumproject.github.io/macos-internals/reference/page.html#hasthing).
+    /// In the book: [HasThing](https://sugarplumproject.github.io/macos-internals/reference/find.html#HasThing).
     HasThing = 3 -> bool
 }
 
@@ -147,7 +147,7 @@ request! {
     /// all      01000000 02000000
     /// ```
     ///
-    /// In the book: [CopyThings](https://sugarplumproject.github.io/macos-internals/reference/page.html#copythings).
+    /// In the book: [CopyThings](https://sugarplumproject.github.io/macos-internals/reference/find.html#CopyThings).
     CopyThings = 4 -> CopyThingsReply
 }
 
@@ -158,7 +158,7 @@ request! {
     /// - **Reply:** [`CountThingsReply`](crate::CountThingsReply).
     /// - **Samples:** none, because nobody has counted them.
     ///
-    /// In the book: [CountThings](https://sugarplumproject.github.io/macos-internals/reference/page.html#countthings).
+    /// In the book: [CountThings](https://sugarplumproject.github.io/macos-internals/reference/find.html#CountThings).
     CountThings = 5 -> CountThingsReply
 }
 
@@ -183,7 +183,7 @@ request! {
     ///          08000000 09000000
     /// ```
     ///
-    /// In the book: [PlaceTHING](https://sugarplumproject.github.io/macos-internals/reference/page.html#placething).
+    /// In the book: [PlaceTHING](https://sugarplumproject.github.io/macos-internals/reference/find.html#PlaceTHING).
     #[derive(Copy, Eq)]
     PlaceTHING = 6 -> PlaceTHINGReply
     ports {
@@ -199,7 +199,7 @@ request! {
         frame: Box,
         /// The state. *(recorded)* 1 is `ON`, 2 is `OFF`. Others have no name.
         ///
-        /// At 60, a `u32` ([`State`](https://sugarplumproject.github.io/macos-internals/reference/types.html#state)).
+        /// At 60, a `u32` ([`State`](https://sugarplumproject.github.io/macos-internals/reference/find.html#State)).
         state: u32,
         /// The one. *(recorded)*
         ///
@@ -223,7 +223,7 @@ request! {
         /// Its mode, as `ON`. *(recorded)* 1 is `ON`.
         ///
         /// At 36 plus `mask_size` padded to 4, a `u32`
-        /// ([`State`](https://sugarplumproject.github.io/macos-internals/reference/types.html#state)).
+        /// ([`State`](https://sugarplumproject.github.io/macos-internals/reference/find.html#State)).
         mode: u32,
     }
 }
@@ -246,7 +246,7 @@ request! {
     ///          0000803f 00000040 ffffffff 04000000 01000000 01000000 07000000
     /// ```
     ///
-    /// In the book: [MoveThing](https://sugarplumproject.github.io/macos-internals/reference/page.html#movething).
+    /// In the book: [MoveThing](https://sugarplumproject.github.io/macos-internals/reference/find.html#MoveThing).
     #[derive(Copy, Eq)]
     MoveThing = 11 -> () {
         /// Where to. *(recorded)*
@@ -295,7 +295,7 @@ request! {
     ///          00000000 01000101 29000000 00000000 01000000 29000000
     /// ```
     ///
-    /// In the book: [GetEvents](https://sugarplumproject.github.io/macos-internals/reference/page.html#getevents).
+    /// In the book: [GetEvents](https://sugarplumproject.github.io/macos-internals/reference/find.html#GetEvents).
     GetEvents = 10 -> GetEventsReply
 }
 
@@ -323,7 +323,7 @@ request! {
     ///
     /// - Reply: `items` = `[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, …]`.
     ///
-    /// In the book: [ListThings](https://sugarplumproject.github.io/macos-internals/reference/page.html#listthings).
+    /// In the book: [ListThings](https://sugarplumproject.github.io/macos-internals/reference/find.html#ListThings).
     ListThings = 7 -> ListThingsReply
 }
 

@@ -9,7 +9,7 @@ bitflags::bitflags! {
     ///
     /// - Bit 40: not understood: another. *(binary)*
     ///
-    /// In the book: [Sides](https://sugarplumproject.github.io/macos-internals/reference/types.html#sides).
+    /// In the book: [Sides](https://sugarplumproject.github.io/macos-internals/reference/find.html#Sides).
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Sides: u64 {
         /// The left one (`kLeft`). *(public)*

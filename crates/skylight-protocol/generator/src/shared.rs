@@ -7,7 +7,7 @@ use indexmap::IndexMap;
 use skylight_idl::words::TypeKind;
 
 use crate::context::Context;
-use crate::links::BOOK;
+use crate::links::in_book;
 use crate::model::Type;
 use crate::problem::Problem;
 use crate::settings::words;
@@ -126,21 +126,6 @@ pub(crate) fn docs(
     home: &str,
     is_generated: bool,
 ) -> Result<Vec<Paragraph>, Problem> {
-    /// The address of the entry in the book.
-    fn page_of(context: &Context<'_>, kind: Kind, name: &str) -> Result<String, Problem> {
-        if kind == Kind::Type {
-            return Ok(format!(
-                "{BOOK}/reference/types.html#{}",
-                name.to_lowercase()
-            ));
-        }
-        let page = context.settings.book.words(name);
-        let page =
-            page.ok_or_else(|| Problem::new(format!("book.{name}: the format has no page")))?;
-        let place = snake(name).replace('_', "-");
-        Ok(format!("{BOOK}/reference/{page}.html#{place}"))
-    }
-
     let Definitions(definitions) = definitions;
     let (mut intro, mut rest, mut pages) = (Vec::new(), Vec::new(), Vec::new());
     for (kind, name) in definitions {
@@ -151,7 +136,11 @@ pub(crate) fn docs(
         intro.extend(section.intro);
         // What is special to the format is before the facts about the type.
         rest.splice(0..0, section.rest);
-        pages.push(format!("[{name}]({})", page_of(context, *kind, name)?));
+        let page = match kind {
+            Kind::Type => in_book(name),
+            Kind::Format => in_book(&format!("format:{}", snake(name).replace('_', "-"))),
+        };
+        pages.push(format!("[{name}]({page})"));
     }
     intro.extend(rest);
     let pages = listing(&pages, "and");

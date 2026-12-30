@@ -11,7 +11,7 @@ structure! {
     ///
     /// `SetThings`.
     ///
-    /// In the book: [Pair](https://sugarplumproject.github.io/macos-internals/reference/types.html#pair).
+    /// In the book: [Pair](https://sugarplumproject.github.io/macos-internals/reference/find.html#Pair).
     #[derive(Eq)]
     Two {
         /// The high. *(recorded)*

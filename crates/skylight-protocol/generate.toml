@@ -301,98 +301,6 @@ SurfaceCall = { crates = ["surface"], group = "Surface", about = "routine of a w
 MenuBarCall = { crates = ["menu-bar"], group = "MenuBar", about = "routine about the menu bar" }
 StatusBarCall = { crates = ["status-bar"], group = "StatusBar", about = "routine about the menu bar's status items" }
 
-# The page of the book that has the entries of a subject, below reference/, and of the routines that are on another one.
-[book]
-backing = "windows/backing"
-"connection/color_spaces" = "displays-and-spaces/color"
-"connection/cursors" = "events/cursors"
-"connection/events" = "events/choosing"
-"connection/hot_keys" = "events/keyboard"
-"connection/key_focus" = "connections/processes"
-"connection/properties" = "connections/state"
-"connection/show_hide" = "connections/processes"
-"connection/structural_regions" = "events/regions"
-"connection/updates" = "connections/state"
-displays = "displays-and-spaces/displays"
-handshake = "connections/handshake"
-menu-bar = "displays-and-spaces/menu-bar"
-"session/applications" = "connections/processes"
-"session/dock" = "displays-and-spaces/appearance-and-dock"
-"session/environment" = "connections/handshake"
-"session/event_taps" = "events/taps"
-"session/notifications" = "connections/state"
-shmem = "displays-and-spaces/displays"
-spaces = "displays-and-spaces/spaces"
-status-bar = "displays-and-spaces/menu-bar"
-surface = "windows/surfaces"
-transaction = "windows/ordering"
-"window/appearance" = "windows/attributes"
-"window/events" = "events/hit-testing"
-"window/lifetime" = "windows/attributes"
-"window/lists" = "windows/ordering"
-"window/ordering" = "windows/ordering"
-"window/ownership" = "windows/attributes"
-"window/placement" = "windows/geometry"
-"window/properties" = "windows/attributes"
-"window/shape" = "windows/geometry"
-AddWindowToWindowMovementGroup = "windows/ordering"
-ClearWindowMovementGroup = "windows/ordering"
-ConnectionSetSpinning = "connections/state"
-CopyManagedDisplayForWindow = "displays-and-spaces/displays"
-CopyWindowsWithOptionsAndTags = "windows/ordering"
-GetAppearanceTheme = "displays-and-spaces/appearance-and-dock"
-GetDevices = "events/receiving"
-GetEventShmem = "events/receiving"
-GetPortStreamOutofline = "events/receiving"
-GetSystemUIHasRTLDirection = "displays-and-spaces/appearance-and-dock"
-GetWindowMovementGroup = "windows/ordering"
-InitialEnableOfDisplayUpdates = "displays-and-spaces/displays"
-PackagesEnableWindowOcclusionNotifications = "windows/attributes"
-PackagesSetWindowConstraints = "windows/attributes"
-PostBroadcastNotification = "events/choosing"
-RemoveWindowFromWindowMovementGroup = "windows/ordering"
-ServerMightHaveAcceleration = "displays-and-spaces/displays"
-SetGestureEventSubmask = "events/choosing"
-SetKeyTranslationTable = "events/keyboard"
-SetNotifications = "connections/processes"
-SetProcessNotifyInterests = "connections/processes"
-SetUniversalOwner = "connections/state"
-SetWindowEventMask = "events/choosing"
-SetWindowHasKeyAppearance = "windows/appearance"
-SetWindowHasMainAppearance = "windows/appearance"
-SetWindowShadowParametersWithStretch = "windows/appearance"
-WindowSetActiveShadowLegacy = "windows/appearance"
-WindowSetShadowProperties = "windows/appearance"
-WindowSetTrustedForObscuring = "windows/attributes"
-
-# And of the formats.
-Event = "formats/events"
-EventStream = "formats/events"
-Notification = "formats/events"
-PropertyList = "formats/data"
-Region = "formats/data"
-
-# Where the book has what a link with words of its own is about.
-[topics]
-"flow:drawing" = "reference/formats/sequences.html#window-backing"
-"format:display-state" = "reference/displays-and-spaces/displays.html#display-state"
-"format:event" = "reference/formats/events.html#event"
-"format:event-stream" = "reference/formats/events.html#event-stream"
-"format:key-focus-events" = "reference/formats/events.html#key-focus-events"
-"format:notification" = "reference/formats/events.html#notification"
-"format:operations" = "reference/windows/ordering.html#the-list-of-operations"
-"format:property-list" = "reference/formats/data.html#property-list"
-"format:region" = "reference/formats/data.html#region"
-"format:shared-pages" = "reference/formats/shared-pages.html#shared-pages"
-"format:status-item-events" = "reference/formats/events.html#status-item-events"
-"format:wakeup" = "reference/formats/events.html#wakeup"
-"note:background-events" = "desktop/background-events.html"
-"note:key-characters" = "appendix/evidence.html#key-characters"
-"note:levels" = "desktop/ordering.html#transactions"
-"note:menu-bar" = "desktop/menu-bar.html#the-apps-side"
-"note:ordering" = "desktop/ordering.html#how-the-order-works"
-"note:status-items" = "desktop/status-items.html"
-
 # --- Types ---
 
 # Where each type, codec and constant is that a declaration names. The path of the crate itself becomes `crate`.
@@ -609,9 +517,6 @@ place = { type = "GroupOrdering" }
 [routines.BindSurface]
 converted = "`content` is made from the kind and the id, and the flags are between the two"
 
-[routines.ConnectionGetPIDAndVersion.reply_fields]
-unknown_40 = { doc = "Our server sends 0." }
-
 [routines.CopyActiveMenuBarDisplayIdentifier]
 doc = "[`display_identifier`](crate::display_identifier) makes the property list."
 
@@ -647,12 +552,6 @@ shape = { type = "Vec<u8>" }
 
 [routines.CreateWindow.reply_fields]
 state = { doc = "The relay makes the memory entry, and this is the relay's handle." }
-
-[routines.DequeueHideOrShowServiceReq]
-doc = "Our server answers zeros when no request waits."
-
-[routines.DisableUpdateForConnection]
-doc = "Our server only counts these requests. It holds nothing back yet, and ignores `begin_transaction`."
 
 [routines.EnableEventTap.request]
 tap = { doc = "0 is [`EventTapId::ALL`]." }
@@ -726,9 +625,6 @@ display = { type = "DisplayIdentifier" }
 [routines.NewConnectionPort]
 doc = "It is the one request that the relay treats specially. If it arrives on the session port, the relay opens a new socket and forwards the request there, and not on its control socket. The reply decides whether the socket stays: if it has [`PortHandle::CONNECTION`](sugarplum_models::PortHandle::CONNECTION), the relay makes the connection port for that socket, and otherwise it closes the socket."
 
-[routines.NewConnectionPort.reply_fields]
-id = { doc = "Our server chooses a number of its own, which is no port's name." }
-
 [routines.PlaceTap.request]
 tap = { doc = "It is the relay's handle, which is only valid until the request is answered." }
 
@@ -747,9 +643,6 @@ converted = "its words are put together into images, and each has to be inside t
 pixels = { type = "Vec<u8>" }
 # Our type for seconds is about fades.
 frame_time = { type = "f32" }
-
-[routines.SessionDeathWatchPort.reply_fields]
-watch = { doc = "Our server sends the relay's session port, because it dies with the relay, which ends the session." }
 
 [routines.SetActiveMenuBarDisplayIdentifier.request]
 # The definition has a text. Our type knows which ones name a display.

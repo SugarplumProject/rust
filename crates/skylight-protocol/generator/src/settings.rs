@@ -15,7 +15,6 @@ keys! {
         only_in_book: Names,
         subjects: Table<Names>,
         calls: Table<CallGroup>,
-        book: Table<Setting<Words>>,
         modules "use": Table<Names>,
         types: Table<Setting<Words>>,
         units: Table<Setting<Words>>,
@@ -23,7 +22,6 @@ keys! {
         not: Table<Names>,
         events: Option<Events>,
         routines: Table<RoutineSettings>,
-        topics: Table<Setting<Words>>,
         formats: Table<Setting<Words>>,
         numbers: Table<NumberSettings>,
         /// The parts of the definitions that are in no documentation, each with the reason.
