@@ -5,7 +5,7 @@ docs/RUST_STYLE.md sets ("Documentation of Requests and Replies").
 Run in the development shell: python3 scripts/check-mig-docs.py [--staged | --self-test]
 Covers `request!` and `reply!`, which are the only way to declare one: an `impl` of RequestMessage or ReplyMessage is a violation.
 The **Reply:** of a request must agree with the reply type it declares. The generator (crates/skylight-protocol/generator) writes
-these docs: those of the declarations in a `generated.rs`, and texts that an `include_str!` of a `generated/NAME.txt` puts on the
+these docs: those of the declarations in the module `_generated` of a crate, and the arms of the macro in it, which a `doc!(NAME)` puts on the
 types of our own that a request is converted to (`NAME through NAMEWire`), whose docs are checked here. No such file is in the repository: this runs the generator, as a build
 does, and `just show-generated` writes the files for a reader.
 With --staged it reads the files as they are in Git's index, which is what a commit would have, and builds the generator from
@@ -37,7 +37,8 @@ STARTS = {
 # The reply types a request may declare for each start of its **Reply:**; a link names the type itself. `none` is what
 # the client waits for, and the server may send a status all the same.
 DECLARED = {"none": ("()", "NoReply"), "a status": ("()",), "a boolean": ("bool",)}
-INCLUDED = re.compile(r'\s*#\[doc = include_str!\(concat!\(env!\("OUT_DIR"\), "/([^"]+)"\)\)\]$')
+INCLUDED = re.compile(r"\s*#\[doc = doc!\((\w+)\)\]$")
+TEXT = re.compile(r'^    \((\w+)\) => \{\n        r##"(.*?)"##$', re.M | re.S)  # An arm of `doc!`.
 END = re.compile(r"(?:\.|\*\(\w+\)\*)$")  # A period, or how we know it.
 LABEL = re.compile(r"- \*\*(\w+):\*\*(?: (.*))?$")
 REQUEST_SUMMARY = re.compile(r"`(\w+)` \((\d+)\): \S")
@@ -69,7 +70,7 @@ def doc_above(files, path, index):
     numbers, doc = [], []
     for at in range(start, end):
         if included := INCLUDED.match(lines[at]):
-            text = files.get(f"{path.partition('/src/')[0]}/src/{included[1]}", "")
+            text = dict(TEXT.findall(files.get(f"{path.partition('/src/')[0]}/src/_generated.rs", ""))).get(included[1], "")
             # The next line of the doc is a paragraph of its own, because the text ends with a line break.
             more = [*text.splitlines(), ""] if at + 1 < end else text.splitlines()
         else:
@@ -216,7 +217,7 @@ def read(root, target):
         done = subprocess.run(command, cwd=root, stderr=subprocess.PIPE, text=True)
         if done.returncode:
             sys.exit(done.stderr.strip())
-        return {str(path.relative_to(base)): path.read_text() for base in (root, Path(folder)) for path in sorted(base.glob(SOURCE)) if path.suffix in (".rs", ".txt")}
+        return {str(path.relative_to(base)): path.read_text() for base in (root, Path(folder)) for path in sorted(base.glob(SOURCE)) if path.suffix == ".rs"}
 
 
 def update(folder, wanted):
@@ -332,7 +333,7 @@ def self_test():
         assert any(f.startswith(f"a/replies.rs:{line}: ") and message in f for f in found), (new, found)
 
     # A text that is included is part of the doc, and a statement can end with how we know it.
-    source = """#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/Flush.txt"))]
+    source = """#[doc = doc!(Flush)]
 /// Ours.
 #[derive(Clone)]
 pub struct Flush {
@@ -356,7 +357,11 @@ request! {
 
 - `window`: the window.
 """
-    files = {"table.rs": SAMPLE_TABLE, "a/src/part/requests.rs": source, "a/src/generated/Flush.txt": text}
+
+    def arm(text):
+        return f'macro_rules! text {{\n    (Other) => {{\n        r##"Another.\n"##\n    }};\n    (Flush) => {{\n        r##"{text}"##\n    }};\n}}\n'
+
+    files = {"table.rs": SAMPLE_TABLE, "a/src/part/requests.rs": source, "a/src/_generated.rs": arm(text)}
     assert check(files) == ([], 1), check(files)
     for old, new, message in [
         ("`Flush` (2)", "`Flush` (3)", "a/src/part/requests.rs:1: `Flush`: start with"),
@@ -364,9 +369,9 @@ request! {
         ("*(recorded)*", "(recorded)", "with how we know it"),
         ("- `window`: the window.", "- **Reply:** none.", "in one list"),
     ]:
-        found, _ = check(files | {"a/src/generated/Flush.txt": text.replace(old, new, 1)})
+        found, _ = check(files | {"a/src/_generated.rs": arm(text.replace(old, new, 1))})
         assert any(message in line for line in found), (new, found)
-    found, _ = check({path: text for path, text in files.items() if not path.endswith(".txt")})
+    found, _ = check({path: text for path, text in files.items() if path != "a/src/_generated.rs"})
     assert found, "a text that is not there"
 
     with tempfile.TemporaryDirectory() as folder:

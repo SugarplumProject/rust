@@ -89,3 +89,9 @@ pub use sugarplum_skylight_protocol_transaction as transaction;
 pub use sugarplum_skylight_protocol_window as window;
 
 pub mod request;
+
+/// What the build generates from the definitions of the messages.
+#[doc(hidden)]
+mod _generated {
+    include!(concat!(env!("OUT_DIR"), "/_generated.rs"));
+}

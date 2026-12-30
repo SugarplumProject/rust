@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use sugarplum_models::DisplayUuid;
 
+use crate::_generated::doc;
 use crate::body::{BodyReader, Codec, Field, InlineText, Text, Words};
 use crate::layout::{Number, Shape};
 use crate::message::{MessageBuilder, MigError};
@@ -30,7 +31,7 @@ impl Field for WideBool {
     }
 }
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/Seconds.txt"))]
+#[doc = doc!(Seconds)]
 ///
 /// It keeps the number as sent beside the time, and is encoded from it: a [`Duration`] rounds to nanoseconds, and cannot hold
 /// every `f32`.

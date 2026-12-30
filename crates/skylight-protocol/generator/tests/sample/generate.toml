@@ -12,8 +12,10 @@ docs = { 6 = "Ours." }
 
 [use]
 euclid = ["Point2D"]
-sugarplum_models = ["Sides", "Box", "Bytes", "Dot", "EventType", "Gap", "Inline", "NoReply", "NoneIs", "Outside", "Several", "Text", "ThingId", "Two", "WideBool"]
-sugarplum_skylight_protocol_group = ["WireMode"]
+sugarplum_models = ["Sides", "Box", "Bytes", "Dot", "Gap", "Inline", "NoReply", "NoneIs", "Outside", "Several", "Text", "Two", "WideBool"]
+"sugarplum_models::event" = ["EventType"]
+"sugarplum_models::id" = ["ThingId"]
+"sugarplum_skylight_protocol_group::part" = ["WireMode"]
 "sugarplum_skylight_protocol_connection::event_stream" = ["EventRecord", "FieldId"]
 
 [not]

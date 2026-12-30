@@ -10,12 +10,17 @@
 mod replies;
 mod requests;
 
-use sugarplum_skylight_protocol_base::{newtype, wire};
+/// What the build generates from the definitions of the messages.
+#[doc(hidden)]
+mod _generated {
+    include!(concat!(env!("OUT_DIR"), "/_generated.rs"));
+}
 
+use sugarplum_skylight_protocol_base::wire;
+
+pub use _generated::*;
 pub use replies::*;
 pub use requests::*;
-
-include!(concat!(env!("OUT_DIR"), "/generated/ServerVersion.rs"));
 
 wire!(newtype Field: ServerVersion);
 

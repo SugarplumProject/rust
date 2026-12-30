@@ -18,6 +18,12 @@ pub mod surfaces;
 pub mod time;
 pub mod window;
 
+/// What the build generates from the definitions of the messages.
+#[doc(hidden)]
+mod _generated {
+    include!(concat!(env!("OUT_DIR"), "/_generated.rs"));
+}
+
 pub use bitmap::{Bitmap, Rows};
 pub use display::{DisplayConfig, DisplayScale, DockOrientation, DockReason, RefreshRate};
 pub use geometry::{

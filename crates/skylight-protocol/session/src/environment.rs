@@ -4,12 +4,11 @@ mod replies;
 mod requests;
 
 use sugarplum_models::GroupId;
-use sugarplum_skylight_protocol_base::{newtype, wire};
+use sugarplum_skylight_protocol_base::wire;
 
+pub use crate::_generated::environment::*;
 pub use replies::*;
 pub use requests::*;
-
-include!(concat!(env!("OUT_DIR"), "/generated/AuditSessionId.rs"));
 
 wire!(newtype Field: AuditSessionId);
 

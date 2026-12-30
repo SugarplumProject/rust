@@ -1,8 +1,5 @@
 //! The requests about cursors.
 
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/cursors/requests/generated.rs"));
-}
 mod impls;
 
 use euclid::{Point2D, Size2D};
@@ -11,10 +8,11 @@ use sugarplum_skylight_protocol_base::body::Text;
 use sugarplum_skylight_protocol_base::fields::Seconds;
 
 use super::CursorImage;
+use crate::_generated::doc;
 
-pub use generated::*;
+pub use crate::_generated::cursors::requests::*;
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/cursors/generated/RegisterCursorImages.txt"))]
+#[doc = doc!(RegisterCursorImages)]
 #[derive(Clone, Debug, PartialEq)]
 pub struct RegisterCursorImages {
     /// The cursor's name.

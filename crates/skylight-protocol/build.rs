@@ -1,4 +1,4 @@
-//! Writes the generated code and documentation of a crate to its `OUT_DIR`, where its source files include them.
+//! Writes the generated code and documentation of a crate to its `OUT_DIR`, where its `lib.rs` includes them as the module `_generated`.
 //!
 //! It is the build script of every crate that has some. `sugarplum-skylight-protocol-generator` makes them, from the definitions
 //! of the messages in the folder that `SUGARPLUM_HARNESS_MIG_DEFINITIONS` names.

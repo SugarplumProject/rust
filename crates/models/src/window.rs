@@ -1,8 +1,6 @@
 //! Window placement and properties.
 
-use crate::id::newtype;
-
-include!(concat!(env!("OUT_DIR"), "/generated/WindowLevel.rs"));
+pub use crate::_generated::window::*;
 
 /// The levels of Apple's header that the definitions don't have, resolved for Big Sur (20G1443).
 impl WindowLevel {
@@ -33,12 +31,6 @@ impl WindowLevel {
     /// The maximum level available to apps.
     pub const MAXIMUM: Self = Self(i32::MAX - 16);
 }
-
-include!(concat!(env!("OUT_DIR"), "/generated/WindowRole.rs"));
-include!(concat!(
-    env!("OUT_DIR"),
-    "/generated/StructuralRegionType.rs"
-));
 
 /// The `place` argument of `SLSOrderWindow`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,8 +92,6 @@ impl From<GroupOrdering> for i32 {
     }
 }
 
-include!(concat!(env!("OUT_DIR"), "/generated/OrderMode.rs"));
-
 impl From<OrderPlace> for OrderMode {
     fn from(place: OrderPlace) -> Self {
         match place {
@@ -113,16 +103,10 @@ impl From<OrderPlace> for OrderMode {
     }
 }
 
-include!(concat!(env!("OUT_DIR"), "/generated/BackingType.rs"));
-
 impl BackingType {
     /// `kCGBackingStoreRetained`, which callers also pass to mean the default.
     pub const RETAINED: Self = Self(0);
 }
-
-include!(concat!(env!("OUT_DIR"), "/generated/FrontOptions.rs"));
-
-include!(concat!(env!("OUT_DIR"), "/generated/WindowTags.rs"));
 
 impl WindowTags {
     /// Only bit `n` set. Bits past 63 are not representable and give no tags.

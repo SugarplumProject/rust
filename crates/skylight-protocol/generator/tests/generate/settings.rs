@@ -224,10 +224,10 @@ fn an_enum_of_requests_needs_its_settings() {
 fn the_requests_of_a_group_have_an_enum_of_their_own() {
     let calls = "[calls]\nGroupCall = { crates = [\"group\"], group = \"Group\", about = \"routine\" }\n[events]";
     let files = generated(&[(SETTINGS, "[events]", calls)]).files;
-    let own = &files["crates/skylight-protocol/group/src/generated.rs"];
+    let own = &files["crates/skylight-protocol/group/src/_generated.rs"];
     let start = "    /// A decoded routine.\n    GroupCall -> GroupReply {\n        GetThing,\n";
     assert!(own.contains(start), "{own}");
-    let all = &files["crates/skylight-protocol/meta/src/request/generated.rs"];
+    let all = &files["crates/skylight-protocol/meta/src/_generated/request.rs"];
     assert!(all.contains("Call -> CallReply {\n    }"), "{all}");
     assert!(
         all.contains("\n        Group(GroupCall -> GroupReply),\n"),
@@ -238,6 +238,6 @@ fn the_requests_of_a_group_have_an_enum_of_their_own() {
 #[test]
 fn a_field_without_a_name_is_called_by_its_offset() {
     let change = (SETTINGS, "name = \"mode\", ", "");
-    let text = file(&[change], &format!("{}/replies/generated.rs", crate::PART));
+    let text = file(&[change], &format!("{}/replies.rs", crate::PART));
     assert!(text.contains("        unknown_48: WireMode,"), "{text}");
 }

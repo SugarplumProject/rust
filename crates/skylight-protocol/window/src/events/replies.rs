@@ -1,14 +1,11 @@
 //! The replies to the requests about the events of a window.
 
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/events/replies/generated.rs"));
-}
 mod helpers;
 mod impls;
 
 use sugarplum_models::{ConnectionId, WindowId, WindowPoint};
 
-pub use generated::*;
+pub use crate::_generated::events::replies::*;
 pub use helpers::*;
 
 /// A window under a point.

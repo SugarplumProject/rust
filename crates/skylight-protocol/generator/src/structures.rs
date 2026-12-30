@@ -1,23 +1,23 @@
 //! Our types for the structures of the definitions that messages hold: the fields, and with `structure!` how they are read and
 //! written.
 
-use crate::HEADER;
 use crate::context::Context;
-use crate::declarations::{BASE, Fields, derives, grouped};
+use crate::declarations::{BASE, Fields, derives};
 use crate::fields::of_structure;
 use crate::model::Type;
 use crate::names::FieldNames;
 use crate::problem::Problem;
+use crate::roots::Part;
 use crate::text::{Paragraph, Text, as_comment, said};
 
-/// The file with our type `ours`, whose documentation is `docs`.
-pub(crate) fn file<'c>(
+/// The declaration of our type `ours`, whose documentation is `docs`.
+pub(crate) fn part<'c>(
     context: &Context<'c>,
     definition: &'c Type<'c>,
     (name, ours): (&str, &str),
     home: &str,
     docs: &[Paragraph],
-) -> Result<Text, Problem> {
+) -> Result<Part, Problem> {
     let names = FieldNames::default();
     let fields = Fields {
         context,
@@ -33,6 +33,9 @@ pub(crate) fn file<'c>(
     lines.extend(derives(context, &["Eq"], &body));
     lines.push(format!("    {ours} {{").into());
     lines.extend(fields.body(&body)?);
-    let start = format!("{HEADER}\n\n{}\n\nstructure! {{\n", grouped(&imports));
-    Ok(said!(start, Text::joined(lines, "\n"), "\n    }\n}\n"))
+    Ok(Part {
+        text: said!("structure! {\n", Text::joined(lines, "\n"), "\n    }\n}"),
+        imports,
+        declares: Some(ours.to_owned()),
+    })
 }

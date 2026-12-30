@@ -1,19 +1,21 @@
 //! Integer geometry with the origin at the top left, in two units the type
 //! system keeps apart: desktop points and backing pixels.
 
-use crate::id::newtype;
+use crate::_generated::doc;
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/Desktop.txt"))]
+pub use crate::_generated::geometry::*;
+
+#[doc = doc!(Desktop)]
 #[derive(Clone, Copy, Debug)]
 pub enum Desktop {}
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/Pixel.txt"))]
+#[doc = doc!(Pixel)]
 ///
 /// Convert from points with a [`PixelScale`].
 #[derive(Clone, Copy, Debug)]
 pub enum Pixel {}
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/WindowLocal.txt"))]
+#[doc = doc!(WindowLocal)]
 ///
 /// Add the window's origin ([`window_to_desktop`]) to get desktop points.
 #[derive(Clone, Copy, Debug)]
@@ -48,7 +50,7 @@ pub const fn window_to_desktop(
     euclid::Translation2D::new(origin.x, origin.y)
 }
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/PixelScale.txt"))]
+#[doc = doc!(PixelScale)]
 pub type PixelScale = euclid::Scale<f64, Desktop, Pixel>;
 
 /// A size in backing pixels.
@@ -56,8 +58,6 @@ pub type PixelSize = euclid::Size2D<u32, Pixel>;
 
 /// A length in desktop points.
 pub type DesktopLength = euclid::Length<i32, Desktop>;
-
-include!(concat!(env!("OUT_DIR"), "/generated/RowBytes.rs"));
 
 impl RowBytes {
     /// The stride of a row `width` pixels wide with nothing after it.

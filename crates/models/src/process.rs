@@ -3,9 +3,11 @@
 use derive_more::{Debug, Display};
 use serde::{Deserialize, Serialize};
 
-use crate::id::newtype;
+use crate::_generated::doc;
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/ProcessSerialNumber.txt"))]
+pub use crate::_generated::process::*;
+
+#[doc = doc!(ProcessSerialNumber)]
 #[derive(
     Clone,
     Copy,
@@ -33,5 +35,3 @@ impl ProcessSerialNumber {
     /// `kCurrentProcess`: the number a process uses for itself without having asked for its own.
     pub const CURRENT_PROCESS: Self = Self { high: 0, low: 2 };
 }
-
-include!(concat!(env!("OUT_DIR"), "/generated/ShowHideOperation.rs"));

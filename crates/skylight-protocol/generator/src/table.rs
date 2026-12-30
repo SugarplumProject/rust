@@ -4,11 +4,11 @@ use std::collections::BTreeSet;
 
 use skylight_idl::definitions::{Row, Table};
 
-use crate::HEADER;
 use crate::problem::Problem;
+use crate::roots::Part;
 
 /// The table in Rust, sorted by the message's id.
-pub(crate) fn routine_table(table: &Table) -> Result<String, Problem> {
+pub(crate) fn routine_table(table: &Table) -> Result<Part, Problem> {
     /// Who sends the messages of a subsystem.
     enum Subsystem {
         /// A client does, so the server has the routine.
@@ -66,20 +66,20 @@ pub(crate) fn routine_table(table: &Table) -> Result<String, Problem> {
             row.is_complex
         )
     });
-    Ok(format!(
-        "{HEADER}
-
-use crate::routine::{{RequestSize, Routine, Subsystem}};
-use sugarplum_models::MessageId;
-
-/// Every routine, sorted by message id.
-#[rustfmt::skip]
-pub static ROUTINES: [Routine; {}] = [
-{}];
-",
-        served.len(),
-        lines.collect::<String>()
-    ))
+    let start = format!(
+        "/// Every routine, sorted by message id.\n#[rustfmt::skip]\npub static ROUTINES: [Routine; {}] = [\n",
+        served.len()
+    );
+    let of_routine = ["RequestSize", "Routine", "Subsystem"];
+    let mut imports: BTreeSet<_> = of_routine
+        .map(|name| format!("crate::routine::{name}"))
+        .into();
+    imports.insert("sugarplum_models::MessageId".to_owned());
+    Ok(Part {
+        text: format!("{start}{}];", lines.collect::<String>()).into(),
+        imports,
+        declares: None,
+    })
 }
 
 #[cfg(test)]
@@ -99,7 +99,8 @@ WSXServerRelocated_subsystem\t29900\tGetMost\t48\t\trange\tyes\t0
 
     fn written(more: &str) -> Result<String, Problem> {
         let source = Source::new("made-up.tsv", format!("{HEAD}{ROWS}{more}"));
-        routine_table(&Table::parse("made-up", &source).expect("a table"))
+        let table = Table::parse("made-up", &source).expect("a table");
+        Ok(routine_table(&table)?.text.as_str().to_owned())
     }
 
     #[test]

@@ -5,11 +5,10 @@ use std::collections::BTreeSet;
 use indexmap::IndexMap;
 
 use crate::context::{Context, crate_name};
-use crate::declarations::grouped;
 use crate::links::crate_of_subject;
 use crate::problem::Problem;
+use crate::roots::{Part, Roots};
 use crate::settings::words;
-use crate::{CRATES, Files, HEADER, add_file};
 
 const CALLS: &str = "sugarplum_skylight_protocol_base::calls";
 
@@ -19,7 +18,7 @@ struct Group {
     imports: [String; 2],
 }
 
-pub(crate) fn files(context: &Context<'_>, files: &mut Files) -> Result<(), Problem> {
+pub(crate) fn parts(context: &Context<'_>, roots: &mut Roots) -> Result<(), Problem> {
     let mut of_crate: IndexMap<&str, Vec<&str>> = IndexMap::new();
     for (subject, names) in context.settings.subjects.iter() {
         let requests = of_crate.entry(crate_of_subject(subject)).or_default();
@@ -57,12 +56,7 @@ pub(crate) fn files(context: &Context<'_>, files: &mut Files) -> Result<(), Prob
             own.extend(requests);
         }
         let list = call_list(name, &replies, &format!("A decoded {about}."), &own, &[]);
-        let text = format!("{HEADER}\n\n{}\n\n{list}", grouped(&imports));
-        add_file(
-            files,
-            format!("{CRATES}/{first}/src/generated.rs"),
-            text.into(),
-        )?;
+        roots.add(first, "", part(list, imports));
 
         let module = first.replace('-', "_");
         groups.push(Group {
@@ -103,9 +97,16 @@ pub(crate) fn files(context: &Context<'_>, files: &mut Files) -> Result<(), Prob
     let own: Vec<_> = of_crate.into_values().flatten().collect();
     let about = "A request that passed the generic checks.";
     let list = call_list("Call", "CallReply", about, &own, &blocks);
-    let text = format!("{HEADER}\n\n{}\n\n{list}", grouped(&imports));
-    let path = format!("{CRATES}/meta/src/request/generated.rs");
-    add_file(files, path, text.into())
+    roots.add("meta", "request", part(list, imports));
+    Ok(())
+}
+
+fn part(list: String, imports: BTreeSet<String>) -> Part {
+    Part {
+        text: list.into(),
+        imports,
+        declares: None,
+    }
 }
 
 /// The `calls!` of one enum. rustfmt leaves it alone, so it is indented here.
@@ -124,5 +125,5 @@ fn call_list(
     for line in more {
         text += &format!("    {line}\n");
     }
-    text + "}\n"
+    text + "}"
 }

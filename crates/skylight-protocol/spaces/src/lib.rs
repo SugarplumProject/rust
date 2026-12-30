@@ -7,20 +7,21 @@
 
 #![forbid(unsafe_code)]
 
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/generated.rs"));
-}
 mod replies;
 mod requests;
 
-use sugarplum_models::{Pid, SpaceType};
-use sugarplum_skylight_protocol_base::{newtype, wire};
+/// What the build generates from the definitions of the messages.
+#[doc(hidden)]
+mod _generated {
+    include!(concat!(env!("OUT_DIR"), "/_generated.rs"));
+}
 
-pub use generated::*;
+use sugarplum_models::{Pid, SpaceType};
+use sugarplum_skylight_protocol_base::wire;
+
+pub use _generated::*;
 pub use replies::*;
 pub use requests::*;
-
-include!(concat!(env!("OUT_DIR"), "/generated/WindowListOptions.rs"));
 
 /// The bits that have no name in the definitions. The names are ours.
 impl WindowListOptions {
@@ -41,14 +42,7 @@ impl WindowListOptions {
 
 wire!(bitflags Field: WindowListOptions);
 
-include!(concat!(env!("OUT_DIR"), "/generated/SpaceCreateOptions.rs"));
-
 wire!(bitflags Field: SpaceCreateOptions);
-
-include!(concat!(
-    env!("OUT_DIR"),
-    "/generated/SpaceManagementMode.rs"
-));
 
 wire!(newtype u64: SpaceManagementMode);
 

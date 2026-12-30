@@ -2037,7 +2037,6 @@ dependencies = [
  "proc-macro2",
  "serde",
  "skylight-idl",
- "syn 3.0.10",
  "thiserror 2.0.27",
  "toml",
 ]

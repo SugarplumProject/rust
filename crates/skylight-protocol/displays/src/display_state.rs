@@ -26,7 +26,9 @@ use sugarplum_models::{
     ColorSpaceId, Desktop, DesktopSize, DisplayChangedSeed, DisplayId, DisplayUuid, Pixel,
     PixelSize, RowBytes,
 };
-use sugarplum_skylight_protocol_base::{newtype, wire};
+use sugarplum_skylight_protocol_base::wire;
+
+pub use crate::_generated::display_state::*;
 
 /// Why bytes are not a display system state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -44,8 +46,6 @@ pub enum DisplayStateError {
     #[error("{0} bytes follow the display state")]
     TrailingBytes(usize),
 }
-
-include!(concat!(env!("OUT_DIR"), "/generated/DisplayStateSeed.rs"));
 
 impl fmt::Display for DisplayStateSeed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -105,8 +105,6 @@ pub struct DisplaySystemState {
     /// The displays. The recording has the VM's screen and four offline spares of one point each.
     pub displays: Vec<DisplayRecord>,
 }
-
-include!(concat!(env!("OUT_DIR"), "/generated/DisplayUnit.rs"));
 
 wire!(newtype Field: DisplayUnit);
 

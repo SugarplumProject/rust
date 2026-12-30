@@ -1,6 +1,9 @@
 // `sugarplum-skylight-protocol-generator` writes this from the definitions of the messages, when the crate is built.
 
-pub use super::FieldId;
+use crate::event_stream::{FieldId};
+
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) mod shapes;
 
 impl FieldId {
     /// Not understood. *(recorded)*
@@ -26,8 +29,8 @@ impl FieldId {
     ///
     /// Seen: 0.
     pub const PHASE: Self = Self(8);
-    /// See [`EventType`](sugarplum_models::EventType) and [`ThingId`](sugarplum_models::ThingId). *(recorded)*
+    /// See [`EventType`](sugarplum_models::event::EventType) and [`ThingId`](sugarplum_models::id::ThingId). *(recorded)*
     ///
-    /// Field 9, one [`EventType`](sugarplum_models::EventType) (`u32`), in mouse events.
+    /// Field 9, one [`EventType`](sugarplum_models::event::EventType) (`u32`), in mouse events.
     pub const TYPE: Self = Self(9);
 }

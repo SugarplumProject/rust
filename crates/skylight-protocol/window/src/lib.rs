@@ -10,9 +10,6 @@
 
 mod appearance;
 mod events;
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/generated.rs"));
-}
 mod lifetime;
 mod lists;
 mod ordering;
@@ -21,9 +18,15 @@ mod placement;
 mod properties;
 mod shape;
 
+/// What the build generates from the definitions of the messages.
+#[doc(hidden)]
+mod _generated {
+    include!(concat!(env!("OUT_DIR"), "/_generated.rs"));
+}
+
+pub use _generated::*;
 pub use appearance::*;
 pub use events::*;
-pub use generated::*;
 pub use lifetime::*;
 pub use lists::*;
 pub use ordering::*;

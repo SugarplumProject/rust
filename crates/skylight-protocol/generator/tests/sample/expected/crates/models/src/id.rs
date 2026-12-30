@@ -1,5 +1,7 @@
 // `sugarplum-skylight-protocol-generator` writes this from the definitions of the messages, when the crate is built.
 
+use crate::id::{newtype};
+
 newtype! {
     /// Names a thing. *(recorded)*
     ///

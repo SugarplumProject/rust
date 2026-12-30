@@ -3,12 +3,11 @@
 mod replies;
 mod requests;
 
-use sugarplum_skylight_protocol_base::{newtype, wire};
+use sugarplum_skylight_protocol_base::wire;
 
+pub use crate::_generated::ownership::*;
 pub use replies::*;
 pub use requests::*;
-
-include!(concat!(env!("OUT_DIR"), "/generated/WindowRight.rs"));
 
 impl WindowRight {
     /// Whether the server knows the right: 1, 2 or 4. The stub reads the owner for 1, and for 2 and 4 a connection of their
@@ -18,7 +17,5 @@ impl WindowRight {
         matches!(self.0, 1 | 2 | 4)
     }
 }
-
-include!(concat!(env!("OUT_DIR"), "/generated/SharingState.rs"));
 
 wire!(newtype Field: WindowRight, SharingState);

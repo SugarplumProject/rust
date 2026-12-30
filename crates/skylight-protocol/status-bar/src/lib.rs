@@ -6,13 +6,16 @@
 
 #![forbid(unsafe_code)]
 
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/generated.rs"));
-}
 mod replies;
 mod requests;
 
-pub use generated::*;
+/// What the build generates from the definitions of the messages.
+#[doc(hidden)]
+mod _generated {
+    include!(concat!(env!("OUT_DIR"), "/_generated.rs"));
+}
+
+pub use _generated::*;
 pub use replies::*;
 pub use requests::*;
 

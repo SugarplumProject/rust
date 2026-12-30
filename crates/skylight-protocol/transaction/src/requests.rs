@@ -1,13 +1,11 @@
 //! The request that applies a transaction.
 
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/requests/generated.rs"));
-}
 mod impls;
 
-use generated::TransactionCommitAsyncWire;
+use crate::_generated::doc;
+use crate::_generated::requests::TransactionCommitAsyncWire;
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/TransactionCommitAsync.txt"))]
+#[doc = doc!(TransactionCommitAsync)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TransactionCommitAsync {
     /// The packed operations, which [`OperationList::read`](super::OperationList::read) reads.

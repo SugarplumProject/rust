@@ -1,4 +1,11 @@
-An event. *(recorded)*
+// `sugarplum-skylight-protocol-generator` writes this from the definitions of the messages, when the crate is built.
+
+pub(crate) mod event_stream;
+
+/// The documentation of a type that is written by hand, by its name.
+macro_rules! text {
+    (EventRecord) => {
+        r##"An event. *(recorded)*
 
 - **Sent by:** WindowServer.
 
@@ -27,3 +34,7 @@ One event, recorded in `one-1`.
 - Values: `format` = `3`, `TYPE` = `20`, `PLACE` = `[1, 2]`, `BLOB` = `0a0b0c0d 0e`.
 
 In the book: [Event](https://sugarplumproject.github.io/macos-internals/reference/find.html#format:event).
+"##
+    };
+}
+pub(crate) use text as doc;

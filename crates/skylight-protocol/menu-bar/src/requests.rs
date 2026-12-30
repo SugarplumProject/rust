@@ -1,15 +1,13 @@
 //! The requests about the menu bar.
 
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/requests/generated.rs"));
-}
 mod impls;
 
 use super::{MenuBar, MenuBarAttributes};
+use crate::_generated::doc;
 
-pub use generated::*;
+pub use crate::_generated::requests::*;
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/SetMenuBars.txt"))]
+#[doc = doc!(SetMenuBars)]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SetMenuBars {
     /// The bars.

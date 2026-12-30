@@ -32,7 +32,7 @@ struct Mode {
     #[arg(long, value_name = "FOLDER")]
     all: Option<PathBuf>,
     /// Writes nothing. It fails if nothing needs a setting, if a text of the definitions is in no documentation, if no source file
-    /// includes a generated file, or if Git has one.
+    /// uses a generated text or module or includes a generated file, or if Git has one.
     #[arg(long)]
     check: bool,
 }
@@ -45,10 +45,9 @@ fn main() -> anyhow::Result<ExitCode> {
         let package = manifest.get("workspace").and_then(|all| all.get("package"));
         let edition = package.and_then(|package| package.get("edition")?.as_str());
         let edition = edition.context("Cargo.toml has no edition for the workspace")?;
-        let files = files.keys().filter(|path| path.ends_with(".rs"));
         let done = Command::new("rustfmt")
             .args(["--edition", edition])
-            .args(files.map(|path| out.join(path)))
+            .args(files.keys().map(|path| out.join(path)))
             .status()
             .context("can't run rustfmt")?;
         ensure!(done.success(), "rustfmt failed");
@@ -79,7 +78,7 @@ fn main() -> anyhow::Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     show(&left_over);
-    let mut wrong = files::not_included(root, &files)?;
+    let mut wrong = files::not_used(root, &files)?;
     wrong.extend(files::committed(root)?);
     for line in &wrong {
         eprintln!("{line}");

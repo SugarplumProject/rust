@@ -11,7 +11,7 @@ const EVENT: &str = "definitions/formats/Event.sky";
 const EVENT_TYPE: &str = "definitions/types/EventType.sky";
 
 fn requests(changes: &[Change<'_>]) -> String {
-    file(changes, &format!("{PART}/requests/generated.rs"))
+    file(changes, &format!("{PART}/requests.rs"))
 }
 
 #[test]
@@ -52,12 +52,10 @@ fn an_event_is_described_whole() {
 
 #[test]
 fn a_type_that_is_a_number_is_written_unless_it_is_by_hand() {
-    const TYPE: &str = "crates/models/src/generated/EventType";
-
     // A value without a name has no constant, and the documentation of the type has it.
     let unnamed = file(
         &[(EVENT_TYPE, "GONE = 20", "_ = 20")],
-        &format!("{TYPE}.rs"),
+        "crates/models/src/_generated/event.rs",
     );
     assert!(
         unnamed.contains("/// - `20`: Gone. *(recorded)*\n"),
@@ -70,7 +68,7 @@ fn a_type_that_is_a_number_is_written_unless_it_is_by_hand() {
         "numbers = { ",
         "numbers = { EventType = { by_hand = \"it is odd\" }, ",
     );
-    let text = file(&[by_hand], &format!("{TYPE}.txt"));
+    let text = file(&[by_hand], "crates/models/src/_generated.rs");
     assert!(text.contains("- `0`, `NULL` (`kNull`): "), "{text}");
     // A type that is neither a number nor a structure is by hand anyway.
     let change = (
@@ -88,9 +86,9 @@ fn a_field_that_is_called_like_a_keyword_has_another_name() {
         "count: u32",
         "type: u32",
     );
-    let replies = file(&[change], &format!("{PART}/replies/generated.rs"));
+    let replies = file(&[change], &format!("{PART}/replies.rs"));
     assert!(replies.contains("        kind: u32,\n"), "{replies}");
-    let names = "crates/skylight-protocol/meta/tests/definitions/names/generated.rs";
+    let names = "crates/skylight-protocol/meta/tests/definitions/names/_generated.rs";
     let names = file(&[change], names);
     assert!(
         names.contains("(\"CountThings\", \"type\", \"kind\")"),
@@ -228,7 +226,7 @@ fn memory_is_counted_in_bytes_in_units_or_in_items() {
     );
     let names = (SETTINGS, "\"Several\"", "\"Several\", \"Sized\", \"Units\"");
     let sized = [codecs, names, (things, "CountOf", "SizeOf")];
-    let sized = file(&sized, &format!("{PART}/replies/generated.rs"));
+    let sized = file(&sized, &format!("{PART}/replies.rs"));
     assert!(sized.contains("all: Vec<ThingId> as Sized,"), "{sized}");
     // Bytes in Rust, of which each unit is one item.
     let bytes = (SETTINGS, "name = \"things\" }", "type = \"Vec<u8>\" }");
@@ -248,7 +246,7 @@ fn what_only_the_book_has_can_be_without_a_text() {
     let state = "definitions/types/State.sky";
     file(
         &[(state, "    /// Off.\n", "")],
-        &format!("{PART}/requests/generated.rs"),
+        &format!("{PART}/requests.rs"),
     );
     let mode = "definitions/types/Mode.sky";
     let problem = "Mode.sky:4:7: this value has no text";

@@ -3,8 +3,11 @@
 use evdev::KeyCode;
 use num_enum::{IntoPrimitive, TryFromPrimitive};
 
+use crate::_generated::doc;
 use crate::id::{EventNumber, newtype};
 use crate::time::HostTime;
+
+pub use crate::_generated::input::*;
 
 /// XKB key codes are the evdev code plus this.
 const XKB_OFFSET: u32 = 8;
@@ -22,15 +25,9 @@ newtype! {
 }
 
 newtype! {
-    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/VirtualKeycode.txt"))]
+    #[doc = doc!(VirtualKeycode)]
     VirtualKeycode(u16)
 }
-
-include!(concat!(env!("OUT_DIR"), "/generated/KeyboardType.rs"));
-
-include!(concat!(env!("OUT_DIR"), "/generated/KeyFocusId.rs"));
-
-include!(concat!(env!("OUT_DIR"), "/generated/KeyFocusOptions.rs"));
 
 /// What a key does, in `UCKeyTranslate`'s numbering (`kUCKeyAction*`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, IntoPrimitive)]
@@ -121,10 +118,6 @@ bitflags::bitflags! {
     }
 }
 
-include!(concat!(env!("OUT_DIR"), "/generated/EventMask.rs"));
-
-include!(concat!(env!("OUT_DIR"), "/generated/EventType.rs"));
-
 impl EventType {
     /// The type of a press (`down`) or release of `button`.
     #[inline]
@@ -179,8 +172,6 @@ impl EventType {
 /// `LMGetKbdType` for the ANSI keyboard the evdev tables describe. A real Mac ANSI keyboard reports 40; the
 /// reference VM's posted events carried 46, the default event source's.
 pub const KEYBOARD_TYPE: KeyboardType = KeyboardType(40);
-
-include!(concat!(env!("OUT_DIR"), "/generated/EventFlags.rs"));
 
 // The bits that name a side, from IOKit's `hidsystem/IOLLEvent.h`.
 const NX_DEVICELCTLKEYMASK: u32 = 0x0001;

@@ -4,6 +4,10 @@ use std::str::FromStr;
 
 use uuid::Uuid;
 
+use crate::_generated::doc;
+
+pub use crate::_generated::id::*;
+
 macro_rules! newtype {
     ($(#[$doc:meta])* $name:ident($inner:ty)) => {
         $(#[$doc])*
@@ -34,17 +38,11 @@ macro_rules! newtype {
 pub(crate) use newtype;
 
 newtype! {
-    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/Pid.txt"))]
+    #[doc = doc!(Pid)]
     ///
     /// It is the one of the Linux host.
     Pid(u32)
 }
-include!(concat!(env!("OUT_DIR"), "/generated/UserId.rs"));
-include!(concat!(env!("OUT_DIR"), "/generated/GroupId.rs"));
-include!(concat!(env!("OUT_DIR"), "/generated/EventNumber.rs"));
-include!(concat!(env!("OUT_DIR"), "/generated/WindowId.rs"));
-include!(concat!(env!("OUT_DIR"), "/generated/TransformPlacement.rs"));
-include!(concat!(env!("OUT_DIR"), "/generated/ConnectionId.rs"));
 newtype! {
     /// A request's sequence number. Zero asks for no reply.
     Seq(u32)
@@ -57,19 +55,10 @@ newtype! {
     /// The number of a window's frame, which the library in the app that draws the windows counts.
     FrameNumber(u32)
 }
-include!(concat!(env!("OUT_DIR"), "/generated/DisplayId.rs"));
-include!(concat!(env!("OUT_DIR"), "/generated/DisplayChangedSeed.rs"));
-include!(concat!(env!("OUT_DIR"), "/generated/UpdateSeed.rs"));
-include!(concat!(env!("OUT_DIR"), "/generated/StructuralRegionId.rs"));
-include!(concat!(env!("OUT_DIR"), "/generated/ColorSpaceId.rs"));
-include!(concat!(env!("OUT_DIR"), "/generated/HotKeyId.rs"));
-include!(concat!(env!("OUT_DIR"), "/generated/SpaceId.rs"));
 newtype! {
     /// A login session's id (`kCGSSessionIDKey`).
     SessionId(u32)
 }
-include!(concat!(env!("OUT_DIR"), "/generated/LayerContextId.rs"));
-
 impl SessionId {
     /// The one session this server has, the console session. 257 is the id of the console session on the Big Sur reference
     /// VM, a recorded constant.
@@ -105,8 +94,6 @@ impl Pid {
     }
 }
 
-include!(concat!(env!("OUT_DIR"), "/generated/SurfaceId.rs"));
-
 newtype! {
     /// A Mach message id (`msgh_id`): the routine a MIG request calls, or its reply's.
     MessageId(i32)
@@ -121,7 +108,7 @@ newtype! {
     ReturnCode(i32)
 }
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/PortName.txt"))]
+#[doc = doc!(PortName)]
 ///
 /// It names a right in *one task's* port space, as the kernel gives and takes it. The same port has different names in
 /// different tasks. Not to be confused with [`PortHandle`], the relay's stand-in for a client's port that travels over the
@@ -267,7 +254,7 @@ macro_rules! uuid_newtype {
 }
 
 uuid_newtype! {
-    #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/DisplayUuid.txt"))]
+    #[doc = doc!(DisplayUuid)]
     DisplayUuid
 }
 uuid_newtype! {

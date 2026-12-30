@@ -3,11 +3,7 @@
 mod replies;
 mod requests;
 
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/generated/DockFrame.rs"));
-}
-
-pub use generated::*;
+pub use crate::_generated::dock::*;
 pub use replies::*;
 pub use requests::*;
 

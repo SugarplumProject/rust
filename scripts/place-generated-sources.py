@@ -4,8 +4,8 @@
 Usage: python3 scripts/place-generated-sources.py DOCS | --self-test
 Rustdoc files the page of a source outside of its crate under the whole path, and the generated ones are in the `OUT_DIR` of
 their crate. So the pages would have a path of the computer that built them, and an address that changes. This moves
-`src/CRATE/…/build/…/out/requests/generated.rs.html` to `src/CRATE/requests/generated.rs.html`, with the links to it and in it,
-and fails if a page still has such a path. scripts/build-docs.sh runs it.
+`src/CRATE/…/build/…/out/_generated.rs.html` to `src/CRATE/_generated.rs.html` and the pages of the modules in it, such as
+`…/out/requests.rs.html`, to `src/CRATE/_generated/requests.rs.html`, with the links to them and in them, and fails if a page still has such a path. scripts/build-docs.sh runs it.
 """
 
 import re
@@ -16,13 +16,18 @@ from pathlib import Path
 OUT_DIR = re.compile(r"/.*/build/[^/]+/(?:[0-9a-f]+/)?out(?=/)")
 
 
+def place_in_crate(path):
+    """Where a file in `OUT_DIR` is in the crate: `_generated` is a module of the root, and the other files are its modules."""
+    return path if path.startswith("_generated.rs") else f"_generated/{path}"
+
+
 def place(docs):
     """Move the pages, and give how many there are."""
     sources, places, folders = docs / "src", {}, set()
     for page in sorted(sources.rglob("*.html")):
         crate, _, rest = str(page.relative_to(sources)).partition("/")
         if found := OUT_DIR.match(f"/{rest}"):
-            new = sources / crate / f"/{rest}"[found.end() + 1 :]
+            new = sources / crate / place_in_crate(f"/{rest}"[found.end() + 1 :])
             if new.exists() or new in places.values():
                 raise ValueError(f"{new}: two sources have this page")
             places[page] = new
@@ -41,7 +46,8 @@ def place(docs):
         text = page.read_text()
         changed = text
         for crate, folder in folders:
-            changed = changed.replace(f"{crate}{folder}/", f"{crate}/").replace(f"`{folder}/", "`OUT_DIR/")
+            links = re.compile(rf"{re.escape(crate + folder)}/([^\"#]+)")
+            changed = links.sub(lambda link: f"{crate}/{place_in_crate(link[1])}", changed).replace(f"`{folder}/", "`OUT_DIR/")
         if changed != text:
             page.write_text(changed)
     for path in docs.rglob("*"):
@@ -54,20 +60,22 @@ def self_test():
     out = "/tmp/a-b/target/debug/build/one-two/0a1b/out"
     with tempfile.TemporaryDirectory() as folder:
         docs = Path(folder)
-        page = docs / f"src/one_two{out}/part/generated.rs.html"
+        page = docs / f"src/one_two{out}/part/requests.rs.html"
         page.parent.mkdir(parents=True)
         up = "../" * (len(page.relative_to(docs).parts) - 1)
-        page.write_text(f'<meta content="Source of the Rust file `{out}/part/generated.rs`."><a href="{up}one_two/x.html" data-root="{up}">')
+        page.write_text(f'<meta content="Source of the Rust file `{out}/part/requests.rs`."><a href="{up}one_two/x.html" data-root="{up}">')
+        root = docs / f"src/one_two{out}/_generated.rs.html"
+        root.write_text("")
         mine = docs / "src/one_two/lib.rs.html"
         mine.write_text("mine")
         item = docs / "one_two/part/struct.A.html"
         item.parent.mkdir(parents=True)
-        item.write_text(f'<a href="../../src/one_two{out}/part/generated.rs.html#1-2">')
-        assert place(docs) == 1
-        assert sorted(path.name for path in (docs / "src/one_two").iterdir()) == ["lib.rs.html", "part"]
-        moved = (docs / "src/one_two/part/generated.rs.html").read_text()
-        assert moved == '<meta content="Source of the Rust file `OUT_DIR/part/generated.rs`."><a href="../../../one_two/x.html" data-root="../../../">', moved
-        assert item.read_text() == '<a href="../../src/one_two/part/generated.rs.html#1-2">', item.read_text()
+        item.write_text(f'<a href="../../src/one_two{out}/part/requests.rs.html#1-2"><a href="../../src/one_two{out}/_generated.rs.html">')
+        assert place(docs) == 2
+        assert sorted(path.name for path in (docs / "src/one_two").iterdir()) == ["_generated", "_generated.rs.html", "lib.rs.html"]
+        moved = (docs / "src/one_two/_generated/part/requests.rs.html").read_text()
+        assert moved == '<meta content="Source of the Rust file `OUT_DIR/part/requests.rs`."><a href="../../../../one_two/x.html" data-root="../../../../">', moved
+        assert item.read_text() == '<a href="../../src/one_two/_generated/part/requests.rs.html#1-2"><a href="../../src/one_two/_generated.rs.html">', item.read_text()
         assert place(docs) == 0
         item.write_text("in /x/debug/build/y")
         try:

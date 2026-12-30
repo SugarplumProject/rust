@@ -2,7 +2,8 @@
 
 use crate::{CopyThingsReply, CountThingsReply, DrawThing, GetEventsReply, GetThingReply, ListThingsReply, PlaceTHINGReply};
 use euclid::{Point2D};
-use sugarplum_models::{Box, Dot, Gap, Inline, NoReply, NoneIs, Outside, Text, ThingId, Two, WideBool};
+use sugarplum_models::{Box, Dot, Gap, Inline, NoReply, NoneIs, Outside, Text, Two, WideBool};
+use sugarplum_models::id::{ThingId};
 use sugarplum_skylight_protocol_base::{request};
 
 request! {
@@ -10,7 +11,7 @@ request! {
     ///
     /// - **Request:** 36 bytes, to the connection port.
     /// - **Reply:** [`GetThingReply`](crate::GetThingReply), or a status:
-    ///   - 1000 if `thing` is no [`ThingId`](sugarplum_models::ThingId). *(recorded)* Seen: 3: 2 in `one`, 1 in `two`.
+    ///   - 1000 if `thing` is no [`ThingId`](sugarplum_models::id::ThingId). *(recorded)* Seen: 3: 2 in `one`, 1 in `two`.
     ///   - 1001 if Dock has it. *(run)*
     /// - **Samples:** 8: 7 in `one`, 1 in `two`.
     ///

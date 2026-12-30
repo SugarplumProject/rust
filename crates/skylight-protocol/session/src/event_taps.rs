@@ -3,14 +3,11 @@
 mod replies;
 mod requests;
 
-use sugarplum_skylight_protocol_base::{newtype, wire};
+use sugarplum_skylight_protocol_base::wire;
 
+pub use crate::_generated::event_taps::*;
 pub use replies::*;
 pub use requests::*;
-
-include!(concat!(env!("OUT_DIR"), "/generated/EventTapId.rs"));
-
-include!(concat!(env!("OUT_DIR"), "/generated/EventTapLocation.rs"));
 
 impl EventTapLocation {
     /// Whether [`PlaceTap`] takes it: `cmp r15d, 0x2; jbe` in `__XPlaceTap`.
@@ -20,13 +17,7 @@ impl EventTapLocation {
     }
 }
 
-include!(concat!(env!("OUT_DIR"), "/generated/EventTapPriority.rs"));
-
-include!(concat!(env!("OUT_DIR"), "/generated/EventTapPlacement.rs"));
-
 wire!(newtype Field: EventTapId, EventTapLocation, EventTapPriority, EventTapPlacement);
-
-include!(concat!(env!("OUT_DIR"), "/generated/EventTapOptions.rs"));
 
 wire!(bitflags Field: EventTapOptions);
 

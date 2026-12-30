@@ -9,6 +9,8 @@
 use std::borrow::Cow;
 use std::io::Cursor;
 
+use crate::_generated::doc;
+
 pub use ::plist::{Dictionary, Value};
 
 /// What the root object may decode to, in bytes as [`SizeCheck`] counts them. Decoding allocates up to about twice this,
@@ -18,7 +20,7 @@ const DECODED_BUDGET: usize = 4 << 20;
 /// How deep the `plist` crate lets arrays and dictionaries nest.
 const MAX_DEPTH: usize = 128;
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/PropertyList.txt"))]
+#[doc = doc!(PropertyList)]
 /// The bytes are kept as they are on the wire. Several messages send an empty list for no value.
 ///
 /// The bytes are not checked before [`read`](Self::read): the server looks at a request's other fields and at the size

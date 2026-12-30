@@ -1,6 +1,6 @@
 //! Generates everything from the made-up definitions in `tests/sample/`, and from ones with a change.
 //!
-//! `tests/sample/expected/` has the files as they are in the repository, without the `generated` in their names, because Git should
+//! `tests/sample/expected/` has the files as they are in the repository, without the `_generated` in their names, because Git should
 //! have no generated file.
 
 mod definitions;
@@ -15,7 +15,7 @@ use sugarplum_skylight_protocol_generator::{Generated, Problem, generate};
 
 const SAMPLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sample");
 const SETTINGS: &str = "crates/skylight-protocol/generate.toml";
-const PART: &str = "crates/skylight-protocol/group/src/part";
+const PART: &str = "crates/skylight-protocol/group/src/_generated/part";
 
 /// A file of the sample, a text in it, and what is there instead.
 type Change<'a> = (&'a str, &'a str, &'a str);
@@ -117,11 +117,11 @@ fn everything_is_written_as_expected() {
     assert_eq!(all(&generated.left_over), "");
     let expected = Path::new(SAMPLE).join("expected");
     for (path, text) in &generated.files {
-        let wanted = fs::read_to_string(expected.join(path.replace("/generated", "")));
+        let wanted = fs::read_to_string(expected.join(path.replace("/_generated", "")));
         let wanted = wanted.unwrap_or_else(|error| panic!("{path}: {error}"));
         assert_eq!(*text, wanted, "{path}");
     }
-    assert_eq!(generated.files.len(), 17);
+    assert_eq!(generated.files.len(), 15);
 }
 
 #[test]

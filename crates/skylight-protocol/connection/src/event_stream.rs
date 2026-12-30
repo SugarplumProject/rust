@@ -8,17 +8,15 @@
 //! `encode(decode(bytes)) == bytes` holds for every stream that decodes (the unit tests check it over the recorded streams and over
 //! arbitrary bytes).
 
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/event_stream/generated.rs"));
-}
 #[cfg(any(test, feature = "test-support"))]
 pub mod shapes;
 
 use sugarplum_models::{DesktopSize, EventType, WindowId};
-use sugarplum_skylight_protocol_base::newtype;
 use sugarplum_skylight_protocol_session::{NotificationKind, ProcessNotificationMask};
 
-include!(concat!(env!("OUT_DIR"), "/generated/StreamRecordKind.rs"));
+use crate::_generated::doc;
+
+pub use crate::_generated::event_stream::*;
 
 /// The most values one field can hold (the count is 16 bits).
 pub const MAX_FIELD_VALUES: usize = 0xffff;
@@ -54,11 +52,6 @@ impl ActivationReason {
     /// samples.
     pub const CLICK: Self = Self(9);
 }
-
-include!(concat!(
-    env!("OUT_DIR"),
-    "/generated/ProcessNotification.rs"
-));
 
 impl ProcessNotification {
     /// The bit of the connection's notification word
@@ -168,7 +161,7 @@ pub struct Field {
     pub value: FieldValue,
 }
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/EventRecord.txt"))]
+#[doc = doc!(EventRecord)]
 /// The fields keep the order that they have on the wire.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EventRecord {
@@ -254,7 +247,7 @@ impl EventRecord {
     }
 }
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/NotificationRecord.txt"))]
+#[doc = doc!(NotificationRecord)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NotificationRecord {
     /// Its type, which the definition calls `type`. That is a keyword in Rust.
@@ -305,7 +298,7 @@ impl NotificationRecord {
     }
 }
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/StreamRecord.txt"))]
+#[doc = doc!(StreamRecord)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum StreamRecord {
     /// An input or system event.

@@ -1,13 +1,10 @@
 //! The replies to the requests about hot keys.
 
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/hot_keys/replies/generated.rs"));
-}
 mod impls;
 
 use super::KeyEquivalent;
 
-pub use generated::*;
+pub use crate::_generated::hot_keys::replies::*;
 
 /// What [`GetSymbolicHotKeyValuesAndStates`](super::GetSymbolicHotKeyValuesAndStates) answers for one hot key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

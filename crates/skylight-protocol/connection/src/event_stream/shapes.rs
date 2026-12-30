@@ -1,18 +1,11 @@
 //! What the values of each field of an event are on the wire, for the tests of every crate that makes or reads events.
 
-mod generated {
-    include!(concat!(
-        env!("OUT_DIR"),
-        "/event_stream/shapes/generated.rs"
-    ));
-}
-
-use super::{FieldId, FieldValue, StreamRecord};
-use generated::SHAPES;
+use super::{FieldValue, StreamRecord};
+use crate::_generated::event_stream::shapes::SHAPES;
 
 /// The type of a field's values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Wire {
+pub(crate) enum Wire {
     Wide,
     Bytes,
     Int,
@@ -52,7 +45,7 @@ pub fn decode_stream(bytes: &[u8]) -> Vec<StreamRecord> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::EventRecord;
+    use super::super::{EventRecord, FieldId};
     use super::*;
 
     fn check(id: FieldId, value: FieldValue) {

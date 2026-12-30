@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use crate::geometry::{DesktopSize, PixelScale, PixelSize};
 use crate::id::newtype;
 
+pub use crate::_generated::display::*;
+
 /// Bytes in one window pixel.
 pub const BYTES_PER_PIXEL: u32 = 4;
 
@@ -143,9 +145,6 @@ pub fn backing_size(logical: DesktopSize, scale: PixelScale) -> PixelSize {
     };
     PixelSize::new(axis(logical.width), axis(logical.height))
 }
-
-include!(concat!(env!("OUT_DIR"), "/generated/DockOrientation.rs"));
-include!(concat!(env!("OUT_DIR"), "/generated/DockReason.rs"));
 
 impl DockReason {
     /// No special reason.

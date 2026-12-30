@@ -43,25 +43,32 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
      | `src/lib.rs` | `src/lib.rs` | The crate's documentation. With several subjects also only those types of fields that more than one of them uses |
      | `src/lib.rs` | `src/<subject>.rs` | The types of fields, with their methods, codecs and constants |
      | `src/requests.rs` | `src/<subject>/requests.rs` | The structs of requests that have a type of our own |
-     | `src/generated.rs` | `src/generated.rs` | The enums that decode the requests (`SpaceCall` and `SpaceReply`), which a build generates from `[subjects]` and `[calls]` in `generate.toml`. A variant has the name of its request |
-     | `src/requests/generated.rs`, `src/replies/generated.rs` | `src/<subject>/requests/generated.rs`, `src/<subject>/replies/generated.rs` | The `request!` and `reply!` blocks that a build generates. The generated files are in `OUT_DIR`, without the `src/`, and not in the repository. The parent includes and re-exports them, and holds only what is written by hand |
-     | `src/generated/NAME.txt` | `src/<subject>/generated/NAME.txt` | The generated documentation of a type that is written by hand, which includes it |
-     | `src/generated/NAME.rs` | `src/generated/NAME.rs` | A generated type that is a number, a set of flags or a structure, which `src/<subject>.rs` includes |
+     | `_generated` in `src/lib.rs` | `_generated` in `src/lib.rs` | What a build generates, in the same modules as the crate: the enums that decode the requests (`SpaceCall` and `SpaceReply`, from `[subjects]` and `[calls]` in `generate.toml`) in its root, the `request!` and `reply!` blocks in `requests` and `replies` or `<subject>::requests` and `<subject>::replies`, and a type of a field that is a number, a set of flags or a structure in the module of its subject. It is not in the repository |
      | `src/requests/helpers.rs` | `src/<subject>/requests/helpers.rs` | The constants of the requests, such as the most items one may list |
      | `src/requests/impls.rs` | `src/<subject>/requests/impls.rs` | Hand-written `impl`s of the requests: the conversions of those that have a type of our own, and methods |
      | `src/replies.rs` | `src/<subject>/replies.rs` | Types of our own that are part of a reply |
      | `src/replies/helpers.rs` | `src/<subject>/replies/helpers.rs` | The helpers of the replies: free functions, constants, macros, and the recorded data, whose files are in `src/recorded/` |
      | `src/replies/impls.rs` | `src/<subject>/replies/impls.rs` | Hand-written `impl`s of the replies |
-     | `src/display_state.rs` in `displays`, `src/operation_list.rs` in `transaction` | `src/event_stream.rs` in `connection` | A data format that only this group uses, as a public module, with a private `raw` or `helpers` submodule if it needs one. What a build generates of it is in a private `generated` submodule. `event_stream` also has the public submodule `shapes`, behind `test-support`: the fields of each event and the decoder for the tests |
+     | `src/display_state.rs` in `displays`, `src/operation_list.rs` in `transaction` | `src/event_stream.rs` in `connection` | A data format that only this group uses, as a public module, with a private `raw` or `helpers` submodule if it needs one. `event_stream` also has the public submodule `shapes`, behind `test-support`: the fields of each event and the decoder for the tests |
      | `src/tests.rs` | `src/<subject>/tests.rs` | The unit tests. Those that span subjects are in `src/tests.rs` |
 
-     Don't write a `request!` or `reply!` in these crates: add the routine to its subject in [`generate.toml`](../crates/skylight-protocol/generate.toml), and the next build [generates](../README.md#generated-code) it. Include a generated file by its place below `src/`:
+     Don't write a `request!` or `reply!` in these crates: add the routine to its subject in [`generate.toml`](../crates/skylight-protocol/generate.toml), and the next build [generates](../README.md#generated-code) it. `lib.rs` includes the generated code of the crate, and no other file does:
 
      ```rust
-     mod generated {
-         include!(concat!(env!("OUT_DIR"), "/ordering/requests/generated.rs"));
+     /// What the build generates from the definitions of the messages.
+     #[doc(hidden)]
+     mod _generated {
+         include!(concat!(env!("OUT_DIR"), "/_generated.rs"));
      }
      ```
+
+     Each file imports the module with its own name, here `src/ordering/requests.rs`, and holds only what is written by hand:
+
+     ```rust
+     pub use crate::_generated::ordering::requests::*;
+     ```
+
+     These wildcards are fine, because the names in them are public ones of the crate that nobody writes here. The module `_generated` stays private, so that its items have only their usual path. `#[doc(hidden)]` keeps the documentation, which has private items too, from showing each one twice.
 
      A crate that includes its first one needs `build = "../build.rs"` in its manifest. A fact about macOS that its comment should have goes in the definition, and only what is about Rust goes in `generate.toml`. **No layout of a message is written by hand.** If the fields of a request don't say what we need one by one, or one is refused with a status that no codec gives, mark it there as `converted` with the reason. The generated `ROUTINEWire` then has the fields on the wire, and by hand are only our type, a `TryFrom<ROUTINEWire>` and a `From<&ROUTINE>` for the way back.
 
@@ -174,10 +181,10 @@ Every request and reply of the `sugarplum-skylight-protocol` crates has a one-pa
 /// - **Layout:** 40 bytes: a status of 0, then the fields.
 ```
 
-**For a type that is written by hand** a build writes the same text to a file of its own. Put it on the type, by its place below `src/`, and add only what is about our code:
+**For a type that is written by hand** a build makes the same text an arm of a macro. Put it on the type by the name of the type, with `use crate::_generated::doc;`, and add only what is about our code:
 
 ```rust
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/lifetime/generated/CreateWindow.txt"))]
+#[doc = doc!(CreateWindow)]
 /// `meta/tests/stub_errors.rs` has a request for each error.
 pub struct CreateWindow {
 ```
@@ -215,18 +222,18 @@ The labels come in this order, each at most once. Each ends with a period, or wi
 
 ## Documentation of Shared Types and Formats
 
-The types that several messages use, such as `WindowTags`, and the formats, such as the event stream, are described in the definitions too. Those that have a type of ours have their documentation at one place in Rust, also as a text to include:
+The types that several messages use, such as `WindowTags`, and the formats, such as the event stream, are described in the definitions too. Those that have a type of ours have their documentation at one place in Rust:
 
 - **With a type of ours**, on that type: `[types]`, `[formats]` and `[use]` in `generate.toml` say which.
-  - **An id, a quantity, an enum, flags or a structure** is generated whole: a `newtype!` around its number or `bitflags!`, with a constant for each value that has a name, or a `structure!` with its fields. The file is `/generated/NAME.rs` in the `OUT_DIR` of its crate, and our module includes it. An enum is a newtype too, so that a value without a name is kept as it was sent; a `match` on it needs a `_`. Our methods, and values that only we know, are in an `impl` next to the `include!`. `[numbers]` has what only we know about the type itself, and with `by_hand` the reason if the type is written by hand.
-  - **Any other**, and one that is by hand, gets the text `/generated/NAME.txt`. After it comes what only our type does. The constants and variants keep a short comment of their own.
+  - **An id, a quantity, an enum, flags or a structure** is generated whole: a `newtype!` around its number or `bitflags!`, with a constant for each value that has a name, or a `structure!` with its fields. `[use]` names its module, which has it from the same module of `_generated`. An enum is a newtype too, so that a value without a name is kept as it was sent; a `match` on it needs a `_`. Our methods, and values that only we know, are in an `impl` there. `[numbers]` has what only we know about the type itself, and with `by_hand` the reason if the type is written by hand.
+  - **Any other**, and one that is by hand, gets its text with `#[doc = doc!(NAME)]`. After it comes what only our type does. The constants and variants keep a short comment of their own.
 - **Without one**, only in the book. The list `only_in_book` in `generate.toml` names them, and our documentation links there. Don't make an empty item just to document something.
 
-`just check-quick` fails if a type or a format is in neither, and if no file that its crate builds includes a generated text or module. The documentation also has to show each text, how we know it, the values seen and the examples. Every one of them is looked for by its place, so it does not help that another place says the same. If `skylight-idl` gets a new kind of text, the generator does not compile until [its model](../crates/skylight-protocol/generator/src/model.rs) says what happens with it. If one should be left out, `[unsaid]` in `generate.toml` names it with the reason.
+`just check-quick` fails if a type or a format is in neither, if no `doc!` of its crate uses a generated text, if no file imports a generated module, and if `lib.rs` doesn't include the generated code. The documentation also has to show each text, how we know it, the values seen and the examples. Every one of them is looked for by its place, so it does not help that another place says the same. If `skylight-idl` gets a new kind of text, the generator does not compile until [its model](../crates/skylight-protocol/generator/src/model.rs) says what happens with it. If one should be left out, `[unsaid]` in `generate.toml` names it with the reason.
 
 ## Fields of an Event
 
-`FieldId` has its constants in a generated file too. Each has the name of its field, or its number if the field has none. `generate.toml` has what only our code knows about one.
+`FieldId` has generated constants too. Each has the name of its field, or its number if the field has none. `generate.toml` has what only our code knows about one.
 
 A test that reads a stream decodes it with `event_stream::shapes::decode_stream`, which fails on a field that the definitions don't have or that has other values than there. It is behind the feature `test-support`, which another crate turns on through `sugarplum-skylight-protocol`.
 

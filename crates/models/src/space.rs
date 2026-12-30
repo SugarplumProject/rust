@@ -1,8 +1,6 @@
 //! Spaces values.
 
-use crate::id::newtype;
-
-include!(concat!(env!("OUT_DIR"), "/generated/SpaceType.rs"));
+pub use crate::_generated::space::*;
 
 impl SpaceType {
     /// Whether it is a type that this server knows. 1 is none: nobody knows what it means.
@@ -14,8 +12,6 @@ impl SpaceType {
         )
     }
 }
-
-include!(concat!(env!("OUT_DIR"), "/generated/SpaceMask.rs"));
 
 impl SpaceMask {
     /// Every Space.

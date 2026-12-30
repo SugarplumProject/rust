@@ -31,8 +31,8 @@ only_in_book = [
     "Wakeup",
 ]
 
-# The routines of each group and subject, in the order of the generated file: `spaces` is spaces/src/requests/generated.rs and
-# replies/generated.rs, and `window/shape` is window/src/shape/requests/generated.rs. A build has them in `OUT_DIR`.
+# The routines of each group and subject, in the order of the generated file: `spaces` is the modules `requests` and `replies`
+# in the module `_generated` of the crate, and `window/shape` is `shape::requests` and `shape::replies` there.
 [subjects]
 backing = [
     "SynchronizeWindowBackingStore",
@@ -303,56 +303,55 @@ StatusBarCall = { crates = ["status-bar"], group = "StatusBar", about = "routine
 
 # --- Types ---
 
-# Where each type, codec and constant is that a declaration names. The path of the crate itself becomes `crate`.
+# Where each type, codec and constant is that a declaration names. The path of the crate itself becomes `crate`. It is the
+# module that has the type also if that is private: a crate has the types of its subjects at its root too, where others find them. What
+# is generated for the type is in the same module of `_generated`.
 [use]
-"std::time" = ["Duration"]
 euclid = ["Length", "Point2D", "Rect", "Size2D", "Transform2D", "UnknownUnit"]
-sugarplum_models = [
-    "AppearanceTheme",
-    "BackingType",
+"std::time" = ["Duration"]
+sugarplum_models = ["GroupOrdering"]
+"sugarplum_models::display" = ["DockOrientation", "DockReason"]
+"sugarplum_models::geometry" = ["Desktop", "Pixel", "PixelScale", "RowBytes", "WindowLocal"]
+"sugarplum_models::id" = [
     "ColorSpaceId",
     "ConnectionId",
-    "Desktop",
     "DisplayChangedSeed",
     "DisplayId",
     "DisplayUuid",
-    "DockOrientation",
-    "DockReason",
-    "EventFlags",
-    "EventMask",
     "EventNumber",
-    "EventType",
-    "FrontOptions",
     "GroupId",
-    "GroupOrdering",
-    "HostTime",
     "HotKeyId",
-    "KeyFocusId",
-    "KeyFocusOptions",
-    "KeyboardType",
     "LayerContextId",
-    "MenuBarLocal",
-    "OrderMode",
     "Pid",
-    "Pixel",
-    "PixelScale",
     "PortName",
-    "ProcessSerialNumber",
-    "RowBytes",
-    "ShowHideOperation",
     "SpaceId",
-    "SpaceMask",
-    "SpaceType",
     "StructuralRegionId",
-    "StructuralRegionType",
     "SurfaceId",
     "TransformPlacement",
     "UpdateSeed",
     "UserId",
-    "VirtualKeycode",
     "WindowId",
+]
+"sugarplum_models::input" = [
+    "EventFlags",
+    "EventMask",
+    "EventType",
+    "KeyFocusId",
+    "KeyFocusOptions",
+    "KeyboardType",
+    "VirtualKeycode",
+]
+"sugarplum_models::menu_bar" = ["MenuBarLocal"]
+"sugarplum_models::process" = ["ProcessSerialNumber", "ShowHideOperation"]
+"sugarplum_models::space" = ["SpaceMask", "SpaceType"]
+"sugarplum_models::status_item" = ["AppearanceTheme"]
+"sugarplum_models::time" = ["HostTime"]
+"sugarplum_models::window" = [
+    "BackingType",
+    "FrontOptions",
+    "OrderMode",
+    "StructuralRegionType",
     "WindowLevel",
-    "WindowLocal",
     "WindowRole",
     "WindowTags",
 ]
@@ -373,40 +372,44 @@ sugarplum_models = [
 "sugarplum_skylight_protocol_base::formats::plist" = ["PropertyList"]
 "sugarplum_skylight_protocol_base::formats::region" = ["Region"]
 "sugarplum_skylight_protocol_base::replies" = ["NoReply"]
-sugarplum_skylight_protocol_connection = [
-    "CursorSeed",
-    "EventCaptureOptions",
-    "HotKeyKind",
-    "HotKeyMode",
-    "HotKeyNumber",
-    "HotKeyOptions",
-    "PressureConfiguration",
-    "SerializedColorSpace",
-    "ServiceRequestId",
-    "SpecialKey",
+sugarplum_skylight_protocol_connection = ["PressureConfiguration", "SerializedColorSpace"]
+"sugarplum_skylight_protocol_connection::cursors" = ["CursorSeed"]
+"sugarplum_skylight_protocol_connection::event_stream" = [
+    "EventRecord",
+    "FieldId",
+    "NotificationRecord",
+    "ProcessNotification",
+    "StreamRecord",
+    "StreamRecordKind",
 ]
-"sugarplum_skylight_protocol_connection::event_stream" = ["EventRecord", "FieldId", "NotificationRecord", "ProcessNotification", "StreamRecord", "StreamRecordKind"]
+"sugarplum_skylight_protocol_connection::events" = ["EventCaptureOptions"]
+"sugarplum_skylight_protocol_connection::hot_keys" = ["HotKeyKind", "HotKeyMode", "HotKeyNumber", "HotKeyOptions", "SpecialKey"]
+"sugarplum_skylight_protocol_connection::show_hide" = ["ServiceRequestId"]
 sugarplum_skylight_protocol_displays = ["AcceleratorId"]
 "sugarplum_skylight_protocol_displays::display_state" = ["DisplayStateSeed", "DisplayUnit"]
 sugarplum_skylight_protocol_handshake = ["ServerVersion"]
 sugarplum_skylight_protocol_menu_bar = ["MenuBar", "MenuBarMaterial"]
-sugarplum_skylight_protocol_surface = ["SurfaceContentKind"]
-sugarplum_skylight_protocol_session = [
-    "AuditSessionId",
-    "DockFrame",
+"sugarplum_skylight_protocol_session::applications" = ["UnresponsiveFlags"]
+"sugarplum_skylight_protocol_session::dock" = ["DockFrame"]
+"sugarplum_skylight_protocol_session::environment" = ["AuditSessionId"]
+"sugarplum_skylight_protocol_session::event_taps" = [
     "EventTapId",
     "EventTapLocation",
     "EventTapOptions",
     "EventTapPlacement",
     "EventTapPriority",
+]
+"sugarplum_skylight_protocol_session::notifications" = [
     "GestureMask",
     "InterestOperation",
     "NotificationKind",
     "ProcessNotificationMask",
-    "UnresponsiveFlags",
 ]
 sugarplum_skylight_protocol_spaces = ["SpaceCreateOptions", "SpaceManagementMode", "WindowListOptions"]
-sugarplum_skylight_protocol_window = ["PropertyValue", "SharingState", "SnapEdges", "WindowRight"]
+sugarplum_skylight_protocol_surface = ["SurfaceContentKind"]
+sugarplum_skylight_protocol_window = ["PropertyValue"]
+"sugarplum_skylight_protocol_window::ownership" = ["SharingState", "WindowRight"]
+"sugarplum_skylight_protocol_window::placement" = ["SnapEdges"]
 
 # The Rust type for a type of the definitions, if it is not one of the same name in `use`. `{number}` is the number that a field
 # gives with the type, or its usual one, and `{unit}` is what `units` has for the unit there. `Bool<u8>` is `bool`, because the
@@ -467,7 +470,7 @@ Eq = ["DockFrame", "PixelScale", "PropertyValue", "Seconds", "f32", "f64"]
 [numbers]
 CursorSeed = { doc = "A client compares the number it got for its cursor with the one in the scoreboard (`shmem::Page::EventScoreboard`), at 0x10, to see whether that cursor is still the current one." }
 DisplayUuid = { by_hand = "it is 16 bytes, and a `Uuid` prints and parses them" }
-EventFlags = { doc = "[`Modifiers::event_flags`] makes those of the keys that are held." }
+EventFlags = { doc = "[`Modifiers::event_flags`](crate::Modifiers::event_flags) makes those of the keys that are held." }
 EventMask = { doc = "[`EventType::mask`] makes the set of one type." }
 EventNumber = { doc = "One more than the press before. Zero is no press." }
 GroupId = { doc = "It is the one of the Linux host." }

@@ -1,8 +1,5 @@
 //! The surface requests.
 
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/requests/generated.rs"));
-}
 mod impls;
 
 use euclid::Rect;
@@ -10,10 +7,11 @@ use sugarplum_models::{SurfaceId, WindowId, WindowLocal};
 use sugarplum_skylight_protocol_base::formats::region::Region;
 
 use super::SurfaceContent;
+use crate::_generated::doc;
 
-pub use generated::*;
+pub use crate::_generated::requests::*;
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/BindSurface.txt"))]
+#[doc = doc!(BindSurface)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BindSurface {
     /// The window.
@@ -26,7 +24,7 @@ pub struct BindSurface {
     pub unknown_44: u32,
 }
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/ShapeSurfaceInline.txt"))]
+#[doc = doc!(ShapeSurfaceInline)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShapeSurfaceInline {
     /// The window.

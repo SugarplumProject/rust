@@ -5,10 +5,9 @@ mod requests;
 
 use sugarplum_skylight_protocol_base::wire;
 
+pub use crate::_generated::applications::*;
 pub use replies::*;
 pub use requests::*;
-
-include!(concat!(env!("OUT_DIR"), "/generated/UnresponsiveFlags.rs"));
 
 impl UnresponsiveFlags {
     /// The bits that are not understood.

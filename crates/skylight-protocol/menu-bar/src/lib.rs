@@ -10,21 +10,20 @@
 
 #![forbid(unsafe_code)]
 
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/generated.rs"));
-}
-mod menu_bar {
-    include!(concat!(env!("OUT_DIR"), "/generated/MenuBar.rs"));
-}
 mod replies;
 mod requests;
 
+/// What the build generates from the definitions of the messages.
+#[doc(hidden)]
+mod _generated {
+    include!(concat!(env!("OUT_DIR"), "/_generated.rs"));
+}
+
 use color::{AlphaColor, Srgb};
 use sugarplum_models::WindowId;
-use sugarplum_skylight_protocol_base::{newtype, wire};
+use sugarplum_skylight_protocol_base::wire;
 
-pub use generated::*;
-pub use menu_bar::*;
+pub use _generated::*;
 pub use replies::*;
 pub use requests::*;
 
@@ -54,8 +53,6 @@ pub struct MenuBarAttributes {
     /// `kSLSMenuBarReduceTransparency`.
     pub reduce_transparency: bool,
 }
-
-include!(concat!(env!("OUT_DIR"), "/generated/MenuBarMaterial.rs"));
 
 wire!(newtype Field: MenuBarMaterial);
 

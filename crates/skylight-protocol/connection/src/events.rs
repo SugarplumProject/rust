@@ -5,13 +5,9 @@ mod requests;
 
 use sugarplum_skylight_protocol_base::wire;
 
+pub use crate::_generated::events::*;
 pub use replies::*;
 pub use requests::*;
-
-include!(concat!(
-    env!("OUT_DIR"),
-    "/generated/EventCaptureOptions.rs"
-));
 
 impl EventCaptureOptions {
     /// The bits that are not understood.

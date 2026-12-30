@@ -1,16 +1,15 @@
 //! The requests about making and releasing windows.
 
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/lifetime/requests/generated.rs"));
-}
 mod impls;
 
 use sugarplum_models::{BackingType, Desktop, WindowTags};
 use sugarplum_skylight_protocol_base::formats::region::Region;
 
-pub use generated::*;
+use crate::_generated::doc;
 
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/lifetime/generated/CreateWindow.txt"))]
+pub use crate::_generated::lifetime::requests::*;
+
+#[doc = doc!(CreateWindow)]
 /// `meta/tests/stub_errors.rs` has a request for each error.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CreateWindow {

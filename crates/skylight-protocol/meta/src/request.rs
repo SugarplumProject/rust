@@ -1,15 +1,11 @@
 //! Validating a request the way the server's stubs do, and returning it typed.
 
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/request/generated.rs"));
-}
-
 use sugarplum_models::{MessageId, PortKind};
 
 use crate::message::{Message, MessageError, MigError};
 use crate::routine::{routine_by_id, served_on};
 
-pub use generated::*;
+pub use crate::_generated::request::*;
 
 /// Why a request is refused, and with which error reply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]

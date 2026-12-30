@@ -1,25 +1,28 @@
 //! Our types for the ids, the quantities, the enums and the flags of the definitions: a number or a set of bits, with a constant for
 //! each value that has a name. An enum is one too, so that a value without a name is kept.
 
+use std::collections::BTreeSet;
+
 use skylight_idl::layout::OnWire;
 use skylight_idl::value::Value;
 use skylight_idl::words::TypeKind;
 
-use crate::HEADER;
 use crate::context::Context;
+use crate::declarations::BASE;
 use crate::model::{Meaning, Number, Type, TypeValue, Wire, Wired};
 use crate::names::FieldNames;
 use crate::problem::Problem;
+use crate::roots::Part;
 use crate::text::{Paragraph, Text, as_comment, known, said};
 use crate::wire::shown;
 
-/// The file with our type `ours`, whose documentation is `docs`.
-pub(crate) fn file(
+/// The declaration of our type `ours`, whose documentation is `docs`.
+pub(crate) fn part(
     context: &Context<'_>,
     (name, ours): (&str, &str),
     home: &str,
     docs: &[Paragraph],
-) -> Result<Text, Problem> {
+) -> Result<Part, Problem> {
     /// Where the first sentence ends, which says what a value is.
     fn first_sentence(text: &str) -> Option<usize> {
         let ends = text.match_indices('.').map(|(at, _)| at);
@@ -87,21 +90,32 @@ pub(crate) fn file(
     let constants = Text::joined(constants, "\n");
     let docs = as_comment(docs, 4);
     if is_flags {
-        let start = format!("{HEADER}\n\nbitflags::bitflags! {{\n");
         let traits = "#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]";
         let declaration = format!("\n    {traits}\n    pub struct {ours}: {number} {{\n");
-        return Ok(said!(start, docs, declaration, constants, "\n    }\n}\n"));
+        return Ok(Part {
+            text: said!(
+                "bitflags::bitflags! {\n",
+                docs,
+                declaration,
+                constants,
+                "\n    }\n}"
+            ),
+            declares: Some(ours.to_owned()),
+            ..Part::default()
+        });
     }
-    let start = format!("{HEADER}\n\nnewtype! {{\n");
-    let declaration = format!("\n    {ours}({number})\n}}\n");
-    let declared = said!(start, docs, declaration);
-    if constants.as_str().is_empty() {
-        return Ok(declared);
+    let mut text = said!("newtype! {\n", docs, format!("\n    {ours}({number})\n}}"));
+    if !constants.is_empty() {
+        text += said!(format!("\n\nimpl {ours} {{\n"), constants, "\n}");
     }
-    Ok(said!(
-        declared,
-        format!("\nimpl {ours} {{\n"),
-        constants,
-        "\n}\n"
-    ))
+    // `base` builds on `models`, so that one has a macro of its own.
+    let newtype = match home {
+        "models" => "crate::id::newtype".to_owned(),
+        _ => format!("{BASE}::newtype"),
+    };
+    Ok(Part {
+        text,
+        imports: BTreeSet::from([newtype]),
+        declares: Some(ours.to_owned()),
+    })
 }

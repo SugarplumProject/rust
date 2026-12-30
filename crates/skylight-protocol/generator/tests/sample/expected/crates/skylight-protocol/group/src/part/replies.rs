@@ -1,7 +1,8 @@
 // `sugarplum-skylight-protocol-generator` writes this from the definitions of the messages, when the crate is built.
 
 use crate::{CopyThings, CountThings, GetEvents, GetThing, ListThings, PlaceTHING, WireMode};
-use sugarplum_models::{Bytes, Outside, Several, ThingId};
+use sugarplum_models::{Bytes, Outside, Several};
+use sugarplum_models::id::{ThingId};
 use sugarplum_skylight_protocol_base::{reply};
 
 reply! {

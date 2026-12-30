@@ -5,8 +5,9 @@ mod replies;
 mod requests;
 
 use sugarplum_models::{EventFlags, VirtualKeycode};
-use sugarplum_skylight_protocol_base::{newtype, wire};
+use sugarplum_skylight_protocol_base::wire;
 
+pub use crate::_generated::hot_keys::*;
 pub use replies::*;
 pub use requests::*;
 
@@ -80,13 +81,7 @@ impl KeyEquivalent {
     pub const ANY_MODIFIERS: EventFlags = EventFlags::from_bits_retain(u32::MAX);
 }
 
-include!(concat!(env!("OUT_DIR"), "/generated/HotKeyKind.rs"));
-
-include!(concat!(env!("OUT_DIR"), "/generated/HotKeyNumber.rs"));
-
 wire!(newtype u64: HotKeyNumber);
-
-include!(concat!(env!("OUT_DIR"), "/generated/HotKeyOptions.rs"));
 
 impl HotKeyOptions {
     /// Kept by the server and not understood.
@@ -95,14 +90,10 @@ impl HotKeyOptions {
 
 wire!(bitflags Field: HotKeyOptions);
 
-include!(concat!(env!("OUT_DIR"), "/generated/SpecialKey.rs"));
-
 impl SpecialKey {
     /// The last one the server knows; the first is 0.
     pub const LAST: Self = Self(6);
 }
-
-include!(concat!(env!("OUT_DIR"), "/generated/HotKeyMode.rs"));
 
 wire!(newtype Field: SpecialKey, HotKeyKind, HotKeyMode);
 

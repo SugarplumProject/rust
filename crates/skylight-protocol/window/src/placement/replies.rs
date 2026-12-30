@@ -1,15 +1,12 @@
 //! The replies to the requests about the place of a window.
 
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/placement/replies/generated.rs"));
-}
 mod impls;
 
 use sugarplum_models::DesktopRect;
 
 use super::SnapEdges;
 
-pub use generated::*;
+pub use crate::_generated::placement::replies::*;
 
 /// A rectangle a window can snap to, and at which edges.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -15,9 +15,9 @@ use crate::messages::{Docs, Reply};
 use crate::model::{Field, Meaning, Message, Wire};
 use crate::names::{FieldNames, Names};
 use crate::problem::Problem;
+use crate::roots::{Part, Roots};
 use crate::settings::words;
-use crate::text::{Paragraph, Text, as_comment, as_file, said};
-use crate::{CRATES, Files, HEADER, TEXTS, add_file};
+use crate::text::{Paragraph, Text, as_comment, as_file};
 
 pub(crate) const BASE: &str = "sugarplum_skylight_protocol_base";
 
@@ -29,12 +29,6 @@ type Messages<'c> = BTreeMap<&'c str, MessagesOf<'c>>;
 struct MessagesOf<'c> {
     request: Option<Declared<'c>>,
     reply: Option<Declared<'c>>,
-}
-
-/// A declaration, and the paths that it needs.
-struct Declaration {
-    text: Text,
-    imports: BTreeSet<String>,
 }
 
 /// The type of a reply.
@@ -97,8 +91,8 @@ fn reply_type<'c>(context: &Context<'c>, name: &'c str) -> Result<ReplyType<'c>,
     }
 }
 
-/// Generates the files of all routines, and says what Rust calls their fields.
-pub(crate) fn files(context: &Context<'_>, files: &mut Files) -> Result<Names, Problem> {
+/// Generates the declarations of all routines, and says what Rust calls their fields.
+pub(crate) fn parts(context: &Context<'_>, roots: &mut Roots) -> Result<Names, Problem> {
     let mut names = Names::default();
     let mut messages = Messages::new();
     for (&name, &subject) in &context.subjects {
@@ -119,7 +113,7 @@ pub(crate) fn files(context: &Context<'_>, files: &mut Files) -> Result<Names, P
         messages: &messages,
     };
     for (subject, routines) in context.settings.subjects.iter() {
-        writer.subject(subject, &routines.iter().collect::<Vec<_>>(), files)?;
+        writer.subject(subject, &routines.iter().collect::<Vec<_>>(), roots)?;
     }
     Ok(names)
 }
@@ -130,18 +124,17 @@ struct Writer<'g, 'c> {
 }
 
 impl<'c> Writer<'_, 'c> {
-    /// The files of one subject.
-    fn subject(&self, subject: &str, names: &[&'c str], files: &mut Files) -> Result<(), Problem> {
+    /// The modules of one subject.
+    fn subject(&self, subject: &str, names: &[&'c str], roots: &mut Roots) -> Result<(), Problem> {
         let context = self.docs.context;
         let home = crate_of_subject(subject);
-        let folder = match subject.split_once('/') {
-            Some((_, module)) => format!("{CRATES}/{home}/src/{module}"),
-            None => format!("{CRATES}/{home}/src"),
-        };
+        let inside = subject
+            .split_once('/')
+            .map(|(_, module)| format!("{module}::"));
+        let inside = inside.unwrap_or_default();
         for (way, module) in [(Way::Request, "requests"), (Way::Reply, "replies")] {
-            let mut blocks = Vec::new();
+            let mut parts = Vec::new();
             let mut limits = Vec::new();
-            let mut imports = BTreeSet::new();
             for name in names {
                 limits.extend(self.limits(name, way)?);
                 let Some(messages) = self.messages.get(name) else {
@@ -157,27 +150,14 @@ impl<'c> Writer<'_, 'c> {
                         .as_ref()
                         .map(|reply| self.reply(name, home, reply)),
                 };
-                if let Some(Declaration {
-                    text,
-                    imports: needed,
-                }) = declaration.transpose()?
-                {
-                    blocks.push(text);
-                    imports.insert(format!("{BASE}::{way}"));
-                    imports.extend(needed);
+                if let Some(mut part) = declaration.transpose()? {
+                    part.imports.insert(format!("{BASE}::{way}"));
+                    parts.push(part);
                 }
             }
-            blocks.extend(limits);
-            if !blocks.is_empty() {
-                let uses = grouped(&imports);
-                let uses = if uses.is_empty() {
-                    uses
-                } else {
-                    format!("{uses}\n\n")
-                };
-                let start = format!("{HEADER}\n\n{uses}");
-                let text = said!(start, Text::joined(blocks, "\n\n"), "\n");
-                add_file(files, format!("{folder}/{module}/generated.rs"), text)?;
+            parts.extend(limits);
+            for part in parts {
+                roots.add(home, &format!("{inside}{module}"), part);
             }
         }
         for name in names {
@@ -185,15 +165,14 @@ impl<'c> Writer<'_, 'c> {
                 let reply = reply_type(context, name)?;
                 let reply = self.declared_reply(&reply, home)?;
                 let docs = self.docs.converted_request(name, home, &reply)?;
-                let path = format!("{folder}/{TEXTS}/{name}.txt");
-                add_file(files, path, as_file(&docs))?;
+                roots.add_text(home, name, as_file(&docs));
             }
         }
         Ok(())
     }
 
     /// The limits of a message that our code makes, which is a reply or a request of a type of our own.
-    fn limits(&self, name: &'c str, way: Way) -> Result<Option<Text>, Problem> {
+    fn limits(&self, name: &'c str, way: Way) -> Result<Option<Part>, Problem> {
         let context = self.docs.context;
         if way == Way::Request && !is_converted(context, name) {
             return Ok(None);
@@ -227,7 +206,10 @@ impl<'c> Writer<'_, 'c> {
             }
         };
         let limits = limits.join("\n");
-        Ok(Some(format!("impl crate::{kind} {{\n{limits}\n}}").into()))
+        Ok(Some(Part {
+            text: format!("impl crate::{kind} {{\n{limits}\n}}").into(),
+            ..Part::default()
+        }))
     }
 
     /// The type of a reply with its path, which `use` has for one that the settings name.
@@ -245,12 +227,7 @@ impl<'c> Writer<'_, 'c> {
         Ok(Reply { kind, path })
     }
 
-    fn request(
-        &self,
-        name: &'c str,
-        home: &str,
-        declared: &Declared<'c>,
-    ) -> Result<Declaration, Problem> {
+    fn request(&self, name: &'c str, home: &str, declared: &Declared<'c>) -> Result<Part, Problem> {
         let context = self.docs.context;
         let routine = context.routine(name)?;
         let Declared { ports, body } = declared;
@@ -314,18 +291,14 @@ impl<'c> Writer<'_, 'c> {
         if is_converted {
             imports.insert(format!("crate::{name}"));
         }
-        Ok(Declaration {
+        Ok(Part {
             text: Text::joined(lines, "\n"),
             imports,
+            declares: None,
         })
     }
 
-    fn reply(
-        &self,
-        name: &'c str,
-        home: &str,
-        declared: &Declared<'c>,
-    ) -> Result<Declaration, Problem> {
+    fn reply(&self, name: &'c str, home: &str, declared: &Declared<'c>) -> Result<Part, Problem> {
         let context = self.docs.context;
         let reply = context.routine(name)?.reply.as_ref();
         let Message { size, fields, .. } =
@@ -370,9 +343,10 @@ impl<'c> Writer<'_, 'c> {
         lines.push("}".into());
         let mut imports = fields.imports(body)?;
         imports.insert(format!("crate::{name}"));
-        Ok(Declaration {
+        Ok(Part {
             text: Text::joined(lines, "\n"),
             imports,
+            declares: None,
         })
     }
 }

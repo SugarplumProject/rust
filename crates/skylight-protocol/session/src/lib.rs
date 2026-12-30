@@ -14,6 +14,12 @@ mod environment;
 mod event_taps;
 mod notifications;
 
+/// What the build generates from the definitions of the messages.
+#[doc(hidden)]
+mod _generated {
+    include!(concat!(env!("OUT_DIR"), "/_generated.rs"));
+}
+
 pub use applications::*;
 pub use dock::*;
 pub use environment::*;

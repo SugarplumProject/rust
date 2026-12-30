@@ -24,6 +24,12 @@
 
 #![forbid(unsafe_code)]
 
+/// What the build generates from the definitions of the messages.
+#[doc(hidden)]
+mod _generated {
+    include!(concat!(env!("OUT_DIR"), "/_generated.rs"));
+}
+
 // What the macros expand to names these through `$crate`.
 pub use sugarplum_models::{MessageId, PortHandle, ReturnCode};
 
@@ -37,5 +43,5 @@ pub mod replies;
 pub mod routine;
 /// The server's routines as the generator wrote them; [`routine`] looks one up.
 pub mod table {
-    include!(concat!(env!("OUT_DIR"), "/table/generated.rs"));
+    pub use crate::_generated::table::*;
 }

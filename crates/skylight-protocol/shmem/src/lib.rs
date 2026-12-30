@@ -15,6 +15,12 @@
 mod replies;
 mod requests;
 
+/// What the build generates from the definitions of the messages.
+#[doc(hidden)]
+mod _generated {
+    include!(concat!(env!("OUT_DIR"), "/_generated.rs"));
+}
+
 use sugarplum_models::{DesktopPoint, MemoryAccess};
 
 pub use replies::*;

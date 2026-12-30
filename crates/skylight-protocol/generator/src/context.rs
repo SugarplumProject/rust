@@ -148,17 +148,33 @@ impl<'c> Context<'c> {
                     .is_some_and(|module| !is_ours(module)))
     }
 
-    /// The module of one of our types.
+    /// The module that others name one of our types by. One with the name of a subject is private, and the crate has its items at the root.
     pub(crate) fn module(&self, name: &str) -> Option<&'c str> {
-        self.modules.get(name).copied()
+        let module = *self.modules.get(name)?;
+        let Some((own_crate, inside)) = module.split_once("::") else {
+            return Some(module);
+        };
+        let first = inside.split("::").next().unwrap_or(inside);
+        let is_private = crate_of(own_crate).is_some_and(|home| {
+            let subject = format!("{home}/{first}");
+            self.settings.subjects.get(&subject).is_some()
+        });
+        Some(if is_private { own_crate } else { module })
+    }
+
+    /// The module that one of our types is in, without its crate. It is empty for the root.
+    pub(crate) fn module_inside(&self, name: &str) -> &'c str {
+        let module = self
+            .modules
+            .get(name)
+            .and_then(|module| module.split_once("::"));
+        module.map_or("", |(_, inside)| inside)
     }
 
     /// Notes that something names a type, so that its module needs it.
     pub(crate) fn use_type(&self, name: &str) {
-        if let Some(names) = self
-            .module(name)
-            .and_then(|module| self.settings.modules.get(module))
-        {
+        let module = self.modules.get(name);
+        if let Some(names) = module.and_then(|module| self.settings.modules.get(module)) {
             names.use_name(name);
         }
     }

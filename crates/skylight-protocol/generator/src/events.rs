@@ -1,16 +1,16 @@
 //! The constants of `FieldId`, which have what is known about each field of an event.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use skylight_idl::layout::OnWire;
 use skylight_idl::rust_names;
 use skylight_idl::words::NumberType;
 
-use crate::HEADER;
 use crate::context::Context;
 use crate::model::{Field, PanelField, PanelPlace, Wire};
 use crate::names::FieldNames;
 use crate::problem::Problem;
+use crate::roots::Part;
 use crate::text::{Paragraph, Text, as_comment, known, number_word, said};
 use crate::wire::none_of;
 
@@ -18,8 +18,9 @@ use crate::wire::none_of;
 pub(crate) const EVENT: &str = "Event";
 /// Our type for the number of a field.
 pub(crate) const FIELD_ID: &str = "FieldId";
-/// The crate whose file has the constants.
-const FIELDS_HOME: &str = "connection";
+/// The crate and the module with the constants.
+pub(crate) const HOME: &str = "connection";
+pub(crate) const MODULE: &str = "event_stream";
 
 /// A field of an event.
 struct EventField<'c> {
@@ -126,7 +127,7 @@ fn field_docs(context: &Context<'_>, event: &EventField<'_>) -> Result<Vec<Parag
         seen,
         values,
     } = event.field;
-    let meaning = context.meaning_alone(field, FIELDS_HOME, &none)?;
+    let meaning = context.meaning_alone(field, HOME, &none)?;
     let mut text = known(meaning, &field.evidence);
     let docs = context.settings.events.as_ref().map(|events| &events.docs);
     if let Some(doc) = docs.and_then(|docs| docs.words(&key.to_string())) {
@@ -135,7 +136,7 @@ fn field_docs(context: &Context<'_>, event: &EventField<'_>) -> Result<Vec<Parag
     let what = if field.kind == "bytes" {
         "bytes".to_owned()
     } else {
-        let link = context.link_of_type(field, FIELDS_HOME, |_| true)?;
+        let link = context.link_of_type(field, HOME, |_| true)?;
         let is_defined = link.is_some();
         let kind = link.unwrap_or_else(|| format!("`{}`", field.type_in_words()));
         let what = if field.is_list {
@@ -165,14 +166,14 @@ fn field_docs(context: &Context<'_>, event: &EventField<'_>) -> Result<Vec<Parag
     } else {
         paragraphs.push(Paragraph::one(said!(text, " ", place)));
         let items = values.iter().map(|value| {
-            let text = context.text(&value.meaning, FIELDS_HOME, &none)?;
+            let text = context.text(&value.meaning, HOME, &none)?;
             let text = known(text, &value.evidence);
             Ok(said!(format!("- {}: ", value.number), text))
         });
         paragraphs.push(Paragraph::Lines(items.collect::<Result<_, _>>()?));
     }
     if let Some(seen) = seen {
-        let seen = context.text(seen, FIELDS_HOME, &none)?;
+        let seen = context.text(seen, HOME, &none)?;
         rest.push(said!("Seen: ", seen, "."));
     }
     let means_none = none_of(field)?;
@@ -180,7 +181,7 @@ fn field_docs(context: &Context<'_>, event: &EventField<'_>) -> Result<Vec<Parag
         rest.push(means_none);
     }
     if let Some(note) = &field.note {
-        rest.push(context.text(note, FIELDS_HOME, &none)?);
+        rest.push(context.text(note, HOME, &none)?);
     }
     if !rest.is_empty() {
         paragraphs.push(Paragraph::one(Text::joined(rest, " ")));
@@ -188,21 +189,27 @@ fn field_docs(context: &Context<'_>, event: &EventField<'_>) -> Result<Vec<Parag
     Ok(paragraphs)
 }
 
-/// The file with the constants of `FieldId`. The type is public there because rustdoc shows the source of a file only if it has an
-/// item of its own, which an `impl` is not.
-pub(crate) fn field_constants(context: &Context<'_>) -> Result<Text, Problem> {
+/// The constants of `FieldId`.
+pub(crate) fn field_constants(context: &Context<'_>) -> Result<Part, Problem> {
     let mut lines = Vec::new();
     for event in event_fields(context)? {
         lines.push(as_comment(&field_docs(context, &event)?, 4));
         let EventField { key, name, .. } = event;
         lines.push(format!("    pub const {name}: Self = Self({key});").into());
     }
-    let start = format!("{HEADER}\n\npub use super::{FIELD_ID};\n\nimpl {FIELD_ID} {{\n");
-    Ok(said!(start, Text::joined(lines, "\n"), "\n}\n"))
+    Ok(Part {
+        text: said!(
+            format!("impl {FIELD_ID} {{\n"),
+            Text::joined(lines, "\n"),
+            "\n}"
+        ),
+        imports: BTreeSet::from([format!("crate::{MODULE}::{FIELD_ID}")]),
+        declares: None,
+    })
 }
 
 /// What each field is on the wire, for the tests.
-pub(crate) fn field_shapes(context: &Context<'_>) -> Result<Text, Problem> {
+pub(crate) fn field_shapes(context: &Context<'_>) -> Result<Part, Problem> {
     let mut rows = String::new();
     for EventField {
         key, field, name, ..
@@ -234,15 +241,13 @@ pub(crate) fn field_shapes(context: &Context<'_>) -> Result<Text, Problem> {
         };
         rows += &format!("    (FieldId::{name}, Wire::{wire}, {count}),\n");
     }
-    Ok(format!(
-        "{HEADER}
-
-use super::{{FieldId, Wire}};
-
-/// Each field, the type of its values, and how many there are, unless that varies.
-pub(super) const SHAPES: &[(FieldId, Wire, Option<usize>)] = &[
-{rows}];
-"
-    )
-    .into())
+    let start = "/// Each field, the type of its values, and how many there are, unless that varies.\npub(crate) const SHAPES: &[(FieldId, Wire, Option<usize>)] = &[\n";
+    Ok(Part {
+        text: format!("{start}{rows}];").into(),
+        imports: BTreeSet::from([
+            format!("crate::{MODULE}::{FIELD_ID}"),
+            format!("crate::{MODULE}::shapes::Wire"),
+        ]),
+        declares: None,
+    })
 }

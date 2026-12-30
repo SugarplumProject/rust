@@ -1,20 +1,20 @@
 //! What the types call the fields of the definitions.
 //!
 //! They have the same names, except where Rust can't have the one of the definition, or where the settings of
-//! `sugarplum-skylight-protocol-generator`, `generate.toml`, have another. The generator puts those in `generated` for the tests. One
+//! `sugarplum-skylight-protocol-generator`, `generate.toml`, have another. The generator puts those in `_generated` for the tests. One
 //! of several numbers in a field is called after its place, as `pieces` says, so that two of them can't change places.
 
-mod generated {
+mod _generated {
     include!(concat!(
         env!("OUT_DIR"),
-        "/tests/definitions/names/generated.rs"
+        "/tests/definitions/names/_generated.rs"
     ));
 }
 
 /// Whether `ours` is what the type of `routine` calls the field `theirs` of its definition.
 pub fn is_field(routine: &str, ours: &str, theirs: &str) -> bool {
     let own = |theirs| {
-        let mut of_routine = generated::IN_ROUTINE.iter();
+        let mut of_routine = _generated::IN_ROUTINE.iter();
         let own = of_routine.find(|(known, field, _)| (*known, *field) == (routine, theirs));
         own.map(|(_, _, name)| *name)
     };

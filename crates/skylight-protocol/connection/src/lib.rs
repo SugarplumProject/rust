@@ -15,9 +15,6 @@ mod color_spaces;
 mod cursors;
 pub mod event_stream;
 mod events;
-mod generated {
-    include!(concat!(env!("OUT_DIR"), "/generated.rs"));
-}
 mod hot_keys;
 mod key_focus;
 mod properties;
@@ -25,13 +22,19 @@ mod show_hide;
 mod structural_regions;
 mod updates;
 
+/// What the build generates from the definitions of the messages.
+#[doc(hidden)]
+mod _generated {
+    include!(concat!(env!("OUT_DIR"), "/_generated.rs"));
+}
+
 use derive_more::{AsRef, From};
 use sugarplum_skylight_protocol_base::formats::plist::{PropertyList, Value};
 
+pub use _generated::*;
 pub use color_spaces::*;
 pub use cursors::*;
 pub use events::*;
-pub use generated::*;
 pub use hot_keys::*;
 pub use key_focus::*;
 pub use properties::*;
