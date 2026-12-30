@@ -47,7 +47,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
      | `src/replies.rs` | `src/<subject>/replies.rs` | What is written by hand for the replies: types of our own that are part of one, conversions and methods, functions that make their property lists, and the recorded data, whose files are in `src/recorded/` |
      | `src/requests/impls.rs` | `src/<subject>/requests/impls.rs` | The conversions of a `requests.rs` that is long with them |
      | `src/display_state.rs` in `displays`, `src/operation_list.rs` in `transaction` | `src/event_stream.rs` in `connection` | A data format that only this group uses, as a public module, with a private `raw` or `helpers` submodule if it needs one. `event_stream` also has the public submodule `shapes`, behind `test-support`: the fields of each event and the decoder for the tests |
-     | `src/tests.rs` | `src/<subject>/tests.rs` | The unit tests. Those that span subjects are in `src/tests.rs` |
+     | `src/tests.rs` | `src/<subject>/tests.rs` | Unit tests of more than about 150 lines, which would bury the code, and those that span subjects (`src/tests.rs`). All others are inline, as in rule 13, and so are those of a data format (`event_stream.rs`, `display_state.rs`), whatever their length |
 
      Don't write a `request!` or `reply!` in these crates: add the routine to its subject in [`generate.toml`](../crates/skylight-protocol/generate.toml), and the next build [generates](../README.md#generated-code) it. `lib.rs` includes the generated code of the crate, and no other file does:
 
