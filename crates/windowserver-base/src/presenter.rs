@@ -18,16 +18,16 @@ enum RenderServerRefusal {
 }
 
 impl<B: Backings> WindowServer<B> {
-    /// Whether `client` may become the presenter of the windows that show a layer context: only the program that the transport
-    /// found to be the session's render server, once, and one at a time.
-    fn check_render_server(&self, client: ConnectionId) -> Result<(), RenderServerRefusal> {
+    /// Make `client` the presenter of the windows that show a layer context, if it may be that: only the program that the
+    /// transport found to be the session's render server, once, and one at a time.
+    fn accept_render_server(&mut self, client: ConnectionId) -> Result<(), RenderServerRefusal> {
         if !matches!(self.connections.peer_of(client), Peer::RenderServer(_)) {
             return Err(RenderServerRefusal::Impostor);
         }
         if self.pid_of(client).is_some() {
             return Err(RenderServerRefusal::App);
         }
-        if self.connections.render_server().is_some() {
+        if !self.connections.attach_render_server(client) {
             return Err(RenderServerRefusal::Second);
         }
         Ok(())
@@ -38,7 +38,7 @@ impl<B: Backings> WindowServer<B> {
     pub(crate) fn attach_render_server(&mut self, client: ConnectionId) -> Outgoing {
         let mut fx = Outgoing::default();
         let peer = self.connections.peer_of(client).pid().map(|peer| peer.0);
-        if let Err(reason) = self.check_render_server(client) {
+        if let Err(reason) = self.accept_render_server(client) {
             peer_warn!(
                 self,
                 client,
@@ -50,9 +50,6 @@ impl<B: Backings> WindowServer<B> {
             );
             fx.send(client, ServerMessage::PresenterRefused);
             return fx;
-        }
-        if let Some(connection) = self.connections.get_mut(client) {
-            connection.is_render_server = true;
         }
         tracing::info!(cid = client.0, ?peer, "render server attached");
         fx.send(client, ServerMessage::PresenterAttached);

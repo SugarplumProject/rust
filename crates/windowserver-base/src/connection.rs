@@ -56,8 +56,8 @@ pub(crate) struct Connection {
     /// What an app has said about itself, from its `NewConnectionPort` on.
     pub app: Option<AppConnection>,
     /// Whether it is the render server's, which presents the windows that show a layer context
-    /// (`ClientMessage::PresentLayerContexts`).
-    pub is_render_server: bool,
+    /// (`ClientMessage::PresentLayerContexts`). Written only by [`Connections::attach_render_server`].
+    is_render_server: bool,
     /// Message ids of unhandled Mach routines already logged for it.
     unhandled: FxHashSet<MessageId>,
     /// Opcodes of transaction operations that are not read, already logged for it.
@@ -237,6 +237,18 @@ impl Connections {
         app.service_requests
             .push_back(ServiceRequest { id, op, psn });
         self.next_service_request = ServiceRequestId(id.0.wrapping_add(1));
+        true
+    }
+
+    /// Make a connection the render server's. `false` if there is one already, or if the connection does not exist.
+    pub fn attach_render_server(&mut self, id: ConnectionId) -> bool {
+        if self.render_server().is_some() {
+            return false;
+        }
+        let Some(connection) = self.by_id.get_mut(&id) else {
+            return false;
+        };
+        connection.is_render_server = true;
         true
     }
 
