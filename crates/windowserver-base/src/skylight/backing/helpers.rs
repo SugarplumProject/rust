@@ -1,12 +1,10 @@
 //! What the backing routines use to answer, and what happens to a backing when no routine is being answered: the relay sends
-//! the pixels it read, the window gets a new size, or the readback library presents it.
+//! the pixels it read, the window gets a new size, or the render server presents it.
 
 use std::ops::Range;
 
 use sugarplum_models::display::BYTES_PER_PIXEL;
-use sugarplum_models::{
-    ConnectionId, Pid, PixelScale, PixelSize, PortHandle, Seq, Stride, WindowLocal,
-};
+use sugarplum_models::{ConnectionId, PixelScale, PixelSize, PortHandle, Seq, Stride, WindowLocal};
 use sugarplum_skylight_protocol::formats::region::Region;
 
 use crate::limits::MAX_BACKING_READS_PER_CONNECTION;
@@ -189,7 +187,7 @@ impl<B: Backings> WindowServer<B> {
         let _ = self.memory.take_deferred(owner, key);
     }
 
-    /// The readback library published a frame of a window: what its client flushes no longer counts.
+    /// The render server published a frame of a window: what its client flushes no longer counts.
     pub(crate) fn client_backing_presented(&mut self, key: WindowKey) {
         let Some(win) = self.scene.get_mut(key) else {
             return;
@@ -197,17 +195,6 @@ impl<B: Backings> WindowServer<B> {
         win.client_backing.presented = true;
         let owner = win.owner();
         let _ = self.memory.take_deferred(owner, key);
-    }
-
-    /// `presenter`, which presented the windows of process `pid`, is gone: what their clients flush counts again, except where
-    /// the render server draws the window now.
-    pub(crate) fn client_backing_presenter_left(&mut self, presenter: ConnectionId, pid: Pid) {
-        for win in self.scene.iter_mut().filter(|win| win.pid() == pid) {
-            let pair = self.shared_buffers.pair(win.key());
-            if pair.is_none_or(|pair| pair.presenter == presenter) {
-                win.client_backing.presented = false;
-            }
-        }
     }
 }
 

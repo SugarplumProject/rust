@@ -23,9 +23,8 @@ pub use bitmap::{Bitmap, Rows};
 pub use display::{DisplayConfig, DisplayScale, DockOrientation, DockReason, RefreshRate};
 pub use geometry::{
     Desktop, DesktopBox, DesktopBox32, DesktopLength, DesktopOffset, DesktopPoint, DesktopRect,
-    DesktopSize, DesktopVector, LayerLocal, LayerRect, Pixel, PixelBox, PixelMap, PixelOffset,
-    PixelScale, PixelSize, Stride, WindowBox, WindowLocal, WindowPoint, WindowSize,
-    window_to_desktop,
+    DesktopSize, DesktopVector, Pixel, PixelBox, PixelMap, PixelOffset, PixelScale, PixelSize,
+    Stride, WindowBox, WindowLocal, WindowPoint, WindowSize, window_to_desktop,
 };
 pub use id::{
     BufferId, ColorSpaceId, ConnectionId, ContextId, DisplayChangedSeed, DisplayId, DisplayUuid,

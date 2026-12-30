@@ -19,7 +19,7 @@ use sugarplum_skylight_protocol::window::{
 use sugarplum_windowserver_base::{Backings, Config, Outgoing, Peer, WindowServer};
 
 use crate::support::{
-    SharedMemory, ask, connect, present_frame, presenter, release, send, shaped_client,
+    SharedMemory, ask, connect, present_frame, release, send, set_context, shaped_client,
     window_region, word,
 };
 
@@ -43,22 +43,6 @@ fn claim(server: &mut WindowServer<SharedMemory>, peer: Peer) -> (ConnectionId, 
     let socket = server.connect(peer).unwrap();
     let fx = server.handle(socket, ClientMessage::PresentLayerContexts);
     (socket, fx)
-}
-
-/// Say which layer context fills a window. The message has no reply.
-fn set_context(
-    server: &mut WindowServer<SharedMemory>,
-    client: ConnectionId,
-    pid: u32,
-    wid: WindowId,
-    context: u32,
-) -> Outgoing {
-    let request = SetWindowLayerContext {
-        wid,
-        context: ContextId(context),
-    };
-    let request = request.encode();
-    send(server, client, pid, 0, PortKind::Connection, &request)
 }
 
 /// Give a window another size, without asking for the reply.
@@ -243,7 +227,7 @@ fn only_the_program_that_the_session_trusts_becomes_the_render_server() {
         for peer in impostors {
             let (socket, fx) = claim(server, peer);
             assert_eq!(told(&fx, socket), [ServerMessage::PresenterRefused]);
-            assert!(!server.is_presenter(socket));
+            assert!(!server.is_render_server(socket));
             let fx = present_frame(server, socket, wid, PixelSize::new(100, 80), &[1]);
             assert!(told(&fx, socket).is_empty());
         }
@@ -255,32 +239,24 @@ fn only_the_program_that_the_session_trusts_becomes_the_render_server() {
         [context_of(wid, 7, (100, 80), 2.0)]
     );
     refuse_all(&mut server);
-    assert!(server.is_presenter(renderer));
+    assert!(server.is_render_server(renderer));
 }
 
 #[test]
 fn a_session_has_one_render_server() {
     let mut server = retina_server();
     let (first, fx) = attach(&mut server);
-    assert!(matches!(
-        told(&fx, first)[..],
-        [ServerMessage::PresenterAttached { display }] if display.scale_factor() == 2
-    ));
-    assert!(server.is_presenter(first));
+    assert_eq!(told(&fx, first), [ServerMessage::PresenterAttached]);
+    assert!(server.is_render_server(first));
     // Neither it nor another becomes it again.
     let fx = server.handle(first, ClientMessage::PresentLayerContexts);
     assert_eq!(told(&fx, first), [ServerMessage::PresenterRefused]);
     let (second, fx) = attach(&mut server);
     assert_eq!(told(&fx, second), [ServerMessage::PresenterRefused]);
-    // An app's connection and an app's presenter do not either, and the render server is no app's presenter.
+    // Nor does an app's connection.
     let app = connect(&mut server, 1000, "com.apple.calculator");
-    let library = presenter(&mut server, 1000);
-    for client in [app, library] {
-        let fx = server.handle(client, ClientMessage::PresentLayerContexts);
-        assert_eq!(told(&fx, client), [ServerMessage::PresenterRefused]);
-    }
-    let fx = server.handle(first, ClientMessage::Present { pid: Pid(900) });
-    assert_eq!(told(&fx, first), [ServerMessage::PresenterRefused]);
+    let fx = server.handle(app, ClientMessage::PresentLayerContexts);
+    assert_eq!(told(&fx, app), [ServerMessage::PresenterRefused]);
 }
 
 #[test]
@@ -292,10 +268,7 @@ fn it_is_told_of_each_window_with_a_context_and_of_what_changes_there() {
     // At its attach it hears of those that have one.
     let (renderer, fx) = attach(&mut server);
     let messages = told(&fx, renderer);
-    assert!(matches!(
-        messages[0],
-        ServerMessage::PresenterAttached { .. }
-    ));
+    assert_eq!(messages[0], ServerMessage::PresenterAttached);
     assert_eq!(messages[1..], [context_of(early, 7, (464, 642), 2.0)]);
     // Then of each that gets one, but only if something is new.
     let fx = set_context(&mut server, other_client, 1001, other, 8);
@@ -518,15 +491,6 @@ fn it_presents_the_windows_of_every_process_that_show_a_context_and_no_others() 
         assert_eq!(told(&fx, renderer), [ServerMessage::WindowGone { wid }]);
     }
     assert_eq!(server.backings().buffers().len(), 2);
-    // The presenter of one app still draws the windows of that app only, whether they have a context or not.
-    let library = presenter(&mut server, 1001);
-    let fx = present_frame(&mut server, library, with, size, &[1]);
-    assert_eq!(
-        told(&fx, library),
-        [ServerMessage::WindowGone { wid: with }]
-    );
-    let fx = present_frame(&mut server, library, without, size, &[1]);
-    assert!(taken(&fx, library));
 
     // A window whose context goes keeps its frame, and is no longer the render server's.
     let fx = set_context(&mut server, client, 1000, with, 0);
@@ -543,37 +507,15 @@ fn it_presents_the_windows_of_every_process_that_show_a_context_and_no_others() 
 }
 
 #[test]
-fn a_window_has_the_buffers_of_the_presenter_that_asked_last() {
-    let mut server = retina_server();
-    let (client, wid) = shaped_client(&mut server, 1000, 50, 40);
-    let _ = set_context(&mut server, client, 1000, wid, 7);
-    let (renderer, _) = attach(&mut server);
-    let library = presenter(&mut server, 1000);
-    let size = PixelSize::new(100, 80);
-    let _ = present_frame(&mut server, library, wid, size, &[1]);
-    let request = ClientMessage::RequestBuffers { wid, size };
-    let fx = server.handle(renderer, request);
-    assert!(matches!(
-        told(&fx, library)[..],
-        [ServerMessage::BuffersDropped { .. }]
-    ));
-    assert_eq!(server.backings().buffers().len(), 2);
-    // The app's presenter leaves without them.
-    let _ = server.disconnect(library);
-    assert_eq!(server.backings().buffers().len(), 2);
-}
-
-#[test]
 fn the_session_ends_with_the_render_server_and_with_no_other_connection() {
     let mut server = retina_server();
     let (client, _) = shaped_client(&mut server, 1000, 50, 40);
-    let library = presenter(&mut server, 1000);
     // One that never said that it is the render server, and two that were refused.
     let silent = server.connect(Peer::RenderServer(Pid(900))).unwrap();
     let (impostor, _) = claim(&mut server, Peer::Process(Pid(901)));
     let (renderer, _) = attach(&mut server);
     let (second, _) = attach(&mut server);
-    for other in [client, library, silent, impostor, second] {
+    for other in [client, silent, impostor, second] {
         assert!(!server.disconnect(other).render_server_gone, "{other}");
     }
     assert!(server.disconnect(renderer).render_server_gone);

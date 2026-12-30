@@ -10,10 +10,9 @@ use sugarplum_ipc::{
     ClientMessage, DecodeError, MAX_MESSAGE_LEN, MessageDecoder, ServerMessage, encode,
 };
 use sugarplum_models::{
-    BufferId, ContextArea, ContextId, DesktopSize, DisplayConfig, DisplayScale, FrameNumber,
-    MemoryAccess, MessageId, Pid, PixelScale, PixelSize, PortHandle, PortKind, ProcessSerialNumber,
-    RefreshRate, ReturnCode, Rows, ScreenshotError, ScreenshotFlags, Seq, ShownContext, Stride,
-    WindowId, WindowLayers,
+    BufferId, ContextArea, ContextId, FrameNumber, MemoryAccess, MessageId, Pid, PixelScale,
+    PixelSize, PortHandle, PortKind, ProcessSerialNumber, ReturnCode, Rows, ScreenshotError,
+    ScreenshotFlags, Seq, ShownContext, Stride, WindowId, WindowLayers,
 };
 
 const LARGEST: u32 = u32::MAX;
@@ -63,7 +62,7 @@ const fn request(token: Option<Seq>, payload: Vec<u8>) -> ClientMessage {
 fn client_messages_round_trip() {
     let bytes: Vec<u8> = (0..=255).collect();
     round_trip(&[
-        ClientMessage::Present { pid: Pid(258) },
+        ClientMessage::PresentLayerContexts,
         ClientMessage::RequestBuffers {
             wid: WindowId(100),
             size: PixelSize::new(2560, 1600),
@@ -106,7 +105,6 @@ fn client_messages_round_trip() {
         ClientMessage::WindowList {
             name: "ünï.json".into(),
         },
-        ClientMessage::PresentLayerContexts,
     ]);
 }
 
@@ -114,13 +112,7 @@ fn client_messages_round_trip() {
 fn server_messages_round_trip() {
     let handle = PortHandle(0x8000_0001);
     round_trip(&[
-        ServerMessage::PresenterAttached {
-            display: DisplayConfig {
-                size: DesktopSize::new(1440, 900),
-                refresh: RefreshRate(60),
-                scale: DisplayScale::new(2),
-            },
-        },
+        ServerMessage::PresenterAttached,
         ServerMessage::PresenterRefused,
         ServerMessage::MachReply {
             token: Seq(9),
@@ -206,15 +198,21 @@ fn server_messages_round_trip() {
 #[test]
 fn a_message_is_its_length_and_its_bytes_after_what_was_there() {
     let mut out = vec![7];
-    encode(&ClientMessage::Present { pid: Pid(300) }, &mut out);
-    assert_eq!(out, [7, 3, 0, 0, 0, 0, 0xac, 2]);
+    let message = ClientMessage::RequestBuffers {
+        wid: WindowId(300),
+        size: PixelSize::new(2, 129),
+    };
+    encode(&message, &mut out);
+    assert_eq!(out, [7, 6, 0, 0, 0, 1, 0xac, 2, 2, 0x81, 1]);
 }
 
 /// The harness's impostor of the render server has these bytes too (`harness/tests/sugarplum-vm-render-restart.sh`).
 #[test]
-fn a_render_servers_hello_and_its_refusal_have_these_bytes() {
+fn a_render_servers_hello_and_its_answers_have_these_bytes() {
     let hello = encoded(&ClientMessage::PresentLayerContexts);
-    assert_eq!(hello, [1, 0, 0, 0, 8]);
+    assert_eq!(hello, [1, 0, 0, 0, 0]);
+    let attached = encoded(&ServerMessage::PresenterAttached);
+    assert_eq!(attached, [1, 0, 0, 0, 0]);
     let refused = encoded(&ServerMessage::PresenterRefused);
     assert_eq!(refused, [1, 0, 0, 0, 1]);
 }
@@ -247,7 +245,7 @@ fn a_frame_and_its_answer_have_these_bytes() {
 fn messages_may_be_split_anywhere() {
     let messages = [
         request(Some(Seq(5)), b"hello".to_vec()),
-        ClientMessage::Present { pid: Pid(300) },
+        ClientMessage::PresentLayerContexts,
         request(None, vec![9; 1000]),
     ];
     let stream = messages.each_ref().map(encoded).concat();
@@ -305,14 +303,4 @@ fn bytes_that_are_no_message_are_refused() {
         decode::<ClientMessage>(&longer),
         Err(DecodeError::Trailing(2))
     );
-}
-
-#[test]
-fn a_display_scale_of_zero_is_read_as_one() {
-    // The variant, then a size of 1 by 1, a refresh rate of 60 and the scale.
-    let Ok(Some(ServerMessage::PresenterAttached { display })) = decode(&framed(&[0, 1, 1, 60, 0]))
-    else {
-        panic!("expected a display");
-    };
-    assert_eq!(display.scale, DisplayScale::new(1));
 }

@@ -43,15 +43,6 @@ pub fn init(path: &Path) -> Result<LogGuard, util::TryInitError> {
     Ok(LogGuard { _file: guard })
 }
 
-/// Build a subscriber that writes to stderr and appends to the file at `path`.
-///
-/// Every event reaches the file before the call that logged it returns, so a
-/// crash loses no lines.
-#[must_use]
-pub fn dispatch(path: &Path) -> Dispatch {
-    subscriber(path, open_log(path).map(BoxMakeWriter::new))
-}
-
 /// Write to stderr and `file`, or to stderr alone with a warning that the file
 /// at `path` could not be opened.
 fn subscriber(path: &Path, file: Result<BoxMakeWriter, InitError>) -> Dispatch {
@@ -120,7 +111,8 @@ mod tests {
         let root = std::env::temp_dir().join(format!("sugarplum-logging-{}", std::process::id()));
         let path = root.join("nested").join("component.log");
         for message in ["first", "second"] {
-            tracing::dispatcher::with_default(&dispatch(&path), || tracing::info!("{message}"));
+            let dispatch = subscriber(&path, open_log(&path).map(BoxMakeWriter::new));
+            tracing::dispatcher::with_default(&dispatch, || tracing::info!("{message}"));
         }
         let written = fs::read_to_string(&path).unwrap();
         let names: Vec<_> = fs::read_dir(root.join("nested"))

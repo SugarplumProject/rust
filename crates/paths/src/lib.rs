@@ -12,7 +12,6 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use sugarplum_env as vars;
-use sugarplum_models::Pid;
 
 /// The host's root directory as seen from inside a Darling prefix.
 pub const DARLING_HOST_ROOT: &str = "/Volumes/SystemRoot";
@@ -37,7 +36,7 @@ impl HostPath {
 
     /// The same file as seen from inside a Darling prefix.
     #[must_use]
-    pub fn to_darling(&self) -> DarlingPath {
+    fn to_darling(&self) -> DarlingPath {
         let mut rooted = PathBuf::from(DARLING_HOST_ROOT);
         rooted.push(self.0.strip_prefix("/").unwrap_or(&self.0));
         DarlingPath(rooted)
@@ -90,21 +89,6 @@ fn in_logs(name: impl AsRef<Path>) -> HostPath {
 #[must_use]
 pub fn socket() -> HostPath {
     HostPath(runtime_dir().0.join("windowserver.sock"))
-}
-
-/// The socket the layer readback library presents on: `SUGARPLUM_LAYER_READBACK_SOCKET`, else [`socket`] as Darling names it.
-#[must_use]
-pub fn layer_readback_socket() -> DarlingPath {
-    vars::layer_readback::socket().map_or_else(|| socket().to_darling(), DarlingPath)
-}
-
-/// The layer readback library's log file: `SUGARPLUM_LAYER_READBACK_LOG_FILE`, else one per process.
-#[must_use]
-pub fn layer_readback_log(pid: Pid) -> DarlingPath {
-    vars::layer_readback::log_file().map_or_else(
-        || in_logs(format!("layer-readback-{pid}.log")).to_darling(),
-        DarlingPath,
-    )
 }
 
 /// The socket the Mach relay connects to: `SUGARPLUM_MACH_RELAY_SOCKET`, else [`socket`] as Darling names it.
@@ -184,17 +168,6 @@ mod tests {
     }
 
     #[test]
-    fn layer_readback_defaults() {
-        vars::with_vars(&[], || {
-            assert_eq!(layer_readback_socket(), socket().to_darling());
-            assert_eq!(
-                layer_readback_log(Pid(258)).as_ref(),
-                Path::new("/Volumes/SystemRoot/tmp/sugarplum/logs/layer-readback-258.log")
-            );
-        });
-    }
-
-    #[test]
     fn relay_defaults_and_overrides() {
         vars::with_vars(&[], || {
             assert_eq!(relay_socket(), socket().to_darling());
@@ -235,17 +208,15 @@ mod tests {
     #[test]
     fn overrides_win_unless_empty() {
         let set = [
-            (vars::layer_readback::SOCKET, "/x/y"),
-            (vars::layer_readback::LOG_FILE, "/x/y"),
+            (vars::render_server::SOCKET, "/x/y"),
             (vars::windowserver::LOG_FILE, "/x/y"),
         ];
         vars::with_vars(&set, || {
-            assert_eq!(layer_readback_socket().as_ref(), Path::new("/x/y"));
-            assert_eq!(layer_readback_log(Pid(1)).as_ref(), Path::new("/x/y"));
+            assert_eq!(render_server_socket().as_ref(), Path::new("/x/y"));
             assert_eq!(windowserver_log(None).as_ref(), Path::new("/x/y"));
         });
-        vars::with_vars(&[(vars::layer_readback::SOCKET, "")], || {
-            assert_eq!(layer_readback_socket(), socket().to_darling());
+        vars::with_vars(&[(vars::render_server::SOCKET, "")], || {
+            assert_eq!(render_server_socket(), socket().to_darling());
         });
     }
 

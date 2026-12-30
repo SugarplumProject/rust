@@ -1,4 +1,5 @@
-//! The pixels of a window: the frames an app draws, the shared buffers it draws them into, and the resolution it draws them at.
+//! The pixels of a window: the frames drawn for it, the shared buffers they are drawn into, and the resolution they are
+//! drawn at.
 
 use std::os::fd::OwnedFd;
 
@@ -25,10 +26,9 @@ impl<B: Backings> WindowServer<B> {
     /// have as much shared memory, or if the system does not give any.
     pub(crate) fn make_buffers(
         &mut self,
-        presenter: ConnectionId,
+        render_server: ConnectionId,
         key: WindowKey,
         size: PixelSize,
-        fx: &mut Outgoing,
     ) -> Option<(BufferPair, [OwnedFd; BUFFERS_PER_WINDOW])> {
         let (pid, wid) = key;
         let expected = expected_frame(self.scene.get(key)?, self.display());
@@ -46,10 +46,10 @@ impl<B: Backings> WindowServer<B> {
         let others = windows
             .map(|win| (win.key(), win.backing_size()))
             .filter(|&(other, _)| other != key);
-        let Some(pair) = self.shared_buffers.plan(presenter, size, others) else {
+        let Some(pair) = self.shared_buffers.plan(size, others) else {
             peer_warn!(
                 self,
-                presenter,
+                render_server,
                 "window contents limit",
                 pid = pid.0,
                 wid = wid.0,
@@ -62,11 +62,6 @@ impl<B: Backings> WindowServer<B> {
         let made = make(pair.ids[0]).and_then(|first| Ok([first, make(pair.ids[1])?]));
         match made {
             Ok(descriptors) => {
-                // Another presenter has to hear that the buffers it had are gone. This one knows.
-                let others = self.shared_buffers.pair(key);
-                if others.is_some_and(|pair| pair.presenter != presenter) {
-                    self.drop_window_buffers(key, fx);
-                }
                 let replaced = self.shared_buffers.insert(key, pair);
                 self.drop_buffers(replaced);
                 tracing::debug!(pid = pid.0, wid = wid.0, ?pair, "window buffers made");
@@ -76,7 +71,7 @@ impl<B: Backings> WindowServer<B> {
                 self.drop_buffers([pair]);
                 peer_warn!(
                     self,
-                    presenter,
+                    render_server,
                     "window buffers not made",
                     pid = pid.0,
                     wid = wid.0,
@@ -114,7 +109,7 @@ impl<B: Backings> WindowServer<B> {
         self.drop_window_buffers(key, fx);
     }
 
-    /// Drop the shared buffers of a window, if it has any, and tell the presenter that has them.
+    /// Drop the shared buffers of a window, if it has any, and tell the render server, which has them too.
     pub(crate) fn drop_window_buffers(&mut self, key: WindowKey, fx: &mut Outgoing) {
         let Some(pair) = self.shared_buffers.forget_window(key) else {
             return;
@@ -127,10 +122,12 @@ impl<B: Backings> WindowServer<B> {
             "window buffers dropped"
         );
         let (wid, buffers) = (key.1, pair.ids);
-        fx.send(
-            pair.presenter,
-            ServerMessage::BuffersDropped { wid, buffers },
-        );
+        if let Some(render_server) = self.connections.render_server() {
+            fx.send(
+                render_server,
+                ServerMessage::BuffersDropped { wid, buffers },
+            );
+        }
     }
 
     /// Say which layer context fills a window. With [`ContextId::NONE`] none does any more.
@@ -149,10 +146,9 @@ impl<B: Backings> WindowServer<B> {
 
     /// Take the frame that a presenter wrote to one of a window's shared buffers, of which `rows` differ from the last one
     /// that was taken. The rows are copied, and nothing reads the buffer after this. Returns whether the frame was taken,
-    /// which changes the screen, or `None` if the presenter has no such buffer of the window.
+    /// which changes the screen, or `None` if the window has no such buffer.
     pub(crate) fn take_buffer(
         &mut self,
-        presenter: ConnectionId,
         key: WindowKey,
         buffer: BufferId,
         frame: FrameNumber,
@@ -174,7 +170,7 @@ impl<B: Backings> WindowServer<B> {
             );
         }
 
-        let size = self.shared_buffers.frame_size(key, presenter, buffer)?;
+        let size = self.shared_buffers.frame_size(key, buffer)?;
         let display = self.display();
         let win = self.scene.get_mut(key)?;
         // The window may have another size since the buffer was made or the frame was drawn.

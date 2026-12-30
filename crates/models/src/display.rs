@@ -1,7 +1,5 @@
 //! The virtual display and its pixel format.
 
-use serde::{Deserialize, Serialize};
-
 use crate::geometry::{DesktopSize, PixelScale, PixelSize};
 use crate::id::newtype;
 
@@ -9,11 +7,7 @@ use crate::id::newtype;
 pub const BYTES_PER_PIXEL: u32 = 4;
 
 /// Maximum pixel width or height of one window backing buffer.
-pub const MAX_BACKING_SIDE: u32 = 8192;
-
-/// The `CGBitmapInfo` of window pixels: premultiplied alpha first, 32-bit
-/// little-endian, which is Wayland's ARGB8888.
-pub const BITMAP_INFO_ARGB8888: u32 = 0x2002;
+const MAX_BACKING_SIDE: u32 = 8192;
 
 newtype! {
     /// A display's refresh rate, in hertz.
@@ -22,27 +16,8 @@ newtype! {
 
 /// The whole number of backing pixels per desktop point a display has (1 or 2), never 0. The only place it becomes a
 /// [`PixelScale`] is [`DisplayScale::pixel_scale`].
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    Hash,
-    derive_more::Into,
-    Serialize,
-    Deserialize,
-)]
-#[serde(from = "u32", into = "u32")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DisplayScale(u32);
-
-impl From<u32> for DisplayScale {
-    fn from(factor: u32) -> Self {
-        Self::new(factor)
-    }
-}
 
 impl Default for DisplayScale {
     fn default() -> Self {
@@ -72,7 +47,7 @@ impl DisplayScale {
 
 /// The fixed logical desktop mode for a WindowServer session. Output scaling
 /// and letterboxing are compositor details and do not change this mode.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DisplayConfig {
     /// The size in desktop points.
     pub size: DesktopSize,

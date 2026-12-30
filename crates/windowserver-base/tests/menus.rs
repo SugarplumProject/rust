@@ -11,7 +11,7 @@ mod shared_memory;
 use rustc_hash::FxHashMap;
 use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, DisplayId,
+    BackingType, ConnectionId, ContextId, DesktopPoint, DesktopSize, DisplayChangedSeed, DisplayId,
     DisplayScale, DisplayUuid, EventFlags, HostTime, MessageId, OrderMode, OrderPlace, Pid,
     PixelSize, PortHandle, PortKind, ProcessSerialNumber, Seq, SpaceId, SymbolicHotKey,
     TransformPlacement, VirtualKeycode, WindowBox, WindowId, WindowLevel, WindowRole, WindowTags,
@@ -44,13 +44,14 @@ use sugarplum_skylight_protocol::transaction::{Operation, OperationList, Transac
 use sugarplum_skylight_protocol::window::{
     BlockWindowOrdering, CreateWindow, FadeTime, FindWindow, GetWindowLevel, GetWindowOwner,
     GetWindowRightHolder, GetWindowSnappingRects2, GetWindowTags, GetWindowTransform,
-    MoveWindowOnMatchingDisplayChangedSeed, OrderWindow, SetMouseFocusWindow, SetWindowLevel,
-    SetWindowListAlpha, SetWindowListTags, SetWindowTransform, ShapeWindow, TerminateWindow,
-    WindowRight, WindowRoutingRecordsForScreenLocation,
+    MoveWindowOnMatchingDisplayChangedSeed, OrderWindow, SetMouseFocusWindow,
+    SetWindowLayerContext, SetWindowLevel, SetWindowListAlpha, SetWindowListTags,
+    SetWindowTransform, ShapeWindow, TerminateWindow, WindowRight,
+    WindowRoutingRecordsForScreenLocation,
 };
 use sugarplum_windowserver_base::limits::MAX_OPERATIONS;
 use sugarplum_windowserver_base::limits::MAX_OWN_HOT_KEYS_PER_CONNECTION;
-use sugarplum_windowserver_base::{Config, Input, Outgoing, WindowServer};
+use sugarplum_windowserver_base::{Config, Input, Outgoing, Peer, WindowServer};
 
 use shared_memory::{SharedMemory, present_frame};
 
@@ -101,11 +102,11 @@ fn connect(server: &mut Server, pid: u32) -> Client {
     client
 }
 
-/// A socket that presents the windows of `client`'s process.
-fn presenter(server: &mut Server, client: Client) -> Client {
-    let presenter = socket(server, client.pid.0);
-    let _ = server.handle(presenter.id, ClientMessage::Present { pid: client.pid });
-    presenter
+/// The render server, attached.
+fn render_server(server: &mut Server) -> ConnectionId {
+    let render_server = server.connect(Peer::RenderServer(Pid(900))).unwrap();
+    let _ = server.handle(render_server, ClientMessage::PresentLayerContexts);
+    render_server
 }
 
 /// Make `client`'s process the front app.
@@ -220,7 +221,7 @@ fn create(server: &mut Server, client: Client) -> (WindowId, PortHandle) {
 fn window(
     server: &mut Server,
     client: Client,
-    presenter: Client,
+    render_server: ConnectionId,
     (x, y): (i32, i32),
     (width, height): (i32, i32),
 ) -> WindowId {
@@ -238,14 +239,26 @@ fn window(
         seed: DisplayChangedSeed(4),
     };
     let _ = call(server, client, &place);
-    draw(server, presenter, wid, width as u32, height as u32);
+    let size = PixelSize::new(width as u32, height as u32);
+    draw(server, client, render_server, wid, size);
     wid
 }
 
-fn draw(server: &mut Server, presenter: Client, wid: WindowId, width: u32, height: u32) {
-    let size = PixelSize::new(width, height);
-    let _ = present_frame(server, presenter.id, wid, size, &[]);
-    server.mark_presented((presenter.pid, wid));
+/// Show a layer context in a window, and present its first frame.
+fn draw(
+    server: &mut Server,
+    client: Client,
+    render_server: ConnectionId,
+    wid: WindowId,
+    size: PixelSize,
+) {
+    let context = SetWindowLayerContext {
+        wid,
+        context: ContextId(7),
+    };
+    assert_eq!(status(&call(server, client, &context)), 0);
+    let _ = present_frame(server, render_server, wid, size, &[]);
+    server.mark_presented((client.pid, wid));
 }
 
 fn order(server: &mut Server, client: Client, wid: WindowId, mode: i32, relative: WindowId) -> u32 {
@@ -312,7 +325,7 @@ fn recorded_menu() -> Vec<(MessageId, Vec<u8>)> {
 fn a_menu_opens_over_the_bar_and_the_app_closes_and_opens_again() {
     let mut server = server();
     let app = connect(&mut server, 100);
-    let presenting = presenter(&mut server, app);
+    let presenting = render_server(&mut server);
     let main = window(&mut server, app, presenting, (200, 0), (232, 321));
     assert_eq!(order(&mut server, app, main, 1, WindowId::NONE), 0);
     activate(&mut server, app);
@@ -361,7 +374,7 @@ fn a_menu_opens_over_the_bar_and_the_app_closes_and_opens_again() {
         let fx = send(&mut server, app, PortKind::Connection, 9, &request.encode());
         assert_eq!(status(&reply(&fx)), 0);
         assert!(fx.redraw);
-        // The window lives on, so its presenter is not told that it is gone.
+        // The window lives on, so the render server is not told that it is gone.
         assert!(
             !fx.deliveries
                 .iter()
@@ -404,7 +417,7 @@ fn the_menu_bar_window_has_an_owner_a_level_and_a_transform_and_nothing_else() {
     let bar = WindowId::MENU_BAR;
     let mut server = server();
     let app = connect(&mut server, 100);
-    let presenting = presenter(&mut server, app);
+    let presenting = render_server(&mut server);
     let other = connect(&mut server, 101);
     let main = window(&mut server, app, presenting, (200, 100), (232, 321));
     assert_eq!(order(&mut server, app, main, 1, WindowId::NONE), 0);
@@ -491,7 +504,7 @@ fn the_recorded_menu_requests_open_and_close_the_menu() {
     const ORDER_WINDOW: i32 = 29210;
     let mut server = server();
     let app = connect(&mut server, 100);
-    let presenting = presenter(&mut server, app);
+    let presenting = render_server(&mut server);
     let main = window(&mut server, app, presenting, (840, 60), (232, 321));
     let menu = window(&mut server, app, presenting, (200, 24), (230, 200));
     // Big Sur's windows 0x44 and 0x4b are these two.
@@ -543,7 +556,7 @@ fn only_a_windows_owner_orders_it_and_only_in_a_mode_that_exists() {
     let mut server = server();
     let app = connect(&mut server, 100);
     let other = connect(&mut server, 200);
-    let presenting = presenter(&mut server, app);
+    let presenting = render_server(&mut server);
     let wids @ [a, b, c] = [(); 3].map(|()| {
         let wid = window(&mut server, app, presenting, (0, 100), (10, 10));
         assert_eq!(order(&mut server, app, wid, 1, WindowId::NONE), 0);
@@ -571,11 +584,10 @@ fn a_transaction_skips_what_it_may_not_do_and_stops_at_what_it_cannot_read() {
     // Another connection of the same process: its window is not the first one's.
     let sibling = connect(&mut server, 100);
     let other = connect(&mut server, 200);
-    let app_presents = presenter(&mut server, app);
-    let other_presents = presenter(&mut server, other);
-    let mine = window(&mut server, app, app_presents, (0, 100), (10, 10));
-    let siblings = window(&mut server, sibling, app_presents, (0, 100), (10, 10));
-    let theirs = window(&mut server, other, other_presents, (0, 100), (10, 10));
+    let presenting = render_server(&mut server);
+    let mine = window(&mut server, app, presenting, (0, 100), (10, 10));
+    let siblings = window(&mut server, sibling, presenting, (0, 100), (10, 10));
+    let theirs = window(&mut server, other, presenting, (0, 100), (10, 10));
     let show = |wid, mode: i32| Operation::Order {
         wid,
         mode: mode.into(),
@@ -634,7 +646,7 @@ fn a_transaction_skips_what_it_may_not_do_and_stops_at_what_it_cannot_read() {
 fn a_transaction_that_changes_the_screen_redraws_it_and_operations_past_the_limit_are_dropped() {
     let mut server = server();
     let app = connect(&mut server, 100);
-    let presenting = presenter(&mut server, app);
+    let presenting = render_server(&mut server);
     let wid = window(&mut server, app, presenting, (0, 100), (10, 10));
     let level = |level| Operation::SetLevel { wid, level };
     let mut redraws = |operations: &[Operation]| {
@@ -661,7 +673,7 @@ fn a_connection_can_make_and_end_any_number_of_windows() {
     let mut server = server();
     let app = connect(&mut server, 100);
     let other = connect(&mut server, 200);
-    let presenting = presenter(&mut server, app);
+    let presenting = render_server(&mut server);
     let mut last = None;
     for round in 0..200 {
         let (wid, page) = create(&mut server, app);
@@ -673,7 +685,7 @@ fn a_connection_can_make_and_end_any_number_of_windows() {
             flag: false,
         };
         assert_eq!(status(&call(&mut server, app, &shape)), 0, "{round}");
-        draw(&mut server, presenting, wid, 10, 10);
+        draw(&mut server, app, presenting, wid, PixelSize::new(10, 10));
         assert_eq!(order(&mut server, app, wid, 1, WindowId::NONE), 0);
         assert_eq!(on_screen(&server), [wid]);
         // Another connection's request succeeds and does nothing.
@@ -686,7 +698,7 @@ fn a_connection_can_make_and_end_any_number_of_windows() {
         let [freed, gone] = &fx.deliveries[..] else {
             panic!("expected two messages in {:?}", fx.deliveries)
         };
-        assert_eq!((freed.to, gone.to), (app.id, presenting.id));
+        assert_eq!((freed.to, gone.to), (app.id, presenting));
         assert!(
             matches!(freed.message, ServerMessage::MachMemoryDestroy { handle } if handle == page)
         );
@@ -702,7 +714,7 @@ fn a_connection_can_make_and_end_any_number_of_windows() {
 fn a_point_is_answered_with_the_window_and_connection_that_get_its_events() {
     let mut server = server();
     let app = connect(&mut server, 100);
-    let presenting = presenter(&mut server, app);
+    let presenting = render_server(&mut server);
     let routes = |server: &mut Server, x, y| {
         let request = WindowRoutingRecordsForScreenLocation {
             point: DesktopPoint::new(x, y),
@@ -1007,7 +1019,7 @@ fn a_symbolic_hot_key_that_is_turned_off_is_off_for_every_client() {
 fn every_right_to_a_window_is_its_owners_and_the_menu_bars_are_the_front_apps() {
     let mut server = server();
     let app = connect(&mut server, 100);
-    let presenting = presenter(&mut server, app);
+    let presenting = render_server(&mut server);
     let other = connect(&mut server, 101);
     let main = window(&mut server, app, presenting, (200, 100), (232, 321));
     let holder = |server: &mut Server, client, wid, right| {
@@ -1139,7 +1151,7 @@ const BAD_ARGUMENTS: u32 = (-304i32).cast_unsigned();
 fn a_window_is_drawn_with_the_alpha_and_transforms_its_owner_sets() {
     let mut server = server();
     let app = connect(&mut server, 100);
-    let presenting = presenter(&mut server, app);
+    let presenting = render_server(&mut server);
     let other = connect(&mut server, 101);
     let wid = window(&mut server, app, presenting, (118, 54), (586, 476));
     assert_eq!(order(&mut server, app, wid, 1, WindowId::NONE), 0);
@@ -1234,7 +1246,7 @@ fn a_resize_is_told_the_windows_and_the_screen_to_snap_to() {
     }
     let mut server = server();
     let app = connect(&mut server, 100);
-    let presenting = presenter(&mut server, app);
+    let presenting = render_server(&mut server);
     let other = connect(&mut server, 101);
     let behind = window(&mut server, app, presenting, (840, 60), (232, 321));
     let front = window(&mut server, app, presenting, (118, 54), (586, 476));
@@ -1293,7 +1305,7 @@ fn the_front_app_hides_the_cursor_on_the_session_port_until_the_pointer_moves() 
     let mut server = server();
     let front = connect(&mut server, 100);
     let behind = connect(&mut server, 101);
-    let presenting = presenter(&mut server, front);
+    let presenting = render_server(&mut server);
     let wid = window(&mut server, front, presenting, (200, 100), (232, 321));
     assert_eq!(order(&mut server, front, wid, 1, WindowId::NONE), 0);
     activate(&mut server, front);

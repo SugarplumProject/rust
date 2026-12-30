@@ -745,26 +745,9 @@ fn a_released_window_and_a_closed_connection_free_the_backing() {
 }
 
 #[test]
-fn a_frame_of_the_readback_library_wins_over_what_the_client_flushes() {
+fn a_frame_of_the_render_server_wins_over_what_the_client_flushes() {
     let (mut server, client, wid, _) = backed_window();
     let key = (client.pid, wid);
-    let read = reads(&flush(&mut server, client, wid, None))[0];
-    let presenter = socket(&mut server, client.pid.0);
-    let _ = server.handle(presenter.id, ClientMessage::Present { pid: client.pid });
-    let size = PixelSize::new(10, 4);
-    let _ = present_frame(&mut server, presenter.id, wid, size, &[7; 160]);
-    assert_eq!(server.backings().pixels(key), Some(&[7; 160][..]));
-    assert!(!answer(&mut server, client, read, 0xff).redraw);
-    assert_eq!(server.backings().pixels(key), Some(&[7; 160][..]));
-    assert!(flush(&mut server, client, wid, None).deliveries.is_empty());
-    // With the library gone the client's flushes count again.
-    let _ = server.disconnect(presenter.id);
-    assert_eq!(reads(&flush(&mut server, client, wid, None)).len(), 1);
-}
-
-#[test]
-fn the_readback_library_keeps_a_window_that_the_render_server_lets_go_of() {
-    let (mut server, client, wid, _) = backed_window();
     let set_context = |server: &mut Server, context| {
         let request = SetWindowLayerContext {
             wid,
@@ -772,21 +755,19 @@ fn the_readback_library_keeps_a_window_that_the_render_server_lets_go_of() {
         };
         let _ = call(server, client, &request);
     };
-    set_context(&mut server, 7);
     let render_server = server.connect(Peer::RenderServer(Pid(900))).unwrap();
     let _ = server.handle(render_server, ClientMessage::PresentLayerContexts);
-    assert!(server.is_presenter(render_server));
-    let library = socket(&mut server, client.pid.0);
-    let _ = server.handle(library.id, ClientMessage::Present { pid: client.pid });
-    let size = PixelSize::new(10, 4);
-    let _ = present_frame(&mut server, library.id, wid, size, &[7; 160]);
-    // Neither without its context nor without the render server do the client's flushes count again.
-    set_context(&mut server, 0);
-    assert!(flush(&mut server, client, wid, None).deliveries.is_empty());
     set_context(&mut server, 7);
-    let _ = server.disconnect(render_server);
+    // Until there is one, the client's count.
+    let read = reads(&flush(&mut server, client, wid, None))[0];
+    let size = PixelSize::new(10, 4);
+    let _ = present_frame(&mut server, render_server, wid, size, &[7; 160]);
+    assert_eq!(server.backings().pixels(key), Some(&[7; 160][..]));
+    assert!(!answer(&mut server, client, read, 0xff).redraw);
+    assert_eq!(server.backings().pixels(key), Some(&[7; 160][..]));
     assert!(flush(&mut server, client, wid, None).deliveries.is_empty());
-    let _ = server.disconnect(library.id);
+    // They count again once the window shows no layer context.
+    set_context(&mut server, 0);
     assert_eq!(reads(&flush(&mut server, client, wid, None)).len(), 1);
 }
 

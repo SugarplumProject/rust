@@ -186,7 +186,7 @@ impl<T: Transport> Client<T> {
             return;
         }
         match message {
-            ServerMessage::PresenterAttached { .. } => self.limit = RENDER_SERVER_QUEUE_LIMIT,
+            ServerMessage::PresenterAttached => self.limit = RENDER_SERVER_QUEUE_LIMIT,
             ServerMessage::WindowLayers(layers) => {
                 let number = self.sent + self.outgoing.len() as u64;
                 self.window_layers.insert(layers.wid, number);
@@ -297,7 +297,7 @@ impl<T: Transport> Clients<T> {
         };
         let reply = matches!(
             delivery.message,
-            ServerMessage::PresenterAttached { .. }
+            ServerMessage::PresenterAttached
                 | ServerMessage::PresenterRefused
                 | ServerMessage::MachReply { .. }
                 | ServerMessage::Screenshot(_)
@@ -786,40 +786,31 @@ pub(crate) mod tests {
         }
 
         /// The render server's connection, attached.
-        fn render_server(&mut self) -> Pipe {
+        pub(crate) fn render_server(&mut self) -> Pipe {
             let (id, pipe) = self.connect_from(Peer::RenderServer(Pid(6)));
             pipe.write_in(&encoded(&ClientMessage::PresentLayerContexts));
             self.poll();
-            assert!(self.server.is_presenter(id));
+            assert!(self.server.is_render_server(id));
             // What the windows show goes out on the next poll.
             self.poll();
             pipe.received();
             pipe
         }
 
-        /// A connection that presents a process's frames.
-        pub(crate) fn presenter(&mut self, pid: u32) -> Pipe {
-            let (_, presenter) = self.connect_from(Some(Pid(pid)));
-            presenter.write_in(&encoded(&ClientMessage::Present { pid: Pid(pid) }));
-            self.poll();
-            presenter.received();
-            presenter
-        }
-
         /// Get a window shared buffers.
         pub(crate) fn buffers(
             &mut self,
-            presenter: &Pipe,
+            render_server: &Pipe,
             window: WindowKey,
             size: PixelSize,
         ) -> Drawing {
-            presenter.write_in(&encoded(&request(window, size)));
+            render_server.write_in(&encoded(&request(window, size)));
             self.poll();
-            let received = presenter.received();
+            let received = render_server.received();
             let Some(&ServerMessage::WindowBuffers { buffers, .. }) = received.last() else {
                 panic!("no buffers: {received:?}");
             };
-            let (_, files) = presenter.0.borrow_mut().passed.pop().unwrap();
+            let (_, files) = render_server.0.borrow_mut().passed.pop().unwrap();
             Drawing {
                 window,
                 size,
@@ -839,12 +830,12 @@ pub(crate) mod tests {
             self.poll();
         }
 
-        /// Give an app a window that is on screen and has a frame.
+        /// Attach the render server, and give an app a window that is on screen and has a frame.
         fn window(&mut self, app: &Pipe, pid: u32) -> WindowKey {
             let key = create_window(self, app, pid);
-            let presenter = self.presenter(pid);
-            let drawing = self.buffers(&presenter, key, FRAME);
-            presenter.write_in(&drawing.flush(0, 1, Rows::all(FRAME)));
+            let render_server = self.render_server();
+            let drawing = self.buffers(&render_server, key, FRAME);
+            render_server.write_in(&drawing.flush(0, 1, Rows::all(FRAME)));
             self.poll();
             self.server.mark_presented(key);
             // Whatever that queued goes out on the next poll.
@@ -854,7 +845,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// The shared buffers of a window, as its app has them.
+    /// The shared buffers of a window, as the render server has them.
     pub(crate) struct Drawing {
         window: WindowKey,
         size: PixelSize,
@@ -926,28 +917,12 @@ pub(crate) mod tests {
         };
         app.write_in(&mach_request(pid, 0, PortKind::Connection, &order.encode()));
         harness.poll();
-        (Pid(pid), wid)
-    }
-
-    /// A window like [`create_window`]'s that shows a layer context.
-    fn create_layers(harness: &mut Harness, app: &Pipe, pid: u32) -> WindowKey {
-        let window = create_window(harness, app, pid);
         let context = SetWindowLayerContext {
-            wid: window.1,
+            wid,
             context: ContextId(pid),
         };
         harness.ask(app, pid, &context);
-        window
-    }
-
-    /// A presenter's frame, all of which changed.
-    const fn frame(wid: WindowId, buffer: BufferId) -> ClientMessage {
-        ClientMessage::Flush {
-            wid,
-            buffer,
-            frame: FrameNumber(1),
-            rows: Rows::all(FRAME),
-        }
+        (Pid(pid), wid)
     }
 
     #[test]
@@ -1007,12 +982,12 @@ pub(crate) mod tests {
         assert!(!harness.clients.map.contains_key(&id));
     }
 
-    /// A client whose presenter gives every frame of a window of its app back.
+    /// The render server with the buffers of an app's window.
     fn drawing_app() -> (Harness, Pipe, Drawing) {
         let mut harness = Harness::new();
         let (_, app) = harness.app(10);
         let window = create_window(&mut harness, &app, 10);
-        let presenter = harness.presenter(10);
+        let presenter = harness.render_server();
         let drawing = harness.buffers(&presenter, window, FRAME);
         (harness, presenter, drawing)
     }
@@ -1068,11 +1043,6 @@ pub(crate) mod tests {
         for pid in [10, 11, 12] {
             let (_, app) = harness.app(pid);
             let window = create_window_of(&mut harness, &app, pid, (2560, 1600));
-            let context = SetWindowLayerContext {
-                wid: window.1,
-                context: ContextId(pid),
-            };
-            harness.ask(&app, pid, &context);
             windows.push(harness.buffers(&renderer, window, size));
             apps.push(app);
         }
@@ -1285,23 +1255,6 @@ pub(crate) mod tests {
         assert_eq!(harness.server.window_list().1, 0);
     }
 
-    #[test]
-    fn a_presenter_and_its_frame_in_one_write_do_not_outlive_the_app() {
-        let mut harness = Harness::new();
-        let (_, app) = harness.app(60);
-        let (id, presenter) = harness.connect_from(Some(Pid(60)));
-        let both = [
-            encoded(&ClientMessage::Present { pid: Pid(60) }),
-            encoded(&frame(WindowId(100), BufferId(1))),
-        ];
-        presenter.write_in(&both.concat());
-        harness.poll();
-        assert!(harness.server.is_presenter(id));
-        app.hang_up();
-        harness.poll();
-        assert!(!harness.server.is_connected(Pid(60)));
-    }
-
     /// The layers of a window, told apart by its width.
     fn layers(wid: u32, width: u32) -> ServerMessage {
         ServerMessage::WindowLayers(WindowLayers {
@@ -1339,7 +1292,7 @@ pub(crate) mod tests {
         for pid in 10..15 {
             let (_, app) = harness.app(pid);
             for _ in 0..64 {
-                create_layers(&mut harness, &app, pid);
+                create_window(&mut harness, &app, pid);
             }
             apps.push(app);
         }
@@ -1369,7 +1322,7 @@ pub(crate) mod tests {
     fn a_render_server_that_was_busy_gets_the_last_layers_of_a_window() {
         let mut harness = Harness::new();
         let (_, app) = harness.app(10);
-        let (_, wid) = create_layers(&mut harness, &app, 10);
+        let (_, wid) = create_window(&mut harness, &app, 10);
         let presenter = harness.render_server();
         let mut show = |context| {
             let context = ContextId(context);
@@ -1454,10 +1407,7 @@ pub(crate) mod tests {
         let impostor = claim(&mut harness, Peer::Process(Pid(60)));
         assert_eq!(impostor.received(), [ServerMessage::PresenterRefused]);
         let real = claim(&mut harness, Peer::RenderServer(Pid(61)));
-        assert!(matches!(
-            real.received()[..],
-            [ServerMessage::PresenterAttached { .. }]
-        ));
+        assert_eq!(real.received(), [ServerMessage::PresenterAttached]);
         impostor.hang_up();
         assert!(!harness.clients.poll(&mut harness.server).render_server_gone);
         real.hang_up();
@@ -1506,18 +1456,12 @@ pub(crate) mod tests {
             [ServerMessage::MachReply { token: Seq(9), .. }]
         ));
 
-        // A client presents for the process that opened the socket, which is this one, and for no other.
-        let own = std::process::id();
-        let _apps = [own, own + 1].map(|pid| harness.app(pid));
-        for (pid, accepted) in [(own + 1, false), (own, true)] {
-            let present = encoded(&ClientMessage::Present { pid: Pid(pid) });
-            client.write_all(&present).unwrap();
-            let _ = ipc.poll(&mut harness.server);
-            let len = client.read(&mut answer).unwrap();
-            let answer = decoded(&answer[..len]);
-            let attached = matches!(answer[..], [ServerMessage::PresenterAttached { .. }]);
-            assert_eq!(attached, accepted, "{answer:?}");
-        }
+        // Its process is the one that opened the socket, which is this one and not the render server.
+        let hello = encoded(&ClientMessage::PresentLayerContexts);
+        client.write_all(&hello).unwrap();
+        let _ = ipc.poll(&mut harness.server);
+        let len = client.read(&mut answer).unwrap();
+        assert_eq!(decoded(&answer[..len]), [ServerMessage::PresenterRefused]);
         drop(ipc);
         assert!(!path.exists());
     }
@@ -1637,24 +1581,39 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn what_an_app_draws_into_its_buffers_becomes_its_windows_pixels() {
-        let (mut harness, mut ipc, mut client) = on_a_socket("buffers");
-        client.set_nonblocking(true).unwrap();
-        let own = std::process::id();
-        let (_, app) = harness.app(own);
-        let key = create_window(&mut harness, &app, own);
+    fn what_the_render_server_draws_into_a_windows_buffers_becomes_its_pixels() {
+        let mut harness = Harness::new();
+        // This process is not the render server for a listening socket, so its connection is made here.
+        let (mut client, stream) = UnixStream::pair().unwrap();
+        for end in [&client, &stream] {
+            end.set_nonblocking(true).unwrap();
+        }
+        let mut clients = Clients::default();
+        let render_server = Peer::RenderServer(Pid(6));
+        clients.add(harness.server.connect(render_server).unwrap(), stream);
+        let (_, app) = harness.app(10);
+        let key = create_window(&mut harness, &app, 10);
         let size = PixelSize::new(100, 100);
         let mut stream = ServerStream::default();
+        client
+            .write_all(&encoded(&ClientMessage::PresentLayerContexts))
+            .unwrap();
+        let _ = clients.poll(&mut harness.server);
+        clients.flush(|_, _| ());
+        stream.receive(&client).unwrap();
+        // That it is attached, and what the window shows.
+        for _ in 0..2 {
+            assert!(stream.next_message().unwrap().is_some());
+        }
         let mut ask = |harness: &mut Harness, message: &ClientMessage| {
             client.write_all(&encoded(message)).unwrap();
-            let redraw = ipc.poll(&mut harness.server).redraw;
+            let redraw = clients.poll(&mut harness.server).redraw;
             // The answer is there at once, without another flush.
             stream.receive(&client).unwrap();
             let answer = stream.next_message().unwrap().unwrap();
             assert!(stream.next_message().unwrap().is_none());
             (answer, redraw)
         };
-        let _ = ask(&mut harness, &ClientMessage::Present { pid: Pid(own) });
         let (answer, _) = ask(&mut harness, &request(key, size));
         let ServerMessage::WindowBuffers { buffers, .. } = answer.message else {
             panic!("{answer:?}");

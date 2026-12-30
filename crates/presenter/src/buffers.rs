@@ -4,7 +4,7 @@
 //! # Who has a buffer
 //!
 //! WindowServer makes two buffers for a window and may read one from the moment a frame in it is presented until it says that
-//! it does not any more. The types keep the library from writing meanwhile: only a `Free` buffer can be written to, and
+//! it does not any more. The types keep this process from writing meanwhile: only a `Free` buffer can be written to, and
 //! presenting it turns it into a `Lent` one, which can only be compared with. A [`Flush`] is made nowhere else, so a buffer
 //! that is announced is always lent, and only the [`Released`] that names its frame makes it free again.
 //!
@@ -21,8 +21,8 @@
 //!
 //! # A pair that the compositor dropped
 //!
-//! The compositor drops a pair together with what it had of the window, also if the window has its old size again before the
-//! library looks. It says so ([`Dropped`]), and the library then asks for a new pair, which starts with a whole frame.
+//! The compositor drops a pair together with what it had of the window, also if the window has its old size again before this
+//! process looks. It says so ([`Dropped`]), and is then asked for a new pair, which starts with a whole frame.
 
 use std::io;
 use std::os::fd::OwnedFd;
@@ -449,8 +449,8 @@ impl WindowBuffers {
     }
 
     /// Whether the compositor misses the window as it was last drawn, whatever it is waiting for.
-    #[must_use]
-    pub fn unfinished(&self) -> bool {
+    #[cfg(test)]
+    fn unfinished(&self) -> bool {
         let missing = |pair: &Pair| pair.newest.is_none() || pair.repair.is_some();
         !self.blank && (self.waits || self.pair.as_ref().is_none_or(missing))
     }
@@ -607,7 +607,7 @@ mod tests {
         }
     }
 
-    /// The library's side: a drawing and its buffers.
+    /// This process's side: a drawing and its buffers.
     struct App {
         drawing: Pixels,
         buffers: WindowBuffers,
@@ -925,8 +925,8 @@ mod tests {
                     _ => app.now += RESEND_AFTER / 3,
                 }
             }
-            // The app pauses. The library draws once more, and from then on only when it is told that it owes the window
-            // something, or a tick is due because something is unfinished.
+            // The app pauses. It is drawn once more, and from then on only when it is told that it owes the window
+            // something, or because something is unfinished.
             app.paint(3, 201);
             let (mut draw, mut turns) = (true, 0);
             while draw || !peer.unread.is_empty() || app.buffers.unfinished() {

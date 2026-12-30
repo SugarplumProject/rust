@@ -9,7 +9,7 @@
 # in a repository of their own, at the commit that flake.lock pins. README.md says
 # how to change both together.
 {
-  description = "Sugarplum's WindowServer, Mach relay and layer readback library";
+  description = "Sugarplum's WindowServer, Mach relay and render server";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";

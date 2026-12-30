@@ -8,7 +8,6 @@ use std::collections::BTreeMap;
 use sugarplum_ipc::ServerMessage;
 use sugarplum_models::{DisplayConfig, WindowId, WindowLayers};
 
-use crate::connection::PresentsFor;
 use crate::operations::expected_frame;
 use crate::{Backings, Outgoing, Window, WindowServer};
 
@@ -60,7 +59,7 @@ impl<B: Backings> WindowServer<B> {
             })
         }
 
-        let Some(render_server) = self.connections.presenter_of(PresentsFor::LayerContexts) else {
+        let Some(render_server) = self.connections.render_server() else {
             return;
         };
         let display = self.display();
@@ -69,12 +68,7 @@ impl<B: Backings> WindowServer<B> {
             .told_layers
             .update(windows.filter_map(|win| window_layers(win, display)));
         for wid in news.gone {
-            // Not if the app's own presenter draws the window now.
-            let key = self.find_window(wid).map(Window::key).filter(|&key| {
-                let pair = self.shared_buffers.pair(key);
-                pair.is_none_or(|pair| pair.presenter == render_server)
-            });
-            if let Some(key) = key {
+            if let Some(key) = self.find_window(wid).map(Window::key) {
                 self.drop_window_buffers(key, fx);
                 if let Some(win) = self.scene.get_mut(key) {
                     win.client_backing.presented = false;

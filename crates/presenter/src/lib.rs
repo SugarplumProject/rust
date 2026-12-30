@@ -2,8 +2,8 @@
 //! windows and the messages that wait to be sent.
 //!
 //! The user draws a window into a bitmap of its own. [`buffers::WindowBuffers`] says which rows of it are new, and copies them
-//! to memory that WindowServer shares with the process, and [`presenter::Presenter`] announces them. The layer readback library
-//! in each app uses this for the windows of the app, and the render server for the windows that show a layer context.
+//! to memory that WindowServer shares with the process, and [`presenter::Presenter`] announces them. The render server uses
+//! this for the windows that show a layer context.
 
 #![cfg(target_os = "macos")]
 #![forbid(unsafe_code)]

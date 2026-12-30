@@ -5,15 +5,14 @@ use std::ops::{Deref, DerefMut};
 
 use color::{AlphaColor, Rgba8};
 use euclid::Box2D;
-use rustc_hash::FxHashMap;
 use sugarplum_ipc::{BUFFERS_PER_WINDOW, ClientMessage, ServerMessage};
 use sugarplum_models::{
-    BackingType, BufferId, ConnectionId, DesktopLength, DesktopPoint, DesktopRect, DesktopSize,
-    DisplayChangedSeed, DisplayId, DisplayScale, EvdevCode, EventFlags, EventMask, EventType,
-    FrontOptions, GroupOrdering, HostTime, MenuBarRecord, MenuBarRect, MenuBarTitle, Modifiers,
-    MouseButton, MouseButtons, OrderMode, OrderPlace, Pid, PixelScale, PixelSize, PortKind,
-    ProcessSerialNumber, SpaceId, StatusItemRegistration, WindowId, WindowLevel, WindowPoint,
-    WindowTags, XkbKeycode,
+    BackingType, BufferId, ConnectionId, ContextId, DesktopLength, DesktopPoint, DesktopRect,
+    DesktopSize, DisplayChangedSeed, DisplayId, DisplayScale, EvdevCode, EventFlags, EventMask,
+    EventType, FrontOptions, GroupOrdering, HostTime, MenuBarRecord, MenuBarRect, MenuBarTitle,
+    Modifiers, MouseButton, MouseButtons, OrderMode, OrderPlace, Pid, PixelScale, PixelSize,
+    PortKind, ProcessSerialNumber, SpaceId, StatusItemRegistration, WindowId, WindowLevel,
+    WindowPoint, WindowTags, XkbKeycode,
 };
 use sugarplum_skylight_protocol::connection::SetBackgroundEventMaskAndShape;
 use sugarplum_skylight_protocol::connection::event_stream::{
@@ -31,11 +30,12 @@ use sugarplum_skylight_protocol::session::{
 use sugarplum_skylight_protocol::transaction::{Operation, OperationList, TransactionCommitAsync};
 use sugarplum_skylight_protocol::window::{
     AddWindowToWindowOrderingGroup, CreateWindow, FindWindow, FoundWindow,
-    MoveWindowOnMatchingDisplayChangedSeed, OrderWindow, PropertyValue, SetWindowLevel,
-    SetWindowListTags, SetWindowProperty, SetWindowResolution, ShapeWindow, TerminateWindow,
+    MoveWindowOnMatchingDisplayChangedSeed, OrderWindow, PropertyValue, SetWindowLayerContext,
+    SetWindowLevel, SetWindowListTags, SetWindowProperty, SetWindowResolution, ShapeWindow,
+    TerminateWindow,
 };
 use sugarplum_windowserver_base::{
-    Config, Delivery, Hotkey, Input, Outgoing, Scroll, ScrollPhase, WindowKey, WindowServer,
+    Config, Delivery, Hotkey, Input, Outgoing, Peer, Scroll, ScrollPhase, WindowKey, WindowServer,
 };
 
 use crate::client;
@@ -46,11 +46,11 @@ pub(crate) const fn at(nanos: u64) -> HostTime {
     HostTime::from_nanos(nanos)
 }
 
-/// The server, the clients that have connected, and what presents the frames of each process.
+/// The server, the clients that have connected, and the render server, once an app has connected.
 pub(crate) struct Server {
     inner: WindowServer<SharedMemory>,
     clients: Vec<Client>,
-    presenters: FxHashMap<Pid, ConnectionId>,
+    render_server: Option<ConnectionId>,
 }
 
 impl Deref for Server {
@@ -72,7 +72,7 @@ impl Server {
         Self {
             inner: WindowServer::new(config, SessionUser::default(), SharedMemory::default()),
             clients: Vec::new(),
-            presenters: FxHashMap::default(),
+            render_server: None,
         }
     }
 
@@ -97,8 +97,8 @@ impl Server {
         }
         let dropped = |sent: &Delivery| match sent.message {
             ServerMessage::BuffersDropped { wid, buffers } => {
-                let (&pid, _) = self.presenters.iter().find(|(_, to)| **to == sent.to)?;
-                Some(((pid, wid), buffers))
+                assert_eq!(Some(sent.to), self.render_server);
+                Some((self.find_window(wid).expect("the window").key(), buffers))
             }
             _ => None,
         };
@@ -138,7 +138,7 @@ pub(crate) struct Outcome {
     pub(crate) events: Vec<(ConnectionId, Event)>,
     pub(crate) redraw: bool,
     pub(crate) hotkey: Option<Hotkey>,
-    /// The pairs that the presenter of their window's process was told are gone.
+    /// The pairs that the render server was told are gone.
     pub(crate) buffers_dropped: Vec<(WindowKey, [BufferId; BUFFERS_PER_WINDOW])>,
     /// The answer to a message that has one.
     pub(crate) reply: Option<Vec<u8>>,
@@ -411,7 +411,12 @@ pub(crate) fn connect(server: &mut Server, pid: u32) -> Client {
         clear: ProcessNotificationMask::empty(),
     };
     assert!(succeeded(&send(server, client, &every_change_of_the_keys)));
-    open_presenter(server, client.pid);
+    if server.render_server.is_none() {
+        let render_server = server.connect(Peer::RenderServer(Pid(900))).unwrap();
+        let hello = ClientMessage::PresentLayerContexts;
+        let _ = server.inner.handle(render_server, hello);
+        server.render_server = Some(render_server);
+    }
     client
 }
 
@@ -446,7 +451,15 @@ pub(crate) fn create(server: &mut Server, client: Client, width: u32, height: u3
         extra: 0,
     };
     let created = send(server, client, &request).reply.expect("an answer");
-    (client.pid, WindowId(client::word(&created, 8)))
+    let window = (client.pid, WindowId(client::word(&created, 8)));
+    let _ = set_context(server, window, ContextId(7));
+    window
+}
+
+/// Say which layer context fills a window. Every new window has one, so the render server draws it.
+pub(crate) fn set_context(server: &mut Server, window: WindowKey, context: ContextId) -> Outcome {
+    let wid = window.1;
+    send_for(server, window, &SetWindowLayerContext { wid, context })
 }
 
 pub(crate) fn create_at(server: &mut Server, client: Client, bounds: DesktopRect) -> WindowKey {
@@ -455,31 +468,12 @@ pub(crate) fn create_at(server: &mut Server, client: Client, bounds: DesktopRect
     window
 }
 
-/// Send a message of what presents a process's frames.
-pub(crate) fn tell_from_presenter(
-    server: &mut Server,
-    pid: Pid,
-    message: ClientMessage,
-) -> Outgoing {
-    let presenter = server.presenters[&pid];
-    let fx = server.inner.handle(presenter, message);
-    assert!(fx.deliveries.iter().all(|sent| sent.to == presenter));
+/// Send a message of the render server.
+pub(crate) fn tell_from_render_server(server: &mut Server, message: ClientMessage) -> Outgoing {
+    let render_server = server.render_server.expect("the render server");
+    let fx = server.inner.handle(render_server, message);
+    assert!(fx.deliveries.iter().all(|sent| sent.to == render_server));
     fx
-}
-
-/// The connection that presents a process's frames, closed.
-pub(crate) fn close_presenter(server: &mut Server, pid: Pid) {
-    let presenter = server.presenters.remove(&pid).expect("a presenter");
-    let _ = server.inner.disconnect(presenter);
-}
-
-/// A new connection that presents a process's frames.
-pub(crate) fn open_presenter(server: &mut Server, pid: Pid) {
-    let presenter = server.connect(Some(pid)).unwrap();
-    let _ = server
-        .inner
-        .handle(presenter, ClientMessage::Present { pid });
-    server.presenters.insert(pid, presenter);
 }
 
 /// Present a new frame, which is transparent. Returns whether the screen changed.
@@ -490,12 +484,13 @@ pub(crate) fn flush(server: &mut Server, window: WindowKey, width: u32, height: 
 /// Present a new frame of which these are the first pixels. Returns whether the screen changed.
 pub(crate) fn flush_pixels(
     server: &mut Server,
-    (pid, wid): WindowKey,
+    (_, wid): WindowKey,
     size: PixelSize,
     pixels: &[u8],
 ) -> bool {
-    let presenter = server.presenters[&pid];
-    present_frame(&mut server.inner, presenter, wid, size, pixels).redraw
+    let render_server = server.render_server.expect("the render server");
+    let fx = present_frame(&mut server.inner, render_server, wid, size, pixels);
+    fx.redraw
 }
 
 pub(crate) fn register_item(

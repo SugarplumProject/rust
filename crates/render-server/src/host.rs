@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use anyhow::Context as _;
 use sugarplum_models::{ContextId, PixelBox, PixelScale, PixelSize};
-use sugarplum_presenter::presenter::{Presenter, PresentsFor};
+use sugarplum_presenter::presenter::Presenter;
 use sugarplum_sys::darwin::autorelease_pool;
 use sugarplum_sys::render_server::{RenderServer, Renderer};
 use sugarplum_sys::shm::Pixels;
@@ -55,8 +55,10 @@ pub(crate) fn run(socket: PathBuf) -> anyhow::Result<Infallible> {
     tracing::info!(socket = %socket.display(), "render server started");
 
     let news = Arc::clone(&bell);
-    let presenter = Presenter::new(socket, PresentsFor::LayerContexts, move || news.news());
-    presenter.ensure_running(tracing::dispatcher::get_default(Clone::clone));
+    let presenter = Presenter::new(socket, move || news.news());
+    presenter
+        .start()
+        .context("the presenter's thread does not start")?;
     let mut windows = Windows::default();
     let mut next = None;
     let mut ready = false;
@@ -64,13 +66,13 @@ pub(crate) fn run(socket: PathBuf) -> anyhow::Result<Infallible> {
         let commits = bell.wait(next);
         let (gone, news) = presenter.take_all();
         let now = Instant::now();
-        if let Some(attached) = presenter.attached() {
+        if let Some(link) = presenter.attached() {
             if !ready {
                 ready = true;
                 // The harness waits for this line.
                 tracing::info!("render server ready");
             }
-            windows.hear(attached.link, &gone, news, now);
+            windows.hear(link, &gone, news, now);
         }
         windows.committed(&commits);
         next =

@@ -11,10 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use sugarplum_ipc::{ClientMessage, MessageDecoder, ServerMessage, encode, send_with_descriptors};
-use sugarplum_models::{
-    BufferId, DesktopSize, DisplayConfig, DisplayScale, FrameNumber, Pid, PixelSize, RefreshRate,
-    Rows, Stride, WindowId,
-};
+use sugarplum_models::{BufferId, FrameNumber, PixelSize, Rows, Stride, WindowId};
 
 /// The tests open sockets and some count them, so they take turns.
 static TAKE_TURNS: Mutex<()> = Mutex::new(());
@@ -69,10 +66,8 @@ pub fn read_message(stream: &mut UnixStream) -> io::Result<ClientMessage> {
 }
 
 /// The first message of a presenter.
-pub fn hello() -> ClientMessage {
-    ClientMessage::Present {
-        pid: Pid::current(),
-    }
+pub const fn hello() -> ClientMessage {
+    ClientMessage::PresentLayerContexts
 }
 
 /// Send a message without descriptors.
@@ -82,14 +77,9 @@ pub fn say(stream: &mut UnixStream, message: &ServerMessage) {
     stream.write_all(&bytes).unwrap();
 }
 
-/// Accept the presenter, on a display with this scale.
-pub fn say_display(stream: &mut UnixStream, scale: u32) {
-    let display = DisplayConfig {
-        size: DesktopSize::new(1280, 800),
-        refresh: RefreshRate(60),
-        scale: DisplayScale::new(scale),
-    };
-    say(stream, &ServerMessage::PresenterAttached { display });
+/// Accept the presenter.
+pub fn say_attached(stream: &mut UnixStream) {
+    say(stream, &ServerMessage::PresenterAttached);
 }
 
 /// Where a compositor listens.
@@ -166,11 +156,11 @@ pub struct Compositor {
 }
 
 impl Compositor {
-    /// Take the next connection's hello and accept it, on a display with scale 1.
+    /// Take the next connection's hello and accept it.
     pub fn attach(fake: &Fake, wid: WindowId) -> Self {
         let mut stream = fake.accept();
         assert_eq!(read_message(&mut stream).unwrap(), hello());
-        say_display(&mut stream, 1);
+        say_attached(&mut stream);
         Self {
             stream,
             wid,
@@ -239,19 +229,6 @@ impl Compositor {
         say(&mut self.stream, &ServerMessage::WindowGone { wid });
     }
 
-    /// The next message but for frames has to ask for buffers. Returns the size. The buffers of the frames have to be dropped
-    /// ones, for which there is no answer.
-    pub fn requested_after_lost_frames(&mut self) -> PixelSize {
-        loop {
-            match read_message(&mut self.stream).unwrap() {
-                ClientMessage::RequestBuffers { wid, size } if wid == self.wid => return size,
-                ClientMessage::Flush { buffer, .. }
-                    if self.buffers.iter().all(|(id, _)| *id != buffer) => {}
-                other => panic!("{other:?}"),
-            }
-        }
-    }
-
     /// The next message has to announce a frame.
     pub fn announced(&mut self) -> Announced {
         match read_message(&mut self.stream).unwrap() {
@@ -267,18 +244,6 @@ impl Compositor {
             },
             other => panic!("{other:?}"),
         }
-    }
-
-    /// Nothing is sent for a while.
-    pub fn hears_nothing(&mut self) {
-        let wait = |stream: &UnixStream, time| stream.set_read_timeout(Some(time)).unwrap();
-        wait(&self.stream, Duration::from_millis(100));
-        let error = read_message(&mut self.stream).expect_err("a message");
-        assert!(matches!(
-            error.kind(),
-            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-        ));
-        wait(&self.stream, Duration::from_secs(3));
     }
 
     /// Release the buffer of a frame, having taken the frame or not.

@@ -35,7 +35,7 @@ struct Pixels {
     bytes: Vec<u8>,
 }
 
-/// The windows' pixels, and the shared buffers that apps draw them into.
+/// The windows' pixels, and the shared buffers that the render server draws them into.
 #[derive(Default)]
 pub struct Mappings {
     windows: FxHashMap<WindowKey, Pixels>,
@@ -274,7 +274,7 @@ mod tests {
         };
         draw(1);
         mappings.copy_rows(key, size, buffer, Rows::all(size));
-        // The app draws on, and only the rows that are asked for are copied.
+        // The render server draws on, and only the rows that are asked for are copied.
         draw(2);
         assert_eq!(mappings.pixels(key), Some(&[1; 12][..]));
         mappings.copy_rows(key, size, buffer, Rows { first: 1, count: 1 });

@@ -26,8 +26,8 @@ const LIBRARY: &CStr = c"/System/Library/Frameworks/QuartzCore.framework/Version
 /// The number of the notification that a context was committed (`CA::Render::Context::did_commit`, 0x7fff26f1869c, posts it).
 const DID_COMMIT: c_int = 5;
 
-/// What SkyLight tells the renderer. What 0x80 stands for is not known. Bit 0 is not set, with which the first row of the memory would be y = 0: layers have y
-/// going up, so without it the picture has its top in the first row.
+/// What SkyLight tells the renderer. What 0x80 stands for is not known. Bit 0 is not set, with which the first row of the
+/// memory would be y = 0: layers have y going up, so without it the picture has its top in the first row.
 const FEATURES: u32 = 0x80;
 
 /// The size of the memory for an update. SkyLight gives it 0x1fe4 bytes.
