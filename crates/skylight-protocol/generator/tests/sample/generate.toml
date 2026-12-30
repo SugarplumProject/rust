@@ -5,7 +5,7 @@ book = { "group/part" = "page", SetThings = "other", Mode = "formats/modes", Eve
 formats = { Mode = "WireMode", Event = "EventRecord" }
 types = { Mode = "WireMode", Pair = "Two", Frame = "Box", Place = "Point2D<{number}, {unit}>", Steps = "Gap", State = "{number}", bytes = "Vec<u8>", str = "String" }
 units = { Dots = "Dot" }
-codecs = { list = "Several<{max}>", memory_list = "Outside", text = "Text<{max}>", none = "NoneIs<{none}>" }
+codecs = { list = "Several<{max}>", memory = "Bytes", memory_list = "Outside", text = "Text<{max}>", none = "NoneIs<{none}>" }
 topics = { "note:things" = "notes.html#things", "note:mode" = "modes.html" }
 numbers = { ThingId = { doc = "Ours." } }
 
@@ -14,16 +14,13 @@ docs = { 6 = "Ours." }
 
 [use]
 euclid = ["Point2D"]
-sugarplum_models = ["ArrayReply", "Sides", "Box", "Dot", "EventType", "Gap", "Inline", "NoneIs", "Outside", "Point", "Several", "Text", "ThingId", "Two", "WideBool", "WordsReply"]
+sugarplum_models = ["Sides", "Box", "Bytes", "Dot", "EventType", "Gap", "Inline", "NoReply", "NoneIs", "Outside", "Point", "Several", "Text", "ThingId", "Two", "WideBool"]
 sugarplum_skylight_protocol_group = ["WireMode"]
 "sugarplum_skylight_protocol_connection::event_stream" = ["EventRecord", "FieldId"]
 
 [not]
 Copy = ["String", "Vec"]
 Eq = ["Two"]
-
-[routines.CountThings]
-reply = "WordsReply<Self, 1>"
 
 [routines.ListThings]
 by_hand = "it has none"
@@ -36,7 +33,6 @@ mask = { codec = "Inline" }
 name = "PlaceThing"
 joined = { both = { fields = ["one", "two"], each = ["u32", "u32"], type = "[u32; 2]", doc = "Two." } }
 request = { tap = { name = "port" } }
-reply_fields = { old = { constant = "NULL" } }
 
 [routines.GetThing.joined]
 point = { fields = ["x", "y"], each = ["i32", "i32"], type = "Point", doc = "A place." }
@@ -44,6 +40,9 @@ point = { fields = ["x", "y"], each = ["i32", "i32"], type = "Point", doc = "A p
 [routines.GetThing.reply_fields]
 color = { name = "hue" }
 unknown_48 = { name = "mode", doc = "Ours." }
+
+[routines.SetThings]
+reply = "NoReply"
 
 [routines.SetThings.request]
 list = { name = "things" }

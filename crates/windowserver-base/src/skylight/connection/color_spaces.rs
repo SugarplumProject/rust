@@ -2,10 +2,9 @@
 
 use sugarplum_models::ReturnCode;
 use sugarplum_skylight_protocol::connection::{
-    CopyColorSpace, RegisterColorSpace, RegisterColorSpaceReply,
+    CopyColorSpace, CopyColorSpaceReply, RegisterColorSpace, RegisterColorSpaceReply,
 };
 use sugarplum_skylight_protocol::message::MigError;
-use sugarplum_skylight_protocol::replies::ArrayReply;
 
 use crate::Backings;
 use crate::limits::MAX_COLOR_SPACE_BYTES;
@@ -19,7 +18,9 @@ impl Handler for CopyColorSpace {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let color_space = cx.server.color_spaces.get(self.color_space);
         let refusal = Reason::NoColorSpace(self.color_space).with(MigError::BadArguments);
-        Ok(ArrayReply::new(color_space.ok_or(refusal)?))
+        Ok(CopyColorSpaceReply {
+            plist: color_space.ok_or(refusal)?,
+        })
     }
 }
 

@@ -7,19 +7,18 @@ use skylight_idl::definitions::Way;
 use skylight_idl::layout::ItemType;
 use skylight_idl::words::{NumberType, Right};
 
-use crate::context::{Context, without_parameters};
+use crate::context::Context;
 use crate::fields::{Declared, Port, RustField, declared};
 use crate::links::crate_of_subject;
-use crate::messages::{Docs, Reply, call_by_hand, is_shared};
-use crate::model::{Field, Message, Wire};
+use crate::messages::{Docs, Reply, call_by_hand};
+use crate::model::{Field, Meaning, Message, Wire};
 use crate::names::{FieldNames, Names};
 use crate::problem::Problem;
 use crate::settings::words;
-use crate::text::{Paragraph, Text, as_comment, as_file, said, uncapitalized};
+use crate::text::{Text, as_comment, as_file, said};
 use crate::{CRATES, Files, HEADER, TEXTS, add_file};
 
 const BASE: &str = "sugarplum_skylight_protocol_base";
-const HANDLE: &str = "sugarplum_models::PortHandle";
 
 /// The messages that are declared, by their routine.
 type Messages<'c> = BTreeMap<&'c str, MessagesOf<'c>>;
@@ -37,21 +36,19 @@ struct Declaration {
     imports: BTreeSet<String>,
 }
 
-/// The type of a reply, and who writes it.
+/// The type of a reply.
 enum ReplyType<'c> {
-    /// It is generated.
+    /// One of the routine's own, which is generated.
     Generated(String),
-    /// The settings name it, or it is one of those that need no setting.
+    /// One that needs no declaration, because Rust has it or the settings name it.
     Named(&'c str),
-    /// It is written by hand and named after the routine.
-    ByHand(String),
 }
 
 impl ReplyType<'_> {
     fn as_str(&self) -> &str {
         match self {
             Self::Named(name) => name,
-            Self::Generated(name) | Self::ByHand(name) => name,
+            Self::Generated(name) => name,
         }
     }
 }
@@ -69,67 +66,37 @@ pub(crate) fn grouped(paths: &BTreeSet<String>) -> String {
     lines.collect::<Vec<_>>().join("\n")
 }
 
-/// Whether a message is written by hand, which its setting gives the reason for.
-fn is_by_hand(context: &Context<'_>, name: &str, way: Way) -> bool {
-    let Some(settings) = context.settings.routine(name) else {
-        return false;
-    };
-    let reason = match way {
-        Way::Request => &settings.by_hand,
-        Way::Reply => &settings.reply_by_hand,
-    };
-    words(reason.as_ref()).is_some()
+/// Whether a request is written by hand, which its setting gives the reason for.
+fn is_by_hand(context: &Context<'_>, name: &str) -> bool {
+    let settings = context.settings.routine(name);
+    let reason = settings.and_then(|settings| words(settings.by_hand.as_ref()));
+    reason.is_some()
 }
 
 /// What a request declares as its reply.
 fn reply_type<'c>(context: &Context<'c>, name: &'c str) -> Result<ReplyType<'c>, Problem> {
-    /// The type of a reply without a setting.
-    fn usual_reply<'c>(context: &Context<'c>, name: &'c str) -> Result<ReplyType<'c>, Problem> {
-        let is_yes_or_no = |field: &Field<'_>| {
-            field.ty == Some(ItemType::Bool(NumberType::U8))
-                && field.times.is_none()
-                && !matches!(field.meaning, crate::model::Meaning::Unknown(_))
-        };
-        Ok(match context.routine(name)?.fields(Way::Reply) {
-            [] => ReplyType::Named("()"),
-            [only] if is_yes_or_no(only) => ReplyType::Named("bool"),
-            // One whose items are counted in bytes has a type of its own.
-            [memory, count]
-                if memory.is_memory()
-                    && count.counts == Some(&memory.name)
-                    && !(memory.is_list && count.is_size) =>
-            {
-                ReplyType::Named("ArrayReply<Self>")
-            }
-            _ => ReplyType::Generated(format!("{}Reply", context.rust_name(name))),
-        })
-    }
-
-    let problem = |message: &str| Err(Problem::new(format!("routines.{name}.reply: {message}")));
+    let is_yes_or_no = |field: &Field<'_>| {
+        field.ty == Some(ItemType::Bool(NumberType::U8))
+            && field.times.is_none()
+            && !matches!(field.meaning, Meaning::Unknown(_))
+    };
     let settings = context.settings.routine(name);
     let own = settings.and_then(|settings| words(settings.reply.as_ref()));
-    let usual = usual_reply(context, name)?;
-    let by_hand = is_by_hand(context, name, Way::Reply);
-    let usual = if by_hand {
-        ReplyType::ByHand(format!("{}Reply", context.rust_name(name)))
-    } else {
-        usual
-    };
-    let Some(own) = own else {
-        return Ok(usual);
-    };
-    if own == usual.as_str() {
-        return problem("that is what it would be anyway");
+    let routine = context.routine(name)?;
+    let problem = |message: &str| Err(Problem::new(format!("routines.{name}.reply: {message}")));
+    match (own, routine.fields(Way::Reply)) {
+        (Some(_), _) if routine.reply.is_some() => {
+            problem("only a routine without a reply can have it")
+        }
+        (Some("()"), _) => problem("that is what it would be anyway"),
+        (Some(own), _) => Ok(ReplyType::Named(own)),
+        (None, []) => Ok(ReplyType::Named("()")),
+        (None, [only]) if is_yes_or_no(only) => Ok(ReplyType::Named("bool")),
+        (None, _) => {
+            let name = format!("{}Reply", context.rust_name(name));
+            Ok(ReplyType::Generated(name))
+        }
     }
-    if is_shared(own) && context.routine(name)?.reply.is_none() {
-        return problem("nobody sends a reply");
-    }
-    if is_shared(own) == by_hand {
-        return problem(
-            "a type that is written by hand needs a `reply_by_hand`, and one that routines share can't have it",
-        );
-    }
-    Ok(ReplyType::Named(own))
 }
 
 /// Generates the files of all routines, and says what Rust calls their fields.
@@ -141,14 +108,12 @@ pub(crate) fn files(context: &Context<'_>, files: &mut Files) -> Result<Names, P
             subject.use_name(name);
         }
         let of_routine = messages.entry(name).or_default();
-        if is_by_hand(context, name, Way::Request) {
-            call_by_hand(context, &mut names, name, Way::Request)?;
+        if is_by_hand(context, name) {
+            call_by_hand(context, &mut names, name)?;
         } else {
             of_routine.request = Some(declared(context, &mut names, name, Way::Request)?);
         }
-        if is_by_hand(context, name, Way::Reply) {
-            call_by_hand(context, &mut names, name, Way::Reply)?;
-        } else if let ReplyType::Generated(_) = reply_type(context, name)? {
+        if let ReplyType::Generated(_) = reply_type(context, name)? {
             of_routine.reply = Some(declared(context, &mut names, name, Way::Reply)?);
         }
     }
@@ -222,17 +187,11 @@ impl<'c> Writer<'_, 'c> {
             }
         }
         for name in names {
-            if is_by_hand(context, name, Way::Request) {
+            if is_by_hand(context, name) {
                 let reply = reply_type(context, name)?;
                 let reply = self.declared_reply(&reply, home)?;
                 let docs = self.docs.request_by_hand(name, home, &reply)?;
                 let path = format!("{folder}/{TEXTS}/{}.txt", context.rust_name(name));
-                add_file(files, path, as_file(&docs))?;
-            }
-            if is_by_hand(context, name, Way::Reply) {
-                let docs = self.docs.reply_by_hand(name, home)?;
-                let reply = reply_type(context, name)?;
-                let path = format!("{folder}/{TEXTS}/{}.txt", reply.as_str());
                 add_file(files, path, as_file(&docs))?;
             }
         }
@@ -242,7 +201,7 @@ impl<'c> Writer<'_, 'c> {
     /// The limits of a message that our code makes, which is a reply or a request that is written by hand.
     fn limits(&self, name: &'c str, way: Way) -> Result<Option<Text>, Problem> {
         let context = self.docs.context;
-        if way == Way::Request && !is_by_hand(context, name, way) {
+        if way == Way::Request && !is_by_hand(context, name) {
             return Ok(None);
         }
         let message = context.routine(name)?.fields(way);
@@ -277,20 +236,17 @@ impl<'c> Writer<'_, 'c> {
         Ok(Some(format!("impl crate::{kind} {{\n{limits}\n}}").into()))
     }
 
-    /// The type of a reply with its path, which `use` has if many routines share it.
+    /// The type of a reply with its path, which `use` has for one that the settings name.
     fn declared_reply<'r>(
         &self,
         reply: &'r ReplyType<'_>,
         home: &str,
     ) -> Result<Reply<'r>, Problem> {
         let kind = reply.as_str();
-        let name = without_parameters(kind);
-        let path = if matches!(kind, "()" | "bool") {
-            None
-        } else if self.docs.context.module(name).is_some() {
-            Some(self.docs.context.path(name, home)?)
-        } else {
-            Some(format!("crate::{name}"))
+        let path = match reply {
+            ReplyType::Named("()" | "bool") => None,
+            ReplyType::Named(kind) => Some(self.docs.context.path(kind, home)?),
+            ReplyType::Generated(kind) => Some(format!("crate::{kind}")),
         };
         Ok(Reply { kind, path })
     }
@@ -368,13 +324,6 @@ impl<'c> Writer<'_, 'c> {
             .iter()
             .any(|field| field.is_port() || field.is_memory());
         let Declared { ports, body } = declared;
-        let is_fixed = |port: &&Port<'_>| port.constant.is_some();
-        let fixed = ports.iter().take_while(is_fixed).count();
-        let (fixed, others) = ports.split_at(fixed);
-        if others.iter().any(|port| port.constant.is_some()) {
-            let message = format!("{name}.reply: the ports with a `constant` have to be the first");
-            return Err(Problem::new(message));
-        }
         let names = self.docs.names_of(name)?;
         let fields = Fields {
             context,
@@ -387,19 +336,6 @@ impl<'c> Writer<'_, 'c> {
         let held = held.chain(body.iter().map(|field| field.name.as_str()));
         let docs = self.docs.reply(name, &held.collect::<Vec<_>>())?;
         let mut lines = vec!["reply! {".into(), as_comment(&docs, 4)];
-        for port in fixed {
-            let (meaning, place) = port
-                .docs
-                .texts_of_one(context, fields.message, home, &names)?;
-            let constant = port.constant.unwrap_or_default();
-            let always = format!(
-                " Our server always sends [`PortHandle::{constant}`]({HANDLE}::{constant})."
-            );
-            let start = format!("- `{}`: ", port.name);
-            let item = said!(start, uncapitalized(meaning), " ", place, always);
-            lines.push("    ///".into());
-            lines.push(as_comment(&[Paragraph::one(item)], 4));
-        }
         lines.extend(derives(context, body));
         let size = if size.least == size.most {
             size.least.to_string()
@@ -407,16 +343,8 @@ impl<'c> Writer<'_, 'c> {
             format!("{} to {}", size.least, size.most)
         };
         lines.push(format!("    {rust}Reply for {rust}, {size} bytes").into());
-        if !fixed.is_empty() {
-            let constants = fixed.iter().map(|port| {
-                let constant = port.constant.unwrap_or_default();
-                format!("{constant}: {}", right_type(port.right))
-            });
-            let constants = constants.collect::<Vec<_>>().join(", ");
-            lines.push(format!("    fixed ports {{ {constants} }}").into());
-        }
-        if !others.is_empty() {
-            lines.extend(fields.ports(others)?);
+        if !ports.is_empty() {
+            lines.extend(fields.ports(ports)?);
         }
         if !body.is_empty() {
             let start = if has_descriptors {

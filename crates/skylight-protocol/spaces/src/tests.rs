@@ -1,12 +1,10 @@
 use sugarplum_models::{
-    ConnectionId, Desktop, DisplayUuid, Pid, SpaceId, SpaceType, SpaceUuid, WindowId, WindowRole,
-    WindowTags,
+    ConnectionId, DisplayUuid, Pid, SpaceId, SpaceType, SpaceUuid, WindowId, WindowRole, WindowTags,
 };
 use sugarplum_skylight_protocol_base::body::Text;
 use sugarplum_skylight_protocol_base::formats::plist::{Dictionary, PropertyList, Value};
 use sugarplum_skylight_protocol_base::formats::region::Region;
 use sugarplum_skylight_protocol_base::message::Message;
-use sugarplum_skylight_protocol_base::replies::ArrayReply;
 use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
 
 use super::*;
@@ -129,8 +127,8 @@ fn a_spaces_shape_is_asked_for_and_answered_as_recorded() {
     assert_eq!(SpaceCopyManagedShape::decode(&message), Ok(request));
 
     let display = euclid::Box2D::new(euclid::point2(0, 0), euclid::point2(1280, 800));
-    let region = Region::<Desktop>::from_box(display).encode();
-    let reply = ArrayReply::<SpaceCopyManagedShape>::new(region).encode();
+    let shape = Region::from_box(display);
+    let reply = SpaceCopyManagedShapeReply { shape }.encode();
     let message = Message::parse(&reply).unwrap();
     assert_eq!(message.header.size, 56);
     let words = [0x8000_0000, 2, 0, 4, 0, 0x500, 0x320, 2, 0x7fff_ffff_u32];
@@ -256,7 +254,10 @@ fn the_managed_display_and_its_spaces_are_the_recorded_plists() {
     let spaces = spaces.get("Spaces").unwrap().as_array().unwrap();
     let written = spaces[1].as_dictionary().unwrap().get("uuid");
     assert_eq!(written.unwrap().as_string(), Some(&*uuid.to_string()));
-    let reply = ArrayReply::<CopyManagedDisplaySpaces>::new(ours.clone()).encode();
+    let reply = CopyManagedDisplaySpacesReply {
+        displays: ours.clone(),
+    }
+    .encode();
     let message = Message::parse(&reply).unwrap();
     assert_eq!(message.header.size, 56);
     assert_eq!(message.body[8..], (ours.len() as u32).to_le_bytes());

@@ -42,8 +42,8 @@
 //!
 //! - The name and the number are the type's and the request's message id.
 //! - The type after the arrow is what the routine sends back when it was carried out, its
-//!   [`Reply`](crate::routine::RequestMessage::Reply): `()` for a status alone, `bool` for a status and a boolean, a type
-//!   that several routines share, such as `ArrayReply<Self>`, or the routine's own.
+//!   [`Reply`](crate::routine::RequestMessage::Reply): `()` for a status alone, `bool` for a status and a boolean, the
+//!   routine's own type for any other reply, or [`NoReply`](crate::replies::NoReply).
 //! - Without braces the request is a bare header, and the type a unit struct.
 //! - The fields are in the order of the wire, which is what the message is read and written by. Out-of-line regions are in the
 //!   order of their descriptors, and each is a field where its count is in the body.
@@ -86,15 +86,6 @@
 //!     }
 //! }
 //! reply! {
-//!     /// The reply to `NewConnectionPort`: ...
-//!     NewConnectionPortReply for NewConnectionPort, 52 bytes
-//!     fixed ports { CONNECTION: MakeSend }
-//!     body {
-//!         /// The connection id.
-//!         connection: ConnectionId,
-//!     }
-//! }
-//! reply! {
 //!     /// The reply to `GetDebugOptions`: ...
 //!     GetDebugOptionsReply for GetDebugOptions, 40 bytes
 //!     status body {
@@ -115,9 +106,8 @@
 //!
 //! Every section is optional, and they are in this order, which is the order of the wire:
 //!
-//! - `fixed ports` are the constants of [`PortHandle`](sugarplum_models::PortHandle) that every such reply sends. They are not
-//!   fields.
-//! - `ports` are fields that hold a `PortHandle`. Both kinds name their [`Disposition`](crate::message::Disposition).
+//! - `ports` are fields that hold a [`PortHandle`](sugarplum_models::PortHandle), each with its
+//!   [`Disposition`](crate::message::Disposition).
 //! - `body` is the NDR record, then the fields, each with its codec as in a request. `status body` has a status of success between
 //!   the two. A reply without a body has no NDR record either.
 //!
@@ -303,7 +293,6 @@ macro_rules! request {
 #[macro_export]
 macro_rules! reply {
     ($(#[$meta:meta])* $name:ident for $request:ident, $least:literal $(to $most:literal)? bytes
-        $(fixed ports { $($handle:ident: $handle_disposition:ident),+ $(,)? })?
         $(ports { $($(#[$port_meta:meta])* $port:ident: $port_disposition:ident),+ $(,)? })?
         $(body { $($(#[$field_meta:meta])* $field:ident: $ty:ty $(as $codec:ty)?),+ $(,)? })?
         $(status body { $($(#[$result_meta:meta])* $result:ident: $result_ty:ty $(as $result_codec:ty)?),+ $(,)? })?
@@ -327,9 +316,6 @@ macro_rules! reply {
         impl $crate::routine::ReplyMessage for $name {
             type Request = $request;
             const LAYOUT: &'static [$crate::layout::FieldLayout] = &[
-                $($($crate::layout::FieldLayout::unnamed($crate::layout::Shape::Port(
-                    $crate::message::Disposition::$handle_disposition,
-                )),)+)?
                 $($($crate::layout::FieldLayout::named(
                     stringify!($port),
                     $crate::layout::Shape::Port($crate::message::Disposition::$port_disposition),
@@ -351,10 +337,6 @@ macro_rules! reply {
                 let message = $crate::message::MessageBuilder::reply_to(
                     <$request as $crate::routine::RequestMessage>::ID,
                 )
-                $($(.port(
-                    $crate::PortHandle::$handle,
-                    $crate::message::Disposition::$handle_disposition,
-                ))+)?
                 $($(.port(self.$port, $crate::message::Disposition::$port_disposition))+)?;
                 $(
                     let message = message.ndr();
@@ -374,14 +356,13 @@ macro_rules! reply {
             }
 
             fn decode(message: &$crate::message::Message<'_>) -> Result<Self, $crate::message::MigError> {
-                // Nothing reads the reader of a reply that has only fixed ports.
-                $crate::body::ReplyReader::read(message, Self::LAYOUT, |_reply| Ok(Self {
-                    $($($port: _reply.port(),)+)?
+                $crate::body::ReplyReader::read(message, Self::LAYOUT, |reply| Ok(Self {
+                    $($($port: reply.port(),)+)?
                     $($($field: <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::read(
-                        &mut _reply.body,
+                        &mut reply.body,
                     )?,)+)?
                     $($($result: <$crate::request!(@codec $($result_codec)?) as $crate::body::Codec<$result_ty>>::read(
-                        &mut _reply.body,
+                        &mut reply.body,
                     )?,)+)?
                 }))
             }
@@ -791,11 +772,12 @@ mod tests {
     }
 
     reply! {
-        /// A reply with both kinds of ports, and fields of one word and of two.
+        /// A reply with ports, and fields of one word and of two.
         #[derive(Copy, Eq)]
         PortsReply for Bare, 84 bytes
-        fixed ports { SESSION: MakeSend }
         ports {
+            /// A port of the server's.
+            session: MakeSend,
             /// The first port.
             first: MoveSend,
             /// The second.
@@ -887,6 +869,7 @@ mod tests {
     #[test]
     fn a_reply_has_its_ports_the_ndr_record_and_its_fields_in_order() {
         let reply = PortsReply {
+            session: PortHandle::SESSION,
             first: PortHandle(7),
             second: PortHandle(8),
             long: 0x4_0000_0003,
@@ -1037,7 +1020,7 @@ mod tests {
         );
         assert_eq!(
             PortsReply::LAYOUT[0],
-            FieldLayout::unnamed(Shape::Port(Disposition::MakeSend))
+            FieldLayout::named("session", Shape::Port(Disposition::MakeSend))
         );
         let flag = Shape::Fixed(BYTE);
         assert_eq!(
@@ -1098,6 +1081,7 @@ mod tests {
             T::decode(&Message::parse(payload).unwrap())
         }
         let ports = PortsReply {
+            session: PortHandle::SESSION,
             first: PortHandle(7),
             second: PortHandle(8),
             long: 3,

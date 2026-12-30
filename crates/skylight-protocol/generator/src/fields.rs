@@ -27,8 +27,6 @@ pub(crate) struct Declared<'c> {
 pub(crate) struct Port<'c> {
     pub(crate) name: &'c str,
     pub(crate) right: Right,
-    /// The port that our server always sends. Only one in a reply can be a constant.
-    pub(crate) constant: Option<&'c str>,
     pub(crate) docs: FieldDocs<'c>,
 }
 
@@ -149,12 +147,9 @@ impl<'c> Reader<'_, 'c> {
         let name = own.unwrap_or(&field.name);
         self.names
             .call(self.routine, &field.name, name, own.is_some())?;
-        // One in a request leaves the setting unused, which is an error of its own.
-        let of_reply = settings.filter(|_| self.way == Way::Reply);
         Ok(Port {
             name,
             right,
-            constant: of_reply.and_then(|settings| words(settings.constant.as_ref())),
             docs: FieldDocs::One {
                 field,
                 kind: None,
@@ -263,7 +258,7 @@ impl<'c> FieldDocs<'c> {
             ) -> Result<Paragraph, Problem> {
                 let items = fields.iter().map(|field| {
                     let item = context.item(&field.name, field, message, home, names)?;
-                    Ok(item.as_item())
+                    Ok(said!("- ", item))
                 });
                 Ok(Paragraph::Lines(items.collect::<Result<_, _>>()?))
             }

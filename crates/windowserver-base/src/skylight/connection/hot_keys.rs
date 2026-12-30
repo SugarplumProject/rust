@@ -5,12 +5,11 @@ use sugarplum_models::{HotKeyId, ReturnCode};
 use sugarplum_skylight_protocol::connection::{
     ExitSpecialKeyMode, GetSymbolicHotKeyRepresentation, GetSymbolicHotKeyRepresentationReply,
     GetSymbolicHotKeyValue, GetSymbolicHotKeyValueReply, GetSymbolicHotKeyValuesAndStates,
-    HotKeyState, HotKeyTrigger, IsSymbolicHotKeyEnabled, RegisterForKey, RemoveHotKey,
-    SetGlobalHotKeyOperatingMode, SetHotKey, SetSymbolicHotKeyEnabled, SetSymbolicHotKeyWithOption,
-    SpecialKey,
+    HotKeyState, HotKeyTrigger, IsSymbolicHotKeyEnabled, IsSymbolicHotKeyEnabledReply,
+    RegisterForKey, RemoveHotKey, SetGlobalHotKeyOperatingMode, SetHotKey,
+    SetSymbolicHotKeyEnabled, SetSymbolicHotKeyWithOption, SpecialKey,
 };
 use sugarplum_skylight_protocol::fields::WideBool;
-use sugarplum_skylight_protocol::replies::WordsReply;
 
 use crate::Backings;
 use crate::limits::{MAX_HOT_KEYS_PER_CONNECTION, MAX_OWN_HOT_KEYS_PER_CONNECTION};
@@ -47,7 +46,9 @@ impl Handler for IsSymbolicHotKeyEnabled {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let enabled = cx.server.hot_keys.is_enabled(self.hot_key);
-        Ok(WordsReply::new([u32::from(enabled)]))
+        Ok(IsSymbolicHotKeyEnabledReply {
+            enabled: WideBool(enabled),
+        })
     }
 }
 

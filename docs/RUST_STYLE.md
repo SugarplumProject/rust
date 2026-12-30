@@ -51,7 +51,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
      | `src/requests/impls.rs` | `src/<subject>/requests/impls.rs` | Hand-written `impl`s of the requests: `RequestMessage` and methods |
      | `src/replies.rs` | `src/<subject>/replies.rs` | The structs of replies encoded by hand, and the types that are part of one |
      | `src/replies/helpers.rs` | `src/<subject>/replies/helpers.rs` | The helpers of the replies: free functions, constants, macros, and the recorded data, whose files are in `src/recorded/` |
-     | `src/replies/impls.rs` | `src/<subject>/replies/impls.rs` | Hand-written `impl`s of the replies, and of `ArrayRoutine` and `WordsRoutine` for the requests |
+     | `src/replies/impls.rs` | `src/<subject>/replies/impls.rs` | Hand-written `impl`s of the replies |
      | | `src/helpers.rs` | A helper that several subjects share, such as `window_ids_reply` in `window` |
      | `src/display_state.rs` in `displays`, `src/operation_list.rs` in `transaction` | `src/event_stream.rs` in `connection` | A data format that only this group uses, as a public module, with a private `raw` or `helpers` submodule if it needs one. What a build generates of it is in a private `generated` submodule. `event_stream` also has the public submodule `shapes`, behind `test-support`: the fields of each event and the decoder for the tests |
      | `src/tests.rs` | `src/<subject>/tests.rs` | The unit tests. Those that span subjects are in `src/tests.rs` |
@@ -73,7 +73,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
      A yes or no is a `Bool<u8>` in the definitions if the stub reads its low byte, and a `Bool<u32>` if it reads the whole word. In Rust these are `bool` and `WideBool`. If neither is known, the definition keeps the number and says so.
 
      `reply!` describes a reply of a fixed size. Build any other with `MessageBuilder`; a raw struct is for a layout that is not a sequence of `Words`. Both macros also give the message's layout, which `meta/tests/definitions/` compares with the definitions in `skylight-protocol` ([README](../README.md#changing-a-message)).
-   - **`sugarplum-skylight-protocol-base`** holds what more than one group uses, and knows no group: `formats/` the data formats (`plist` and `region`), `fields.rs` the types of fields, and `replies.rs` the replies, with the `ArrayRoutine` and `WordsRoutine` traits. What only one group uses is in the crate of that group, and moves here when a second one needs it.
+   - **`sugarplum-skylight-protocol-base`** holds what more than one group uses, and knows no group: `formats/` the data formats (`plist` and `region`), `fields.rs` the types of fields, and `replies.rs` the replies that many routines have in common. What only one group uses is in the crate of that group, and moves here when a second one needs it.
    - **`skylight/` of `sugarplum-windowserver-base`** answers the messages and follows those groups: a request typed in `crates/skylight-protocol/window/src/ordering/requests.rs` is answered in `crates/windowserver-base/src/skylight/window/ordering.rs`, and one of a group with one subject in the group's own file (`spaces.rs`). The crate that types the routine decides, not the port it comes on or what the handler touches. `request.rs` decodes a request and hands it to its group, as `request.rs` in `sugarplum-skylight-protocol` lists them. A handler is an implementation of `Handler` (`skylight/handler.rs`) on the request's type: one function that reads the request, checks that the app may, calls an operation and returns the answer. So the groups have no `requests`, `replies` or `raw` level. The subjects have the same names on both sides. A group whose variants are flat in `Call`, such as `session`, has no dispatcher.
 
      | File | Holds |
@@ -207,11 +207,11 @@ The labels come in this order, each at most once. Each ends with a period, or wi
 - **A field** says what it means, then where it is in the message and which values were seen. A field that is several ones in the definitions lists them all. The count and the size of a list are described with the list.
 - **An example** is a recorded message: its values by the names of the fields in Rust, then its bytes, in 4-byte words. Memory that the definitions don't read is shown as bytes, and what is cut says how long it is. If the bytes take more than 12 lines, the example says that they are in the book.
 - **Samples** are the times the message was seen in each of the [recordings](https://github.com/SugarplumProject/skylight-protocol/blob/main/definitions/recordings.toml) of Apple's WindowServer. The number says how much evidence the documented values have.
-- A request's summary starts with Apple's name for the routine and its id. A reply's starts with ``The reply to [`Request`]: ``, or with `The reply of the routines that` for a type that several share.
+- A request's summary starts with Apple's name for the routine and its id. A reply's starts with ``The reply to [`Request`]: ``.
 - A request names its reply in code too, as `RequestMessage::Reply`: `request! { OrderWindow = 29210 -> () { … } }`, or with ports `request! { PlaceTap = 29828 -> PlaceTapReply ports { … } body { … } }`.
   - `()` is a status alone. Use it also for a routine whose clients send no reply port, if the server answers a request that has one.
-  - `bool` is a status and a boolean, `NoReply` is no reply at all, and `ArrayReply<Self>` and `WordsReply<Self, N>` are the shapes that many routines share. The `Reply` label describes what they hold, because their types can't.
-  - Give any other new reply a type of its own, also for a single value that has a type, such as a `SpaceId`. Use `WordsReply` in a new request only for words that have no type.
+  - `bool` is a status and a boolean, and `NoReply` is no reply at all. The `Reply` label describes the boolean, because its type can't.
+  - Every other reply has a type of its own, also one that holds a single value or an array.
 - The request links its reply's type. The checker compares the label with the type in the code, and names, ids and sizes too.
 
 ## Documentation of Shared Types and Formats

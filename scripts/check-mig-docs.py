@@ -42,7 +42,6 @@ END = re.compile(r"(?:\.|\*\(\w+\)\*)$")  # A period, or how we know it.
 LABEL = re.compile(r"- \*\*(\w+):\*\*(?: (.*))?$")
 REQUEST_SUMMARY = re.compile(r"`(\w+)` \((\d+)\): \S")
 REPLY_SUMMARY = re.compile(r"The reply to \[`(\w+)`\](?:\([^)]*\))?: \S")
-SHARED_SUMMARY = re.compile(r"The reply of the routines that \S")
 
 ROUTINE = re.compile(r'id: MessageId\((\d+)\), name: "(\w+)"')
 REQUEST_MACRO = re.compile(r"\s*(\w+) = (\d+) -> ([^{\n]*[^{\s])")
@@ -150,9 +149,8 @@ def check_summary(item, summary, routines, requests):
             yield f"it is not the reply to `{match[1]}`"
         elif f"[`{item['name']}`]" not in requests[match[1]]:
             yield f"link `{item['name']}` in the **Reply:** of `{match[1]}`"
-    elif "request" in item or not SHARED_SUMMARY.match(summary):
-        shared = "" if "request" in item else ", or with `The reply of the routines that `"
-        yield f"start with ``The reply to [`{item.get('request', 'Request')}`]: `` and what it holds{shared}"
+    else:
+        yield f"start with ``The reply to [`{item.get('request', 'Request')}`]: `` and what it holds"
 
 
 def agrees(text, declared):
@@ -283,19 +281,10 @@ reply! {
         for GetPidOf, 40 bytes
 }
 
-/// The reply of the routines that return a flag.
-///
-/// - **Layout:** 40 bytes: a status and the flag.
-pub struct FlagReply<R> {
-}
-
 impl RequestMessage for Flush {
     /// Its number.
     const ID: MessageId = MessageId(2);
     type Reply = ();
-}
-
-impl<R: RequestMessage> ReplyMessage for FlagReply<R> {
 }
 """
 
@@ -305,9 +294,9 @@ def self_test():
         assert old in SAMPLE, old
         return check({"table.rs": SAMPLE_TABLE, "a/replies.rs": SAMPLE.replace(old, new, 1)})
 
-    assert run() == ([], 4), run()
+    assert run() == ([], 3), run()
     ports = " GetPidOfReply\n    ports {\n        /// The port.\n        port: MoveSend,\n    }\n    body {"
-    assert run(" GetPidOfReply {", ports) == ([], 4), run(" GetPidOfReply {", ports)
+    assert run(" GetPidOfReply {", ports) == ([], 3), run(" GetPidOfReply {", ports)
     cases = [
         ("`GetPIDOf` (1)", "`GetPidOf` (1)", 2, "start with `` `GetPIDOf` (1): ``"),
         ("`GetPIDOf` (1)", "`GetPIDOf` (1, 3 samples)", 2, "start with"),
@@ -329,14 +318,13 @@ def self_test():
         ("[`GetPidOfReply`](super::GetPidOfReply)", "a status", 28, "link `GetPidOfReply`"),
         ("40 bytes: a status and the process", "44 bytes: a status and the process", 30, "says 44 bytes, and `reply!` 40"),
         ("GetPidOf, 40 bytes", "GetPidOf, 40 to 80 bytes", 30, "says 40 bytes, and `reply!` 40 to 80"),
-        ("The reply of the routines", "A reply of the routines", 35, "or with `The reply of"),
-        ("pub struct Flush {", "struct Flush {", 41, "can't find `pub struct Flush`"),
-        ("40 bytes: a status and the flag", "a status and the flag", 37, "must start with the size"),
+        ("pub struct Flush {", "struct Flush {", 35, "can't find `pub struct Flush`"),
+        ("40 bytes: a status and the process", "a status and the process", 30, "must start with the size"),
         ("GetPidOf = 1 -> GetPidOfReply {", "GetPidOf = 1 {", 12, "can't read this declaration"),
         ("-> GetPidOfReply {", "-> bool {", 6, "the declared reply, `bool`"),
         ("-> GetPidOfReply {", "-> bool\n    ports { port: MoveSend }\n    body {", 6, "the declared reply, `bool`"),
         ("**Reply:** none.", "**Reply:** a boolean.", 21, "the declared reply, `()`"),
-        ("    type Reply = ();\n", "", 41, "or its id or reply type"),
+        ("    type Reply = ();\n", "", 35, "or its id or reply type"),
         ("///\n/// - **Request:** 40 bytes.\n/// - **Reply:** none.\n/// - **Samples:** none; the layout is from the stub.\n", "", 18, "is missing"),
     ]
     for old, new, line, message in cases:

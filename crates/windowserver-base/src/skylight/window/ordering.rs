@@ -1,12 +1,12 @@
 //! Apple's routines that order windows. They end in the function that the pointer uses too, so there is one order.
 
 use sugarplum_models::{OrderPlace, ReturnCode, WindowId, WindowLevel};
-use sugarplum_skylight_protocol::replies::WordsReply;
+use sugarplum_skylight_protocol::fields::WideBool;
 use sugarplum_skylight_protocol::window::{
-    AddWindowToWindowOrderingGroup, BlockWindowOrdering, DoDeferredOrdering, GetWindowLevel,
-    GetWindowLevelReply, GetWindowOrderingGroup, GetWindowOrderingGroupReply,
-    OrderFrontConditionally, OrderWindow, RemoveWindowFromWindowOrderingGroup, ReorderWindows,
-    SetWindowLevel, WindowIsOrderedIn,
+    AddWindowToWindowOrderingGroup, BlockWindowOrdering, BlockWindowOrderingReply,
+    DoDeferredOrdering, GetWindowLevel, GetWindowLevelReply, GetWindowOrderingGroup,
+    GetWindowOrderingGroupReply, OrderFrontConditionally, OrderWindow,
+    RemoveWindowFromWindowOrderingGroup, ReorderWindows, SetWindowLevel, WindowIsOrderedIn,
 };
 
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
@@ -59,7 +59,9 @@ impl Handler for BlockWindowOrdering {
                 "BlockWindowOrdering: not acted on"
             );
         }
-        Ok(WordsReply::new([0]))
+        Ok(BlockWindowOrderingReply {
+            pending: WideBool(false),
+        })
     }
 }
 

@@ -143,8 +143,9 @@ fn fields(
             let message = "a field needs a name for the documentation of its structure";
             return Err(context.model.places.problem(field.evidence.place, message));
         }
-        let item = context.item(&field.name, field, fields, home, &none)?;
-        Ok(item.as_item())
+        context
+            .item(&field.name, field, fields, home, &none)
+            .map(|item| said!("- ", item))
     });
     let items = items.collect::<Result<_, _>>()?;
     Ok(vec![Paragraph::title("Fields"), Paragraph::Lines(items)])

@@ -4,10 +4,9 @@ use sugarplum_ipc::ServerMessage;
 use sugarplum_models::{Desktop, DesktopRect, ReturnCode, WindowId};
 use sugarplum_skylight_protocol::connection::{
     CoalesceEventsInMask, ConnectionSetSpinning, GetPortStreamOutofline,
-    SetBackgroundEventMaskAndShape, SetEventCapture, SetKeyTranslationTable,
-    SetPressureConfigurationOverride,
+    GetPortStreamOutoflineReply, SetBackgroundEventMaskAndShape, SetEventCapture,
+    SetKeyTranslationTable, SetPressureConfigurationOverride,
 };
-use sugarplum_skylight_protocol::replies::ArrayReply;
 
 use crate::limits::{MAX_KEY_TABLE_BYTES, MAX_STREAM_REPLY_BYTES};
 use crate::skylight::connection::helpers::stored_on_connection;
@@ -57,7 +56,7 @@ impl Handler for GetPortStreamOutofline {
             tracing::debug!("mach event wake pid={} cid={}", cx.pid.0, cx.client.0);
             cx.fx.send(cx.client, ServerMessage::MachWake { port });
         }
-        Ok(ArrayReply::new(stream))
+        Ok(GetPortStreamOutoflineReply { stream })
     }
 }
 

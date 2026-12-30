@@ -3,11 +3,10 @@
 use sugarplum_models::{DisplayUuid, PortKind, SpaceId, SpaceMask, SpaceType, WindowId};
 use sugarplum_skylight_protocol::formats::plist::{Dictionary, PropertyList, Value};
 use sugarplum_skylight_protocol::message::Message;
-use sugarplum_skylight_protocol::replies::ArrayReply;
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::spaces::{
-    AddWindowsToSpaces, CopyManagedDisplaySpaces, ManagedSpace, SpaceCreate, SpaceCreateOptions,
-    managed_displays,
+    AddWindowsToSpaces, CopyManagedDisplaySpaces, CopyManagedDisplaySpacesReply, ManagedSpace,
+    SpaceCreate, SpaceCreateOptions, managed_displays,
 };
 
 use crate::support::{
@@ -126,7 +125,7 @@ fn the_managed_display_shows_the_user_space_and_can_switch_to_no_other() {
             5,
             &CopyManagedDisplaySpaces.encode()
         ),
-        ArrayReply::<CopyManagedDisplaySpaces>::new(displays).encode()
+        CopyManagedDisplaySpacesReply { displays }.encode()
     );
 }
 

@@ -2,9 +2,8 @@
 
 use sugarplum_models::ReturnCode;
 use sugarplum_skylight_protocol::connection::{
-    GetConnectionProperty, SetAuxConn, SetConnectionProperty,
+    GetConnectionProperty, GetConnectionPropertyReply, SetAuxConn, SetConnectionProperty,
 };
-use sugarplum_skylight_protocol::replies::ArrayReply;
 
 use crate::Backings;
 use crate::limits::{MAX_CONNECTION_PROPERTIES, MAX_CONNECTION_PROPERTY_BYTES};
@@ -23,7 +22,9 @@ impl Handler for GetConnectionProperty {
         }
         let key = self.key.as_str();
         let value = key.and_then(|key| app.properties.get(key)).cloned();
-        Ok(ArrayReply::new(value.unwrap_or_default()))
+        Ok(GetConnectionPropertyReply {
+            value: value.unwrap_or_default(),
+        })
     }
 }
 

@@ -22,7 +22,6 @@ only_in_book = [
     "MomentumPhase",
     "MouseButton",
     "MouseSubtype",
-    "Nanoseconds",
     "NotificationNumber",
     "RealtimeDisplayData",
     "RealtimeDisplayInfo",
@@ -464,7 +463,7 @@ sugarplum_models = [
 "sugarplum_skylight_protocol_base::fields" = ["DisplayIdentifier", "WideBool"]
 "sugarplum_skylight_protocol_base::formats::plist" = ["PropertyList"]
 "sugarplum_skylight_protocol_base::formats::region" = ["Region"]
-"sugarplum_skylight_protocol_base::replies" = ["ArrayReply", "WordsReply"]
+"sugarplum_skylight_protocol_base::replies" = ["NoReply"]
 sugarplum_skylight_protocol_connection = [
     "CursorSeed",
     "EventCaptureOptions",
@@ -522,6 +521,7 @@ TransformOptions = "{number}"
 WindowAccess = "{number}"
 Bytes = "{number}"
 Fraction = "{number}"
+Nanoseconds = "{number}"
 Utf16Unit = "{number}"
 
 # What euclid counts in for a unit of the definitions. A unit is here if it is one of a point, a rectangle or a region, and above if
@@ -592,18 +592,13 @@ Region = "Region"
 # For one routine:
 # - `name`: what Rust calls it.
 # - `by_hand`: why its request is written by hand.
-# - `reply_by_hand`: why its reply is.
-# - `reply`: the type of its reply, if that is one that many routines share, or a hand-written one that is not called after the
-#   routine. `()`, `bool`, `ArrayReply<Self>` and a type of its own for a reply of a fixed size need no setting.
-# - `request` and `reply_fields`: for a field of its definition. `constant` is the `PortHandle` that our server always sends as a port.
-#   Another `name`, `type` or `codec` than the usual needs a comment with the reason.
+# - `reply`: the type of the reply of a routine that has none in the definitions, if a client that asks for one gets no status.
+#   Every other reply is worked out: `()`, `bool`, or a type of the routine's own.
+# - `request` and `reply_fields`: for a field of its definition. Another `name`, `type` or `codec` than the usual needs a comment with the reason.
 # - `joined`: fields that follow each other and are one in Rust. `each` is the type of each in the definitions, and `doc` takes the
 #   place of their texts, which it needs if those differ.
 # - `doc`, also for a field: a sentence about our code to add to the comment, such as a link. Facts about macOS go in the
 #   definitions. That of a join only sums up what the definition says.
-
-[routines.AcceleratorForDisplayNumber.reply_fields]
-accelerator = { constant = "NULL" }
 
 [routines.AddStructuralRegionOfType.request]
 # `type` is a keyword in Rust.
@@ -616,9 +611,6 @@ place = { type = "GroupOrdering" }
 [routines.BindSurface]
 by_hand = "`content` is made from the kind and the id, and the flags are between the two"
 
-[routines.BlockWindowOrdering]
-reply = "WordsReply<Self, 1>"
-
 [routines.ConnectionGetPIDAndVersion]
 name = "ConnectionGetPidAndVersion"
 
@@ -630,6 +622,10 @@ doc = "[`display_identifier`](crate::display_identifier) makes the property list
 
 [routines.CopyColorSpace]
 doc = "[`recorded_color_space`](crate::recorded_color_space) has the replies for both."
+
+[routines.CopyColorSpace.reply_fields]
+# What the server keeps of a color space.
+plist = { type = "SerializedColorSpace" }
 
 [routines.CopyDisplayInfoDictionary]
 doc = "[`display_info_dictionary`](crate::display_info_dictionary) makes the property list."
@@ -659,12 +655,6 @@ doc = "Our server answers zeros when no request waits."
 [routines.DisableUpdateForConnection]
 doc = "Our server only counts these requests. It holds nothing back yet, and ignores `begin_transaction`."
 
-[routines.DisplayGetPresetCount]
-reply = "WordsReply<Self, 1>"
-
-[routines.DisplayGetRefreshTiming]
-reply = "WordsReply<Self, 4>"
-
 [routines.EnableEventTap.request]
 tap = { doc = "0 is [`EventTapId::ALL`]." }
 
@@ -683,9 +673,8 @@ relation = { doc = "-1 is [`OrderPlace::Below`](sugarplum_models::OrderPlace::Be
 
 [routines.FlushRegion]
 by_hand = "a shape of no bytes is `None`, one that is no region gets another error than the codec has, and our server never sends a reply"
-
-[routines.GetCoreGraphicsServerVersion.reply_fields]
-session = { constant = "SESSION" }
+# Every other one-way routine sends a status to a client that asks for a reply. This one sends that only if it is refused.
+reply = "NoReply"
 
 [routines.GetDisplayShmem.reply_fields]
 state = { doc = "It is [`Page::DisplayState`](crate::Page::DisplayState)." }
@@ -702,9 +691,6 @@ event_source = { doc = "It is [`Page::EventSource`](crate::Page::EventSource)." 
 [routines.GetMenuBarUsesRTLLayoutOnDisplayLegacy.request]
 # The definition has a text. Our type knows which ones name a display.
 display = { type = "DisplayIdentifier", doc = "That is [`DisplayUuid::MAIN`](sugarplum_models::DisplayUuid::MAIN)." }
-
-[routines.GetOnScreenWindowCount]
-reply = "WordsReply<Self, 1>"
 
 [routines.GetPortStreamOutofline]
 doc = "[`event_stream`](crate::event_stream) reads and writes the stream."
@@ -725,9 +711,6 @@ key = { fields = ["character", "key", "modifiers"], each = ["Utf16Unit<u32>", "K
 [routines.GetSymbolicHotKeyValuesAndStates]
 doc = "0xbd is [`HotKeyId::LAST`](sugarplum_models::HotKeyId::LAST)."
 
-[routines.GetWindowDepth]
-reply = "WordsReply<Self, 1>"
-
 [routines.GetWindowSnappingRects2]
 doc = "The server's limits are [`MAX_RECTANGLES`](crate::GetWindowSnappingRects2Reply::MAX_RECTANGLES) and [`MAX_DISPLAYS`](crate::GetWindowSnappingRects2Reply::MAX_DISPLAYS)."
 
@@ -735,7 +718,6 @@ doc = "The server's limits are [`MAX_RECTANGLES`](crate::GetWindowSnappingRects2
 placement = { doc = "The main one is [`TransformPlacement::MAIN`]." }
 
 [routines.IsSymbolicHotKeyEnabled]
-reply = "WordsReply<Self, 1>"
 doc = "0xbd is [`HotKeyId::LAST`](sugarplum_models::HotKeyId::LAST)."
 
 [routines.ManagedDisplaySetRoleWindow.request]
@@ -746,7 +728,6 @@ display = { type = "DisplayIdentifier" }
 by_hand = "the relay treats it specially, which the comments of its id and its decoder explain"
 
 [routines.NewConnectionPort.reply_fields]
-connection = { constant = "CONNECTION" }
 id = { doc = "Our server chooses a number of its own, which is no port's name." }
 
 [routines.PlaceTap.request]
@@ -756,14 +737,11 @@ tap = { doc = "It is the relay's handle, which is only valid until the request i
 doc = "[`NotificationKind::BROADCASTS`](crate::NotificationKind::BROADCASTS) has these kinds."
 
 [routines.RegisterColorSpace.request]
-# Our type is what the server keeps of a color space.
+# What the server keeps of a color space.
 plist = { type = "SerializedColorSpace" }
 
 [routines.RegisterCursorImages]
 by_hand = "its words are put together into images, and each has to be inside the pixels in its memory"
-
-[routines.ServiceForDisplayNumber.reply_fields]
-service = { constant = "NULL" }
 
 [routines.SessionDeathWatchPort.reply_fields]
 watch = { doc = "Our server sends the relay's session port, because it dies with the relay, which ends the session." }

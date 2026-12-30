@@ -1,13 +1,12 @@
 //! What the session is like for every client: its theme, its devices and what the server can do.
 
 use sugarplum_models::{AppearanceTheme, PortHandle};
-use sugarplum_skylight_protocol::replies::ArrayReply;
 use sugarplum_skylight_protocol::session::{
-    CopySessionClientDictionary, GetAppearanceTheme, GetAppearanceThemeReply, GetDebugOptions,
-    GetDebugOptionsReply, GetDevices, GetSystemUIHasRTLDirection, GetWindowServerTimebase,
-    GetWindowServerTimebaseReply, InitialEnableOfDisplayUpdates, RECORDED_DEVICES,
-    ServerMightHaveAcceleration, SessionDeathWatchPort, SessionDeathWatchPortReply,
-    session_dictionary,
+    CopySessionClientDictionary, CopySessionClientDictionaryReply, GetAppearanceTheme,
+    GetAppearanceThemeReply, GetDebugOptions, GetDebugOptionsReply, GetDevices, GetDevicesReply,
+    GetSystemUIHasRTLDirection, GetWindowServerTimebase, GetWindowServerTimebaseReply,
+    InitialEnableOfDisplayUpdates, RECORDED_DEVICES, ServerMightHaveAcceleration,
+    SessionDeathWatchPort, SessionDeathWatchPortReply, session_dictionary,
 };
 
 use crate::Backings;
@@ -76,7 +75,9 @@ impl Handler for GetDevices {
     const OUTCOME: Outcome = Outcome::Provisional;
 
     fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
-        Ok(ArrayReply::new(RECORDED_DEVICES))
+        Ok(GetDevicesReply {
+            devices: RECORDED_DEVICES,
+        })
     }
 }
 
@@ -94,9 +95,8 @@ impl Handler for CopySessionClientDictionary {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        Ok(ArrayReply::new(session_dictionary(
-            &self,
-            cx.server.session.user(),
-        )))
+        Ok(CopySessionClientDictionaryReply {
+            description: session_dictionary(&self, cx.server.session.user()),
+        })
     }
 }

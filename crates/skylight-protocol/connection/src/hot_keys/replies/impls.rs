@@ -1,13 +1,12 @@
-//! How the replies about hot keys are made, and what the routines' replies are made of.
+//! How the replies about hot keys are made.
 
 use sugarplum_models::HotKeyId;
 use sugarplum_skylight_protocol_base::fields::WideBool;
-use sugarplum_skylight_protocol_base::replies::WordsRoutine;
 
 use super::{
     GetSymbolicHotKeyRepresentationReply, GetSymbolicHotKeyValuesAndStatesReply, HotKeyState,
 };
-use crate::{HotKeyKind, HotKeyRepresentation, HotKeyTrigger, IsSymbolicHotKeyEnabled};
+use crate::{HotKeyKind, HotKeyRepresentation, HotKeyTrigger};
 
 impl GetSymbolicHotKeyRepresentationReply {
     /// How the hot key is pressed.
@@ -47,8 +46,4 @@ impl FromIterator<HotKeyState> for GetSymbolicHotKeyValuesAndStatesReply {
         }
         reply
     }
-}
-
-impl WordsRoutine for IsSymbolicHotKeyEnabled {
-    const REPLY_WORDS: usize = 1;
 }

@@ -4,14 +4,15 @@
 mod display_state;
 mod helpers;
 
-use sugarplum_models::ReturnCode;
+use sugarplum_models::{PortHandle, ReturnCode};
 use sugarplum_skylight_protocol::displays::{
     AcceleratorForDisplayNumber, AcceleratorForDisplayNumberReply, AcceleratorId,
-    CopyDisplayInfoDictionary, DisplayCall, DisplayChangedSeedCheckValidity, DisplayGetPresetCount,
-    DisplayGetRefreshTiming, DisplayIsThermallyLimited, DisplayReply, GetDisplaySystemState,
-    ServiceForDisplayNumber, ServiceForDisplayNumberReply, display_info_dictionary,
+    CopyDisplayInfoDictionary, CopyDisplayInfoDictionaryReply, DisplayCall,
+    DisplayChangedSeedCheckValidity, DisplayGetPresetCount, DisplayGetPresetCountReply,
+    DisplayGetRefreshTiming, DisplayGetRefreshTimingReply, DisplayIsThermallyLimited, DisplayReply,
+    GetDisplaySystemState, GetDisplaySystemStateReply, ServiceForDisplayNumber,
+    ServiceForDisplayNumberReply, display_info_dictionary,
 };
-use sugarplum_skylight_protocol::replies::{ArrayReply, WordsReply};
 
 use crate::Backings;
 use crate::skylight::displays::helpers::UNKNOWN_DISPLAY;
@@ -55,11 +56,12 @@ impl Handler for GetDisplaySystemState {
             seeds.state,
             if full { "full" } else { "unchanged" }
         );
-        Ok(ArrayReply::new(if full {
+        let state = if full {
             system_state(config, seeds).encode()
         } else {
             Vec::new()
-        }))
+        };
+        Ok(GetDisplaySystemStateReply { state })
     }
 }
 
@@ -69,6 +71,7 @@ impl Handler for AcceleratorForDisplayNumber {
 
     fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
         Ok(AcceleratorForDisplayNumberReply {
+            accelerator: PortHandle::NULL,
             id: AcceleratorId(self.unit.0.cast_unsigned()),
         })
     }
@@ -85,7 +88,9 @@ impl Handler for ServiceForDisplayNumber {
                 let (display, unit) = (self.display, self.unit);
                 Err(Reason::NoDisplayUnit { display, unit }.with(ReturnCode::CG_ILLEGAL_ARGUMENT))
             }
-            Some(_) => Ok(ServiceForDisplayNumberReply {}),
+            Some(_) => Ok(ServiceForDisplayNumberReply {
+                service: PortHandle::NULL,
+            }),
         }
     }
 }
@@ -107,7 +112,12 @@ impl Handler for DisplayGetRefreshTiming {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.app()?;
-        Ok(WordsReply::new([0, 0, 0x01fc_a055, 0]))
+        Ok(DisplayGetRefreshTimingReply {
+            unknown_36: 0,
+            unknown_40: 0,
+            interval: 33_333_333,
+            unknown_48: 0,
+        })
     }
 }
 
@@ -119,7 +129,7 @@ impl Handler for DisplayGetPresetCount {
         cx.app()?;
         let display = cx.server.display_record(self.display);
         display.ok_or(Reason::NoDisplay(self.display).with(UNKNOWN_DISPLAY))?;
-        Ok(WordsReply::new([0]))
+        Ok(DisplayGetPresetCountReply { count: 0 })
     }
 }
 
@@ -144,13 +154,14 @@ impl Handler for CopyDisplayInfoDictionary {
         let display = display.ok_or(Reason::NoDisplay(self.display).with(UNKNOWN_DISPLAY))?;
         let mode = display.mode();
         let mode = mode.ok_or(Reason::NoDisplayMode(display.id).with(UNKNOWN_DISPLAY))?;
-        Ok(ArrayReply::new(display_info_dictionary(
+        let info = display_info_dictionary(
             display.id,
             display.uuid,
             mode.pixel_size,
             display.vendor,
             display.model,
-        )))
+        );
+        Ok(CopyDisplayInfoDictionaryReply { info })
     }
 }
 

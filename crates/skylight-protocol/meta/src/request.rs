@@ -101,8 +101,8 @@ mod tests {
     };
     use crate::connection::{
         ConnectionCall, GetSymbolicHotKeyRepresentation, GetSymbolicHotKeyRepresentationReply,
-        HotKeyRepresentation, HotKeyTrigger, IsSymbolicHotKeyEnabled, KeyEquivalent,
-        RegisterColorSpace, RegisterColorSpaceReply, SetSymbolicHotKeyEnabled,
+        HotKeyRepresentation, HotKeyTrigger, IsSymbolicHotKeyEnabled, IsSymbolicHotKeyEnabledReply,
+        KeyEquivalent, RegisterColorSpace, RegisterColorSpaceReply, SetSymbolicHotKeyEnabled,
         recorded_color_space,
     };
     use crate::fields::WideBool;
@@ -112,13 +112,12 @@ mod tests {
         NewConnectionPortReply,
     };
     use crate::message::{Disposition, MessageBuilder, encode_request};
-    use crate::replies::WordsReply;
     use crate::routine::{Reply, ReplyMessage, RequestMessage};
     use crate::spaces::SpaceCall;
     use crate::surface::SurfaceCall;
     use crate::window::{
-        DoDeferredOrdering, GetOnScreenWindowCount, GetWindowListWithTags,
-        GetWindowListWithTagsReply, WindowCall,
+        DoDeferredOrdering, GetOnScreenWindowCount, GetOnScreenWindowCountReply,
+        GetWindowListWithTags, GetWindowListWithTagsReply, WindowCall,
     };
 
     /// Requests as Big Sur's WindowServer received them (recording `goal27-mig-paired`, the hex of each
@@ -333,7 +332,7 @@ mod tests {
         );
         assert_eq!(
             as_recorded(
-                &ReplyMessage::encode(&WordsReply::<GetOnScreenWindowCount, 1>::new([3])),
+                &ReplyMessage::encode(&GetOnScreenWindowCountReply { count: 3 }),
                 &recorded::ON_SCREEN_COUNT_REPLY
             ),
             recorded::ON_SCREEN_COUNT_REPLY
@@ -353,7 +352,9 @@ mod tests {
         );
         assert_eq!(
             as_recorded(
-                &ReplyMessage::encode(&WordsReply::<IsSymbolicHotKeyEnabled, 1>::new([1])),
+                &ReplyMessage::encode(&IsSymbolicHotKeyEnabledReply {
+                    enabled: WideBool(true)
+                }),
                 &recorded::HOT_KEY_ENABLED_REPLY
             ),
             recorded::HOT_KEY_ENABLED_REPLY
@@ -757,6 +758,7 @@ mod tests {
         let mut expected = recorded::NEW_CONNECTION_PORT_REPLY;
         expected[28..32].copy_from_slice(&PortHandle::CONNECTION.0.to_le_bytes());
         let reply = ReplyMessage::encode(&NewConnectionPortReply {
+            connection: PortHandle::CONNECTION,
             id: ConnectionId(0x1660f),
         });
         assert_eq!(as_recorded(&reply, &expected), expected);

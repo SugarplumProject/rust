@@ -3,9 +3,8 @@
 mod helpers;
 
 use sugarplum_models::{AppearanceTheme, DisplayUuid, ReturnCode};
-use sugarplum_skylight_protocol::replies::ArrayReply;
 use sugarplum_skylight_protocol::status_bar::{
-    CopySystemStatusBarMetrics, StatusBarCall, StatusBarReply,
+    CopySystemStatusBarMetrics, CopySystemStatusBarMetricsReply, StatusBarCall, StatusBarReply,
     SystemStatusBarGetWindowPreferredPosition, SystemStatusBarGetWindowPreferredPositionReply,
     status_bar_metrics,
 };
@@ -46,10 +45,8 @@ impl Handler for CopySystemStatusBarMetrics {
 
     fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
         let light = AppearanceTheme::LIGHT;
-        Ok(ArrayReply::new(status_bar_metrics(
-            DisplayUuid::MAIN,
-            &[light],
-            light,
-        )))
+        Ok(CopySystemStatusBarMetricsReply {
+            metrics: status_bar_metrics(DisplayUuid::MAIN, &[light], light),
+        })
     }
 }

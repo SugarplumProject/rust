@@ -61,17 +61,12 @@ fn a_usual_value_is_not_set() {
         (
             "by_hand = \"it has none\"",
             "by_hand = \"it has none\"\nreply = \"ListThingsReply\"",
-            "ListThings.reply: that is what it would be anyway",
+            "ListThings.reply: only a routine without a reply can have it",
         ),
         (
-            "[routines.CountThings]",
-            "[routines.HasThing]\nreply = \"bool\"\n[routines.CountThings]",
-            "HasThing.reply: that is what it would be anyway",
-        ),
-        (
-            "[routines.SetThings.request]",
-            "[routines.SetThings]\nreply = \"WordsReply<Self, 1>\"\n[routines.SetThings.request]",
-            "SetThings.reply: nobody sends a reply",
+            "\"NoReply\"\n",
+            "\"()\"\n",
+            "SetThings.reply: that is what it would be anyway",
         ),
         (
             "mask = { codec",
@@ -127,11 +122,6 @@ fn a_setting_that_nothing_needs_is_left_over() {
             "[routines.Gone]\nby_hand = 'so'\n[routines.GetThing.reply_fields]",
             "routines.Gone.by_hand",
         ),
-        (
-            "tap = { name = \"port\"",
-            "tap = { constant = \"NULL\", name = \"port\"",
-            "routines.PlaceTHING.request.tap.constant",
-        ),
         ("docs = { 6", "docs = { 10 = \"Ours.\", 6", "events.docs.10"),
         (
             "\"EventStream\"]",
@@ -154,8 +144,8 @@ fn a_setting_that_nothing_needs_is_left_over() {
             "unsaid.types.Mode.summary",
         ),
         (
-            "[routines.CountThings]",
-            "[routines.CountThings.joined.pair]\nfields = [\"a\", \"b\"]\neach = [\"u32\", \"u32\"]\ntype = \"Two\"\n[routines.CountThings]",
+            "[routines.ListThings]",
+            "[routines.CountThings.joined.pair]\nfields = [\"a\", \"b\"]\neach = [\"u32\", \"u32\"]\ntype = \"Two\"\n[routines.ListThings]",
             "routines.CountThings.joined.pair",
         ),
     ] {
@@ -174,34 +164,7 @@ fn a_reason_says_something() {
             "[unsaid]\n\"types.Mode.summary\" = \"\"\n[events]",
             empty,
         ),
-        (
-            "[routines.CountThings]",
-            "[routines.CountThings]\nby_hand = true",
-            "invalid type: boolean `true`",
-        ),
-    ] {
-        assert_problem((SETTINGS, old, new), wanted);
-    }
-}
-
-#[test]
-fn a_reply_by_hand_and_its_type_go_together() {
-    for (old, new, wanted) in [
-        (
-            "\"WordsReply<Self, 1>\"",
-            "\"Counted\"",
-            "CountThings.reply: a type that is written by hand needs a `reply_by_hand`",
-        ),
-        (
-            "\"WordsReply<Self, 1>\"",
-            "\"WordsReply<Self, 1>\"\nreply_by_hand = \"so\"",
-            "and one that routines share can't have it",
-        ),
-        (
-            "old = { constant",
-            "new = { constant",
-            "PlaceTHING.reply: the ports with a `constant` have to be the first",
-        ),
+        ("\"it has none\"", "true", "invalid type: boolean `true`"),
     ] {
         assert_problem((SETTINGS, old, new), wanted);
     }

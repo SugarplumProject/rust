@@ -13,14 +13,14 @@ use sugarplum_skylight_protocol::menu_bar::{
     GetMenuBarUsesRTLLayoutOnDisplayLegacy, MenuBarExists, MenuBarExistsReply,
 };
 use sugarplum_skylight_protocol::menu_bar::{MenuBar, MenuBarAttributes, SetMenuBars};
-use sugarplum_skylight_protocol::replies::ArrayReply;
 use sugarplum_skylight_protocol::routine::{Reply, ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::session::{
     NotificationKind, SetConnectionNotifyInterests, SetFrontProcess,
 };
 use sugarplum_skylight_protocol::status_bar::{
-    CopySystemStatusBarMetrics, SystemStatusBarGetWindowPreferredPosition,
-    SystemStatusBarGetWindowPreferredPositionReply, status_bar_metrics,
+    CopySystemStatusBarMetrics, CopySystemStatusBarMetricsReply,
+    SystemStatusBarGetWindowPreferredPosition, SystemStatusBarGetWindowPreferredPositionReply,
+    status_bar_metrics,
 };
 use sugarplum_skylight_protocol::transaction::{Operation, OperationList, TransactionCommitAsync};
 use sugarplum_windowserver_base::{Outgoing, WindowServer};
@@ -358,7 +358,7 @@ fn the_questions_about_the_bar_are_answered_for_its_one_display() {
     let metrics = status_bar_metrics(DisplayUuid::MAIN, &[light], light);
     assert_eq!(
         asked(&mut server, &CopySystemStatusBarMetrics.encode()),
-        ArrayReply::<CopySystemStatusBarMetrics>::new(metrics).encode()
+        CopySystemStatusBarMetricsReply { metrics }.encode()
     );
 
     let rtl = |display: &str| {

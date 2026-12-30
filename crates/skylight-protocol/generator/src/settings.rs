@@ -53,7 +53,6 @@ keys! {
     RoutineSettings {
         name: Option<Setting<Words>>,
         by_hand: Option<Setting<Words>>,
-        reply_by_hand: Option<Setting<Words>>,
         reply: Option<Setting<Words>>,
         doc: Option<Setting<Words>>,
         request: Table<FieldSettings>,
@@ -67,8 +66,6 @@ keys! {
         kind "type": Option<Setting<Words>>,
         codec: Option<Setting<Words>>,
         doc: Option<Setting<Words>>,
-        /// The port that our server always sends.
-        constant: Option<Setting<Words>>,
     }
 }
 

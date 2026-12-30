@@ -1,8 +1,8 @@
 // `sugarplum-skylight-protocol-generator` writes this from the definitions of the messages, when the crate is built.
 
-use crate::{GetThingReply, PlaceThingReply};
+use crate::{CopyThingsReply, CountThingsReply, GetEventsReply, GetThingReply, PlaceThingReply};
 use euclid::{Point2D};
-use sugarplum_models::{ArrayReply, Box, Dot, Gap, Inline, NoneIs, Outside, Text, ThingId, Two, WideBool, WordsReply};
+use sugarplum_models::{Box, Dot, Gap, Inline, NoReply, NoneIs, Outside, Text, ThingId, Two, WideBool};
 use sugarplum_skylight_protocol_base::{request};
 
 request! {
@@ -69,7 +69,7 @@ request! {
     /// `SetThings` (2): sets things.
     ///
     /// - **Request:** 100 to 228 bytes, 88 and 92 in the recordings, to the session or connection port.
-    /// - **Reply:** none *(binary)*. A client that asks for one gets a status: 1002 if there are none. *(recorded)*
+    /// - **Reply:** none *(binary)*, or a status: 1002 if there are none. *(recorded)*
     /// - **Samples:** 8: 7 in `one`, 1 in `two`.
     ///
     /// # Example
@@ -87,7 +87,7 @@ request! {
     /// ```
     ///
     /// In the book: [SetThings](https://sugarplumproject.github.io/macos-internals/reference/other.html#setthings).
-    SetThings = 2 -> () {
+    SetThings = 2 -> NoReply {
         /// The pair. *(recorded)*
         ///
         /// At 68, two `u32`.
@@ -131,9 +131,7 @@ request! {
     /// `CopyThings` (4): lists things.
     ///
     /// - **Request:** 24 bytes, to the connection port.
-    /// - **Reply:** [`ArrayReply`](sugarplum_models::ArrayReply) (56 bytes), `all`: the things. *(recorded)* At 28, the
-    ///   descriptor of memory with an array ([`ThingId`](sugarplum_models::ThingId)). `count` at 52, a `u32`: the count.
-    ///   *(recorded)*
+    /// - **Reply:** [`CopyThingsReply`](crate::CopyThingsReply).
     /// - **Samples:** none, because nobody has counted them.
     ///
     /// # Example
@@ -150,19 +148,18 @@ request! {
     /// ```
     ///
     /// In the book: [CopyThings](https://sugarplumproject.github.io/macos-internals/reference/page.html#copythings).
-    CopyThings = 4 -> ArrayReply<Self>
+    CopyThings = 4 -> CopyThingsReply
 }
 
 request! {
     /// `CountThings` (5): counts things.
     ///
     /// - **Request:** 24 bytes, to the connection port.
-    /// - **Reply:** [`WordsReply`](sugarplum_models::WordsReply) (40 bytes), `count`: Finder has 0. *(recorded)* At 36, a
-    ///   `u32`.
+    /// - **Reply:** [`CountThingsReply`](crate::CountThingsReply).
     /// - **Samples:** none, because nobody has counted them.
     ///
     /// In the book: [CountThings](https://sugarplumproject.github.io/macos-internals/reference/page.html#countthings).
-    CountThings = 5 -> WordsReply<Self, 1>
+    CountThings = 5 -> CountThingsReply
 }
 
 request! {
@@ -299,8 +296,7 @@ request! {
     /// `GetEvents` (10): gets what happened. Only the examples of the formats need it.
     ///
     /// - **Request:** 24 bytes, to the connection port.
-    /// - **Reply:** [`ArrayReply`](sugarplum_models::ArrayReply) (56 bytes), `events`: the events. *(recorded)* At 28, the
-    ///   descriptor of memory. `events_size` at 52, a `u32`: the events size. *(recorded)*
+    /// - **Reply:** [`GetEventsReply`](crate::GetEventsReply).
     /// - **Samples:** none, because nobody has counted them.
     ///
     /// # Example
@@ -316,5 +312,5 @@ request! {
     /// ```
     ///
     /// In the book: [GetEvents](https://sugarplumproject.github.io/macos-internals/reference/page.html#getevents).
-    GetEvents = 10 -> ArrayReply<Self>
+    GetEvents = 10 -> GetEventsReply
 }

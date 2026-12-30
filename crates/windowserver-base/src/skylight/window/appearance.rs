@@ -1,12 +1,12 @@
 //! How a window looks: its opacity, resolution, color space and shadow.
 
 use sugarplum_models::PixelScale;
-use sugarplum_skylight_protocol::replies::WordsReply;
 use sugarplum_skylight_protocol::window::{
-    GetWindowColorProfile, GetWindowColorProfileReply, GetWindowDepth, GetWindowHasAlpha,
-    GetWindowResolution, GetWindowResolutionReply, SetWindowColorProfile, SetWindowHasAlpha,
-    SetWindowHasKeyAppearance, SetWindowHasMainAppearance, SetWindowListAlpha, SetWindowResolution,
-    SetWindowShadowParametersWithStretch, WindowSetActiveShadowLegacy, WindowSetShadowProperties,
+    GetWindowColorProfile, GetWindowColorProfileReply, GetWindowDepth, GetWindowDepthReply,
+    GetWindowHasAlpha, GetWindowResolution, GetWindowResolutionReply, SetWindowColorProfile,
+    SetWindowHasAlpha, SetWindowHasKeyAppearance, SetWindowHasMainAppearance, SetWindowListAlpha,
+    SetWindowResolution, SetWindowShadowParametersWithStretch, WindowSetActiveShadowLegacy,
+    WindowSetShadowProperties,
 };
 
 use crate::limits::MAX_BLOB_BYTES;
@@ -89,7 +89,7 @@ impl WindowHandler for GetWindowDepth {
     on_window!(Read, Provisional);
 
     fn handle<B: Backings>(self, _: WindowKey, _: &mut Cx<'_, B>) -> Answer<Self> {
-        Ok(WordsReply::new([4]))
+        Ok(GetWindowDepthReply { depth: 4 })
     }
 }
 

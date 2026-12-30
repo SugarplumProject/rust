@@ -3,12 +3,11 @@
 use sugarplum_models::{DisplayUuid, ReturnCode};
 use sugarplum_skylight_protocol::fields::WideBool;
 use sugarplum_skylight_protocol::menu_bar::{
-    CopyActiveMenuBarDisplayIdentifier, GetMenuBarAutohideEnabled,
-    GetMenuBarUsesRTLLayoutOnDisplayLegacy, GetRevealedMenuBarBounds, InterruptMenuBarReveal,
-    MenuBarCall, MenuBarExists, MenuBarExistsReply, MenuBarReply,
+    CopyActiveMenuBarDisplayIdentifier, CopyActiveMenuBarDisplayIdentifierReply,
+    GetMenuBarAutohideEnabled, GetMenuBarUsesRTLLayoutOnDisplayLegacy, GetRevealedMenuBarBounds,
+    InterruptMenuBarReveal, MenuBarCall, MenuBarExists, MenuBarExistsReply, MenuBarReply,
     SetActiveMenuBarDisplayIdentifier, SetMenuBars, display_identifier,
 };
-use sugarplum_skylight_protocol::replies::ArrayReply;
 
 use crate::Backings;
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome, dispatch};
@@ -79,7 +78,9 @@ impl Handler for CopyActiveMenuBarDisplayIdentifier {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
-        Ok(ArrayReply::new(display_identifier(DisplayUuid::MAIN)))
+        Ok(CopyActiveMenuBarDisplayIdentifierReply {
+            display: display_identifier(DisplayUuid::MAIN),
+        })
     }
 }
 

@@ -4,20 +4,20 @@
 use euclid::{Rect, point2, size2};
 use sugarplum_models::{
     AppearanceTheme, ConnectionId, DockOrientation, DockReason, FrontOptions, Pid, PortHandle,
-    PortKind, ProcessSerialNumber, ReturnCode, WindowId,
+    PortKind, ProcessSerialNumber, ReturnCode, SpaceId, WindowId,
 };
 use sugarplum_skylight_protocol::displays::display_state::DisplayStateSeed;
-use sugarplum_skylight_protocol::displays::{DisplayCall, GetDisplaySystemState};
+use sugarplum_skylight_protocol::displays::{
+    DisplayCall, GetDisplaySystemState, GetDisplaySystemStateReply,
+};
 use sugarplum_skylight_protocol::message::{Message, encode_request, status_reply};
-use sugarplum_skylight_protocol::replies::{ArrayReply, ArrayRoutine};
 use sugarplum_skylight_protocol::request::{Call, decode};
 use sugarplum_skylight_protocol::routine::{Reply, ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::session::*;
 use sugarplum_skylight_protocol::spaces::{
-    CopySpaces, CopySpacesForWindows, GetSpaceManagementMode, GetSpaceManagementModeReply,
-    SpaceManagementMode,
+    CopySpacesForWindowsReply, CopySpacesReply, GetSpaceManagementMode,
+    GetSpaceManagementModeReply, SpaceManagementMode,
 };
-use zerocopy::IntoBytes;
 
 /// Requests as Big Sur's WindowServer received them (recording `goal27-mig-paired`, the hex of
 /// each kernel-delivered message, Calculator's connection where a routine has one) and the replies it built.
@@ -497,8 +497,8 @@ fn the_questions_answered_from_state_have_their_recorded_replies() {
 fn an_array_replys_count_is_in_the_unit_of_its_routine() {
     /// The reply with what depends on the sender's own memory and ports (the header's bits and reply port, the
     /// region's address and deallocate flag) as in `recorded`.
-    fn ours<R: ArrayRoutine>(array: R::Array, recorded: &[u8; 56]) -> Vec<u8> {
-        let mut reply = ReplyMessage::encode(&ArrayReply::<R>::new(array));
+    fn ours(reply: &impl ReplyMessage, recorded: &[u8; 56]) -> Vec<u8> {
+        let mut reply = reply.encode();
         reply.truncate(recorded.len());
         for owned in [0..4, 8..20, 28..37] {
             reply[owned.clone()].copy_from_slice(&recorded[owned]);
@@ -506,22 +506,40 @@ fn an_array_replys_count_is_in_the_unit_of_its_routine() {
         reply
     }
     // One `u64` id: 8 bytes out of line and a count of 1.
-    let one = 1u64.to_le_bytes().to_vec();
+    let one = vec![SpaceId(1)];
     assert_eq!(
-        ours::<CopySpaces>(one.clone(), &recorded::SPACES_REPLY),
+        ours(
+            &CopySpacesReply {
+                spaces: one.clone()
+            },
+            &recorded::SPACES_REPLY
+        ),
         recorded::SPACES_REPLY
     );
     assert_eq!(
-        ours::<CopySpacesForWindows>(one, &recorded::SPACES_FOR_WINDOWS_REPLY),
+        ours(
+            &CopySpacesForWindowsReply { spaces: one },
+            &recorded::SPACES_FOR_WINDOWS_REPLY
+        ),
         recorded::SPACES_FOR_WINDOWS_REPLY
     );
     // 827 bytes of property list and a count of 827.
     assert_eq!(
-        ours::<GetDevices>(RECORDED_DEVICES, &recorded::DEVICES_REPLY),
+        ours(
+            &GetDevicesReply {
+                devices: RECORDED_DEVICES
+            },
+            &recorded::DEVICES_REPLY
+        ),
         recorded::DEVICES_REPLY
     );
     // Two ids, which no recording has: 16 bytes and a count of 2.
-    let two = ours::<CopySpaces>([1u64, 2].as_bytes().to_vec(), &recorded::SPACES_REPLY);
+    let two = ours(
+        &CopySpacesReply {
+            spaces: vec![SpaceId(1), SpaceId(2)],
+        },
+        &recorded::SPACES_REPLY,
+    );
     assert_eq!((two[40], two[52]), (16, 2));
 }
 
@@ -611,7 +629,7 @@ fn the_occlusion_switch_and_the_display_system_state_decode_from_the_recording()
     let decoded = GetDisplaySystemState::decode(&Message::parse(&bytes).unwrap());
     assert_eq!(decoded, Ok(ask));
     // The recorded reply is complex with one out-of-line descriptor, as ours is.
-    let reply = ArrayReply::<GetDisplaySystemState>::new(Vec::new());
+    let reply = GetDisplaySystemStateReply { state: Vec::new() };
     let ours = ReplyMessage::encode(&reply);
     let ours = Message::parse(&ours).unwrap();
     let theirs = Message::parse(&recorded::DISPLAY_SYSTEM_STATE_REPLY).unwrap();
@@ -661,7 +679,9 @@ fn whole_replies_the_recordings_do_not_pin() {
     assert_eq!(dock.encode(), payload(expected));
 
     // Two `u64` ids: 16 bytes after the message, and a count of 2.
-    let spaces = ArrayReply::<CopySpaces>::new([3u64, 4].as_bytes().to_vec());
+    let spaces = CopySpacesReply {
+        spaces: vec![SpaceId(3), SpaceId(4)],
+    };
     #[rustfmt::skip]
     let expected = [
         0x8000_0000, 56, 0, 0, 0, 29624, 1,

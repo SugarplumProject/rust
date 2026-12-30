@@ -169,18 +169,6 @@ fn the_named_values_of_an_enum_are_told() {
 }
 
 #[test]
-fn bytes_have_no_type_to_name() {
-    let things = "definitions/routines/things/CopyThings.sky";
-    let text = requests(&[
-        (things, "Memory<[ThingId]>", "Memory<bytes>"),
-        (things, "CountOf", "SizeOf"),
-    ]);
-    let wanted =
-        "`all`: the things. *(recorded)* At 28, the\n    ///   descriptor of memory. `count` at";
-    assert!(text.contains(wanted), "{text}");
-}
-
-#[test]
 fn a_codec_has_the_numbers_of_the_definition() {
     let text = |old: &str, new: &str| requests(&[(MOVE, old, new)]);
     for (none, wanted) in [("0", "NoneIs<0>"), ("min", "NoneIs<0>")] {

@@ -1,7 +1,6 @@
 use sugarplum_models::{MessageId, PortHandle};
 use sugarplum_skylight_protocol_base::formats::plist::PropertyList;
 use sugarplum_skylight_protocol_base::message::Message;
-use sugarplum_skylight_protocol_base::replies::ArrayReply;
 use sugarplum_skylight_protocol_base::routine::ReplyMessage;
 
 use super::*;
@@ -36,7 +35,9 @@ fn the_death_watch_and_array_replies_have_the_recorded_shape() {
     ours[28..32].copy_from_slice(&recorded[28..32]);
     assert_eq!(ours, recorded);
     // An array reply with no bytes: one out-of-line descriptor of size 0, the NDR record and a zero length.
-    let reply = ArrayReply::<GetDevices>::new(PropertyList::default());
+    let reply = GetDevicesReply {
+        devices: PropertyList::default(),
+    };
     let payload = ReplyMessage::encode(&reply);
     let message = Message::parse(&payload).unwrap();
     assert_eq!(message.descriptors.len(), 1);

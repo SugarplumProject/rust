@@ -1,22 +1,21 @@
 //! Apple's routines about Spaces, answered from the session's Spaces model and its windows.
 
-mod helpers;
-
 use euclid::Box2D;
 use sugarplum_models::{
     ConnectionId, DisplayUuid, ReturnCode, SpaceId, SpaceMask, WindowId, WindowLevel, WindowTags,
 };
 use sugarplum_skylight_protocol::fields::DisplayIdentifier;
 use sugarplum_skylight_protocol::formats::region::Region;
-use sugarplum_skylight_protocol::replies::ArrayReply;
 use sugarplum_skylight_protocol::spaces::{
-    AddWindowsToSpaces, CopyManagedDisplaySpaces, CopySpaces, CopySpacesForWindows,
-    CopyWindowsWithOptionsAndTags, EnsureSpaceSwitchToActiveProcess, GetSpaceManagementMode,
-    GetSpaceManagementModeReply, ManagedDisplayCurrentSpaceAllowsWindow,
-    ManagedDisplayGetCurrentSpace, ManagedDisplayGetCurrentSpaceReply, ManagedDisplaySetRoleWindow,
-    ManagedSpace, NewSpace, ReassociateWindowsSpacesByGeometry,
-    SetNotificationConnectionForWorkspaces, SetPreferencesForWorkspaces, ShowSpaces, SpaceCall,
-    SpaceCopyManagedShape, SpaceCopyName, SpaceCopyNameReply, SpaceCreate, SpaceCreateOptions,
+    AddWindowsToSpaces, CopyManagedDisplaySpaces, CopyManagedDisplaySpacesReply, CopySpaces,
+    CopySpacesForWindows, CopySpacesForWindowsReply, CopySpacesReply,
+    CopyWindowsWithOptionsAndTags, CopyWindowsWithOptionsAndTagsReply,
+    EnsureSpaceSwitchToActiveProcess, GetSpaceManagementMode, GetSpaceManagementModeReply,
+    ManagedDisplayCurrentSpaceAllowsWindow, ManagedDisplayGetCurrentSpace,
+    ManagedDisplayGetCurrentSpaceReply, ManagedDisplaySetRoleWindow, ManagedSpace, NewSpace,
+    ReassociateWindowsSpacesByGeometry, SetNotificationConnectionForWorkspaces,
+    SetPreferencesForWorkspaces, ShowSpaces, SpaceCall, SpaceCopyManagedShape,
+    SpaceCopyManagedShapeReply, SpaceCopyName, SpaceCopyNameReply, SpaceCreate, SpaceCreateOptions,
     SpaceCreateReply, SpaceDestroy, SpaceGetType, SpaceGetTypeReply, SpaceManagementMode,
     SpaceReply, WindowListOptions, managed_displays,
 };
@@ -24,7 +23,6 @@ use sugarplum_skylight_protocol::spaces::{
 use crate::limits::{MAX_PROPERTY_BYTES, MAX_SPACES_PER_CONNECTION};
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome, dispatch};
 use crate::skylight::refusal::{Reason, Refusal};
-use crate::skylight::spaces::helpers::space_ids;
 use crate::{Backings, SpaceRecord, Window};
 
 pub(super) fn space_call<B: Backings>(
@@ -88,7 +86,7 @@ impl Handler for SpaceCopyManagedShape {
         }
         let display = Box2D::from_size(cx.server.desktop().to_i32());
         let region = Region::from_box(display);
-        Ok(ArrayReply::new(region.encode()))
+        Ok(SpaceCopyManagedShapeReply { shape: region })
     }
 }
 
@@ -223,14 +221,14 @@ impl Handler for CopyWindowsWithOptionsAndTags {
                     .iter()
                     .any(|space| known.contains(space))
         };
-        let ids = cx
+        let windows = cx
             .server
             .windows_front_to_back()
             .into_iter()
             .filter(|win| in_spaces(win) && is_listed(win, &self))
-            .flat_map(|win| win.wid().0.to_le_bytes())
+            .map(Window::wid)
             .collect();
-        Ok(ArrayReply::new(ids))
+        Ok(CopyWindowsWithOptionsAndTagsReply { windows })
     }
 }
 
@@ -314,11 +312,10 @@ impl Handler for CopyManagedDisplaySpaces {
             uuid: None,
         };
         let spaces: Vec<_> = display.spaces.iter().map(managed).collect();
-        Ok(ArrayReply::new(managed_displays(
-            DisplayUuid::MAIN,
-            managed(&display.current),
-            &spaces,
-        )))
+        let current = managed(&display.current);
+        Ok(CopyManagedDisplaySpacesReply {
+            displays: managed_displays(DisplayUuid::MAIN, current, &spaces),
+        })
     }
 }
 
@@ -347,7 +344,9 @@ impl Handler for CopySpaces {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        Ok(ArrayReply::new(space_ids(&cx.server.spaces(self.mask))))
+        Ok(CopySpacesReply {
+            spaces: cx.server.spaces(self.mask),
+        })
     }
 }
 
@@ -356,7 +355,7 @@ impl Handler for CopySpacesForWindows {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let spaces = cx.server.spaces_for_windows(self.mask, &self.windows);
-        Ok(ArrayReply::new(space_ids(&spaces)))
+        Ok(CopySpacesForWindowsReply { spaces })
     }
 }
 

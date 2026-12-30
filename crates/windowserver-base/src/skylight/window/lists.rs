@@ -1,9 +1,9 @@
 //! The windows of a connection.
 
 use sugarplum_models::WindowTags;
-use sugarplum_skylight_protocol::replies::WordsReply;
 use sugarplum_skylight_protocol::window::{
-    GetOnScreenWindowCount, GetWindowListWithTags, GetWindowListWithTagsReply,
+    GetOnScreenWindowCount, GetOnScreenWindowCountReply, GetWindowListWithTags,
+    GetWindowListWithTagsReply,
 };
 
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
@@ -15,7 +15,9 @@ impl Handler for GetOnScreenWindowCount {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let count = cx.server.windows_by_order(self.connection, true).count();
-        Ok(WordsReply::new([count as u32]))
+        Ok(GetOnScreenWindowCountReply {
+            count: count as u32,
+        })
     }
 }
 

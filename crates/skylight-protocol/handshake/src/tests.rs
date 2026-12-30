@@ -33,6 +33,7 @@ fn replies_carry_their_requests_id_plus_100() {
     );
     assert_eq!(
         id(ReplyMessage::encode(&NewConnectionPortReply {
+            connection: PortHandle::CONNECTION,
             id: ConnectionId(1)
         })),
         MessageId(29900)
@@ -46,6 +47,7 @@ fn every_field_of_a_reply_has_its_own_place() {
     }
     assert_eq!(
         body(&GetCoreGraphicsServerVersionReply {
+            session: PortHandle::SESSION,
             version: ServerVersion(0x0403_0201),
             unknown_52: 0x0807_0605,
             unknown_56: 9,
@@ -54,6 +56,7 @@ fn every_field_of_a_reply_has_its_own_place() {
     );
     assert_eq!(
         body(&NewConnectionPortReply {
+            connection: PortHandle::CONNECTION,
             id: ConnectionId(0x0403_0201)
         }),
         [1, 2, 3, 4]
@@ -76,6 +79,7 @@ fn whole_replies_name_the_relays_ports() {
     let (complex, make_send) = (0x8000_0000, 0x14_0000);
     let (session, connection) = (0xffff_fffe, 0xffff_ffff);
     let version = GetCoreGraphicsServerVersionReply {
+        session: PortHandle::SESSION,
         version: ServerVersion(2),
         unknown_52: 3,
         unknown_56: 4,
@@ -88,6 +92,7 @@ fn whole_replies_name_the_relays_ports() {
     ];
     assert_eq!(version.encode(), payload(expected));
     let port = NewConnectionPortReply {
+        connection: PortHandle::CONNECTION,
         id: ConnectionId(2),
     };
     #[rustfmt::skip]

@@ -2,7 +2,6 @@ use euclid::Length;
 use sugarplum_models::{AppearanceTheme, DisplayUuid};
 use sugarplum_skylight_protocol_base::formats::plist::PropertyList;
 use sugarplum_skylight_protocol_base::message::Message;
-use sugarplum_skylight_protocol_base::replies::ArrayReply;
 use sugarplum_skylight_protocol_base::routine::ReplyMessage;
 
 use super::*;
@@ -55,7 +54,9 @@ fn the_metrics_say_what_the_recorded_ones_do() {
     assert!(value.is_some());
     assert_eq!(value, PropertyList::from(recorded).read());
 
-    let reply = ReplyMessage::encode(&ArrayReply::<CopySystemStatusBarMetrics>::new(ours.clone()));
+    let reply = ReplyMessage::encode(&CopySystemStatusBarMetricsReply {
+        metrics: ours.clone(),
+    });
     let message = Message::parse(&reply).unwrap();
     assert_eq!(message.header.size, 56);
     assert_eq!(message.region(0), Some(ours.as_bytes()));

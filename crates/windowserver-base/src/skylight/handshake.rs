@@ -60,7 +60,10 @@ impl Handler for NewConnectionPort {
         cx.server.front_reports.note_connection(client);
         let flags = [unknown_56, unknown_60, unknown_64];
         tracing::info!(pid = pid.0, cid = client.0, %bundle, ?flags, "Mach connection");
-        Ok(NewConnectionPortReply { id: client })
+        Ok(NewConnectionPortReply {
+            connection: PortHandle::CONNECTION,
+            id: client,
+        })
     }
 }
 
@@ -125,7 +128,10 @@ mod tests {
         );
         assert_eq!(
             reply,
-            ReplyMessage::encode(&NewConnectionPortReply { id: socket })
+            ReplyMessage::encode(&NewConnectionPortReply {
+                connection: PortHandle::CONNECTION,
+                id: socket,
+            })
         );
         let message = Message::parse(&reply).unwrap();
         assert_eq!(

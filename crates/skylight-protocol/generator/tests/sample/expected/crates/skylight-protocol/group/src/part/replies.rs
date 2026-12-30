@@ -1,7 +1,7 @@
 // `sugarplum-skylight-protocol-generator` writes this from the definitions of the messages, when the crate is built.
 
-use crate::{GetThing, ListThings, PlaceThing, WireMode};
-use sugarplum_models::{Point, Several, ThingId};
+use crate::{CopyThings, CountThings, GetEvents, GetThing, ListThings, PlaceThing, WireMode};
+use sugarplum_models::{Bytes, Outside, Point, Several, ThingId};
 use sugarplum_skylight_protocol_base::{reply};
 
 reply! {
@@ -28,16 +28,44 @@ reply! {
 }
 
 reply! {
+    /// The reply to [`CopyThings`](crate::CopyThings): `all`.
+    ///
+    /// - **Layout:** 56 bytes, complex: the descriptor of its memory, then the other fields without a status.
+    #[derive(Eq)]
+    CopyThingsReply for CopyThings, 56 bytes
+    body {
+        /// The things. *(recorded)*
+        ///
+        /// At 28, the descriptor of memory with an array. `count` at 52, a `u32`: the count. *(recorded)*
+        all: Vec<ThingId> as Outside,
+    }
+}
+
+reply! {
+    /// The reply to [`CountThings`](crate::CountThings): `count`.
+    ///
+    /// - **Layout:** 40 bytes: a status of 0, then the fields.
+    #[derive(Copy, Eq)]
+    CountThingsReply for CountThings, 40 bytes
+    status body {
+        /// Finder has 0. *(recorded)*
+        ///
+        /// At 36, a `u32`.
+        count: u32,
+    }
+}
+
+reply! {
     /// The reply to [`PlaceThing`](crate::PlaceThing): `old`, `new` and `thing`.
     ///
     /// - **Layout:** 64 bytes, complex: the ports, then the other fields without a status.
-    ///
-    /// - `old`: the old one. *(recorded)* At 28, a port descriptor (`COPY_SEND`). Our server always sends
-    ///   [`PortHandle::NULL`](sugarplum_models::PortHandle::NULL).
     #[derive(Copy, Eq)]
     PlaceThingReply for PlaceThing, 64 bytes
-    fixed ports { NULL: CopySend }
     ports {
+        /// The old one. *(recorded)*
+        ///
+        /// At 28, a port descriptor (`COPY_SEND`).
+        old: CopySend,
         /// The new one. *(recorded)*
         ///
         /// At 40, a port descriptor (`MOVE_SEND`).
@@ -48,6 +76,20 @@ reply! {
         ///
         /// At 60, a `u32`.
         thing: ThingId,
+    }
+}
+
+reply! {
+    /// The reply to [`GetEvents`](crate::GetEvents): `events`.
+    ///
+    /// - **Layout:** 56 bytes, complex: the descriptor of its memory, then the other fields without a status.
+    #[derive(Eq)]
+    GetEventsReply for GetEvents, 56 bytes
+    body {
+        /// The events. *(recorded)*
+        ///
+        /// At 28, the descriptor of memory. `events_size` at 52, a `u32`: the events size. *(recorded)*
+        events: Vec<u8> as Bytes,
     }
 }
 

@@ -7,19 +7,20 @@ use std::time::Duration;
 
 use euclid::{Length, Transform2D, point2, rect, size2};
 use sugarplum_models::{
-    BackingType, ConnectionId, Desktop, DesktopRect, DisplayId, EventFlags, HotKeyId,
-    LayerContextId, PixelScale, PortHandle, ReturnCode, SurfaceId, VirtualKeycode, WindowId,
-    WindowPoint, WindowTags,
+    BackingType, ConnectionId, DesktopRect, DisplayId, EventFlags, HotKeyId, LayerContextId,
+    PixelScale, PortHandle, ReturnCode, SpaceId, SurfaceId, VirtualKeycode, WindowId, WindowPoint,
+    WindowTags,
 };
 use sugarplum_skylight_protocol::backing::FlushRegion;
 use sugarplum_skylight_protocol::connection::*;
 use sugarplum_skylight_protocol::displays::*;
+use sugarplum_skylight_protocol::fields::WideBool;
 use sugarplum_skylight_protocol::formats::plist::PropertyList;
 use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::handshake::*;
 use sugarplum_skylight_protocol::menu_bar::*;
 use sugarplum_skylight_protocol::message::{Message, MigError, status_reply};
-use sugarplum_skylight_protocol::replies::{ArrayReply, NoReply, WordsReply};
+use sugarplum_skylight_protocol::replies::NoReply;
 use sugarplum_skylight_protocol::routine::{Reply, ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::session::*;
 use sugarplum_skylight_protocol::spaces::*;
@@ -311,17 +312,26 @@ fn the_replies_of_a_few_numbers() {
     assert_eq!(resolution.encode(), answer(29580, &[ONE]));
     let scale = GetCursorScaleReply { scale: 1.0 };
     assert_eq!(scale.encode(), answer(29435, &[ONE]));
-    let depth = WordsReply::<GetWindowDepth, 1>::new([4]);
+    let depth = GetWindowDepthReply { depth: 4 };
     assert_eq!(depth.encode(), answer(29322, &[4]));
-    let windows = WordsReply::<GetOnScreenWindowCount, 1>::new([3]);
+    let windows = GetOnScreenWindowCountReply { count: 3 };
     assert_eq!(windows.encode(), answer(29368, &[3]));
-    let pending = WordsReply::<BlockWindowOrdering, 1>::new([0]);
+    let pending = BlockWindowOrderingReply {
+        pending: WideBool(false),
+    };
     assert_eq!(pending.encode(), answer(29467, &[0]));
-    let enabled = WordsReply::<IsSymbolicHotKeyEnabled, 1>::new([1]);
+    let enabled = IsSymbolicHotKeyEnabledReply {
+        enabled: WideBool(true),
+    };
     assert_eq!(enabled.encode(), answer(29913, &[1]));
-    let presets = WordsReply::<DisplayGetPresetCount, 1>::new([5]);
+    let presets = DisplayGetPresetCountReply { count: 5 };
     assert_eq!(presets.encode(), answer(29809, &[5]));
-    let timing = WordsReply::<DisplayGetRefreshTiming, 4>::new([1, 2, 3, 4]);
+    let timing = DisplayGetRefreshTimingReply {
+        unknown_36: 1,
+        unknown_40: 2,
+        interval: 3,
+        unknown_48: 4,
+    };
     assert_eq!(timing.encode(), answer(30123, &[1, 2, 3, 4]));
     let windows = GetWindowListWithTagsReply::from(vec![WindowId(7), WindowId(8)]);
     assert_eq!(windows.encode(), answer(29366, &[2, 7, 8, 2]));
@@ -332,10 +342,9 @@ fn the_count_of_an_array_is_of_bytes_or_of_items() {
     let ids: Vec<u8> = bytes(&[7, 8]);
     let windows = || vec![WindowId(7), WindowId(8)];
     let spaces: Vec<u8> = bytes(&[7, 0, 0, 1]);
-    let space_ids = || spaces.clone();
+    let space_ids = || vec![SpaceId(7), SpaceId(1 << 32)];
     let plist = b"bplist00";
     let list = || PropertyList::from(plist.to_vec());
-    let region: Region<Desktop> = box_region();
     // Bytes.
     let moved = GetWindowMovementGroupReply { windows: windows() };
     let ordered = GetWindowOrderingGroupReply { windows: windows() };
@@ -343,37 +352,52 @@ fn the_count_of_an_array_is_of_bytes_or_of_items() {
         (moved.encode(), 29487, &ids[..]),
         (ordered.encode(), 29488, &ids),
         (
-            ArrayReply::<SpaceCopyManagedShape>::new(region.encode()).encode(),
+            SpaceCopyManagedShapeReply {
+                shape: box_region(),
+            }
+            .encode(),
             29662,
             &bytes(&BOX_REGION),
         ),
         (
-            ArrayReply::<GetDisplaySystemState>::new(vec![1, 2, 3]).encode(),
+            GetDisplaySystemStateReply {
+                state: vec![1, 2, 3],
+            }
+            .encode(),
             32103,
             &[1, 2, 3],
         ),
         (
-            ArrayReply::<GetPortStreamOutofline>::new(vec![1, 2, 3]).encode(),
+            GetPortStreamOutoflineReply {
+                stream: vec![1, 2, 3],
+            }
+            .encode(),
             29417,
             &[1, 2, 3],
         ),
         (
-            ArrayReply::<CopyColorSpace>::new(list().into()).encode(),
+            CopyColorSpaceReply {
+                plist: list().into(),
+            }
+            .encode(),
             29954,
             plist,
         ),
         (
-            ArrayReply::<GetConnectionProperty>::new(list()).encode(),
+            GetConnectionPropertyReply { value: list() }.encode(),
             29482,
             plist,
         ),
         (
-            ArrayReply::<CopyActiveMenuBarDisplayIdentifier>::new(list()).encode(),
+            CopyActiveMenuBarDisplayIdentifierReply { display: list() }.encode(),
             29666,
             plist,
         ),
         (
-            ArrayReply::<GetConnectionProperty>::new(PropertyList::default()).encode(),
+            GetConnectionPropertyReply {
+                value: PropertyList::default(),
+            }
+            .encode(),
             29482,
             &[],
         ),
@@ -382,11 +406,17 @@ fn the_count_of_an_array_is_of_bytes_or_of_items() {
         assert_eq!(reply, wanted, "{id}");
     }
     // Items.
-    let listed = ArrayReply::<CopyWindowsWithOptionsAndTags>::new(ids.clone()).encode();
+    let listed = CopyWindowsWithOptionsAndTagsReply { windows: windows() }.encode();
     assert_eq!(listed, with_memory(29626, &[&ids], &[2]));
-    let copied = ArrayReply::<CopySpaces>::new(space_ids()).encode();
+    let copied = CopySpacesReply {
+        spaces: space_ids(),
+    }
+    .encode();
     assert_eq!(copied, with_memory(29624, &[&spaces], &[2]));
-    let copied = ArrayReply::<CopySpacesForWindows>::new(space_ids()).encode();
+    let copied = CopySpacesForWindowsReply {
+        spaces: space_ids(),
+    }
+    .encode();
     assert_eq!(copied, with_memory(29625, &[&spaces], &[2]));
 }
 
@@ -410,14 +440,18 @@ fn the_ports_that_our_server_always_sends() {
         port(29100, session, make, &[0, 1, 600, 0, 1])
     );
     let new = NewConnectionPortReply {
+        connection: PortHandle::CONNECTION,
         id: ConnectionId(7),
     };
     assert_eq!(new.encode(), port(29900, connection, make, &[0, 1, 7]));
     let accelerator = AcceleratorForDisplayNumberReply {
+        accelerator: PortHandle::NULL,
         id: AcceleratorId(7),
     };
     assert_eq!(accelerator.encode(), port(32105, 0, copy, &[0, 1, 7]));
-    let service = ServiceForDisplayNumberReply {};
+    let service = ServiceForDisplayNumberReply {
+        service: PortHandle::NULL,
+    };
     assert_eq!(service.encode(), port(32104, 0, copy, &[]));
 }
 

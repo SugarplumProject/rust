@@ -5,6 +5,7 @@ mod requests;
 
 use sugarplum_skylight_protocol_base::wire;
 
+pub use replies::*;
 pub use requests::*;
 
 include!(concat!(

@@ -10,19 +10,6 @@ use skylight_idl::ast::Level;
 use skylight_idl::layout::ItemType;
 use skylight_idl::words::{TypeKind, Who};
 
-/// An item of a list, and the name of the field that it is about.
-#[derive(Clone, Debug)]
-pub(crate) struct FieldItem {
-    pub(crate) name: String,
-    pub(crate) text: Text,
-}
-
-impl FieldItem {
-    pub(crate) fn as_item(&self) -> Text {
-        said!("- ", &self.text)
-    }
-}
-
 /// The words of a message that belong to a field: its size, its count, and the offset of a text.
 pub(crate) fn about_length<'m, 'c>(
     field: &Field<'_>,
@@ -160,14 +147,11 @@ impl<'c> Context<'c> {
         message: &[Field<'_>],
         home: &str,
         names: &FieldNames,
-    ) -> Result<FieldItem, Problem> {
+    ) -> Result<Text, Problem> {
         let meaning = uncapitalized(self.meaning(field, home, names)?);
         let layout = self.layout_of(field, message, home, names, None)?;
         let layout = layout.reworded(capitalized);
-        Ok(FieldItem {
-            name: name.to_owned(),
-            text: said!("`", name, "`: ", meaning, " ", layout),
-        })
+        Ok(said!("`", name, "`: ", meaning, " ", layout))
     }
 
     /// The items of a list with every field of a message, for one that is written by hand or that has no type of its own.
@@ -176,7 +160,7 @@ impl<'c> Context<'c> {
         fields: &[Field<'_>],
         home: &str,
         names: &FieldNames,
-    ) -> Result<Vec<FieldItem>, Problem> {
+    ) -> Result<Vec<Text>, Problem> {
         let is_companion = |field: &Field<'_>| {
             let mut all = fields.iter();
             all.any(|each| about_length(each, fields).any(|other| other.name == field.name))

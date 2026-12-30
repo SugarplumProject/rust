@@ -86,8 +86,7 @@ impl From<Vec<u8>> for PropertyList {
     }
 }
 
-/// For [`ArrayRoutine::Array`](crate::replies::ArrayRoutine::Array) and [`OutOfLine`](crate::body::OutOfLine), which take a
-/// property list or plain bytes.
+/// For [`OutOfLine`](crate::body::OutOfLine), which takes a property list or plain bytes.
 impl AsRef<[u8]> for PropertyList {
     fn as_ref(&self) -> &[u8] {
         self.as_bytes()

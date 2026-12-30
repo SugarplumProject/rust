@@ -2,11 +2,10 @@
 //! pointer uses too, so there is one answer to which window is at a point.
 
 use sugarplum_models::{OrderMode, ReturnCode, WindowId};
-use sugarplum_skylight_protocol::replies::ArrayReply;
 use sugarplum_skylight_protocol::window::{
     FindWindow, PackagesEnableWindowOcclusionNotifications, SetMouseFocusWindow,
-    SetWindowEventMask, WindowRoutingRecordsForScreenLocation, WindowSetTrustedForObscuring,
-    routing_records,
+    SetWindowEventMask, WindowRoutingRecordsForScreenLocation,
+    WindowRoutingRecordsForScreenLocationReply, WindowSetTrustedForObscuring, routing_records,
 };
 
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
@@ -35,7 +34,9 @@ impl Handler for WindowRoutingRecordsForScreenLocation {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let found = cx.server.found_window(self.point, HitStart::Front);
         let found = found.ok_or(Reason::NoWindowAt(self.point).with(ReturnCode::CG_FAILURE))?;
-        Ok(ArrayReply::new(routing_records(&found)))
+        Ok(WindowRoutingRecordsForScreenLocationReply {
+            records: routing_records(&found),
+        })
     }
 }
 
