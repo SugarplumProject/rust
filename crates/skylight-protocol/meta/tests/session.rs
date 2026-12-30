@@ -8,7 +8,7 @@ use sugarplum_models::{
 };
 use sugarplum_skylight_protocol::displays::display_state::DisplayStateSeed;
 use sugarplum_skylight_protocol::displays::{DisplayCall, GetDisplaySystemState};
-use sugarplum_skylight_protocol::message::{Message, encode_request};
+use sugarplum_skylight_protocol::message::{Message, encode_request, status_reply};
 use sugarplum_skylight_protocol::replies::{ArrayReply, ArrayRoutine};
 use sugarplum_skylight_protocol::request::{Call, decode};
 use sugarplum_skylight_protocol::routine::{Reply, ReplyMessage, RequestMessage};
@@ -302,7 +302,6 @@ fn the_notification_word_follows_the_stubs_formula_on_a_recorded_connection() {
         ProcessNotificationMask::from_bits_retain(0x200010)
     );
     let reply = SetNotificationsReply {
-        status: ReturnCode::SUCCESS,
         bits: ProcessNotificationMask::from_bits_retain(0xd010),
     };
     let (ours, recorded) = same_as(
@@ -635,12 +634,9 @@ fn whole_replies_the_recordings_do_not_pin() {
     assert_eq!(occlusion, payload(expected));
 
     // A status that is not success is all there is: `procNotFound`, -600.
-    let refused = SetNotificationsReply {
-        status: ReturnCode(-600),
-        bits: ProcessNotificationMask::from_bits_retain(2),
-    };
+    let refused = status_reply(SetNotifications::ID, ReturnCode(-600));
     let expected = [0, 36, 0, 0, 0, 29419, 0, 1, 0xffff_fda8];
-    assert_eq!(refused.encode(), payload(expected));
+    assert_eq!(refused, payload(expected));
 
     let watch = SessionDeathWatchPortReply {
         watch: PortHandle(2),

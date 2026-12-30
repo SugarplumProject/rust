@@ -1,10 +1,14 @@
 //! The replies to the requests about the events of a window.
 
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/events/replies/generated.rs"));
+}
 mod helpers;
 mod impls;
 
 use sugarplum_models::{ConnectionId, WindowId, WindowPoint};
 
+pub use generated::*;
 pub use helpers::*;
 
 /// A window under a point.
@@ -17,10 +21,3 @@ pub struct FoundWindow {
     /// The point in the window's coordinates.
     pub point: WindowPoint,
 }
-
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/events/generated/FindWindowReply.txt"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FindWindowReply(
-    /// The window, or `None` for none: window 0 of connection 0, with the least `i32` for both coordinates.
-    pub Option<FoundWindow>,
-);

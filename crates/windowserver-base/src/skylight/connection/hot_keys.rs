@@ -5,9 +5,9 @@ use sugarplum_models::{HotKeyId, ReturnCode};
 use sugarplum_skylight_protocol::connection::{
     ExitSpecialKeyMode, GetSymbolicHotKeyRepresentation, GetSymbolicHotKeyRepresentationReply,
     GetSymbolicHotKeyValue, GetSymbolicHotKeyValueReply, GetSymbolicHotKeyValuesAndStates,
-    GetSymbolicHotKeyValuesAndStatesReply, HotKeyState, HotKeyTrigger, IsSymbolicHotKeyEnabled,
-    RegisterForKey, RemoveHotKey, SetGlobalHotKeyOperatingMode, SetHotKey,
-    SetSymbolicHotKeyEnabled, SetSymbolicHotKeyWithOption, SpecialKey,
+    HotKeyState, HotKeyTrigger, IsSymbolicHotKeyEnabled, RegisterForKey, RemoveHotKey,
+    SetGlobalHotKeyOperatingMode, SetHotKey, SetSymbolicHotKeyEnabled, SetSymbolicHotKeyWithOption,
+    SpecialKey,
 };
 use sugarplum_skylight_protocol::fields::WideBool;
 use sugarplum_skylight_protocol::replies::WordsReply;
@@ -58,10 +58,10 @@ impl Handler for GetSymbolicHotKeyRepresentation {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let hot_key = self.hot_key;
         let representation = cx.server.symbolic_hot_key(hot_key)?;
-        Ok(GetSymbolicHotKeyRepresentationReply {
+        Ok(GetSymbolicHotKeyRepresentationReply::new(
             hot_key,
             representation,
-        })
+        ))
     }
 }
 
@@ -87,8 +87,7 @@ impl Handler for GetSymbolicHotKeyValuesAndStates {
         if let Some(hot_key) = unknown.find(|&hot_key| hot_key > HotKeyId::LAST) {
             return Err(Reason::NoSymbolicHotKey(hot_key).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
         }
-        let hot_keys = self
-            .hot_keys
+        self.hot_keys
             .iter()
             .map(|&hot_key| {
                 let enabled = cx.server.hot_keys.is_enabled(hot_key);
@@ -99,8 +98,7 @@ impl Handler for GetSymbolicHotKeyValuesAndStates {
                         enabled,
                     })
             })
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(GetSymbolicHotKeyValuesAndStatesReply { hot_keys })
+            .collect()
     }
 }
 

@@ -24,6 +24,5 @@ mod layouts;
 mod names;
 mod pieces;
 mod replies;
-mod replies_by_hand;
 mod report;
 mod requests;

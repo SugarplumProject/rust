@@ -170,7 +170,7 @@ fn a_snapping_reply_counts_what_it_has_no_room_for() {
     ] {
         let reply = reply(max, max);
         assert_eq!(
-            (reply.rects.len(), reply.all_rectangles),
+            (reply.rectangles.len(), reply.all_rectangles),
             (count, 1025),
             "{max}"
         );

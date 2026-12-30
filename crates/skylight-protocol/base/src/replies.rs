@@ -105,10 +105,10 @@ impl<R: WordsRoutine, const N: usize> WordsReply<R, N> {
 
 impl<R: WordsRoutine, const N: usize> ReplyMessage for WordsReply<R, N> {
     type Request = R;
-    const LAYOUT: Option<&'static [FieldLayout]> = Some(&[
+    const LAYOUT: &'static [FieldLayout] = &[
         FieldLayout::STATUS,
         FieldLayout::unnamed(Shape::Fixed(<[u32; N]>::RUNS)),
-    ]);
+    ];
 
     fn encode(&self) -> Vec<u8> {
         MessageBuilder::reply_to(R::ID)
@@ -118,11 +118,10 @@ impl<R: WordsRoutine, const N: usize> ReplyMessage for WordsReply<R, N> {
             .build()
     }
 
-    fn decode(message: &Message<'_>) -> Option<Result<Self, MigError>> {
-        let layout = Self::LAYOUT?;
-        Some(ReplyReader::read(message, layout, |reply| {
+    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
+        ReplyReader::read(message, Self::LAYOUT, |reply| {
             reply.body.value().map(Self::new)
-        }))
+        })
     }
 }
 
@@ -157,9 +156,9 @@ impl<R: ArrayRoutine> ArrayReply<R> {
 
 impl<R: ArrayRoutine> ReplyMessage for ArrayReply<R> {
     type Request = R;
-    const LAYOUT: Option<&'static [FieldLayout]> = Some(&[FieldLayout::unnamed(Shape::Memory {
+    const LAYOUT: &'static [FieldLayout] = &[FieldLayout::unnamed(Shape::Memory {
         unit: R::BYTES_PER_COUNT,
-    })]);
+    })];
 
     fn encode(&self) -> Vec<u8> {
         let bytes = self.array.as_ref();
@@ -170,11 +169,10 @@ impl<R: ArrayRoutine> ReplyMessage for ArrayReply<R> {
             .build()
     }
 
-    fn decode(message: &Message<'_>) -> Option<Result<Self, MigError>> {
-        let layout = Self::LAYOUT?;
-        Some(ReplyReader::read(message, layout, |reply| {
+    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
+        ReplyReader::read(message, Self::LAYOUT, |reply| {
             let array = reply.body.region(R::BYTES_PER_COUNT)?;
             Ok(Self::new(array.to_vec().into()))
-        }))
+        })
     }
 }

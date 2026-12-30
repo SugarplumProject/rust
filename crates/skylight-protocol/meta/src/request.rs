@@ -450,10 +450,10 @@ mod tests {
             ))
         );
         let encoded = |trigger, flags| {
-            ReplyMessage::encode(&GetSymbolicHotKeyRepresentationReply {
-                hot_key: HotKeyId(0xa4),
-                representation: HotKeyRepresentation { trigger, flags },
-            })
+            ReplyMessage::encode(&GetSymbolicHotKeyRepresentationReply::new(
+                HotKeyId(0xa4),
+                HotKeyRepresentation { trigger, flags },
+            ))
         };
         // The recorded machine's user settings had changed the default.
         let modifiers = HotKeyTrigger::Modifiers {
@@ -739,7 +739,12 @@ mod tests {
         let mut expected = recorded::GET_SESSION_PORT_REPLY;
         expected[28..32].copy_from_slice(&PortHandle::SESSION.0.to_le_bytes());
         assert_eq!(
-            as_recorded(&ReplyMessage::encode(&GetSessionPortReply), &expected),
+            as_recorded(
+                &ReplyMessage::encode(&GetSessionPortReply {
+                    session: PortHandle::SESSION
+                }),
+                &expected
+            ),
             expected
         );
 

@@ -875,7 +875,9 @@ pub(crate) mod tests {
         assert!(pipe.received().is_empty());
         pipe.write_in(rest);
         harness.poll();
-        let want = ReplyMessage::encode(&GetSessionPortReply);
+        let want = ReplyMessage::encode(&GetSessionPortReply {
+            session: PortHandle::SESSION,
+        });
         assert_eq!(pipe.mach_replies(), [(Seq(43), want)]);
     }
 
@@ -1061,7 +1063,9 @@ pub(crate) mod tests {
             pipe.write_in(&get_session_port(pid, token));
         }
         harness.poll();
-        let want = ReplyMessage::encode(&GetSessionPortReply);
+        let want = ReplyMessage::encode(&GetSessionPortReply {
+            session: PortHandle::SESSION,
+        });
         assert_eq!(
             pipe.mach_replies(),
             [(Seq(1), want.clone()), (Seq(2), want)]

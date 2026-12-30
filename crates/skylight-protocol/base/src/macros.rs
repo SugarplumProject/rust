@@ -317,9 +317,7 @@ macro_rules! reply {
         }
 
         const _: () = {
-            let Some(layout) = <$name as $crate::routine::ReplyMessage>::LAYOUT else {
-                unreachable!()
-            };
+            let layout = <$name as $crate::routine::ReplyMessage>::LAYOUT;
             // A size without a second one is the most too.
             let [.., most] = [$least $(, $most)?];
             assert!($crate::layout::least_size(layout) == $least, "the fields take another size");
@@ -328,7 +326,7 @@ macro_rules! reply {
 
         impl $crate::routine::ReplyMessage for $name {
             type Request = $request;
-            const LAYOUT: Option<&'static [$crate::layout::FieldLayout]> = Some(&[
+            const LAYOUT: &'static [$crate::layout::FieldLayout] = &[
                 $($($crate::layout::FieldLayout::unnamed($crate::layout::Shape::Port(
                     $crate::message::Disposition::$handle_disposition,
                 )),)+)?
@@ -347,7 +345,7 @@ macro_rules! reply {
                         <$crate::request!(@codec $($result_codec)?) as $crate::body::Codec<$result_ty>>::SHAPE,
                     ),)+
                 )?
-            ]);
+            ];
 
             fn encode(&self) -> Vec<u8> {
                 let message = $crate::message::MessageBuilder::reply_to(
@@ -375,12 +373,9 @@ macro_rules! reply {
                 message.build()
             }
 
-            fn decode(
-                message: &$crate::message::Message<'_>,
-            ) -> Option<Result<Self, $crate::message::MigError>> {
-                let layout = Self::LAYOUT?;
+            fn decode(message: &$crate::message::Message<'_>) -> Result<Self, $crate::message::MigError> {
                 // Nothing reads the reader of a reply that has only fixed ports.
-                Some($crate::body::ReplyReader::read(message, layout, |_reply| Ok(Self {
+                $crate::body::ReplyReader::read(message, Self::LAYOUT, |_reply| Ok(Self {
                     $($($port: _reply.port(),)+)?
                     $($($field: <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::read(
                         &mut _reply.body,
@@ -388,7 +383,7 @@ macro_rules! reply {
                     $($($result: <$crate::request!(@codec $($result_codec)?) as $crate::body::Codec<$result_ty>>::read(
                         &mut _reply.body,
                     )?,)+)?
-                })))
+                }))
             }
         }
     };
@@ -469,7 +464,7 @@ macro_rules! calls {
             }
 
             /// The reply to the request `id` that `message` is, for the tests. `None` if none of these has `id`, or if it
-            /// has no reply or one that is encoded by hand.
+            /// has no reply.
             ///
             /// # Errors
             ///
@@ -570,7 +565,7 @@ macro_rules! calls {
             }
 
             /// The reply to the request `id` that `message` is, for the tests. `None` if neither this enum nor one of its
-            /// groups has `id`, or if it has no reply or one that is encoded by hand.
+            /// groups has `id`, or if it has no reply.
             ///
             /// # Errors
             ///
@@ -865,7 +860,7 @@ mod tests {
         fn check<R: ReplyMessage + PartialEq + std::fmt::Debug>(reply: R, wanted: &[u8]) {
             assert_eq!(reply.encode(), wanted);
             let message = Message::parse(wanted).unwrap();
-            assert_eq!(R::decode(&message), Some(Ok(reply)));
+            assert_eq!(R::decode(&message), Ok(reply));
         }
         let lists = ListsReply {
             name: "abc".into(),
@@ -1041,12 +1036,12 @@ mod tests {
             ]
         );
         assert_eq!(
-            PortsReply::LAYOUT.unwrap()[0],
+            PortsReply::LAYOUT[0],
             FieldLayout::unnamed(Shape::Port(Disposition::MakeSend))
         );
         let flag = Shape::Fixed(BYTE);
         assert_eq!(
-            ResultReply::LAYOUT.unwrap(),
+            ResultReply::LAYOUT,
             [
                 FieldLayout::STATUS,
                 FieldLayout::named("window", word),
@@ -1092,14 +1087,14 @@ mod tests {
         assert_eq!(*silent, (Silent::ID, "Silent", ReplyLayout::None));
         assert_eq!(
             port.2,
-            ReplyLayout::Fields(PortOfReply::LAYOUT.unwrap()),
+            ReplyLayout::Fields(PortOfReply::LAYOUT),
             "a reply declared with `reply!`"
         );
     }
 
     #[test]
     fn a_reply_is_read_back_and_only_with_its_own_descriptors_and_size() {
-        fn read<T: ReplyMessage>(payload: &[u8]) -> Option<Result<T, MigError>> {
+        fn read<T: ReplyMessage>(payload: &[u8]) -> Result<T, MigError> {
             T::decode(&Message::parse(payload).unwrap())
         }
         let ports = PortsReply {
@@ -1108,18 +1103,18 @@ mod tests {
             long: 3,
             window: WindowId(5),
         };
-        assert_eq!(read(&ports.encode()), Some(Ok(ports)));
+        assert_eq!(read(&ports.encode()), Ok(ports));
         let result = ResultReply {
             window: WindowId(5),
             flag: true,
         };
-        assert_eq!(read(&result.encode()), Some(Ok(result)));
+        assert_eq!(read(&result.encode()), Ok(result));
         let port = PortReply {
             port: PortHandle(7),
         };
-        assert_eq!(read(&port.encode()), Some(Ok(port)));
+        assert_eq!(read(&port.encode()), Ok(port));
 
-        let bad = Some(Err(MigError::BadArguments));
+        let bad = Err(MigError::BadArguments);
         assert_eq!(read::<ResultReply>(&port.encode()), bad);
         let longer = MessageBuilder::reply_to(Bare::ID)
             .ndr()
@@ -1129,7 +1124,7 @@ mod tests {
         let copied = MessageBuilder::reply_to(Bare::ID)
             .port(PortHandle(7), Disposition::CopySend)
             .build();
-        let wrong = Some(Err(MigError::TypeError));
+        let wrong = Err(MigError::TypeError);
         assert_eq!(read::<PortReply>(&copied), wrong);
     }
 

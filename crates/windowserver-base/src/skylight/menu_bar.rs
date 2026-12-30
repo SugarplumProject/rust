@@ -4,10 +4,9 @@ use sugarplum_models::{DisplayUuid, ReturnCode};
 use sugarplum_skylight_protocol::fields::WideBool;
 use sugarplum_skylight_protocol::menu_bar::{
     CopyActiveMenuBarDisplayIdentifier, GetMenuBarAutohideEnabled,
-    GetMenuBarUsesRTLLayoutOnDisplayLegacy, GetRevealedMenuBarBounds,
-    GetRevealedMenuBarBoundsReply, InterruptMenuBarReveal, MenuBarCall, MenuBarExists,
-    MenuBarExistsReply, MenuBarReply, SetActiveMenuBarDisplayIdentifier, SetMenuBars,
-    display_identifier,
+    GetMenuBarUsesRTLLayoutOnDisplayLegacy, GetRevealedMenuBarBounds, InterruptMenuBarReveal,
+    MenuBarCall, MenuBarExists, MenuBarExistsReply, MenuBarReply,
+    SetActiveMenuBarDisplayIdentifier, SetMenuBars, display_identifier,
 };
 use sugarplum_skylight_protocol::replies::ArrayReply;
 
@@ -58,9 +57,7 @@ impl Handler for GetRevealedMenuBarBounds {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let known = cx.server.space_type(self.space).is_some();
-        Ok(GetRevealedMenuBarBoundsReply {
-            bounds: known.then(|| cx.server.menu_bar().rect),
-        })
+        Ok(known.then(|| cx.server.menu_bar().rect).into())
     }
 }
 

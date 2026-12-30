@@ -124,18 +124,18 @@ pub trait RequestMessage: Sized {
 pub trait ReplyMessage: Sized {
     /// The routine's request, whose id the reply's follows.
     type Request: RequestMessage;
-    /// The reply's fields on the wire, which `reply!` works out, or `None` for a reply that is encoded by hand.
-    const LAYOUT: Option<&'static [FieldLayout]> = None;
+    /// The reply's fields on the wire, which `reply!` works out.
+    const LAYOUT: &'static [FieldLayout];
 
     /// The reply payload.
     fn encode(&self) -> Vec<u8>;
 
-    /// The reply that `message` is, for the tests ([`ReplyReader`](crate::body::ReplyReader)), or `None` for one that is
-    /// encoded by hand.
-    #[must_use]
-    fn decode(_: &Message<'_>) -> Option<Result<Self, MigError>> {
-        None
-    }
+    /// The reply that `message` is, for the tests ([`ReplyReader`](crate::body::ReplyReader)).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the message is not laid out as the reply.
+    fn decode(message: &Message<'_>) -> Result<Self, MigError>;
 }
 
 /// What a routine sends back when it was carried out: a reply to the request `R`, or none.
@@ -149,24 +149,20 @@ pub trait Reply<R>: Sized {
     /// The reply payload, or `None` if there is no reply.
     fn payload(&self) -> Option<Vec<u8>>;
 
-    /// The reply that `message` is, for the tests ([`ReplyReader`](crate::body::ReplyReader)), or `None` if there is no reply
-    /// or it is encoded by hand.
+    /// The reply that `message` is, for the tests ([`ReplyReader`](crate::body::ReplyReader)), or `None` if there is no reply.
     #[must_use]
     fn read(message: &Message<'_>) -> Option<Result<Self, MigError>>;
 }
 
 impl<T: ReplyMessage> Reply<T::Request> for T {
-    const REPLY_LAYOUT: ReplyLayout = match T::LAYOUT {
-        Some(fields) => ReplyLayout::Fields(fields),
-        None => ReplyLayout::ByHand,
-    };
+    const REPLY_LAYOUT: ReplyLayout = ReplyLayout::Fields(T::LAYOUT);
 
     fn payload(&self) -> Option<Vec<u8>> {
         Some(self.encode())
     }
 
     fn read(message: &Message<'_>) -> Option<Result<Self, MigError>> {
-        Self::decode(message)
+        Some(Self::decode(message))
     }
 }
 

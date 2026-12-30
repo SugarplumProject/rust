@@ -1,6 +1,6 @@
 //! Apple's routines that connect a client: the session's port, a connection of its own, and who a connection is.
 
-use sugarplum_models::Pid;
+use sugarplum_models::{Pid, PortHandle};
 use sugarplum_skylight_protocol::handshake::{
     ConnectionGetPidAndVersion, ConnectionGetPidAndVersionReply, GetCoreGraphicsServerVersion,
     GetCoreGraphicsServerVersionReply, GetSessionPort, GetSessionPortReply, NewConnectionPort,
@@ -17,7 +17,9 @@ impl Handler for GetSessionPort {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
-        Ok(GetSessionPortReply)
+        Ok(GetSessionPortReply {
+            session: PortHandle::SESSION,
+        })
     }
 }
 
@@ -97,7 +99,12 @@ mod tests {
             PortKind::Service,
             &RequestMessage::encode(&GetSessionPort),
         );
-        assert_eq!(reply, ReplyMessage::encode(&GetSessionPortReply));
+        assert_eq!(
+            reply,
+            ReplyMessage::encode(&GetSessionPortReply {
+                session: PortHandle::SESSION
+            })
+        );
         let reply = ask(&mut server, control, who, &GetCoreGraphicsServerVersion);
         assert_eq!(
             reply,

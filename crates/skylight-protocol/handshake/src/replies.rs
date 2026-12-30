@@ -6,7 +6,3 @@ mod generated {
 mod impls;
 
 pub use generated::*;
-
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/GetSessionPortReply.txt"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GetSessionPortReply;

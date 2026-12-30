@@ -4,7 +4,7 @@
 use sugarplum_models::{OrderMode, ReturnCode, WindowId};
 use sugarplum_skylight_protocol::replies::ArrayReply;
 use sugarplum_skylight_protocol::window::{
-    FindWindow, FindWindowReply, PackagesEnableWindowOcclusionNotifications, SetMouseFocusWindow,
+    FindWindow, PackagesEnableWindowOcclusionNotifications, SetMouseFocusWindow,
     SetWindowEventMask, WindowRoutingRecordsForScreenLocation, WindowSetTrustedForObscuring,
     routing_records,
 };
@@ -24,7 +24,7 @@ impl Handler for FindWindow {
             (wid, OrderMode::BELOW) => HitStart::Below(wid),
             (wid, _) => HitStart::At(wid),
         };
-        Ok(FindWindowReply(cx.server.found_window(self.point, start)))
+        Ok(cx.server.found_window(self.point, start).into())
     }
 }
 

@@ -1,71 +1,52 @@
-//! How the hand-written replies about hot keys are encoded, and what the routines' replies are made of.
+//! How the replies about hot keys are made, and what the routines' replies are made of.
 
-use sugarplum_models::ReturnCode;
-use sugarplum_skylight_protocol_base::message::MessageBuilder;
-use sugarplum_skylight_protocol_base::replies::{WordsReply, WordsRoutine};
-use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
+use sugarplum_models::HotKeyId;
+use sugarplum_skylight_protocol_base::fields::WideBool;
+use sugarplum_skylight_protocol_base::replies::WordsRoutine;
 
 use super::{
     GetSymbolicHotKeyRepresentationReply, GetSymbolicHotKeyValuesAndStatesReply, HotKeyState,
 };
-use crate::{
-    GetSymbolicHotKeyRepresentation, GetSymbolicHotKeyValuesAndStates, HotKeyRepresentation,
-    HotKeyTrigger, IsSymbolicHotKeyEnabled,
-};
+use crate::{HotKeyKind, HotKeyRepresentation, HotKeyTrigger, IsSymbolicHotKeyEnabled};
 
-impl ReplyMessage for GetSymbolicHotKeyRepresentationReply {
-    type Request = GetSymbolicHotKeyRepresentation;
-
-    fn encode(&self) -> Vec<u8> {
-        let HotKeyRepresentation { trigger, flags } = self.representation;
-        let [first, second, third] = trigger.words();
-        // The last word is 1 for a mouse button and 0 for the other kinds.
-        let (kind, button) = match trigger {
-            HotKeyTrigger::Key(_) => (1, 0),
-            HotKeyTrigger::MouseButton(_) => (2, 1),
-            HotKeyTrigger::Modifiers { .. } => (3, 0),
+impl GetSymbolicHotKeyRepresentationReply {
+    /// How the hot key is pressed.
+    #[must_use]
+    pub fn new(hot_key: HotKeyId, representation: HotKeyRepresentation) -> Self {
+        let HotKeyRepresentation { trigger, flags } = representation;
+        let kind = match trigger {
+            HotKeyTrigger::Key(_) => HotKeyKind::KEY,
+            HotKeyTrigger::MouseButton(_) => HotKeyKind::MOUSE_BUTTON,
+            HotKeyTrigger::Modifiers { .. } => HotKeyKind::MODIFIERS,
         };
-        let words = [
-            self.hot_key.0,
-            first,
-            second,
-            third,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            flags,
+        Self {
+            hot_key,
+            words: trigger.words(),
+            zeros: [0; 6],
+            unknown_76: flags,
             kind,
-            button,
-        ];
-        ReplyMessage::encode(&WordsReply::<GetSymbolicHotKeyRepresentation, 13>::new(
-            words,
-        ))
+            is_mouse_button: WideBool(kind == HotKeyKind::MOUSE_BUTTON),
+        }
     }
 }
 
-impl ReplyMessage for GetSymbolicHotKeyValuesAndStatesReply {
-    type Request = GetSymbolicHotKeyValuesAndStates;
-
-    fn encode(&self) -> Vec<u8> {
-        let column = |word: fn(&HotKeyState) -> u32| -> Vec<u32> {
-            self.hot_keys.iter().map(word).collect()
+/// Each hot key is a place in all four lists.
+impl FromIterator<HotKeyState> for GetSymbolicHotKeyValuesAndStatesReply {
+    fn from_iter<T: IntoIterator<Item = HotKeyState>>(hot_keys: T) -> Self {
+        let mut reply = Self {
+            characters: Vec::new(),
+            keys: Vec::new(),
+            modifiers: Vec::new(),
+            states: Vec::new(),
         };
-        MessageBuilder::reply_to(GetSymbolicHotKeyValuesAndStates::ID)
-            .ndr()
-            .value(ReturnCode::SUCCESS.0)
-            .list(&column(|state| state.key.character.into()))
-            .list(&column(|state| state.key.key_code.0.into()))
-            .list(&column(|state| state.key.modifiers.bits()))
-            .list(&column(|state| state.enabled.into()))
-            .build()
+        for HotKeyState { key, enabled } in hot_keys {
+            reply.characters.push(key.character.into());
+            reply.keys.push(key.key_code);
+            reply.modifiers.push(key.modifiers);
+            reply.states.push(WideBool(enabled));
+        }
+        reply
     }
-}
-
-impl WordsRoutine for GetSymbolicHotKeyRepresentation {
-    const REPLY_WORDS: usize = 13;
 }
 
 impl WordsRoutine for IsSymbolicHotKeyEnabled {

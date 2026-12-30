@@ -45,7 +45,7 @@ fn every_field_is_where_its_definition_has_it() {
     report.finish(|what| {
         matches!(
             what,
-            What::RequestByHand | What::ReplyByHand | What::NoStatus | What::Number { .. }
+            What::RequestByHand | What::NoStatus | What::Number { .. }
         )
     });
 }
@@ -93,10 +93,6 @@ fn compare(
         }
     }
     let layout = match ours.reply {
-        ReplyLayout::ByHand => {
-            report.unless_excepted(&What::ReplyByHand, name, "its reply has no layout");
-            &[]
-        }
         ReplyLayout::None => &[],
         ReplyLayout::Fields(layout) => layout,
     };
@@ -114,7 +110,6 @@ fn compare(
         (Some(_), ReplyLayout::None) => {
             report.problem(name, "it has a reply, and its type has none");
         }
-        (Some(_), ReplyLayout::ByHand) => {}
         (Some(theirs), ReplyLayout::Fields(_)) => {
             let reply = format!("{name}.reply");
             let mut message = Comparison {
@@ -205,6 +200,10 @@ impl Comparison<'_> {
             (Kind::Number(ours), Kind::Number(theirs)) => {
                 self.report.number(&label, ours, theirs, text);
             }
+            (Kind::List(ours), Kind::List(theirs)) => match (&**ours, &**theirs) {
+                ([ours], [theirs]) => self.report.number(&label, ours, theirs, text),
+                _ => self.report.problem(&label, text),
+            },
             _ => self.report.problem(&label, text),
         }
     }

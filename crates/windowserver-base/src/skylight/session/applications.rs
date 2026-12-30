@@ -1,10 +1,13 @@
 //! The application a client registers, the front process and the universal owner.
 
+use std::time::Duration;
+
 use sugarplum_models::{ProcessSerialNumber, ReturnCode};
 use sugarplum_skylight_protocol::message::MigError;
 use sugarplum_skylight_protocol::session::{
     CreateApplication, EventAppUnresponsiveStatus, EventAppUnresponsiveStatusReply,
     GetNextToFrontProcess, GetNextToFrontProcessReply, SetFrontProcess, SetUniversalOwner,
+    UnresponsiveFlags,
 };
 
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
@@ -108,7 +111,10 @@ impl Handler for EventAppUnresponsiveStatus {
         if cx.server.connections.application(self.process).is_none() {
             return Err(Reason::NoProcess(self.process).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
         }
-        Ok(EventAppUnresponsiveStatusReply::default())
+        Ok(EventAppUnresponsiveStatusReply::new(
+            Duration::ZERO,
+            UnresponsiveFlags::empty(),
+        ))
     }
 }
 

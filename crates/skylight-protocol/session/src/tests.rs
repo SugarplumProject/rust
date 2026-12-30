@@ -1,5 +1,5 @@
 use euclid::{Rect, point2, size2};
-use sugarplum_models::{AppearanceTheme, DockOrientation, DockReason, ReturnCode};
+use sugarplum_models::{AppearanceTheme, DockOrientation, DockReason};
 use sugarplum_skylight_protocol_base::message::Message;
 use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
 
@@ -25,7 +25,6 @@ fn every_field_of_a_reply_has_its_own_place() {
     }
     assert_eq!(
         body(&SetNotificationsReply {
-            status: ReturnCode::SUCCESS,
             bits: ProcessNotificationMask::from_bits_retain(0x0403_0201)
         }),
         [0, 0, 0, 0, 1, 2, 3, 4]

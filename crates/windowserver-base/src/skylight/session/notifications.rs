@@ -104,7 +104,6 @@ impl Handler for SetNotifications {
         let app = cx.app()?;
         app.notifications = self.apply(app.notifications);
         Ok(SetNotificationsReply {
-            status: ReturnCode::SUCCESS,
             bits: app.notifications,
         })
     }

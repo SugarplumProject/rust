@@ -95,7 +95,7 @@ fn a_window_that_was_not_found_has_the_least_coordinates() {
         (Some(found), [u32::MAX, 2, 7, 8]),
         (None, [LEAST, LEAST, 0, 0]),
     ] {
-        assert_eq!(FindWindowReply(found).encode(), answer(29314, &words));
+        assert_eq!(FindWindowReply::from(found).encode(), answer(29314, &words));
     }
 }
 
@@ -109,7 +109,7 @@ fn a_menu_bar_that_is_not_there_has_the_null_rectangle() {
         ),
         (None, [0, infinity, 0, infinity, 0, 0, 0, 0]),
     ] {
-        let reply = GetRevealedMenuBarBoundsReply { bounds };
+        let reply = GetRevealedMenuBarBoundsReply::from(bounds);
         assert_eq!(reply.encode(), answer(29668, &words));
     }
 }
@@ -188,10 +188,10 @@ fn a_hot_keys_representation_says_what_kind_it_is() {
         ),
         (modifiers, [1, 2, 0], 3, 0),
     ] {
-        let reply = GetSymbolicHotKeyRepresentationReply {
-            hot_key: HotKeyId(7),
-            representation: HotKeyRepresentation { trigger, flags: 8 },
-        };
+        let reply = GetSymbolicHotKeyRepresentationReply::new(
+            HotKeyId(7),
+            HotKeyRepresentation { trigger, flags: 8 },
+        );
         let words = [&[7][..], &words, &[0; 6], &[8, kind, button]].concat();
         assert_eq!(reply.encode(), answer(29922, &words), "{trigger:?}");
     }
@@ -207,11 +207,11 @@ fn hot_keys_values_and_states_are_columns() {
         },
         enabled,
     };
-    let hot_keys = vec![state(1, 2, 3, true), state(4, 5, 6, false)];
-    let reply = GetSymbolicHotKeyValuesAndStatesReply { hot_keys };
+    let hot_keys = [state(1, 2, 3, true), state(4, 5, 6, false)];
+    let reply = GetSymbolicHotKeyValuesAndStatesReply::from_iter(hot_keys);
     let words = [2, 1, 4, 2, 2, 5, 2, 3, 6, 2, 1, 0];
     assert_eq!(reply.encode(), answer(29915, &words));
-    let none = GetSymbolicHotKeyValuesAndStatesReply { hot_keys: vec![] };
+    let none = GetSymbolicHotKeyValuesAndStatesReply::from_iter([]);
     assert_eq!(none.encode(), answer(29915, &[0; 4]));
 }
 
@@ -242,13 +242,10 @@ fn a_hot_key_is_set_and_told_with_the_low_halves_of_its_words() {
 
 #[test]
 fn a_main_transform_has_no_options_and_a_stored_one_has_its_own() {
-    let main = WindowTransformReply::Main(Transform2D::new(1.0, 0.0, 0.0, 1.0, -1.0, 0.0));
+    let main = GetWindowTransformReply::main(Transform2D::new(1.0, 0.0, 0.0, 1.0, -1.0, 0.0));
     let words = [0, ONE, 0, 0, ONE, 0xbf80_0000, 0];
     assert_eq!(main.encode(), answer(29334, &words));
-    let stored = WindowTransformReply::Stored {
-        options: 9,
-        transform: Transform2D::new(1.0, 0.0, 0.0, 1.0, 0.0, 1.0),
-    };
+    let stored = GetWindowTransformReply::stored(9, Transform2D::new(1.0, 0.0, 0.0, 1.0, 0.0, 1.0));
     let words = [9, ONE, 0, 0, ONE, 0, ONE];
     assert_eq!(stored.encode(), answer(29334, &words));
 }
@@ -278,10 +275,10 @@ fn how_long_an_app_does_not_answer_is_in_seconds() {
         (Duration::from_millis(100), 0.1_f32),
         (Duration::from_secs(1 << 30), 1_073_741_824.0),
     ] {
-        let reply = EventAppUnresponsiveStatusReply {
+        let reply = EventAppUnresponsiveStatusReply::new(
             unresponsive_for,
-            flags: UnresponsiveFlags::from_bits_retain(4),
-        };
+            UnresponsiveFlags::from_bits_retain(4),
+        );
         assert_eq!(reply.encode(), answer(29507, &[seconds.to_bits(), 4]));
     }
 }
@@ -289,7 +286,6 @@ fn how_long_an_app_does_not_answer_is_in_seconds() {
 #[test]
 fn setting_notifications_answers_a_word_or_only_a_status() {
     let reply = SetNotificationsReply {
-        status: ReturnCode::SUCCESS,
         bits: ProcessNotificationMask::from_bits_retain(7),
     };
     assert_eq!(reply.encode(), answer(29419, &[7]));
@@ -403,7 +399,10 @@ fn the_ports_that_our_server_always_sends() {
     };
     let (session, connection) = (PortHandle::SESSION.0, PortHandle::CONNECTION.0);
     assert_eq!(
-        GetSessionPortReply.encode(),
+        GetSessionPortReply {
+            session: PortHandle::SESSION
+        }
+        .encode(),
         port(29110, session, make, &[])
     );
     assert_eq!(

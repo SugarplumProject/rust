@@ -1,4 +1,4 @@
-use sugarplum_models::{ConnectionId, MessageId, Pid};
+use sugarplum_models::{ConnectionId, MessageId, Pid, PortHandle};
 use sugarplum_skylight_protocol_base::message::Message;
 use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage, Routine};
 
@@ -26,7 +26,9 @@ fn every_routine_is_in_the_table_under_its_name() {
 fn replies_carry_their_requests_id_plus_100() {
     let id = |reply: Vec<u8>| Message::parse(&reply).unwrap().header.id;
     assert_eq!(
-        id(ReplyMessage::encode(&GetSessionPortReply)),
+        id(ReplyMessage::encode(&GetSessionPortReply {
+            session: PortHandle::SESSION
+        })),
         MessageId(29110)
     );
     assert_eq!(

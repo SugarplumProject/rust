@@ -1,30 +1,23 @@
-//! How the hand-written replies about the events of a window are encoded, and what the routines' replies are made of.
+//! How the replies about the events of a window are made, and what the routines' replies are made of.
 
-use sugarplum_models::{ConnectionId, ReturnCode, WindowId, WindowPoint};
+use euclid::Length;
+use sugarplum_models::{ConnectionId, WindowId};
 use sugarplum_skylight_protocol_base::formats::plist::PropertyList;
-use sugarplum_skylight_protocol_base::message::MessageBuilder;
 use sugarplum_skylight_protocol_base::replies::ArrayRoutine;
-use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
 
 use super::{FindWindowReply, FoundWindow};
-use crate::{FindWindow, WindowRoutingRecordsForScreenLocation};
+use crate::WindowRoutingRecordsForScreenLocation;
 
-impl ReplyMessage for FindWindowReply {
-    type Request = FindWindow;
-
-    fn encode(&self) -> Vec<u8> {
-        let found = self.0.unwrap_or(FoundWindow {
-            window: WindowId::NONE,
-            owner: ConnectionId(0),
-            point: WindowPoint::new(i32::MIN, i32::MIN),
-        });
-        MessageBuilder::reply_to(FindWindow::ID)
-            .ndr()
-            .value(ReturnCode::SUCCESS.0)
-            .value(found.point.to_array())
-            .value(found.window)
-            .value(found.owner)
-            .build()
+/// Without a window it is window 0 of connection 0, and no point.
+impl From<Option<FoundWindow>> for FindWindowReply {
+    fn from(found: Option<FoundWindow>) -> Self {
+        let point = found.map(|found| found.point);
+        Self {
+            x: point.map(|point| Length::new(point.x)),
+            y: point.map(|point| Length::new(point.y)),
+            window: found.map_or(WindowId::NONE, |found| found.window),
+            owner: found.map_or(ConnectionId(0), |found| found.owner),
+        }
     }
 }
 

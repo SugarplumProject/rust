@@ -219,8 +219,6 @@ pub enum ReplyLayout {
     None,
     /// A reply with these fields, the status among them.
     Fields(&'static [FieldLayout]),
-    /// A reply that is encoded by hand, whose layout is only in its code.
-    ByHand,
 }
 
 /// What the messages of a routine have on the wire.

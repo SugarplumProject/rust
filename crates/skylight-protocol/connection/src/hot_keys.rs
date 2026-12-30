@@ -105,6 +105,8 @@ impl Words for KeyEquivalent {
     }
 }
 
+include!(concat!(env!("OUT_DIR"), "/generated/HotKeyKind.rs"));
+
 include!(concat!(env!("OUT_DIR"), "/generated/HotKeyNumber.rs"));
 
 wire!(newtype u64: HotKeyNumber);
@@ -127,7 +129,7 @@ impl SpecialKey {
 
 include!(concat!(env!("OUT_DIR"), "/generated/HotKeyMode.rs"));
 
-wire!(newtype Field: SpecialKey, HotKeyMode);
+wire!(newtype Field: SpecialKey, HotKeyKind, HotKeyMode);
 
 #[cfg(test)]
 mod tests;

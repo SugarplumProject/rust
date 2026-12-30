@@ -14,7 +14,6 @@ only_in_book = [
     "EventSource",
     "EventSourceState",
     "FixedScrollLines",
-    "HotKeyKind",
     "KeyContents",
     "KeyFocusEvents",
     "KeyboardEventSeed",
@@ -469,6 +468,7 @@ sugarplum_models = [
 sugarplum_skylight_protocol_connection = [
     "CursorSeed",
     "EventCaptureOptions",
+    "HotKeyKind",
     "HotKeyMode",
     "HotKeyNumber",
     "HotKeyOptions",
@@ -512,6 +512,7 @@ Rect = "Rect<{number}, {unit}>"
 Region = "Region<{unit}>"
 Seconds = "FadeTime"
 Size = "Size2D<{number}, {unit}>"
+WindowPoints = "Length<{number}, WindowLocal>"
 Transform = "Transform2D<{number}, {unit}, {unit}>"
 bytes = "Vec<u8>"
 str = "Text"
@@ -668,13 +669,14 @@ reply = "WordsReply<Self, 4>"
 tap = { doc = "0 is [`EventTapId::ALL`]." }
 
 [routines.EventAppUnresponsiveStatus]
-reply_by_hand = "it has a `Duration`, which is an `f32` of seconds on the wire"
+doc = "[`EventAppUnresponsiveStatusReply::new`](crate::EventAppUnresponsiveStatusReply::new) makes it from a `Duration`."
+
+[routines.EventAppUnresponsiveStatus.reply_fields]
+# Our type for seconds is that of a fade, which the `window` crate has.
+unresponsive_for = { type = "f32" }
 
 [routines.ExitSpecialKeyMode.request]
 key = { doc = "It can be [`SpecialKey::ANY`]." }
-
-[routines.FindWindow]
-reply_by_hand = "no window is `None` in Rust, and zeros and the smallest `i32` on the wire"
 
 [routines.FindWindow.request]
 relation = { doc = "-1 is [`OrderPlace::Below`](sugarplum_models::OrderPlace::Below)." }
@@ -693,9 +695,6 @@ callbacks = { doc = "It is [`Page::DisplayCallbacks`](crate::Page::DisplayCallba
 [routines.GetDisplaySystemState]
 doc = "[`DisplaySystemState`](crate::display_state::DisplaySystemState) is the state."
 
-[routines.GetDockRectWithReason]
-reply_by_hand = "its rectangle has `f32`s, which are not `Eq`, and `reply!` derives that"
-
 [routines.GetEventShmem.reply_fields]
 scoreboard = { doc = "It is [`Page::EventScoreboard`](crate::Page::EventScoreboard)." }
 event_source = { doc = "It is [`Page::EventSource`](crate::Page::EventSource)." }
@@ -713,14 +712,7 @@ doc = "[`event_stream`](crate::event_stream) reads and writes the stream."
 [routines.GetRealtimeDisplayInfoShmem.reply_fields]
 info = { doc = "It is [`Page::RealtimeDisplayInfo`](crate::Page::RealtimeDisplayInfo)." }
 
-[routines.GetRevealedMenuBarBounds]
-reply_by_hand = "no bounds are `None` in Rust, and infinite and empty on the wire"
-
-[routines.GetSessionPort]
-reply_by_hand = "it is a unit struct, which `reply!` can't make"
-
 [routines.GetSymbolicHotKeyRepresentation]
-reply_by_hand = "what its words are depends on the kind, and Rust has an enum for that"
 doc = "0xbd is [`HotKeyId::LAST`](sugarplum_models::HotKeyId::LAST)."
 
 [routines.GetSymbolicHotKeyValue]
@@ -731,7 +723,6 @@ doc = "0xbd is [`HotKeyId::LAST`](sugarplum_models::HotKeyId::LAST)."
 key = { fields = ["character", "key", "modifiers"], each = ["Utf16Unit<u32>", "KeyCode", "EventFlags"], type = "KeyEquivalent", doc = "The character in UTF-16, or 0xffff for none, the key code and the modifiers." }
 
 [routines.GetSymbolicHotKeyValuesAndStates]
-reply_by_hand = "it has four lists, which `reply!` can't have, and Rust has one of `HotKeyState`"
 doc = "0xbd is [`HotKeyId::LAST`](sugarplum_models::HotKeyId::LAST)."
 
 [routines.GetWindowDepth]
@@ -739,11 +730,6 @@ reply = "WordsReply<Self, 1>"
 
 [routines.GetWindowSnappingRects2]
 doc = "The server's limits are [`MAX_RECTANGLES`](crate::GetWindowSnappingRects2Reply::MAX_RECTANGLES) and [`MAX_DISPLAYS`](crate::GetWindowSnappingRects2Reply::MAX_DISPLAYS)."
-reply_by_hand = "it has lists, which `reply!` can't have, and the bounds of no window are `None` in Rust and all ones on the wire"
-
-[routines.GetWindowTransform]
-reply = "WindowTransformReply"
-reply_by_hand = "it depends on the request whether it is the main transform or a stored one with its options"
 
 [routines.GetWindowTransform.request]
 placement = { doc = "The main one is [`TransformPlacement::MAIN`]." }
@@ -795,9 +781,6 @@ key = { fields = ["character", "key", "modifiers"], each = ["Utf16Unit", "KeyCod
 
 [routines.SetMenuBars]
 by_hand = "its memory is an array of structures, which are no words and which Rust has as `MenuBar`"
-
-[routines.SetNotifications]
-reply_by_hand = "its status can be another than 0, and then it has no word"
 
 [routines.SetPreferencesForWorkspaces.request]
 preferences = { doc = "[`Self::switches_on_activation`] reads it." }

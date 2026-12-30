@@ -105,11 +105,8 @@ fn a_window_transform_is_asked_for_and_answered_as_recorded() {
     assert_eq!(decoded.encode(), Some(recorded));
     // Its reply, and the one of `goal27-mig-paired-nohost` while the window was scaled, from the status on.
     // Those are main transforms; a stored one has its options in front.
-    let main = |numbers| WindowTransformReply::Main(euclid::Transform2D::from_array(numbers));
-    let stored = WindowTransformReply::Stored {
-        options: 4,
-        transform: euclid::Transform2D::scale(0.5, 1.0),
-    };
+    let main = |numbers| GetWindowTransformReply::main(euclid::Transform2D::from_array(numbers));
+    let stored = GetWindowTransformReply::stored(4, euclid::Transform2D::scale(0.5, 1.0));
     for (reply, words) in [
         (
             main([1.0, 0.0, 0.0, 1.0, -118.0, -54.0]),

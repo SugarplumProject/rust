@@ -1,33 +1,42 @@
-//! How the hand-written replies about the place of a window are encoded, and what the routines' replies are made of.
+//! How the replies about the place of a window are made.
 
-use sugarplum_models::{DesktopRect, ReturnCode};
-use sugarplum_skylight_protocol_base::body::{Field, double_rect};
-use sugarplum_skylight_protocol_base::message::MessageBuilder;
-use sugarplum_skylight_protocol_base::replies::{WordsReply, WordsRoutine};
-use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
-use zerocopy::IntoBytes;
-use zerocopy::little_endian::F64;
+use euclid::{Rect, Transform2D};
+use sugarplum_models::{Desktop, DesktopRect, WindowLocal};
 
-use super::{GetWindowSnappingRects2Reply, SnappingRect, WindowTransformReply};
-use crate::{GetWindowSnappingRects2, GetWindowTransform};
+use super::{GetWindowSnappingRects2Reply, GetWindowTransformReply, SnappingRect};
+use crate::GetWindowSnappingRects2;
 
-impl ReplyMessage for WindowTransformReply {
-    type Request = GetWindowTransform;
+impl GetWindowTransformReply {
+    /// The window's main transform, from desktop points to the window's. The one of a window at rest is the translation by minus
+    /// the window's origin. It has no options.
+    #[must_use]
+    pub fn main(transform: Transform2D<f32, Desktop, WindowLocal>) -> Self {
+        Self {
+            options: 0,
+            transform: transform.with_source(),
+        }
+    }
 
-    fn encode(&self) -> Vec<u8> {
-        let (options, numbers) = match self {
-            Self::Main(transform) => (0, transform.to_array()),
-            Self::Stored { options, transform } => (*options, transform.to_array()),
-        };
-        let [a, b, c, d, tx, ty] = numbers.map(Field::word);
-        ReplyMessage::encode(&WordsReply::<GetWindowTransform, 7>::new([
-            options, a, b, c, d, tx, ty,
-        ]))
+    /// The transform stored for a placement, from a point of the picture to the point of the window that is shown there, and the
+    /// options that it was set with. If there is none, these are the identity and 0.
+    #[must_use]
+    pub const fn stored(
+        options: u32,
+        transform: Transform2D<f32, WindowLocal, WindowLocal>,
+    ) -> Self {
+        Self { options, transform }
     }
 }
 
 impl GetWindowSnappingRects2Reply {
-    /// The reply to `request`, which holds as many of `rects` and `displays` as the request has room for.
+    /// The frame of a window that does not exist: the bits of all four numbers are 1.
+    const NO_FRAME: Rect<f64, Desktop> = {
+        let ones = f64::from_bits(u64::MAX);
+        Rect::new(euclid::point2(ones, ones), euclid::size2(ones, ones))
+    };
+
+    /// The reply to `request`, which holds as many of `rects` and `displays` as the request has room for. `frame` is that of the
+    /// window, or `None` if it does not exist.
     #[must_use]
     pub fn new(
         request: &GetWindowSnappingRects2,
@@ -40,44 +49,12 @@ impl GetWindowSnappingRects2Reply {
         rects.truncate(limit(request.max_rectangles, Self::MAX_RECTANGLES));
         displays.truncate(limit(request.max_displays, Self::MAX_DISPLAYS));
         Self {
-            rects,
+            rectangles: rects.iter().map(|snap| snap.rect.to_f64()).collect(),
+            edges: rects.iter().map(|snap| snap.edges).collect(),
             all_rectangles,
-            displays,
+            displays: displays.into_iter().map(DesktopRect::to_f64).collect(),
             all_displays,
-            frame,
+            frame: frame.map_or(Self::NO_FRAME, DesktopRect::to_f64),
         }
     }
-}
-
-impl ReplyMessage for GetWindowSnappingRects2Reply {
-    type Request = GetWindowSnappingRects2;
-
-    fn encode(&self) -> Vec<u8> {
-        let rects: Vec<_> = self
-            .rects
-            .iter()
-            .map(|snap| double_rect(snap.rect))
-            .collect();
-        let edges: Vec<_> = self.rects.iter().map(|snap| snap.edges.bits()).collect();
-        let displays: Vec<_> = self.displays.iter().copied().map(double_rect).collect();
-        let frame = self
-            .frame
-            .map_or([F64::from_bytes([0xff; 8]); 4], double_rect);
-        MessageBuilder::reply_to(GetWindowSnappingRects2::ID)
-            .ndr()
-            .value(ReturnCode::SUCCESS.0)
-            .value(rects.len() as u32)
-            .body(rects.as_bytes())
-            .list(&edges)
-            .value(self.all_rectangles)
-            .value(displays.len() as u32)
-            .body(displays.as_bytes())
-            .value(self.all_displays)
-            .fixed(&frame)
-            .build()
-    }
-}
-
-impl WordsRoutine for GetWindowTransform {
-    const REPLY_WORDS: usize = 7;
 }

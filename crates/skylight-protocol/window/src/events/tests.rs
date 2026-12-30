@@ -26,7 +26,7 @@ fn a_found_window_is_answered_as_recorded() {
         (Some(found), [0, 116, 8, 0x40, 0x3333]),
         (None, [0, min, min, 0, 0]),
     ] {
-        let reply = ReplyMessage::encode(&FindWindowReply(found));
+        let reply = ReplyMessage::encode(&FindWindowReply::from(found));
         assert_eq!(reply.len(), 52);
         let body = Message::parse(&reply).unwrap().body;
         assert_eq!(body[8..], words.map(u32::to_le_bytes).concat());

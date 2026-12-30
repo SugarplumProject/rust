@@ -48,22 +48,18 @@ fn any_hot_keys_words_are_read_as_a_key() {
 
 #[test]
 fn hot_key_values_and_states_are_four_arrays() {
-    let hot_keys = [true, false]
-        .map(|enabled| HotKeyState {
-            key: CONTROL_F4,
-            enabled,
-        })
-        .to_vec();
-    let reply = ReplyMessage::encode(&GetSymbolicHotKeyValuesAndStatesReply { hot_keys });
+    let hot_keys = [true, false].map(|enabled| HotKeyState {
+        key: CONTROL_F4,
+        enabled,
+    });
+    let reply = GetSymbolicHotKeyValuesAndStatesReply::from_iter(hot_keys).encode();
     assert_eq!(reply.len(), 52 + 2 * 16);
     let (control, any) = (0x4_0000, 0xffff);
     assert_eq!(
         words(&reply),
         [0, 2, any, any, 2, 0x76, 0x76, 2, control, control, 2, 1, 0]
     );
-    let none = GetSymbolicHotKeyValuesAndStatesReply {
-        hot_keys: Vec::new(),
-    };
+    let none = GetSymbolicHotKeyValuesAndStatesReply::from_iter([]);
     assert_eq!(words(&ReplyMessage::encode(&none)), [0; 5]);
 }
 

@@ -1,21 +1,17 @@
-//! How the hand-written replies about applications are encoded.
+//! How the replies about applications are made.
 
-use sugarplum_models::ReturnCode;
-use sugarplum_skylight_protocol_base::message::MessageBuilder;
-use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
+use std::time::Duration;
 
 use super::EventAppUnresponsiveStatusReply;
-use crate::EventAppUnresponsiveStatus;
+use crate::UnresponsiveFlags;
 
-impl ReplyMessage for EventAppUnresponsiveStatusReply {
-    type Request = EventAppUnresponsiveStatus;
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::reply_to(EventAppUnresponsiveStatus::ID)
-            .ndr()
-            .value(ReturnCode::SUCCESS.0)
-            .value(self.unresponsive_for.as_secs_f32())
-            .value(self.flags)
-            .build()
+impl EventAppUnresponsiveStatusReply {
+    /// How an app is doing that has not taken its events for this long, or for no time if it does.
+    #[must_use]
+    pub const fn new(unresponsive_for: Duration, flags: UnresponsiveFlags) -> Self {
+        Self {
+            unresponsive_for: unresponsive_for.as_secs_f32(),
+            flags,
+        }
     }
 }

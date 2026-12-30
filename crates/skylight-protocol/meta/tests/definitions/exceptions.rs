@@ -27,8 +27,6 @@ pub enum What {
     NoReply,
     /// The routine's request has no layout, because it is decoded by hand.
     RequestByHand,
-    /// The routine's reply has no layout, because it is encoded by hand.
-    ReplyByHand,
     /// The routine is one-way, and its type has no status for a client that asks for one, as the others do.
     NoStatus,
     /// The field is another number in the type than in the definition.
@@ -114,23 +112,6 @@ pub const EXCEPTIONS: &[Exception] = &[
                  recorded request is compared",
     },
     Exception {
-        what: What::ReplyByHand,
-        names: &[
-            "EventAppUnresponsiveStatus",
-            "FindWindow",
-            "GetDockRectWithReason",
-            "GetRevealedMenuBarBounds",
-            "GetSessionPort",
-            "GetSymbolicHotKeyRepresentation",
-            "GetSymbolicHotKeyValuesAndStates",
-            "GetWindowSnappingRects2",
-            "GetWindowTransform",
-            "SetNotifications",
-        ],
-        reason: "the type only has an encoder; replies_by_hand.rs has the values of the recorded replies, which are \
-                 compared",
-    },
-    Exception {
         what: What::NoStatus,
         names: &["FlushRegion"],
         reason: "our server sends nothing once it was carried out; the others send a status, which only a client that asks for \
@@ -144,6 +125,7 @@ pub const EXCEPTIONS: &[Exception] = &[
         names: &[
             "GetSymbolicHotKeyValue.reply.key.0",
             "GetSymbolicHotKeyValue.reply.key.1",
+            "GetSymbolicHotKeyValuesAndStates.reply.keys",
             "SetHotKey.request.key.1",
         ],
         reason: "a key code or a character is the low half of its word, which is all that the server reads or writes of it; \
