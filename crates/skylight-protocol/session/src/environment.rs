@@ -1,14 +1,12 @@
 //! What the session is like for every client: its theme, its devices and what the server can do.
 
 mod replies;
-mod requests;
 
 use sugarplum_models::GroupId;
 use sugarplum_skylight_protocol_base::wire;
 
-pub use crate::_generated::environment::*;
+pub use crate::_generated::environment::{requests::*, *};
 pub use replies::*;
-pub use requests::*;
 
 wire!(newtype Field: AuditSessionId);
 

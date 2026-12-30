@@ -7,7 +7,6 @@
 
 #![forbid(unsafe_code)]
 
-mod replies;
 mod requests;
 
 /// What the build generates from the definitions of the messages.
@@ -19,8 +18,7 @@ mod _generated {
 use sugarplum_models::{DisplayId, LayerContextId, WindowId};
 use sugarplum_skylight_protocol_base::wire;
 
-pub use _generated::*;
-pub use replies::*;
+pub use _generated::{replies::*, *};
 pub use requests::*;
 
 /// What a surface shows: a kind and an id, whose type the kind decides. The names are ours.

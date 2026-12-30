@@ -1,13 +1,8 @@
 //! Who owns a window, and who has rights to it.
 
-mod replies;
-mod requests;
-
 use sugarplum_skylight_protocol_base::wire;
 
-pub use crate::_generated::ownership::*;
-pub use replies::*;
-pub use requests::*;
+pub use crate::_generated::ownership::{replies::*, requests::*, *};
 
 impl WindowRight {
     /// Whether the server knows the right: 1, 2 or 4. The stub reads the owner for 1, and for 2 and 4 a connection of their

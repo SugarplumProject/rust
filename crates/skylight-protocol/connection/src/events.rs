@@ -1,13 +1,8 @@
 //! The events a connection gets: which ones, how it fetches them, and what decides what they say.
 
-mod replies;
-mod requests;
-
 use sugarplum_skylight_protocol_base::wire;
 
-pub use crate::_generated::events::*;
-pub use replies::*;
-pub use requests::*;
+pub use crate::_generated::events::{replies::*, requests::*, *};
 
 impl EventCaptureOptions {
     /// The bits that are not understood.

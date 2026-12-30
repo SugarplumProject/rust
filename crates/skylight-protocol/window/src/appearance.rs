@@ -1,10 +1,6 @@
 //! How a window looks: its opacity, resolution, color space and shadow.
 
-mod replies;
-mod requests;
-
-pub use replies::*;
-pub use requests::*;
+pub use crate::_generated::appearance::{replies::*, requests::*};
 
 #[cfg(test)]
 mod tests;

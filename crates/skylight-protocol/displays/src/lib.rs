@@ -11,7 +11,6 @@
 
 pub mod display_state;
 mod replies;
-mod requests;
 
 /// What the build generates from the definitions of the messages.
 #[doc(hidden)]
@@ -21,9 +20,8 @@ mod _generated {
 
 use sugarplum_skylight_protocol_base::wire;
 
-pub use _generated::*;
+pub use _generated::{requests::*, *};
 pub use replies::*;
-pub use requests::*;
 
 wire!(newtype Field: AcceleratorId);
 

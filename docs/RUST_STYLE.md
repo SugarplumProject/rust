@@ -42,13 +42,10 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
      | --- | --- | --- |
      | `src/lib.rs` | `src/lib.rs` | The crate's documentation. With several subjects also only those types of fields that more than one of them uses |
      | `src/lib.rs` | `src/<subject>.rs` | The types of fields, with their methods, codecs and constants |
-     | `src/requests.rs` | `src/<subject>/requests.rs` | The structs of requests that have a type of our own |
      | `_generated` in `src/lib.rs` | `_generated` in `src/lib.rs` | What a build generates, in the same modules as the crate: the enums that decode the requests (`SpaceCall` and `SpaceReply`, from `[subjects]` and `[calls]` in `generate.toml`) in its root, the `request!` and `reply!` blocks in `requests` and `replies` or `<subject>::requests` and `<subject>::replies`, and a type of a field that is a number, a set of flags or a structure in the module of its subject. It is not in the repository |
-     | `src/requests/helpers.rs` | `src/<subject>/requests/helpers.rs` | The constants of the requests, such as the most items one may list |
-     | `src/requests/impls.rs` | `src/<subject>/requests/impls.rs` | Hand-written `impl`s of the requests: the conversions of those that have a type of our own, and methods |
-     | `src/replies.rs` | `src/<subject>/replies.rs` | Types of our own that are part of a reply |
-     | `src/replies/helpers.rs` | `src/<subject>/replies/helpers.rs` | The helpers of the replies: free functions, constants, macros, and the recorded data, whose files are in `src/recorded/` |
-     | `src/replies/impls.rs` | `src/<subject>/replies/impls.rs` | Hand-written `impl`s of the replies |
+     | `src/requests.rs` | `src/<subject>/requests.rs` | What is written by hand for the requests: the structs of those that have a type of our own, their conversions, and methods |
+     | `src/replies.rs` | `src/<subject>/replies.rs` | What is written by hand for the replies: types of our own that are part of one, conversions and methods, functions that make their property lists, and the recorded data, whose files are in `src/recorded/` |
+     | `src/requests/impls.rs` | `src/<subject>/requests/impls.rs` | The conversions of a `requests.rs` that is long with them |
      | `src/display_state.rs` in `displays`, `src/operation_list.rs` in `transaction` | `src/event_stream.rs` in `connection` | A data format that only this group uses, as a public module, with a private `raw` or `helpers` submodule if it needs one. `event_stream` also has the public submodule `shapes`, behind `test-support`: the fields of each event and the decoder for the tests |
      | `src/tests.rs` | `src/<subject>/tests.rs` | The unit tests. Those that span subjects are in `src/tests.rs` |
 
@@ -62,11 +59,19 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
      }
      ```
 
-     Each file imports the module with its own name, here `src/ordering/requests.rs`, and holds only what is written by hand:
+     Each file imports the module with its own name, and holds only what is written by hand, here `src/lifetime/requests.rs`:
 
      ```rust
-     pub use crate::_generated::ordering::requests::*;
+     pub use crate::_generated::lifetime::requests::*;
      ```
+
+     **Make no module that only passes on generated items.** If nothing is written by hand for the requests or the replies of a subject, or only a few lines, there is no file for them. The file of the subject imports them and has those lines, here `src/ownership.rs`:
+
+     ```rust
+     pub use crate::_generated::ownership::{replies::*, requests::*, *};
+     ```
+
+     A subject with nothing by hand and no tests has no file either, and `lib.rs` imports its items (`properties` in `connection`). A module whose name is public but that has about 20 lines or less is declared inline (`pub mod table` in `base`), unless it has modules in files of their own below it, as `base/src/formats.rs` has. What a module has in `_generated` doesn't change with any of this.
 
      These wildcards are fine, because the names in them are public ones of the crate that nobody writes here. The module `_generated` stays private, so that its items have only their usual path. `#[doc(hidden)]` keeps the documentation, which has private items too, from showing each one twice.
 
@@ -78,9 +83,9 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 
      A yes or no is a `Bool<u8>` in the definitions if the stub reads its low byte, and a `Bool<u32>` if it reads the whole word. In Rust these are `bool` and `WideBool`. If neither is known, the definition keeps the number and says so.
 
-     `reply!` describes a reply in the same way, with its ports, its texts and its lists. The fields of a reply come from the definition. Where some only mean something together, as in `GetSymbolicHotKeyRepresentationReply`, a constructor that takes our own types makes them, in `replies/impls.rs`. Both macros also give the message's layout, which `meta/tests/definitions/` compares with the definitions in `skylight-protocol` ([README](../README.md#changing-a-message)).
+     `reply!` describes a reply in the same way, with its ports, its texts and its lists. The fields of a reply come from the definition. Where some only mean something together, as in `GetSymbolicHotKeyRepresentationReply`, a constructor that takes our own types makes them, in `replies.rs`. Both macros also give the message's layout, which `meta/tests/definitions/` compares with the definitions in `skylight-protocol` ([README](../README.md#changing-a-message)).
    - **`sugarplum-skylight-protocol-base`** holds what more than one group uses, and knows no group: `formats/` the data formats (`plist` and `region`), `fields.rs` the types of fields, and `replies.rs` the replies that many routines have in common. What only one group uses is in the crate of that group, and moves here when a second one needs it.
-   - **`skylight/` of `sugarplum-windowserver-base`** answers the messages and follows those groups: a request typed in `crates/skylight-protocol/window/src/ordering/requests.rs` is answered in `crates/windowserver-base/src/skylight/window/ordering.rs`, and one of a group with one subject in the group's own file (`spaces.rs`). The crate that types the routine decides, not the port it comes on or what the handler touches. `request.rs` decodes a request and hands it to its group, as `request.rs` in `sugarplum-skylight-protocol` lists them. A handler is an implementation of `Handler` (`skylight/handler.rs`) on the request's type: one function that reads the request, checks that the app may, calls an operation and returns the answer. So the groups have no `requests`, `replies` or `raw` level. The subjects have the same names on both sides. A group whose variants are flat in `Call`, such as `session`, has no dispatcher.
+   - **`skylight/` of `sugarplum-windowserver-base`** answers the messages and follows those groups: a request typed in `crates/skylight-protocol/window/src/ordering.rs` is answered in `crates/windowserver-base/src/skylight/window/ordering.rs`, and one of a group with one subject in the group's own file (`spaces.rs`). The crate that types the routine decides, not the port it comes on or what the handler touches. `request.rs` decodes a request and hands it to its group, as `request.rs` in `sugarplum-skylight-protocol` lists them. A handler is an implementation of `Handler` (`skylight/handler.rs`) on the request's type: one function that reads the request, checks that the app may, calls an operation and returns the answer. So the groups have no `requests`, `replies` or `raw` level. The subjects have the same names on both sides. A group whose variants are flat in `Call`, such as `session`, has no dispatcher.
 
      | File | Holds |
      | --- | --- |

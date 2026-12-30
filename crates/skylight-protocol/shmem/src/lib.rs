@@ -12,9 +12,6 @@
 
 #![forbid(unsafe_code)]
 
-mod replies;
-mod requests;
-
 /// What the build generates from the definitions of the messages.
 #[doc(hidden)]
 mod _generated {
@@ -23,8 +20,8 @@ mod _generated {
 
 use sugarplum_models::{DesktopPoint, MemoryAccess};
 
-pub use replies::*;
-pub use requests::*;
+// A reply has one port descriptor per page, with the disposition of the recorded one, and nothing else: no NDR record and no status.
+pub use _generated::{replies::*, requests::*};
 
 /// What a page is for, and how big it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

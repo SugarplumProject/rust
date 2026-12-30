@@ -1,11 +1,6 @@
 //! Where the Dock is.
 
-mod replies;
-mod requests;
-
-pub use crate::_generated::dock::*;
-pub use replies::*;
-pub use requests::*;
+pub use crate::_generated::dock::{replies::*, requests::*, *};
 
 #[cfg(test)]
 mod tests;

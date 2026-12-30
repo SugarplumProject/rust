@@ -7,7 +7,6 @@
 #![forbid(unsafe_code)]
 
 mod replies;
-mod requests;
 
 /// What the build generates from the definitions of the messages.
 #[doc(hidden)]
@@ -15,9 +14,8 @@ mod _generated {
     include!(concat!(env!("OUT_DIR"), "/_generated.rs"));
 }
 
-pub use _generated::*;
+pub use _generated::{requests::*, *};
 pub use replies::*;
-pub use requests::*;
 
 #[cfg(test)]
 mod tests;

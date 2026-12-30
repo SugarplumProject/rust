@@ -1,13 +1,8 @@
 //! Event taps: how a client asks to see the events of the whole session (`CGEventTapCreate`).
 
-mod replies;
-mod requests;
-
 use sugarplum_skylight_protocol_base::wire;
 
-pub use crate::_generated::event_taps::*;
-pub use replies::*;
-pub use requests::*;
+pub use crate::_generated::event_taps::{replies::*, requests::*, *};
 
 impl EventTapLocation {
     /// Whether [`PlaceTap`] takes it: `cmp r15d, 0x2; jbe` in `__XPlaceTap`.

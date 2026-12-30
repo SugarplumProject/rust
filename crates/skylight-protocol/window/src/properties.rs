@@ -1,15 +1,11 @@
 //! The tags and the named properties of a window.
 
-mod replies;
-mod requests;
-
 use sugarplum_skylight_protocol_base::body::{BodyReader, Codec, OutOfLine};
 use sugarplum_skylight_protocol_base::formats::plist::{PropertyList, Value};
 use sugarplum_skylight_protocol_base::layout::Shape;
 use sugarplum_skylight_protocol_base::message::{MessageBuilder, MigError};
 
-pub use replies::*;
-pub use requests::*;
+pub use crate::_generated::properties::{replies::*, requests::*};
 
 /// A value of a window property: what the recordings carry (a binary plist with one object).
 #[derive(Clone, Debug, PartialEq)]

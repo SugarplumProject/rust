@@ -1,12 +1,10 @@
 //! Cursors: the names they are registered by, their images, and showing and hiding them.
 
-mod replies;
 mod requests;
 
 use sugarplum_skylight_protocol_base::wire;
 
-pub use crate::_generated::cursors::*;
-pub use replies::*;
+pub use crate::_generated::cursors::{replies::*, *};
 pub use requests::*;
 
 wire!(newtype Field: CursorSeed);

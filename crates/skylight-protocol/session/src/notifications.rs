@@ -1,13 +1,8 @@
 //! What a connection is told of: its interests, its notification bits and masks, and the broadcasts.
 
-mod replies;
-mod requests;
-
 use sugarplum_skylight_protocol_base::wire;
 
-pub use crate::_generated::notifications::*;
-pub use replies::*;
-pub use requests::*;
+pub use crate::_generated::notifications::{replies::*, requests::*, *};
 
 wire!(newtype Field: NotificationKind);
 
@@ -39,6 +34,21 @@ impl NotificationKind {
 wire!(bitflags Field: ProcessNotificationMask);
 
 wire!(bitflags u64: GestureMask);
+
+impl SetNotifications {
+    /// The word that our server starts every connection with. Big Sur takes it from
+    /// [`CreateApplication`](crate::CreateApplication), where the recordings have 0x10.
+    pub const INITIAL: ProcessNotificationMask = ProcessNotificationMask::from_bits_retain(0x10);
+
+    /// The connection's word after this request, as the stub computes it.
+    #[must_use]
+    pub const fn apply(&self, old: ProcessNotificationMask) -> ProcessNotificationMask {
+        let (set, clear) = (self.set.bits(), self.clear.bits());
+        ProcessNotificationMask::from_bits_retain(
+            (set & 0x24_d01e) | ((!clear | 0xffdb_2fe1) & old.bits()),
+        )
+    }
+}
 
 #[cfg(test)]
 mod tests;

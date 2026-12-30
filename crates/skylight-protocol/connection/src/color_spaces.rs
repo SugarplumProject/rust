@@ -1,13 +1,12 @@
 //! The color spaces that clients register, and the recorded ones.
 
 mod replies;
-mod requests;
 
 use derive_more::{AsRef, From};
 use sugarplum_skylight_protocol_base::formats::plist::PropertyList;
 
+pub use crate::_generated::color_spaces::requests::*;
 pub use replies::*;
-pub use requests::*;
 
 /// A color space as CoreGraphics serializes it: a property list whose root is the bytes of an ICC profile or the name of a
 /// color space. Two are equal if their bytes are.

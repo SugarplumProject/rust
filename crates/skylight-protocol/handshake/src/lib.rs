@@ -7,22 +7,30 @@
 
 #![forbid(unsafe_code)]
 
-mod replies;
-mod requests;
-
 /// What the build generates from the definitions of the messages.
 #[doc(hidden)]
 mod _generated {
     include!(concat!(env!("OUT_DIR"), "/_generated.rs"));
 }
 
+use sugarplum_models::PortHandle;
 use sugarplum_skylight_protocol_base::wire;
 
-pub use _generated::*;
-pub use replies::*;
-pub use requests::*;
+pub use _generated::{replies::*, requests::*, *};
 
 wire!(newtype Field: ServerVersion);
+
+/// The version that the server answers by default, with the session port.
+impl Default for GetCoreGraphicsServerVersionReply {
+    fn default() -> Self {
+        Self {
+            session: PortHandle::SESSION,
+            version: ServerVersion(600),
+            unknown_52: 0,
+            unknown_56: 1,
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests;
