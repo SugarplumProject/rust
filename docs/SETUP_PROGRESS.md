@@ -25,7 +25,7 @@ Each line is a JSON object:
 - To wait for more, watch the file with inotify or look at it a few times a second. A line is complete once it has its newline.
 - Stop at `result`. The service needs a moment more to end, and another setup can start only then. After a power loss there is no file, since `/run` is in memory.
 - Refuse a `version` that is larger than the one you know. Ignore types, steps and fields that you don't know, and take an unknown `code` for `failed`: those can be added without a new version.
-- The file never has the key, nor what the user chose, such as the path of the installer.
+- The file never has the key, nor the path of the installer. If a development version can't be installed, `text` can name its folder, which every user can read in the installed files too.
 
 ## Steps
 

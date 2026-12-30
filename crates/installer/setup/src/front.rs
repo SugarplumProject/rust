@@ -18,6 +18,7 @@ use crate::follow::{as_root, follow};
 use crate::inspect::{self, Finding};
 use crate::machine::Machine;
 use crate::progress::{Code, Event, Outcome};
+use crate::source::Source;
 use crate::start::{MAX_INPUT, Request, is_running};
 
 /// A file with a key is not longer, whatever is around the key.
@@ -340,7 +341,8 @@ impl Front<'_> {
         makes_image: bool,
         mode: Mode,
     ) -> Result<String, Unfinished> {
-        let needed = computer::needed_space(self.machine, has_installer, makes_image);
+        let needed =
+            computer::needed_space(self.machine, &Source::Package, has_installer, makes_image);
         let (needed, free) = match (needed, computer::free_space(self.machine)) {
             (Ok(needed), Ok(free)) => (needed, free),
             (Err(error), _) | (_, Err(error)) => {

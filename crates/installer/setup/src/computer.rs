@@ -10,6 +10,7 @@ use sugarplum_paths::{self as paths, HostPath};
 
 use crate::face::Problem;
 use crate::machine::Machine;
+use crate::source::Source;
 use crate::start::systemctl;
 
 /// What Apple's files take on a disk with blocks of 4 KB: the files that `extract` writes from Big Sur 11.7.11, measured.
@@ -103,11 +104,12 @@ impl LoginScreen {
     }
 }
 
-/// How many bytes an installation takes until it is done, the unpacked files included. It is rather too much than too little.
+/// How many bytes an installation from `source` takes until it is done, the unpacked files included. It is rather too much than too little.
 ///
 /// `makes_image` says that the image has to be made again although our files are the same.
 pub(crate) fn needed_space(
     machine: &Machine,
+    source: &Source,
     has_installer: bool,
     makes_image: bool,
 ) -> io::Result<u64> {
@@ -122,8 +124,8 @@ pub(crate) fn needed_space(
         Ok(size)
     }
 
-    let package = paths::package_payload();
-    let mut needed = size_on_disk(&machine.at(&package))? + IMAGE_FOLDERS_BYTES;
+    let given = source.payload();
+    let mut needed = size_on_disk(&machine.at(&given))? + IMAGE_FOLDERS_BYTES;
     if has_installer {
         needed += APPLE_BYTES;
         if machine.at(&paths::installed_apple()).exists() {
@@ -135,7 +137,7 @@ pub(crate) fn needed_space(
         let archive = machine.at(&paths::darling_archive(payload));
         fs::metadata(archive).map(|metadata| metadata.len())
     };
-    let new = size(&package)?;
+    let new = size(&given)?;
     // As much as install.sh asks for then, though it links what is still right.
     let has_image = !makes_image && machine.at(&paths::current_image()).exists();
     // What did not change takes no space in another image.

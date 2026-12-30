@@ -12,7 +12,7 @@ use sugarplum_env::with_vars;
 use sugarplum_installer_apple_media::{
     Error, KeyError, Layout, MacOsVersion, Pin, Release, Rule, Tree,
 };
-use sugarplum_paths::HostPath;
+use sugarplum_paths::{self as paths, HostPath};
 use zeroize::Zeroizing;
 
 use crate::face::{End, Face, Problem, Tone, Unfinished};
@@ -184,6 +184,18 @@ echo "installed something"
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, contents).unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o644)).unwrap();
+    }
+
+    /// Copies the files of the package to another folder of the machine, and returns its name there.
+    pub(crate) fn copy_package(&self, folder: &str) -> PathBuf {
+        let from = self.machine.at(&paths::package_payload());
+        let status = std::process::Command::new("cp")
+            .args(["-R", "-p"])
+            .args([from, self.machine.at(&HostPath::new(folder))])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        folder.into()
     }
 
     /// From now on the stand-ins do what the real programs do: systemd runs the service, and install.sh installs.
