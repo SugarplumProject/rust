@@ -1238,8 +1238,22 @@ mod tests {
         // Without Ctrl-C it just goes on.
         let sandbox = new_machine("start-silent");
         sandbox.set("sudo", quiet);
+        sandbox.set("unpack", &format!("{wait}{}", UNPACK));
         let person = Person::new(&["~/Big Sur.iso", key()]);
-        set_up(&sandbox, &person, SetupOptions::default()).unwrap();
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                // The service must not be over before it was seen running.
+                for _ in 0..600 {
+                    if person.text().contains("Begin: Unpacking") {
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(20));
+                }
+                sandbox.write("go", "");
+            });
+            set_up(&sandbox, &person, SetupOptions::default())
+        })
+        .unwrap();
         person.heard("Sugarplum is ready");
     }
 }
