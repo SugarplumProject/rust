@@ -1,0 +1,19 @@
+# The work of `sugarplum setup` that needs root. `sugarplum internal start` starts it, and nothing else should. It is a service so
+# that it goes on when the terminal is closed or the user logs out. The package installs this file in /usr/lib/systemd/system.
+# The part that reads the installer runs in a unit of its own, sugarplum-setup-unpack.service, with fewer rights (src/unpack.rs).
+[Unit]
+Description=Sugarplum setup
+Documentation=https://github.com/SugarplumProject/sugarplum
+RequiresMountsFor=/opt/sugarplum
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/sugarplum internal run
+# Also runs if the service was killed. It removes the key and what was unpacked, and says in the progress file that it is over.
+ExecStopPost=/usr/bin/sugarplum internal clean-up
+UMask=0022
+# The key must not get into a core dump.
+LimitCORE=0
+# install.sh may have to put things back.
+TimeoutStopSec=5min
