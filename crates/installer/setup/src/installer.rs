@@ -1,4 +1,4 @@
-//! Running `install.sh` of the package.
+//! Running `install.sh`.
 
 use std::ffi::OsStr;
 use std::io::{self, BufRead, BufReader, Read};
@@ -12,6 +12,7 @@ use sugarplum_paths as paths;
 use crate::machine::Machine;
 use crate::progress::{Code, Event, Outcome, Step};
 use crate::service::Log;
+use crate::source::Source;
 
 /// No line of another program is longer. The rest counts as another line.
 const MAX_LINE: u64 = 64 << 10;
@@ -34,11 +35,12 @@ pub(crate) fn for_each_line(output: impl Read, mut line: impl FnMut(&str)) -> io
     }
 }
 
-/// Runs the `install.sh` of the package, which is not the installed one: that is as old as what it installed.
+/// Runs the `install.sh` of `source`, which is not the installed one: that is as old as what it installed.
 ///
 /// `write` gets the steps, and `say` everything else that it prints.
 pub(crate) fn run(
     machine: &Machine,
+    source: &Source,
     arguments: &[&OsStr],
     write: &(dyn Fn(Event) + Sync),
     say: &(dyn Fn(&str) + Sync),
@@ -51,7 +53,7 @@ pub(crate) fn run(
     };
     let mut child = machine
         .command("bash")
-        .arg(machine.at(&paths::install_script(&paths::package_payload())))
+        .arg(machine.at(&paths::install_script(&source.payload())))
         .args(arguments)
         .arg("--progress")
         .stdin(Stdio::null())
@@ -99,7 +101,7 @@ pub(crate) fn run(
 
 /// Fails if somebody has a session. A Darling is no reason yet: it matters only if the image will be another one, which `install.sh` finds
 /// out itself.
-pub(crate) fn refuse_session(machine: &Machine) -> Result<(), Outcome> {
+pub(crate) fn refuse_session(machine: &Machine, source: &Source) -> Result<(), Outcome> {
     let session = Mutex::new(None);
     let say = |line: &str| {
         // `session PID USER` with tabs between.
@@ -111,7 +113,7 @@ pub(crate) fn refuse_session(machine: &Machine) -> Result<(), Outcome> {
             ));
         }
     };
-    match run(machine, &["in-use".as_ref()], &|_| {}, &say) {
+    match run(machine, source, &["in-use".as_ref()], &|_| {}, &say) {
         Err(outcome) if outcome.code == Code::Session => {
             let text = session.into_inner().unwrap_or_else(PoisonError::into_inner);
             Err(text.map_or(outcome, |text| Outcome::failure(Code::Session, text)))
@@ -122,26 +124,30 @@ pub(crate) fn refuse_session(machine: &Machine) -> Result<(), Outcome> {
 }
 
 /// Removes what a run of `install.sh` that was cut short has left, so that its space is free.
-pub(crate) fn tidy(machine: &Machine) -> Result<(), Outcome> {
-    run(machine, &["tidy".as_ref()], &|_| {}, &|line| {
+pub(crate) fn tidy(machine: &Machine, source: &Source) -> Result<(), Outcome> {
+    run(machine, source, &["tidy".as_ref()], &|_| {}, &|line| {
         eprintln!("{line}");
     })
 }
 
-/// Installs our files, and Apple's files and the key if there are new ones. With `repair` it also reads the system image in use.
+/// Installs our files from `source`, and Apple's files and the key if there are new ones. With `repair` it also reads the system image in use.
 pub(crate) fn install(
     machine: &Machine,
+    source: &Source,
     apple: Option<&Path>,
     key: Option<&Path>,
     repair: bool,
     log: &Log,
 ) -> Result<(), Outcome> {
-    let payload = machine.at(&paths::package_payload());
+    let payload = machine.at(&source.payload());
     let mut arguments = vec![
         OsStr::new("install"),
         "--payload".as_ref(),
         payload.as_ref(),
     ];
+    if source.is_development() {
+        arguments.push("--development".as_ref());
+    }
     if let Some(apple) = apple {
         arguments.extend(["--apple".as_ref(), apple.as_os_str()]);
     }
@@ -151,7 +157,13 @@ pub(crate) fn install(
     if repair {
         arguments.push("--repair".as_ref());
     }
-    run(machine, &arguments, &|event| log.write(event), &|line| {
-        eprintln!("{line}");
-    })
+    run(
+        machine,
+        source,
+        &arguments,
+        &|event| log.write(event),
+        &|line| {
+            eprintln!("{line}");
+        },
+    )
 }

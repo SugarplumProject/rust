@@ -12,7 +12,7 @@ use sugarplum_env::with_vars;
 use sugarplum_installer_apple_media::{
     Error, KeyError, Layout, MacOsVersion, Pin, Release, Rule, Tree,
 };
-use sugarplum_paths::HostPath;
+use sugarplum_paths::{self as paths, HostPath};
 use zeroize::Zeroizing;
 
 use crate::face::{End, Face, Problem, Tone, Unfinished};
@@ -62,12 +62,13 @@ pub(crate) const RUN_SERVICE: &str = r#"echo active > "$here/set/state"
 "#;
 
 /// What install.sh makes, without its checks.
-const INSTALL: &str = r#"umask 022
-root=$here/root opt=$here/root/opt/sugarplum
+pub(crate) const INSTALL: &str = r#"umask 022
+root=$here/root opt=$here/root/opt/sugarplum development=
 shift
 while (($#)); do
     case $1 in
         --payload) payload=$2; shift ;;
+        --development) development=1 ;;
         --key) mkdir -p "$root/etc/sugarplum"; cp "$2" "$root/etc/sugarplum/dsmos-key"; chmod 644 "$root/etc/sugarplum/dsmos-key"; shift ;;
         # It takes the cache from the old files.
         --apple)
@@ -79,8 +80,10 @@ while (($#)); do
     esac
     shift
 done
-if [[ -d $opt/payload ]]; then mv "$opt/payload" "$opt/payload.previous"; ln -sfn images/0123456789abcdef "$opt/previous"; fi
+if [[ -d $opt/payload ]]; then rm -rf "$opt/payload.previous"; mv "$opt/payload" "$opt/payload.previous"; ln -sfn images/0123456789abcdef "$opt/previous"; fi
 cp -R "$payload" "$opt/payload"
+rm -f "$opt/payload/development"
+if [[ -n $development ]]; then echo "$payload" > "$opt/payload/development"; fi
 echo 0123456789abcdef > "$opt/payload/image-id"
 mkdir -p "$opt/images/0123456789abcdef"
 echo '{"format": 1, "id": "0123456789abcdef"}' > "$opt/images/0123456789abcdef/image.json"
@@ -148,6 +151,8 @@ esac
             ("runtime/session/sddm/sugarplum.desktop", "the entry"),
             ("runtime/session/sddm/sugarplum-sddm.conf", "the setting"),
             ("bin/sugarplum-windowserver", "the compositor"),
+            ("bin/sugarplum-mach-relay", "the relay"),
+            ("bin/sugarplum-render-server", "the render server"),
             ("darling/darling.tar.zst", "the archive"),
         ] {
             sandbox.write(&format!("{payload}/{file}"), contents);
@@ -184,6 +189,18 @@ echo "installed something"
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, contents).unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o644)).unwrap();
+    }
+
+    /// Copies the files of the package to another folder of the machine, and returns its name there.
+    pub(crate) fn copy_package(&self, folder: &str) -> PathBuf {
+        let from = self.machine.at(&paths::package_payload());
+        let status = std::process::Command::new("cp")
+            .args(["-R", "-p"])
+            .args([from, self.machine.at(&HostPath::new(folder))])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        folder.into()
     }
 
     /// From now on the stand-ins do what the real programs do: systemd runs the service, and install.sh installs.

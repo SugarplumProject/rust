@@ -6,6 +6,7 @@ use crate::computer;
 use crate::face::{End, Problem, Tone, Unfinished};
 use crate::front::Front;
 use crate::inspect::{self, Finding};
+use crate::source::Source;
 
 /// Checks the installation. It changes nothing and needs no root.
 ///
@@ -29,7 +30,7 @@ pub fn doctor(front: Front<'_>) -> Result<(), Unfinished> {
     if front.is_setup_running()? {
         face.say(
             Tone::Plain,
-            "A setup is running, so the rest can't be checked now. Run `sugarplum setup` to see how far it is.",
+            "A setup is running, so the rest can't be checked now. Wait until it is done, then run `sugarplum doctor` again.",
         );
         return Ok(());
     }
@@ -83,22 +84,48 @@ pub fn doctor(front: Front<'_>) -> Result<(), Unfinished> {
         "Run `sugarplum setup`. It finishes what is missing.",
         &complete,
     );
-    let files = inspect::files(machine);
+    let files = inspect::files(machine, &Source::Package);
+    // Only if they are others, as the same files can come from a folder too.
+    let development = inspect::development(machine).filter(|_| !files.is_right());
+    // Whose programs check the rest. A development version is only to be measured by itself, and what is installed is root's.
+    let payload = if development.is_some() {
+        paths::installed_payload()
+    } else {
+        paths::package_payload()
+    };
     if complete.is_right() {
         // The files can be right and still not be those of the package that apt has just installed.
-        match &files {
-            Finding::Right => face.say(Tone::Good, "This is the version that apt installed."),
-            Finding::Unknown(why) => face.say(
+        match (&files, &development) {
+            (_, Some(folder)) => {
+                face.say(
+                    Tone::Plain,
+                    &format!("This is a development version, from {folder}. Run `sugarplum update` to switch to the version that apt installed."),
+                );
+                let found = inspect::development_files(machine);
+                if !found.is_right() {
+                    report(
+                        "Its files",
+                        "",
+                        "Some of the files of the development version are missing or damaged.",
+                        "Install it again with `sugarplum update --from FOLDER`, or switch with `sugarplum update`.",
+                        &found,
+                    );
+                }
+            }
+            (Finding::Right, None) => {
+                face.say(Tone::Good, "This is the version that apt installed.");
+            }
+            (Finding::Unknown(why), None) => face.say(
                 Tone::Unchecked,
                 &format!("Sugarplum's own files: not checked ({why})."),
             ),
-            Finding::Missing | Finding::Wrong(_) => face.say(
+            (Finding::Missing | Finding::Wrong(_), None) => face.say(
                 Tone::Warning,
                 "The installed files aren't those of the package, for example because apt has a newer version. Run `sugarplum update`.",
             ),
         }
         face.begin("Checking the system files");
-        let contents = inspect::image_contents(machine, &paths::current_image(), face);
+        let contents = inspect::image_contents(machine, &payload, &paths::current_image(), face);
         face.end(End::Left);
         if front.is_interrupted() {
             return Err(Unfinished::Interrupted);
@@ -116,9 +143,9 @@ pub fn doctor(front: Front<'_>) -> Result<(), Unfinished> {
         "Sugarplum's files for the login screen are in place.",
         "Sugarplum's files for the login screen are missing or damaged.",
         "Run `sugarplum setup`.",
-        &inspect::login(machine),
+        &inspect::login(machine, &payload),
     );
-    if inspect::needs_restart(machine) {
+    if inspect::needs_restart(machine, &payload) {
         face.say(
             Tone::Warning,
             "The login screen doesn't know Sugarplum yet. Restart the computer.",
@@ -166,6 +193,8 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::{PermissionsExt, symlink};
     use std::path::PathBuf;
+
+    use sugarplum_paths::HostPath;
 
     use super::*;
     use crate::testing::{Person, Sandbox, installed_machine};
@@ -265,6 +294,92 @@ mod tests {
     }
 
     #[test]
+    fn a_development_version_is_no_problem() {
+        let sandbox = installed_machine("doctor-development");
+        // The launcher too, which is installed from there.
+        let launcher = "runtime/session/sugarplum-session.sh";
+        sandbox.write(&format!("root/opt/sugarplum/payload/{launcher}"), "newer");
+        sandbox.write("root/usr/local/bin/sugarplum-session", "newer");
+        let note = "root/opt/sugarplum/payload/development";
+        let long = format!("/{}", "a".repeat(5000));
+        for (text, shown) in [
+            ("/home/me/build\n", "/home/me/build"),
+            ("/home/me/a build\nmore\n", "/home/me/a build"),
+            ("/a\tb\u{1b}[2J\u{9b}\n", "/a?b?[2J?"),
+            ("", "an unknown folder"),
+            (&long, &long[..4096]),
+        ] {
+            sandbox.write(note, text);
+            let person = Person::default();
+            assert_eq!(doctor(person.front(&sandbox)), Ok(()), "{}", person.text());
+            person.heard(&format!("Plain: This is a development version, from {shown}. Run `sugarplum update` to switch to the version that apt installed."));
+            person.did_not_hear("Warning");
+            person.heard("Title: Sugarplum is fine");
+        }
+
+        // Its own programs have looked at it, and not those of the package.
+        let calls = sandbox.calls();
+        let verify = "python3 -I /opt/sugarplum/payload/runtime/image.py verify ";
+        assert!(
+            calls.iter().any(|call| call.starts_with(verify)),
+            "{calls:?}"
+        );
+        assert!(
+            !calls.iter().any(|call| call.contains("/usr/lib/sugarplum")),
+            "{calls:?}"
+        );
+
+        // What is wrong with one is still found.
+        sandbox.write("root/usr/local/bin/sugarplum-session", "the launcher");
+        let person = Person::default();
+        assert_eq!(doctor(person.front(&sandbox)), Err(Unfinished::Failed));
+        person.heard("Problem: Sugarplum's files for the login screen are");
+    }
+
+    #[test]
+    fn a_development_version_has_all_its_files() {
+        let compositor = "/opt/sugarplum/payload/bin/sugarplum-windowserver";
+        for (name, change, expected) in [
+            ("missing", "rm", "is missing"),
+            ("folder", "rm FILE; mkdir", "is something else"),
+            // Not opened, which would wait for somebody to write.
+            ("pipe", "rm FILE; mkfifo", "is something else"),
+            ("closed", "chmod 0", "ermission denied"),
+        ] {
+            if name == "closed" && rustix::process::geteuid().is_root() {
+                // Root can read everything.
+                continue;
+            }
+            let sandbox = installed_machine(&format!("doctor-development-{name}"));
+            sandbox.write("root/opt/sugarplum/payload/development", "/home/me/build\n");
+            let file = sandbox.machine.at(&HostPath::new(compositor));
+            let script = format!("{} FILE", change).replace("FILE", "\"$1\"");
+            let status = std::process::Command::new("sh")
+                .args(["-c", &script, "sh"])
+                .arg(&file)
+                .status();
+            assert!(status.unwrap().success(), "{name}");
+            let person = Person::default();
+            let result = doctor(person.front(&sandbox));
+            assert_eq!(result, Err(Unfinished::Failed), "{name}");
+            person.heard("Problem: Some of the files of the development version are missing");
+            person.heard(compositor);
+            person.heard(expected);
+            person.heard("Found 1 problem");
+        }
+    }
+
+    #[test]
+    fn the_files_of_the_package_are_no_development_version() {
+        let sandbox = installed_machine("doctor-same");
+        sandbox.write("root/opt/sugarplum/payload/development", "/home/me/build\n");
+        let person = Person::default();
+        assert_eq!(doctor(person.front(&sandbox)), Ok(()), "{}", person.text());
+        person.heard("Good: This is the version that apt installed.");
+        person.did_not_hear("development");
+    }
+
+    #[test]
     fn an_image_without_a_list_is_damaged_too() {
         let sandbox = installed_machine("image-list");
         for (text, expected) in [
@@ -327,6 +442,28 @@ mod tests {
             "key",
             &key,
             "Problem: Your decryption key is missing or damaged.",
+        );
+    }
+
+    #[test]
+    fn the_earlier_version_is_checked_by_its_own_program() {
+        let sandbox = installed_machine("doctor-earlier");
+        let earlier = "root/opt/sugarplum/payload.previous";
+        sandbox.write(&format!("{earlier}/image-id"), "0123456789abcdef\n");
+        let link = sandbox.machine.at(&paths::previous_image());
+        symlink("images/0123456789abcdef", link).unwrap();
+        let person = Person::default();
+        assert_eq!(doctor(person.front(&sandbox)), Ok(()), "{}", person.text());
+        person.heard("Warning: The earlier version is damaged");
+        sandbox.write(&format!("{earlier}/runtime/image.py"), "its builder");
+        let person = Person::default();
+        assert_eq!(doctor(person.front(&sandbox)), Ok(()), "{}", person.text());
+        person.heard("Good: The earlier version is intact");
+        let verify = "python3 -I /opt/sugarplum/payload.previous/runtime/image.py verify ";
+        let calls = sandbox.calls();
+        assert!(
+            calls.iter().any(|call| call.starts_with(verify)),
+            "{calls:?}"
         );
     }
 
