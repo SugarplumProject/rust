@@ -204,6 +204,7 @@ fn structure<'a>(
             times: typed.times(site)?,
             is_big_endian: typed.is_big_endian,
             counts: typed.counts,
+            is_size: typed.is_size,
             max: None,
             none: front
                 .attributes

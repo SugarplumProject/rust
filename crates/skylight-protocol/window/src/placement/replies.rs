@@ -6,7 +6,7 @@ mod generated {
 mod impls;
 
 use euclid::Transform2D;
-use sugarplum_models::{Desktop, DesktopRect, WindowId, WindowLocal};
+use sugarplum_models::{Desktop, DesktopRect, WindowLocal};
 
 use super::SnapEdges;
 
@@ -25,13 +25,6 @@ pub enum WindowTransformReply {
         /// From a point of the picture to the point of the window that is shown there, as it was sent.
         transform: Transform2D<f32, WindowLocal, WindowLocal>,
     },
-}
-
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/placement/generated/MovementGroupReply.txt"))]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MovementGroupReply {
-    /// The windows, in the order they were attached.
-    pub windows: Vec<WindowId>,
 }
 
 /// A rectangle a window can snap to, and at which edges.

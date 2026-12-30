@@ -1,14 +1,12 @@
-//! How a Space's name is encoded, and what the routines' replies are made of.
+//! How a Space's name is cut, and what the routines' replies are made of.
 
 use sugarplum_skylight_protocol_base::formats::plist::PropertyList;
-use sugarplum_skylight_protocol_base::message::MessageBuilder;
 use sugarplum_skylight_protocol_base::replies::ArrayRoutine;
-use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
 
 use super::SpaceCopyNameReply;
 use crate::requests::{
     CopyManagedDisplaySpaces, CopySpaces, CopySpacesForWindows, CopyWindowsWithOptionsAndTags,
-    SpaceCopyManagedShape, SpaceCopyName,
+    SpaceCopyManagedShape,
 };
 
 // The count is the number of `u32` ids: 0, 1 or 2 in the recorded replies.
@@ -29,16 +27,14 @@ impl ArrayRoutine for CopyManagedDisplaySpaces {
     const BYTES_PER_COUNT: usize = 1;
 }
 
-impl ReplyMessage for SpaceCopyNameReply {
-    type Request = SpaceCopyName;
-
-    fn encode(&self) -> Vec<u8> {
-        let end = self.name.floor_char_boundary(Self::MAX_NAME - 1);
-        MessageBuilder::reply_to(SpaceCopyName::ID)
-            .ndr()
-            .value(sugarplum_models::ReturnCode::SUCCESS.0)
-            .string(&self.name[..end])
-            .build()
+impl SpaceCopyNameReply {
+    /// The reply with this name. One that is too long for the server's buffer is cut after a whole character.
+    #[must_use]
+    pub fn new(name: &str) -> Self {
+        let end = name.floor_char_boundary(Self::MAX_NAME - 1);
+        Self {
+            name: name[..end].into(),
+        }
     }
 }
 

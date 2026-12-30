@@ -29,6 +29,8 @@ pub(crate) struct Field<'a> {
     pub(crate) is_big_endian: bool,
     /// The field whose size or number this one has.
     pub(crate) counts: Option<&'a str>,
+    /// Whether it has the bytes of that field, and not how many items there are.
+    pub(crate) is_size: bool,
     /// The most that it can have.
     pub(crate) max: Option<i128>,
     /// The number that means that there is none.
@@ -161,6 +163,7 @@ pub(super) struct Typed<'a> {
     pub(super) times: Option<&'a Integer>,
     pub(super) is_big_endian: bool,
     pub(super) counts: Option<&'a str>,
+    pub(super) is_size: bool,
     /// The other layout that it is.
     pub(super) repeats: Option<&'a Written>,
 }
@@ -168,12 +171,13 @@ pub(super) struct Typed<'a> {
 impl<'a> Typed<'a> {
     pub(super) fn new(ty: &'a FieldType) -> Self {
         /// A number, which says how large another field is.
-        fn counting(field: &str) -> Typed<'_> {
+        fn counting(field: &str, is_size: bool) -> Typed<'_> {
             let number = ItemType::Number(NumberType::U32);
             Typed {
                 kind: word_of(&number),
                 ty: Some(number),
                 counts: Some(field),
+                is_size,
                 ..Typed::default()
             }
         }
@@ -189,7 +193,8 @@ impl<'a> Typed<'a> {
                 },
                 ..Self::default()
             },
-            FieldType::SizeOf(field) | FieldType::CountOf(field) => counting(&field.value),
+            FieldType::SizeOf(field) => counting(&field.value, true),
+            FieldType::CountOf(field) => counting(&field.value, false),
             FieldType::Layout(title) => Self {
                 repeats: Some(title),
                 ..Self::default()
@@ -243,10 +248,13 @@ pub(super) const OF_A_FIELD: &[AttributeWord] = &[
 impl Field<'_> {
     /// The most that a text, a list or bytes can have. That of the last two is at their count, which is in the same message.
     pub(crate) fn most(&self, message: &[Self]) -> Option<i128> {
-        self.max.or_else(|| {
-            let mut all = message.iter();
-            all.find(|other| other.counts == Some(&self.name))?.max
-        })
+        self.max.or_else(|| self.counter(message)?.max)
+    }
+
+    /// The field that has its size or its number.
+    pub(crate) fn counter<'m>(&self, message: &'m [Self]) -> Option<&'m Self> {
+        let mut all = message.iter();
+        all.find(|other| other.counts == Some(&self.name))
     }
 
     /// Its type as the definition writes it.

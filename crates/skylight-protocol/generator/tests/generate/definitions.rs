@@ -115,14 +115,6 @@ fn what_a_macro_can_not_declare_is_refused() {
             ),
             "SetThings.request.list: no field has its count",
         ),
-        (
-            (
-                SETTINGS,
-                "reply_by_hand = \"it has a list\"\nreply_fields = { things = { ",
-                "reply_fields = { things = { codec = \"Inline\", ",
-            ),
-            "routines.ListThings: `reply!` can't declare its reply",
-        ),
     ] {
         assert_problem(change, wanted);
     }
@@ -213,6 +205,25 @@ fn a_codec_has_the_numbers_of_the_definition() {
     assert!(fraction.contains("NoneIs<0x7f7fffff>"), "{fraction}");
     let longer = requests(&[(SET, "max = 128", "max = 1024")]);
     assert!(longer.contains("key: String as Text<1024>,"), "{longer}");
+}
+
+#[test]
+fn memory_is_counted_in_bytes_in_units_or_in_items() {
+    let things = "definitions/routines/things/CopyThings.sky";
+    // The codec is told what the definition counts.
+    let codecs = (
+        SETTINGS,
+        "codecs = { ",
+        "codecs = { memory_sized = \"Sized\", memory_units = \"Units<{unit}>\", ",
+    );
+    let names = (SETTINGS, "\"Several\"", "\"Several\", \"Sized\", \"Units\"");
+    let sized = [codecs, names, (things, "CountOf", "SizeOf")];
+    let sized = file(&sized, &format!("{PART}/replies/generated.rs"));
+    assert!(sized.contains("all: Vec<ThingId> as Sized,"), "{sized}");
+    // Bytes in Rust, of which each unit is one item.
+    let bytes = (SETTINGS, "name = \"things\" }", "type = \"Vec<u8>\" }");
+    let units = requests(&[codecs, names, bytes]);
+    assert!(units.contains("list: Vec<u8> as Units<4>,"), "{units}");
 }
 
 #[test]

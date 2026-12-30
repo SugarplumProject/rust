@@ -4,7 +4,7 @@ use sugarplum_models::PixelScale;
 use sugarplum_skylight_protocol::replies::WordsReply;
 use sugarplum_skylight_protocol::window::{
     GetWindowColorProfile, GetWindowColorProfileReply, GetWindowDepth, GetWindowHasAlpha,
-    GetWindowResolution, ResolutionReply, SetWindowColorProfile, SetWindowHasAlpha,
+    GetWindowResolution, GetWindowResolutionReply, SetWindowColorProfile, SetWindowHasAlpha,
     SetWindowHasKeyAppearance, SetWindowHasMainAppearance, SetWindowListAlpha, SetWindowResolution,
     SetWindowShadowParametersWithStretch, WindowSetActiveShadowLegacy, WindowSetShadowProperties,
 };
@@ -58,7 +58,7 @@ impl WindowHandler for GetWindowResolution {
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let win = cx.server.window(key);
         let resolution = win.map_or_else(|| PixelScale::new(1.0), Window::resolution);
-        Ok(ResolutionReply { resolution })
+        Ok(GetWindowResolutionReply { resolution })
     }
 }
 

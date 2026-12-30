@@ -93,7 +93,12 @@ fn reply_type<'c>(context: &Context<'c>, name: &'c str) -> Result<ReplyType<'c>,
         Ok(match context.routine(name)?.fields(Way::Reply) {
             [] => ReplyType::Named("()"),
             [only] if is_yes_or_no(only) => ReplyType::Named("bool"),
-            [memory, count] if memory.is_memory() && count.counts == Some(&memory.name) => {
+            // One whose items are counted in bytes has a type of its own.
+            [memory, count]
+                if memory.is_memory()
+                    && count.counts == Some(&memory.name)
+                    && !(memory.is_list && count.is_size) =>
+            {
                 ReplyType::Named("ArrayReply<Self>")
             }
             _ => ReplyType::Generated(format!("{}Reply", context.rust_name(name))),
@@ -234,23 +239,24 @@ impl<'c> Writer<'_, 'c> {
         Ok(())
     }
 
-    /// The limits of a message that is written by hand. The codecs of a declared one have them.
+    /// The limits of a message that our code makes, which is a reply or a request that is written by hand.
     fn limits(&self, name: &'c str, way: Way) -> Result<Option<Text>, Problem> {
         let context = self.docs.context;
-        if !is_by_hand(context, name, way) {
+        if way == Way::Request && !is_by_hand(context, name, way) {
             return Ok(None);
         }
         let message = context.routine(name)?.fields(way);
+        let names = self.docs.names_of(name)?;
         let limits = message.iter().filter_map(|field| {
             let most = field.most(message)?;
-            let theirs = &field.name;
+            let ours = names.of(&field.name);
             let of = match field.wire {
-                Wire::Text => format!("bytes that `{theirs}` has, with its NUL"),
-                Wire::Bytes => format!("bytes that `{theirs}` has"),
-                _ if field.is_list => format!("items that `{theirs}` has on the wire"),
+                Wire::Text => format!("bytes that `{ours}` has, with its NUL"),
+                Wire::Bytes => format!("bytes that `{ours}` has"),
+                _ if field.is_list => format!("items that `{ours}` has on the wire"),
                 _ => return None,
             };
-            let constant = format!("MAX_{}", theirs.to_uppercase());
+            let constant = format!("MAX_{}", ours.to_uppercase());
             Some(format!(
                 "    /// The most {of}.\n    pub const {constant}: usize = {most};"
             ))
@@ -316,14 +322,7 @@ impl<'c> Writer<'_, 'c> {
         docs.extend(self.docs.request_ending(name, home)?);
         let mut lines = vec!["request! {".into(), as_comment(&docs, 4)];
         if !body.is_empty() {
-            let kinds = || body.iter().map(|field| &*field.kind);
-            let traits = ["Copy", "Eq"].into_iter();
-            let traits: Vec<_> = traits
-                .filter(|name| context.can_derive(name, kinds()))
-                .collect();
-            if !traits.is_empty() {
-                lines.push(format!("    #[derive({})]", traits.join(", ")).into());
-            }
+            lines.extend(derives(context, body));
         }
         let brace = if ports.is_empty() && !body.is_empty() {
             " {"
@@ -354,7 +353,6 @@ impl<'c> Writer<'_, 'c> {
         })
     }
 
-    /// A reply of a fixed size.
     fn reply(
         &self,
         name: &'c str,
@@ -363,21 +361,13 @@ impl<'c> Writer<'_, 'c> {
     ) -> Result<Declaration, Problem> {
         let context = self.docs.context;
         let rust = context.rust_name(name);
-        let cannot = || {
-            let message = format!(
-                "routines.{name}: `reply!` can't declare its reply, so write it by hand and say why in `reply_by_hand`"
-            );
-            Problem::new(message)
-        };
         let reply = context.routine(name)?.reply.as_ref();
-        let Message { size, fields, .. } = reply.ok_or_else(cannot)?;
-        if size.least != size.most || fields.iter().any(Field::is_memory) {
-            return Err(cannot());
-        }
+        let Message { size, fields, .. } =
+            reply.ok_or_else(|| Problem::new(format!("{name}: nobody sends a reply")))?;
+        let has_descriptors = fields
+            .iter()
+            .any(|field| field.is_port() || field.is_memory());
         let Declared { ports, body } = declared;
-        if body.iter().any(|field| field.codec.is_some()) {
-            return Err(cannot());
-        }
         let is_fixed = |port: &&Port<'_>| port.constant.is_some();
         let fixed = ports.iter().take_while(is_fixed).count();
         let (fixed, others) = ports.split_at(fixed);
@@ -410,7 +400,13 @@ impl<'c> Writer<'_, 'c> {
             lines.push("    ///".into());
             lines.push(as_comment(&[Paragraph::one(item)], 4));
         }
-        lines.push(format!("    {rust}Reply for {rust}, {} bytes", size.least).into());
+        lines.extend(derives(context, body));
+        let size = if size.least == size.most {
+            size.least.to_string()
+        } else {
+            format!("{} to {}", size.least, size.most)
+        };
+        lines.push(format!("    {rust}Reply for {rust}, {size} bytes").into());
         if !fixed.is_empty() {
             let constants = fixed.iter().map(|port| {
                 let constant = port.constant.unwrap_or_default();
@@ -423,24 +419,33 @@ impl<'c> Writer<'_, 'c> {
             lines.extend(fields.ports(others)?);
         }
         if !body.is_empty() {
-            let start = if ports.is_empty() {
-                "    status body {"
-            } else {
+            let start = if has_descriptors {
                 "    body {"
+            } else {
+                "    status body {"
             };
             lines.push(start.into());
             lines.extend(fields.body(body)?);
             lines.push("    }".into());
         }
         lines.push("}".into());
-        let kinds = body.iter().map(|field| &*field.kind);
-        let mut imports = context.paths(home, kinds)?;
+        let mut imports = fields.imports(body)?;
         imports.insert(format!("crate::{rust}"));
         Ok(Declaration {
             text: Text::joined(lines, "\n"),
             imports,
         })
     }
+}
+
+/// The attribute for the traits that only the types of some fields have.
+fn derives(context: &Context<'_>, body: &[RustField<'_>]) -> Option<Text> {
+    let kinds = || body.iter().map(|field| &*field.kind);
+    let traits = ["Copy", "Eq"].into_iter();
+    let traits: Vec<_> = traits
+        .filter(|name| context.can_derive(name, kinds()))
+        .collect();
+    (!traits.is_empty()).then(|| format!("    #[derive({})]", traits.join(", ")).into())
 }
 
 /// The type in Rust for the right that comes with a port.

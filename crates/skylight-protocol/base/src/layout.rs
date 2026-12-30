@@ -196,6 +196,22 @@ pub const fn least_size(fields: &[FieldLayout]) -> usize {
     HEADER_LEN + descriptors + body
 }
 
+/// The size of a message with these fields, in which everything that varies in length is as long as it can be.
+#[must_use]
+pub const fn most_size(fields: &[FieldLayout]) -> usize {
+    let mut size = least_size(fields);
+    let mut index = 0;
+    while index < fields.len() {
+        size += match fields[index].shape {
+            Shape::Text { max } | Shape::Bytes { max } => max.next_multiple_of(WORD),
+            Shape::List { item, max } => WORD * words(item) * max,
+            Shape::Fixed(_) | Shape::Memory { .. } | Shape::Port(_) => 0,
+        };
+        index += 1;
+    }
+    size
+}
+
 /// What a routine sends back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReplyLayout {

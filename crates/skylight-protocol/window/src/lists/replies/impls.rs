@@ -1,23 +1,18 @@
-//! How the hand-written replies about a connection's windows are encoded, and what the routines' replies are made of.
+//! How the replies about a connection's windows are made.
 
-use sugarplum_models::ReturnCode;
-use sugarplum_skylight_protocol_base::message::MessageBuilder;
+use sugarplum_models::WindowId;
 use sugarplum_skylight_protocol_base::replies::WordsRoutine;
-use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
 
 use super::GetWindowListWithTagsReply;
-use crate::{GetOnScreenWindowCount, GetWindowListWithTags};
+use crate::GetOnScreenWindowCount;
 
-impl ReplyMessage for GetWindowListWithTagsReply {
-    type Request = GetWindowListWithTags;
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::reply_to(GetWindowListWithTags::ID)
-            .ndr()
-            .value(ReturnCode::SUCCESS.0)
-            .list(&self.windows)
-            .value(self.windows.len() as u32)
-            .build()
+/// Of windows from the front one to the back one, no more than [`MAX_WINDOWS`](GetWindowListWithTagsReply::MAX_WINDOWS).
+impl From<Vec<WindowId>> for GetWindowListWithTagsReply {
+    fn from(windows: Vec<WindowId>) -> Self {
+        Self {
+            count_again: windows.len() as u32,
+            windows,
+        }
     }
 }
 

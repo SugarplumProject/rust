@@ -44,10 +44,7 @@ fn the_whole_replies_about_one_space() {
     }
     .encode();
     assert_eq!(current, bytes(&[0, 44, 0, 0, 0, 29658, 0, 1, 0, 3, 2]));
-    let name = SpaceCopyNameReply {
-        name: "Work".into(),
-    }
-    .encode();
+    let name = SpaceCopyNameReply::new("Work").encode();
     let text = u32::from_le_bytes(*b"Work");
     assert_eq!(
         name,
@@ -57,7 +54,7 @@ fn the_whole_replies_about_one_space() {
 
 #[test]
 fn a_spaces_name_is_an_inline_string() {
-    let space_name_reply = |name: &str| SpaceCopyNameReply { name: name.into() }.encode();
+    let space_name_reply = |name: &str| SpaceCopyNameReply::new(name).encode();
     // The recorded reply, whose uninitialized bytes (the string's offset word and padding) are 0 here.
     let unnamed = space_name_reply("");
     assert_eq!(unnamed.len(), 48);

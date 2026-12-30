@@ -23,7 +23,8 @@ fn a_preferred_position_is_a_float() {
         (Some(283.0), [0x00, 0x80, 0x8d, 0x43]),
     ] {
         let position = position.map(Length::new);
-        let reply = ReplyMessage::encode(&PreferredPositionReply { position });
+        let reply =
+            ReplyMessage::encode(&SystemStatusBarGetWindowPreferredPositionReply { position });
         assert_eq!(reply.len(), 40);
         assert_eq!(body(&reply), [[0; 4], bytes].concat());
     }

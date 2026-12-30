@@ -1,8 +1,0 @@
-The reply to [`ListThings`](crate::ListThings): `items`.
-
-- **Layout:** 40 to 440 bytes: a status of 0, then the fields.
-
-# On the wire
-
-- `items`: the things. *(recorded)* At 40, an array of `u32` ([`ThingId`](sugarplum_models::ThingId)). `count` at 36, a
-  `u32`: the count. *(recorded)*

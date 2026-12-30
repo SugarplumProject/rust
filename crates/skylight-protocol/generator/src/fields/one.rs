@@ -1,20 +1,24 @@
 //! The name, the type and the codec of a field: the usual ones, or those that the settings have for it.
 
-use skylight_idl::layout::number_size;
+use skylight_idl::layout::{ItemType, OnWire, number_size};
 use skylight_idl::value::Value;
 use skylight_idl::words::{NumberType, PlainType, Word};
 
 use super::{FieldDocs, Reader, RustField};
-use crate::model::{Field, Wire};
+use crate::model::{Field, Wire, Wired};
 use crate::names::is_nameless;
 use crate::problem::Problem;
 use crate::rust_types::Rule;
 use crate::settings::words;
 use crate::wire::value_of_none;
 
-/// The places in a codec that take the most that a field can have, and the number that means that there is none.
+/// The places in a codec that take the most that a field can have, the number that means that there is none, and how many bytes one
+/// unit of its count stands for.
 const MAX: &str = "{max}";
 const NONE: &str = "{none}";
+const UNIT: &str = "{unit}";
+/// The type of bytes that stay as they are.
+const BYTES: &str = "Vec<u8>";
 
 /// What a field usually has, or why it has none, and the settings that say so. They count as needed only if the field has none of
 /// its own.
@@ -61,7 +65,7 @@ impl<'c> Reader<'_, 'c> {
         };
         let name = choose(&path, "name", own_name, name)?;
         let kind = choose(&path, "type", own_kind, self.usual_type(field))?;
-        let usual = self.usual_codec(field);
+        let usual = self.usual_codec(field, &kind);
         // A setting can have the limit of the definition too.
         let own_codec = own_codec.map(|codec| self.with_limits(field, codec));
         let own_codec = own_codec.transpose();
@@ -113,14 +117,20 @@ impl<'c> Reader<'_, 'c> {
         }
     }
 
-    /// The usual codec of a field that needs one.
-    fn usual_codec(&self, field: &Field<'c>) -> Option<Usual<'c>> {
+    /// The usual codec of a field that needs one, for its type in Rust.
+    fn usual_codec(&self, field: &Field<'c>, kind: &str) -> Option<Usual<'c>> {
+        let is_size = |field: &Field<'_>| {
+            let counter = field.counter(self.message);
+            counter.is_some_and(|counter| counter.is_size)
+        };
         let key = match &field.wire {
             Wire::Text => "text",
+            Wire::Memory if field.is_list && kind == BYTES => "memory_units",
+            Wire::Memory if field.is_list && is_size(field) => "memory_sized",
             Wire::Memory if field.is_list => "memory_list",
             Wire::Memory => "memory",
             // Memory with a definition, and not only bytes.
-            Wire::Bytes if field.kind != PlainType::Bytes.word() => "blob",
+            Wire::Bytes if field.kind != PlainType::Bytes.word() && kind != BYTES => "blob",
             Wire::Bytes => "bytes",
             _ if field.is_list => "list",
             _ if field.none.is_some() => "none",
@@ -135,6 +145,21 @@ impl<'c> Reader<'_, 'c> {
         })
     }
 
+    /// The bytes of one item on the wire, if it is a number or a structure.
+    fn item_size(&self, item: &ItemType<'_>) -> Option<u64> {
+        if let ItemType::Number(number) = item {
+            return Some(number_size(*number));
+        }
+        match self.context.definition(item.name()?)?.wired {
+            Wired::Struct(size) => Some(size),
+            Wired::Other {
+                wire: Wire::Numbers(OnWire::One(number)),
+                ..
+            } => Some(number_size(number)),
+            Wired::Other { .. } | Wired::Varies => None,
+        }
+    }
+
     /// A codec with the numbers of the definition in it.
     fn with_limits(&self, field: &Field<'c>, codec: &str) -> Result<String, String> {
         let mut filled = codec.to_owned();
@@ -142,6 +167,17 @@ impl<'c> Reader<'_, 'c> {
             let max = field.most(self.message);
             let max = max.ok_or_else(|| format!("a `{MAX}`, and the definition has no `max`"))?;
             filled = filled.replace(MAX, &max.to_string());
+        }
+        if codec.contains(UNIT) {
+            let unit = match (field.counter(self.message), &field.ty) {
+                (Some(counter), _) if counter.is_size => Some(1),
+                (_, Some(item)) => self.item_size(item),
+                (_, None) => None,
+            };
+            let unit = unit.ok_or_else(|| {
+                format!("a `{UNIT}`, and nothing says how large one item is on the wire")
+            })?;
+            filled = filled.replace(UNIT, &unit.to_string());
         }
         if codec.contains(NONE) {
             let bits = |(value, number)| match value {

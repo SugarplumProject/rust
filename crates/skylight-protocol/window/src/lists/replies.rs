@@ -5,11 +5,4 @@ mod generated {
 }
 mod impls;
 
-use sugarplum_models::WindowId;
-
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/lists/generated/GetWindowListWithTagsReply.txt"))]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GetWindowListWithTagsReply {
-    /// The windows, front to back: at most [`Self::MAX_WINDOWS`], whatever the request's maximum.
-    pub windows: Vec<WindowId>,
-}
+pub use generated::*;

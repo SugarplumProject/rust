@@ -13,7 +13,6 @@ mod events;
 mod generated {
     include!(concat!(env!("OUT_DIR"), "/generated.rs"));
 }
-mod helpers;
 mod lifetime;
 mod lists;
 mod ordering;

@@ -255,7 +255,7 @@ fn a_main_transform_has_no_options_and_a_stored_one_has_its_own() {
 
 #[test]
 fn a_spaces_name_is_cut_where_the_servers_buffer_ends() {
-    let encode = |name: String| SpaceCopyNameReply { name }.encode();
+    let encode = |name: String| SpaceCopyNameReply::new(&name).encode();
     let whole = encode("n".repeat(0x3ff));
     let mut wanted = answer(29633, &[0, 0x400]);
     wanted.extend([b'n'; 0x3ff]);
@@ -300,18 +300,16 @@ fn setting_notifications_answers_a_word_or_only_a_status() {
 #[test]
 fn a_status_item_without_a_position_has_the_largest_one() {
     for (position, bits) in [(None, 0x7f7f_ffff), (Some(Length::new(1.0)), ONE)] {
-        let reply = PreferredPositionReply { position };
+        let reply = SystemStatusBarGetWindowPreferredPositionReply { position };
         assert_eq!(reply.encode(), answer(29374, &[bits]));
     }
 }
 
 #[test]
 fn the_replies_of_a_few_numbers() {
-    let shape = ShapeBoundsReply {
-        rect: DesktopRect::new(-1, 2, 3, u32::MAX),
-    };
+    let shape = GetWindowShapeBoundsReply::from(DesktopRect::new(-1, 2, 3, u32::MAX));
     assert_eq!(shape.encode(), answer(29359, &[u32::MAX, 2, 3, u32::MAX]));
-    let resolution = ResolutionReply {
+    let resolution = GetWindowResolutionReply {
         resolution: PixelScale::new(1.0),
     };
     assert_eq!(resolution.encode(), answer(29580, &[ONE]));
@@ -329,9 +327,7 @@ fn the_replies_of_a_few_numbers() {
     assert_eq!(presets.encode(), answer(29809, &[5]));
     let timing = WordsReply::<DisplayGetRefreshTiming, 4>::new([1, 2, 3, 4]);
     assert_eq!(timing.encode(), answer(30123, &[1, 2, 3, 4]));
-    let windows = GetWindowListWithTagsReply {
-        windows: vec![WindowId(7), WindowId(8)],
-    };
+    let windows = GetWindowListWithTagsReply::from(vec![WindowId(7), WindowId(8)]);
     assert_eq!(windows.encode(), answer(29366, &[2, 7, 8, 2]));
 }
 
@@ -345,8 +341,8 @@ fn the_count_of_an_array_is_of_bytes_or_of_items() {
     let list = || PropertyList::from(plist.to_vec());
     let region: Region<Desktop> = box_region();
     // Bytes.
-    let moved = MovementGroupReply { windows: windows() };
-    let ordered = OrderingGroupReply { windows: windows() };
+    let moved = GetWindowMovementGroupReply { windows: windows() };
+    let ordered = GetWindowOrderingGroupReply { windows: windows() };
     for (reply, id, memory) in [
         (moved.encode(), 29487, &ids[..]),
         (ordered.encode(), 29488, &ids),

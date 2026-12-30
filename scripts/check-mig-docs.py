@@ -46,7 +46,7 @@ SHARED_SUMMARY = re.compile(r"The reply of the routines that \S")
 
 ROUTINE = re.compile(r'id: MessageId\((\d+)\), name: "(\w+)"')
 REQUEST_MACRO = re.compile(r"\s*(\w+) = (\d+) -> ([^{\n]*[^{\s])")
-REPLY_MACRO = re.compile(r"\s*(\w+)\s+for (\w+), (\d+) bytes")
+REPLY_MACRO = re.compile(r"\s*(\w+)\s+for (\w+), (\d+(?: to \d+)?) bytes")
 TYPE = re.compile(r"pub (?:struct|enum) (\w+)")
 IMPL = re.compile(r"impl(?:<.*?>)? (?:[\w:]+::)?(RequestMessage|ReplyMessage) for (\w+)")
 ID = re.compile(r"const ID: \w+ = MessageId\((\d+)\)")
@@ -103,7 +103,7 @@ def items(files):
                 if line.startswith("request") and (match := REQUEST_MACRO.match(rest)):
                     found.append(item("request", match[1], at, id=int(match[2]), reply=match[3]))
                 elif line.startswith("reply") and (match := REPLY_MACRO.match(rest)):
-                    found.append(item("reply", match[1], at, request=match[2], size=int(match[3])))
+                    found.append(item("reply", match[1], at, request=match[2], size=match[3]))
                 else:
                     missing.append((path, at + 1, "can't read this declaration: teach scripts/check-mig-docs.py its form"))
             elif match := TYPE.match(line):
@@ -184,8 +184,8 @@ def check_item(item, routines, requests):
             yield lines[offset], f"**{label}:** must start with {STARTS[label][1]}"
         elif label == "Reply" and not agrees(text, item["reply"]):
             yield lines[offset], f"**Reply:** does not agree with the declared reply, `{item['reply']}`"
-        elif label == "Layout" and "size" in item and int(text.split()[0]) != item["size"]:
-            yield lines[offset], f"**Layout:** says {text.split()[0]} bytes, and `reply!` {item['size']}"
+        elif label == "Layout" and "size" in item and (size := text.partition(" bytes")[0]) != item["size"]:
+            yield lines[offset], f"**Layout:** says {size} bytes, and `reply!` {item['size']}"
         if not END.search(text):
             yield lines[offset], f"end **{label}:** with a period, or with how we know it"
     if seen != [label for label in labels if label in seen]:
@@ -328,6 +328,7 @@ def self_test():
         ("The reply to [`GetPidOf`](super::GetPidOf)", "The reply", 28, "start with ``The reply to [`GetPidOf`]"),
         ("[`GetPidOfReply`](super::GetPidOfReply)", "a status", 28, "link `GetPidOfReply`"),
         ("40 bytes: a status and the process", "44 bytes: a status and the process", 30, "says 44 bytes, and `reply!` 40"),
+        ("GetPidOf, 40 bytes", "GetPidOf, 40 to 80 bytes", 30, "says 40 bytes, and `reply!` 40 to 80"),
         ("The reply of the routines", "A reply of the routines", 35, "or with `The reply of"),
         ("pub struct Flush {", "struct Flush {", 41, "can't find `pub struct Flush`"),
         ("40 bytes: a status and the flag", "a status and the flag", 37, "must start with the size"),

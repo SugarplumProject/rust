@@ -19,8 +19,8 @@ use sugarplum_skylight_protocol::session::{
     NotificationKind, SetConnectionNotifyInterests, SetFrontProcess,
 };
 use sugarplum_skylight_protocol::status_bar::{
-    CopySystemStatusBarMetrics, PreferredPositionReply, SystemStatusBarGetWindowPreferredPosition,
-    status_bar_metrics,
+    CopySystemStatusBarMetrics, SystemStatusBarGetWindowPreferredPosition,
+    SystemStatusBarGetWindowPreferredPositionReply, status_bar_metrics,
 };
 use sugarplum_skylight_protocol::transaction::{Operation, OperationList, TransactionCommitAsync};
 use sugarplum_windowserver_base::{Outgoing, WindowServer};
@@ -318,7 +318,7 @@ fn an_item_has_the_position_it_was_registered_with() {
         let request = SystemStatusBarGetWindowPreferredPosition { window };
         ask(server, client, SYSTEM_UI, 5, &request.encode())
     };
-    let is = |position| PreferredPositionReply { position }.encode();
+    let is = |position| SystemStatusBarGetWindowPreferredPositionReply { position }.encode();
     // Neither a window that is no item nor one that does not exist has one.
     assert_eq!(retcode(&position(&mut server, item)), 1001);
     assert_eq!(retcode(&position(&mut server, WindowId(9999))), 1001);

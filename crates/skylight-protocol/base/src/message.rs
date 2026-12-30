@@ -506,6 +506,11 @@ impl MessageBuilder {
         self.body(value.as_bytes())
     }
 
+    /// The body so far.
+    pub(crate) const fn written(&self) -> &[u8] {
+        self.body.as_slice()
+    }
+
     /// The payload: the message, then the blob.
     #[must_use]
     pub fn build(self) -> Vec<u8> {

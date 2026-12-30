@@ -401,7 +401,7 @@ Region = "formats/data"
 
 # Where each type, codec and constant is that a declaration names. The path of the crate itself becomes `crate`.
 [use]
-euclid = ["Point2D", "Rect", "Size2D", "Transform2D"]
+euclid = ["Length", "Point2D", "Rect", "Size2D", "Transform2D"]
 sugarplum_models = [
     "AppearanceTheme",
     "BackingType",
@@ -459,6 +459,7 @@ sugarplum_models = [
     "NoneIs",
     "OutOfLine",
     "OutOfLineList",
+    "OutOfLineSized",
     "Text",
 ]
 "sugarplum_skylight_protocol_base::fields" = ["DisplayIdentifier", "WideBool"]
@@ -506,6 +507,7 @@ sugarplum_skylight_protocol_window = ["FadeTime", "PropertyValue", "SharingState
 KeyCode = "VirtualKeycode" # `KeyCode` is a key of Linux, in the crate `evdev`.
 PixelsPerPoint = "PixelScale"
 Point = "Point2D<{number}, {unit}>"
+Points = "Length<{number}, Desktop>"
 Rect = "Rect<{number}, {unit}>"
 Region = "Region<{unit}>"
 Seconds = "FadeTime"
@@ -538,6 +540,7 @@ bytes = "InlineBytes<{max}>"
 list = "List<{max}>"
 memory = "OutOfLine"
 memory_list = "OutOfLineList"
+memory_sized = "OutOfLineSized"
 none = "NoneIs<{none}>"
 text = "InlineText<{max}>"
 
@@ -682,9 +685,6 @@ by_hand = "a shape of no bytes is `None`, one that is no region gets another err
 [routines.GetCoreGraphicsServerVersion.reply_fields]
 session = { constant = "SESSION" }
 
-[routines.GetCursorScale]
-reply_by_hand = "its scale is an `f32`, which is not `Eq`, and `reply!` derives that"
-
 [routines.GetDisplayShmem.reply_fields]
 state = { doc = "It is [`Page::DisplayState`](crate::Page::DisplayState)." }
 read_only_info = { doc = "It is [`Page::DisplayReadOnlyInfo`](crate::Page::DisplayReadOnlyInfo)." }
@@ -736,25 +736,6 @@ doc = "0xbd is [`HotKeyId::LAST`](sugarplum_models::HotKeyId::LAST)."
 
 [routines.GetWindowDepth]
 reply = "WordsReply<Self, 1>"
-
-[routines.GetWindowListWithTags]
-reply_by_hand = "it has a list, which `reply!` can't have"
-
-[routines.GetWindowMovementGroup]
-reply = "MovementGroupReply"
-reply_by_hand = "it holds window ids, and an `ArrayReply` holds bytes"
-
-[routines.GetWindowOrderingGroup]
-reply = "OrderingGroupReply"
-reply_by_hand = "it holds window ids, and an `ArrayReply` holds bytes"
-
-[routines.GetWindowResolution]
-reply = "ResolutionReply"
-reply_by_hand = "its scale is not `Eq`, which `reply!` derives"
-
-[routines.GetWindowShapeBounds]
-reply = "ShapeBoundsReply"
-reply_by_hand = "it is one `DesktopRect`, which `reply!` can't write because it has no `Words`"
 
 [routines.GetWindowSnappingRects2]
 doc = "The server's limits are [`MAX_RECTANGLES`](crate::GetWindowSnappingRects2Reply::MAX_RECTANGLES) and [`MAX_DISPLAYS`](crate::GetWindowSnappingRects2Reply::MAX_DISPLAYS)."
@@ -841,19 +822,12 @@ by_hand = "a shape of no bytes is `None`, and one that is no region gets another
 [routines.ShapeWindow]
 by_hand = "the server reads a second region, which the type leaves out"
 
-[routines.SpaceCopyName]
-reply_by_hand = "it has a text, which `reply!` can't have, and one that is too long is cut where it is written"
-
 [routines.SpaceCreate.request]
 attributes = { doc = "[`Self::new_space`] reads it." }
 
 [routines.SpaceGetType.reply_fields]
 # `type` is a keyword in Rust.
 type = { name = "kind" }
-
-[routines.SystemStatusBarGetWindowPreferredPosition]
-reply_by_hand = "no position is `None` in Rust, and the largest `f32` on the wire"
-reply = "PreferredPositionReply"
 
 [routines.TrackingRegionSetForceConfig.request]
 # Our type knows what is a valid configuration.

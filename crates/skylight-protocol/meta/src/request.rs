@@ -408,15 +408,13 @@ mod tests {
                 any_clear: WindowTags::empty(),
             }))
         );
-        let reply = GetWindowListWithTagsReply {
-            windows: vec![WindowId(0x49), WindowId(0x3f)],
-        };
+        let reply = GetWindowListWithTagsReply::from(vec![WindowId(0x49), WindowId(0x3f)]);
         assert_eq!(
             as_recorded(&ReplyMessage::encode(&reply), &recorded::WINDOW_LIST_REPLY),
             recorded::WINDOW_LIST_REPLY
         );
         // No windows: 44 bytes, both counts 0.
-        let none = ReplyMessage::encode(&GetWindowListWithTagsReply { windows: vec![] });
+        let none = ReplyMessage::encode(&GetWindowListWithTagsReply::from(vec![]));
         assert_eq!((none.len(), &none[32..]), (44, &[0; 12][..]));
         // The masks are 64-bit values that are not aligned: A at 44, B at 52; and only a flag's first byte counts.
         let mut masked = forwarded(&recorded::WINDOW_LIST, 0);

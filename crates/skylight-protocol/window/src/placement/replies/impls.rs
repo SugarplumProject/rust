@@ -8,9 +8,8 @@ use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
 use zerocopy::IntoBytes;
 use zerocopy::little_endian::F64;
 
-use super::{GetWindowSnappingRects2Reply, MovementGroupReply, SnappingRect, WindowTransformReply};
-use crate::helpers::window_ids_reply;
-use crate::{GetWindowMovementGroup, GetWindowSnappingRects2, GetWindowTransform};
+use super::{GetWindowSnappingRects2Reply, SnappingRect, WindowTransformReply};
+use crate::{GetWindowSnappingRects2, GetWindowTransform};
 
 impl ReplyMessage for WindowTransformReply {
     type Request = GetWindowTransform;
@@ -76,14 +75,6 @@ impl ReplyMessage for GetWindowSnappingRects2Reply {
             .value(self.all_displays)
             .fixed(&frame)
             .build()
-    }
-}
-
-impl ReplyMessage for MovementGroupReply {
-    type Request = GetWindowMovementGroup;
-
-    fn encode(&self) -> Vec<u8> {
-        window_ids_reply::<GetWindowMovementGroup>(&self.windows)
     }
 }
 

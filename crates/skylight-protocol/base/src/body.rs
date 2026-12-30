@@ -14,8 +14,7 @@
 //!
 //! # Codecs
 //!
-//! A [`Codec`] is the way one field of a request is laid out, for the `request!` macro, which most requests are declared
-//! with:
+//! A [`Codec`] is the way one field of a message is laid out, for the `request!` and `reply!` macros:
 //!
 //! | Codec | Field | On the wire |
 //! | --- | --- | --- |
@@ -26,7 +25,9 @@
 //! | [`InlineBytes`] | [`Vec<u8>`] | counted bytes, padded to four |
 //! | [`InlineRegion`] | [`Region`] | counted bytes, padded to four |
 //! | [`OutOfLine`] | [`Vec<u8>`] and types made from it, such as [`PropertyList`](crate::formats::plist::PropertyList), [`Region`], `window::PropertyValue` | a count, whose bytes are out of line |
-//! | [`OutOfLineList`] | [`Vec`] of [`Field`] | a count, whose words are out of line |
+//! | [`OutOfLineUnits`] | [`Vec<u8>`] | a count of units of some bytes, which are out of line |
+//! | [`OutOfLineList`] | [`Vec`] of [`Words`] | a count, whose values are out of line |
+//! | [`OutOfLineSized`] | [`Vec`] of [`Words`] | a size in bytes, whose values are out of line |
 //!
 //! # Descriptors
 //!
@@ -51,7 +52,7 @@
 
 use std::fmt;
 
-use euclid::{Point2D, Rect, Size2D, Transform2D};
+use euclid::{Length, Point2D, Rect, Size2D, Transform2D};
 use sugarplum_models::{
     AppearanceTheme, ColorSpaceId, ConnectionId, DesktopRect, DisplayChangedSeed, DisplayId,
     DisplayUuid, DockOrientation, DockReason, EventFlags, EventMask, EventNumber, FrontOptions,
@@ -193,7 +194,34 @@ impl Words for f64 {
     }
 }
 
+/// A rectangle of doubles: x, y, the width and the height.
+impl<U> Words for Rect<f64, U> {
+    const RUNS: &'static [Run] = &[Run {
+        number: Number::F64,
+        times: 4,
+    }];
+    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
+        let origin = euclid::point2(body.value()?, body.value()?);
+        Ok(Self::new(origin, body.value()?))
+    }
+    fn write(self, message: MessageBuilder) -> MessageBuilder {
+        let Self { origin, size } = self;
+        message.value(origin.x).value(origin.y).value(size)
+    }
+}
+
 /// A size: the width, then the height.
+impl<T: Field, U> Words for Size2D<T, U> {
+    const RUNS: &'static [Run] = <[T; 2]>::RUNS;
+    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
+        body.value::<[T; 2]>().map(Self::from)
+    }
+    fn write(self, message: MessageBuilder) -> MessageBuilder {
+        message.value(self.to_array())
+    }
+}
+
+/// A size of doubles: the width, then the height.
 impl<U> Words for Size2D<f64, U> {
     const RUNS: &'static [Run] = &[Run {
         number: Number::F64,
@@ -284,6 +312,16 @@ impl Field for f32 {
     }
     fn word(self) -> u32 {
         self.to_bits()
+    }
+}
+/// A number of points.
+impl<T: Field, U> Field for Length<T, U> {
+    const NUMBER: Number = T::NUMBER;
+    fn from_word(word: u32) -> Self {
+        Self::new(T::from_word(word))
+    }
+    fn word(self) -> u32 {
+        self.get().word()
     }
 }
 /// An `f32` on the wire.
@@ -739,7 +777,7 @@ pub fn double_rect(rect: DesktopRect) -> [F64; 4] {
     .map(F64::new)
 }
 
-/// How one field of a request is laid out, for the `request!` macro: what the field is on the wire, where `T` is what it is
+/// How one field of a message is laid out, for the `request!` and `reply!` macros: what the field is on the wire, where `T` is what it is
 /// in the type. A codec is only named, so it has no values.
 pub trait Codec<T> {
     /// What the field takes on the wire, which is what `read` takes and `write` appends.
@@ -888,46 +926,78 @@ impl<U> Codec<Region<U>> for OutOfLine {
     }
 }
 
-/// [`Codec`] of out-of-line values of one word each, or of Space ids, whose number is in the body where the field is.
-pub enum OutOfLineList {}
+/// [`Codec`] of out-of-line bytes that the count in the body counts in units of `UNIT` bytes, such as pixels.
+pub enum OutOfLineUnits<const UNIT: usize> {}
 
-impl<T: Field> Codec<Vec<T>> for OutOfLineList {
-    const SHAPE: Shape = Shape::Memory {
-        unit: size_of::<U32>(),
-    };
-    fn read(body: &mut BodyReader<'_>) -> Result<Vec<T>, MigError> {
-        // What is left of a size that is not a multiple of four is not read.
-        let (words, _) = body.region(size_of::<U32>())?.as_chunks();
-        Ok(words
-            .iter()
-            .map(|&word| T::from_word(u32::from_le_bytes(word)))
-            .collect())
+/// The bytes as they are, also what is left of a size that is not a multiple of the unit.
+impl<const UNIT: usize> Codec<Vec<u8>> for OutOfLineUnits<UNIT> {
+    const SHAPE: Shape = Shape::Memory { unit: UNIT };
+    fn read(body: &mut BodyReader<'_>) -> Result<Vec<u8>, MigError> {
+        body.region(UNIT).map(<[u8]>::to_vec)
     }
-    fn write(value: &Vec<T>, message: MessageBuilder) -> MessageBuilder {
-        let bytes: Vec<u8> = value
-            .iter()
-            .flat_map(|value| value.word().to_le_bytes())
-            .collect();
-        message.counted_region(&bytes, size_of::<U32>())
+    fn write(value: &Vec<u8>, message: MessageBuilder) -> MessageBuilder {
+        message.counted_region(value, UNIT)
     }
 }
 
-/// Space ids, of two words each.
-impl Codec<Vec<SpaceId>> for OutOfLineList {
+/// The bytes of one value.
+const fn size_in_bytes<T: Words>() -> usize {
+    T::WORDS * size_of::<U32>()
+}
+
+/// The values in out-of-line memory. What is left after the last whole one is not read.
+fn values_in<T: Words>(bytes: &[u8]) -> Result<Vec<T>, MigError> {
+    let values = bytes.chunks_exact(size_in_bytes::<T>());
+    values
+        .map(|bytes| {
+            T::read(&mut BodyReader {
+                rest: bytes,
+                regions: Vec::new().into_iter(),
+                mismatched: false,
+                refused: None,
+            })
+        })
+        .collect()
+}
+
+/// Append values as out-of-line memory, whose count is in units of `unit` bytes.
+fn write_values<T: Words + Copy>(
+    values: &[T],
+    unit: usize,
+    message: MessageBuilder,
+) -> MessageBuilder {
+    let words = values.iter().fold(
+        MessageBuilder::request(sugarplum_models::MessageId(0)),
+        |message, &value| message.value(value),
+    );
+    message.counted_region(words.written(), unit)
+}
+
+/// [`Codec`] of out-of-line values, whose number is in the body where the field is.
+pub enum OutOfLineList {}
+
+impl<T: Words + Copy> Codec<Vec<T>> for OutOfLineList {
     const SHAPE: Shape = Shape::Memory {
-        unit: size_of::<U64>(),
+        unit: size_in_bytes::<T>(),
     };
-    fn read(body: &mut BodyReader<'_>) -> Result<Vec<SpaceId>, MigError> {
-        // What is left of a size that is not a multiple of eight is not read.
-        let (ids, _) = body.region(size_of::<U64>())?.as_chunks();
-        Ok(ids
-            .iter()
-            .map(|&id| SpaceId(u64::from_le_bytes(id)))
-            .collect())
+    fn read(body: &mut BodyReader<'_>) -> Result<Vec<T>, MigError> {
+        values_in(body.region(size_in_bytes::<T>())?)
     }
-    fn write(value: &Vec<SpaceId>, message: MessageBuilder) -> MessageBuilder {
-        let bytes: Vec<u8> = value.iter().flat_map(|id| id.0.to_le_bytes()).collect();
-        message.counted_region(&bytes, size_of::<U64>())
+    fn write(value: &Vec<T>, message: MessageBuilder) -> MessageBuilder {
+        write_values(value, size_in_bytes::<T>(), message)
+    }
+}
+
+/// [`Codec`] of out-of-line values, whose size in bytes is in the body where the field is.
+pub enum OutOfLineSized {}
+
+impl<T: Words + Copy> Codec<Vec<T>> for OutOfLineSized {
+    const SHAPE: Shape = Shape::Memory { unit: 1 };
+    fn read(body: &mut BodyReader<'_>) -> Result<Vec<T>, MigError> {
+        values_in(body.region(1)?)
+    }
+    fn write(value: &Vec<T>, message: MessageBuilder) -> MessageBuilder {
+        write_values(value, 1, message)
     }
 }
 
@@ -1081,6 +1151,38 @@ mod tests {
         let fields = written(|message| message.value(size));
         assert_eq!(fields, [1.0_f64, 2.0].map(f64::to_le_bytes).concat());
         assert_eq!(read(&fields, |body| body.value()), Ok(size));
+    }
+
+    #[test]
+    fn a_rectangle_of_doubles_is_its_origin_and_then_its_size() {
+        let rect = euclid::rect::<f64, ()>(1.0, 2.0, 3.0, 4.0);
+        let fields = written(|message| message.value(rect));
+        let doubles = [1.0_f64, 2.0, 3.0, 4.0].map(f64::to_le_bytes);
+        assert_eq!(fields, doubles.concat());
+        assert_eq!(read(&fields, |body| body.value()), Ok(rect));
+    }
+
+    #[test]
+    fn the_count_of_memory_is_of_bytes_of_units_or_of_values() {
+        /// The count that a codec writes for this value, and that it reads the value back from its message.
+        fn count<C: Codec<T>, T: PartialEq + fmt::Debug>(value: &T, unit: usize) -> u32 {
+            assert_eq!(C::SHAPE, Shape::Memory { unit });
+            let payload = C::write(value, MessageBuilder::request(ID).ndr()).build();
+            let message = Message::parse(&payload).unwrap();
+            let mut body = BodyReader::with_regions(&message, 1).unwrap();
+            assert_eq!(C::read(&mut body).as_ref(), Ok(value));
+            assert_eq!(body.finish(), Ok(()));
+            u32::from_le_bytes(message.body[8..].try_into().unwrap())
+        }
+        let bytes = vec![7_u8; 11];
+        assert_eq!(count::<OutOfLine, _>(&bytes, 1), 11);
+        assert_eq!(count::<OutOfLineUnits<4>, _>(&bytes, 4), 2);
+        let windows = vec![WindowId(7), WindowId(8)];
+        assert_eq!(count::<OutOfLineList, _>(&windows, 4), 2);
+        assert_eq!(count::<OutOfLineSized, _>(&windows, 1), 8);
+        let spaces = vec![SpaceId(7), SpaceId(1 << 32)];
+        assert_eq!(count::<OutOfLineList, _>(&spaces, 8), 2);
+        assert_eq!(count::<OutOfLineSized, _>(&spaces, 1), 16);
     }
 
     #[test]

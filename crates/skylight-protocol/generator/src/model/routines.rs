@@ -306,6 +306,7 @@ fn message_field<'a>(
         is_list: typed.is_list,
         is_big_endian: typed.is_big_endian,
         counts: typed.counts,
+        is_size: typed.is_size,
         max: front.attributes.max().map(|max| max.value),
         none: front
             .attributes
@@ -348,6 +349,7 @@ fn text_number<'a>(
         times: None,
         is_big_endian: false,
         counts: counted.map(|name| name.value.as_str()),
+        is_size: counted.is_some(),
         max: None,
         none: None,
         meaning,

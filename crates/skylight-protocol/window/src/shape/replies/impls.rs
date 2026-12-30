@@ -1,25 +1,15 @@
-//! How the hand-written replies about the shape of a window are encoded, and what the routines' replies are made of.
+//! How the replies about the shape of a window are made.
 
-use sugarplum_skylight_protocol_base::replies::{WordsReply, WordsRoutine};
-use sugarplum_skylight_protocol_base::routine::ReplyMessage;
+use euclid::Rect;
+use sugarplum_models::DesktopRect;
 
-use super::ShapeBoundsReply;
-use crate::GetWindowShapeBounds;
+use super::GetWindowShapeBoundsReply;
 
-impl ReplyMessage for ShapeBoundsReply {
-    type Request = GetWindowShapeBounds;
-
-    fn encode(&self) -> Vec<u8> {
-        let word = |value: i32| u32::from_le_bytes(value.to_le_bytes());
-        ReplyMessage::encode(&WordsReply::<GetWindowShapeBounds, 4>::new([
-            word(self.rect.origin.x),
-            word(self.rect.origin.y),
-            self.rect.size.width,
-            self.rect.size.height,
-        ]))
+impl From<DesktopRect> for GetWindowShapeBoundsReply {
+    fn from(DesktopRect { origin, size }: DesktopRect) -> Self {
+        let size = euclid::size2(size.width.cast_signed(), size.height.cast_signed());
+        Self {
+            bounds: Rect::new(origin, size),
+        }
     }
-}
-
-impl WordsRoutine for GetWindowShapeBounds {
-    const REPLY_WORDS: usize = 4;
 }

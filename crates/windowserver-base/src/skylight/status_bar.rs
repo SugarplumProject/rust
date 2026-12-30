@@ -5,8 +5,9 @@ mod helpers;
 use sugarplum_models::{AppearanceTheme, DisplayUuid, ReturnCode};
 use sugarplum_skylight_protocol::replies::ArrayReply;
 use sugarplum_skylight_protocol::status_bar::{
-    CopySystemStatusBarMetrics, PreferredPositionReply, StatusBarCall, StatusBarReply,
-    SystemStatusBarGetWindowPreferredPosition, status_bar_metrics,
+    CopySystemStatusBarMetrics, StatusBarCall, StatusBarReply,
+    SystemStatusBarGetWindowPreferredPosition, SystemStatusBarGetWindowPreferredPositionReply,
+    status_bar_metrics,
 };
 
 use crate::Backings;
@@ -33,7 +34,7 @@ impl Handler for SystemStatusBarGetWindowPreferredPosition {
             .find_window(self.window)
             .and_then(|win| cx.server.status_item(win.key()))
             .ok_or(Reason::NoStatusItem(self.window).with(ReturnCode::CG_ILLEGAL_ARGUMENT))?;
-        Ok(PreferredPositionReply {
+        Ok(SystemStatusBarGetWindowPreferredPositionReply {
             position: item.preferred_position,
         })
     }

@@ -21,8 +21,8 @@ fn a_field_needs_its_settings() {
             "request.mask: it needs a `codec`",
         ),
         (
-            "\"Point\", \"Text\"",
-            "\"Text\"",
+            "\"Point\", \"Several\"",
+            "\"Several\"",
             "use: no module has Point",
         ),
         (
@@ -59,8 +59,8 @@ fn a_usual_value_is_not_set() {
             "list.name: that is what it would be anyway",
         ),
         (
-            "\"it has a list\"",
-            "\"it has a list\"\nreply = \"ListThingsReply\"",
+            "by_hand = \"it has none\"",
+            "by_hand = \"it has none\"\nreply = \"ListThingsReply\"",
             "ListThings.reply: that is what it would be anyway",
         ),
         (
@@ -118,8 +118,8 @@ fn a_setting_that_nothing_needs_is_left_over() {
             "not.Copy.Map",
         ),
         (
-            "\"Point\", \"Text\"",
-            "\"Point\", \"Line\", \"Text\"",
+            "\"Point\", \"Several\"",
+            "\"Point\", \"Line\", \"Several\"",
             "use.sugarplum_models.Line",
         ),
         (
@@ -168,7 +168,7 @@ fn a_setting_that_nothing_needs_is_left_over() {
 fn a_reason_says_something() {
     let empty = "it is empty: it has to say something";
     for (old, new, wanted) in [
-        ("\"it has a list\"", "\"\"", empty),
+        ("\"it has none\"", "\"\"", empty),
         (
             "[events]",
             "[unsaid]\n\"types.Mode.summary\" = \"\"\n[events]",

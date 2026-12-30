@@ -61,10 +61,9 @@ impl Handler for SpaceCopyName {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let name = cx.server.space_name(self.space);
-        let name = name
-            .ok_or(Reason::NoSpace(self.space).with(ReturnCode::CG_INVALID_OPERATION))?
-            .to_owned();
-        Ok(SpaceCopyNameReply { name })
+        let name =
+            name.ok_or(Reason::NoSpace(self.space).with(ReturnCode::CG_INVALID_OPERATION))?;
+        Ok(SpaceCopyNameReply::new(name))
     }
 }
 

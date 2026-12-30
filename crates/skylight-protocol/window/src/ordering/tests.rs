@@ -33,7 +33,7 @@ fn an_ordering_group_is_changed_and_listed_as_recorded() {
     // Two of the recorded groups, and the empty one of a window in none.
     for group in [&[0x48, 0x47, 0x3f][..], &[0x4b, 0x49, 0x3f], &[]] {
         let windows = group.iter().copied().map(WindowId).collect();
-        let reply = OrderingGroupReply { windows }.encode();
+        let reply = GetWindowOrderingGroupReply { windows }.encode();
         let message = Message::parse(&reply).unwrap();
         let ids: Vec<u8> = group.iter().flat_map(|id| u32::to_le_bytes(*id)).collect();
         assert_eq!(

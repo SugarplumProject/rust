@@ -121,7 +121,7 @@ fn everything_is_written_as_expected() {
         let wanted = wanted.unwrap_or_else(|error| panic!("{path}: {error}"));
         assert_eq!(*text, wanted, "{path}");
     }
-    assert_eq!(generated.files.len(), 18);
+    assert_eq!(generated.files.len(), 17);
 }
 
 #[test]

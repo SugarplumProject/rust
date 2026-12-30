@@ -4,7 +4,7 @@ use sugarplum_models::{DesktopPoint, DesktopRect};
 use sugarplum_skylight_protocol::message::MigError;
 use sugarplum_skylight_protocol::window::{
     DeleteWindowRegion, GetWindowShapeBounds, SetWindowCornerMask, SetWindowEventShape,
-    SetWindowOpaqueShape, SetWindowRegionInline, ShapeBoundsReply, ShapeWindow,
+    SetWindowOpaqueShape, SetWindowRegionInline, ShapeWindow,
 };
 
 use crate::limits::{MAX_BLOB_BYTES, MAX_NAMED_REGIONS_PER_WINDOW};
@@ -46,8 +46,7 @@ impl WindowHandler for GetWindowShapeBounds {
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let win = cx.server.window(key);
-        let rect = win.map(Window::rect).unwrap_or_default();
-        Ok(ShapeBoundsReply { rect })
+        Ok(win.map(Window::rect).unwrap_or_default().into())
     }
 }
 

@@ -212,7 +212,7 @@ fn movement_groups_are_changed_and_answered_as_recorded() {
     assert_eq!((clear.len(), clear), (36, expected));
 
     // The reply after 0x4b was attached to 0x49: one window out of line and a count of 4 bytes.
-    let group = MovementGroupReply {
+    let group = GetWindowMovementGroupReply {
         windows: vec![WindowId(0x4b)],
     }
     .encode();

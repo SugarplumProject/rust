@@ -304,6 +304,7 @@ impl<'a> PanelField<'a> {
                 is_list: typed.is_list,
                 is_big_endian: typed.is_big_endian,
                 counts: typed.counts,
+                is_size: typed.is_size,
                 max: None,
                 none: field.none().map(|none| site.said("none", none, span)),
                 meaning: Meaning::new(front, span, site),

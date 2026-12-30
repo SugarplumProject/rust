@@ -3,15 +3,14 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use euclid::{Length, Transform2D, point2, rect};
+use euclid::{Transform2D, point2, rect};
 use sugarplum_models::{
-    ConnectionId, DesktopRect, DockOrientation, DockReason, EventFlags, HotKeyId, PixelScale,
-    ReturnCode, VirtualKeycode, WindowId,
+    ConnectionId, DesktopRect, DockOrientation, DockReason, EventFlags, HotKeyId, ReturnCode,
+    VirtualKeycode, WindowId,
 };
 use sugarplum_skylight_protocol::connection::{
-    GetCursorScaleReply, GetSymbolicHotKeyRepresentationReply,
-    GetSymbolicHotKeyValuesAndStatesReply, HotKeyRepresentation, HotKeyState, HotKeyTrigger,
-    KeyEquivalent,
+    GetSymbolicHotKeyRepresentationReply, GetSymbolicHotKeyValuesAndStatesReply,
+    HotKeyRepresentation, HotKeyState, HotKeyTrigger, KeyEquivalent,
 };
 use sugarplum_skylight_protocol::handshake::GetSessionPortReply;
 use sugarplum_skylight_protocol::menu_bar::GetRevealedMenuBarBoundsReply;
@@ -20,12 +19,9 @@ use sugarplum_skylight_protocol::session::{
     DockFrame, EventAppUnresponsiveStatusReply, GetDockRectWithReasonReply,
     ProcessNotificationMask, SetNotificationsReply, UnresponsiveFlags,
 };
-use sugarplum_skylight_protocol::spaces::SpaceCopyNameReply;
-use sugarplum_skylight_protocol::status_bar::PreferredPositionReply;
 use sugarplum_skylight_protocol::window::{
-    FindWindowReply, FoundWindow, GetWindowListWithTagsReply, GetWindowSnappingRects2Reply,
-    MovementGroupReply, OrderingGroupReply, ResolutionReply, ShapeBoundsReply, SnapEdges,
-    SnappingRect, WindowTransformReply,
+    FindWindowReply, FoundWindow, GetWindowSnappingRects2Reply, SnapEdges, SnappingRect,
+    WindowTransformReply,
 };
 
 use crate::report::Report;
@@ -49,9 +45,6 @@ const REPLIES: &[(&str, Encode)] = &[
             point: point2(116, 8),
         }))
         .encode()
-    }),
-    ("GetCursorScale.normal", || {
-        GetCursorScaleReply { scale: 1.0 }.encode()
     }),
     ("GetDockRectWithReason.bottom", || {
         GetDockRectWithReasonReply {
@@ -89,48 +82,6 @@ const REPLIES: &[(&str, Encode)] = &[
             .to_vec();
         GetSymbolicHotKeyValuesAndStatesReply { hot_keys }.encode()
     }),
-    ("GetWindowListWithTags.two", || {
-        GetWindowListWithTagsReply {
-            windows: vec![WindowId(73), WindowId(63)],
-        }
-        .encode()
-    }),
-    ("GetWindowMovementGroup.child", || {
-        MovementGroupReply {
-            windows: vec![WindowId(75)],
-        }
-        .encode()
-    }),
-    ("GetWindowMovementGroup.none", || {
-        MovementGroupReply { windows: vec![] }.encode()
-    }),
-    ("GetWindowOrderingGroup.none", || {
-        OrderingGroupReply { windows: vec![] }.encode()
-    }),
-    ("GetWindowOrderingGroup.three", || {
-        OrderingGroupReply {
-            windows: vec![WindowId(72), WindowId(71), WindowId(63)],
-        }
-        .encode()
-    }),
-    ("GetWindowResolution.one", || {
-        ResolutionReply {
-            resolution: PixelScale::new(1.0),
-        }
-        .encode()
-    }),
-    ("GetWindowShapeBounds.new", || {
-        ShapeBoundsReply {
-            rect: DesktopRect::new(0, 0, 0, 0),
-        }
-        .encode()
-    }),
-    ("GetWindowShapeBounds.window", || {
-        ShapeBoundsReply {
-            rect: DesktopRect::new(118, 54, 601, 491),
-        }
-        .encode()
-    }),
     ("GetWindowSnappingRects2.two", || {
         let snapping = |rect| SnappingRect {
             rect,
@@ -161,21 +112,6 @@ const REPLIES: &[(&str, Encode)] = &[
     }),
     ("SetNotifications.clear", || SET_NOTIFICATIONS.encode()),
     ("SetNotifications.set", || SET_NOTIFICATIONS.encode()),
-    ("SpaceCopyName.empty", || {
-        SpaceCopyNameReply {
-            name: String::new(),
-        }
-        .encode()
-    }),
-    ("SystemStatusBarGetWindowPreferredPosition.none", || {
-        PreferredPositionReply { position: None }.encode()
-    }),
-    ("SystemStatusBarGetWindowPreferredPosition.placed", || {
-        PreferredPositionReply {
-            position: Some(Length::new(246.0)),
-        }
-        .encode()
-    }),
 ];
 
 const SET_NOTIFICATIONS: SetNotificationsReply = SetNotificationsReply {

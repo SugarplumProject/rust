@@ -1,4 +1,4 @@
-//! The macros that declare messages: `request!` for one routine's request, `reply!` for a reply of a fixed size, `calls!`
+//! The macros that declare messages: `request!` for one routine's request, `reply!` for its reply, `calls!`
 //! for the enums of a group's requests and of their replies, and `wire!` for the types of fields that only wrap a number or a
 //! set of flags.
 //!
@@ -102,6 +102,15 @@
 //!         options: u32,
 //!     }
 //! }
+//! reply! {
+//!     /// The reply to `SpaceCopyName`: ...
+//!     #[derive(Eq)]
+//!     SpaceCopyNameReply for SpaceCopyName, 44 to 1068 bytes
+//!     status body {
+//!         /// The name.
+//!         name: Text as InlineText<0x400>,
+//!     }
+//! }
 //! ```
 //!
 //! Every section is optional, and they are in this order, which is the order of the wire:
@@ -109,11 +118,12 @@
 //! - `fixed ports` are the constants of [`PortHandle`](sugarplum_models::PortHandle) that every such reply sends. They are not
 //!   fields.
 //! - `ports` are fields that hold a `PortHandle`. Both kinds name their [`Disposition`](crate::message::Disposition).
-//! - `body` is the NDR record, then the fields, each a type that is a fixed number of [`Words`](crate::body::Words).
-//!   `status body` has a status of success between the two. A reply without a body has no NDR record either.
+//! - `body` is the NDR record, then the fields, each with its codec as in a request. `status body` has a status of success between
+//!   the two. A reply without a body has no NDR record either.
 //!
-//! The size is that of the message, and is checked when this compiles. The type is `Copy` and `Eq`. A reply that is not a
-//! fixed sequence of words, or whose status can be another, implements `ReplyMessage` by hand.
+//! The size is that of the message without its out-of-line memory, or the least and the most that it can be, and is checked when
+//! this compiles. The type is `Clone`, `Debug` and `PartialEq`, and takes the other traits from a `#[derive(Copy, Eq)]`, as a
+//! request does.
 //!
 //! The macro also makes the reply's [`LAYOUT`](crate::routine::ReplyMessage::LAYOUT) and a decoder, both for the tests: they
 //! read a recorded reply and compare its bytes with what the type makes of the values.
@@ -289,27 +299,32 @@ macro_rules! request {
     };
 }
 
-/// Declare a reply of a fixed size, as the [`macros`](crate::macros) module describes.
+/// Declare a reply, as the [`macros`](crate::macros) module describes.
 #[macro_export]
 macro_rules! reply {
-    ($(#[$meta:meta])* $name:ident for $request:ident, $size:literal bytes
+    ($(#[$meta:meta])* $name:ident for $request:ident, $least:literal $(to $most:literal)? bytes
         $(fixed ports { $($handle:ident: $handle_disposition:ident),+ $(,)? })?
         $(ports { $($(#[$port_meta:meta])* $port:ident: $port_disposition:ident),+ $(,)? })?
-        $(body { $($(#[$field_meta:meta])* $field:ident: $ty:ty),+ $(,)? })?
-        $(status body { $($(#[$result_meta:meta])* $result:ident: $result_ty:ty),+ $(,)? })?
+        $(body { $($(#[$field_meta:meta])* $field:ident: $ty:ty $(as $codec:ty)?),+ $(,)? })?
+        $(status body { $($(#[$result_meta:meta])* $result:ident: $result_ty:ty $(as $result_codec:ty)?),+ $(,)? })?
     ) => {
         $(#[$meta])*
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        #[derive(Clone, Debug, PartialEq)]
         pub struct $name {
             $($($(#[$port_meta])* pub $port: $crate::PortHandle,)+)?
             $($($(#[$field_meta])* pub $field: $ty,)+)?
             $($($(#[$result_meta])* pub $result: $result_ty,)+)?
         }
 
-        const _: () = assert!(matches!(
-            <$name as $crate::routine::ReplyMessage>::LAYOUT,
-            Some(layout) if $crate::layout::least_size(layout) == $size
-        ));
+        const _: () = {
+            let Some(layout) = <$name as $crate::routine::ReplyMessage>::LAYOUT else {
+                unreachable!()
+            };
+            // A size without a second one is the most too.
+            let [.., most] = [$least $(, $most)?];
+            assert!($crate::layout::least_size(layout) == $least, "the fields take another size");
+            assert!($crate::layout::most_size(layout) == most, "the fields can take another size");
+        };
 
         impl $crate::routine::ReplyMessage for $name {
             type Request = $request;
@@ -323,29 +338,41 @@ macro_rules! reply {
                 ),)+)?
                 $($($crate::layout::FieldLayout::named(
                     stringify!($field),
-                    $crate::layout::Shape::Fixed(<$ty as $crate::body::Words>::RUNS),
+                    <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::SHAPE,
                 ),)+)?
                 $(
                     $crate::layout::FieldLayout::STATUS,
                     $($crate::layout::FieldLayout::named(
                         stringify!($result),
-                        $crate::layout::Shape::Fixed(<$result_ty as $crate::body::Words>::RUNS),
+                        <$crate::request!(@codec $($result_codec)?) as $crate::body::Codec<$result_ty>>::SHAPE,
                     ),)+
                 )?
             ]);
 
             fn encode(&self) -> Vec<u8> {
-                $crate::message::MessageBuilder::reply_to(
+                let message = $crate::message::MessageBuilder::reply_to(
                     <$request as $crate::routine::RequestMessage>::ID,
                 )
                 $($(.port(
                     $crate::PortHandle::$handle,
                     $crate::message::Disposition::$handle_disposition,
                 ))+)?
-                $($(.port(self.$port, $crate::message::Disposition::$port_disposition))+)?
-                $(.ndr()$(.value(self.$field))+)?
-                $(.ndr().value($crate::ReturnCode::SUCCESS.0)$(.value(self.$result))+)?
-                .build()
+                $($(.port(self.$port, $crate::message::Disposition::$port_disposition))+)?;
+                $(
+                    let message = message.ndr();
+                    $(let message = <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::write(
+                        &self.$field,
+                        message,
+                    );)+
+                )?
+                $(
+                    let message = message.ndr().value($crate::ReturnCode::SUCCESS.0);
+                    $(let message = <$crate::request!(@codec $($result_codec)?) as $crate::body::Codec<$result_ty>>::write(
+                        &self.$result,
+                        message,
+                    );)+
+                )?
+                message.build()
             }
 
             fn decode(
@@ -355,8 +382,12 @@ macro_rules! reply {
                 // Nothing reads the reader of a reply that has only fixed ports.
                 Some($crate::body::ReplyReader::read(message, layout, |_reply| Ok(Self {
                     $($($port: _reply.port(),)+)?
-                    $($($field: _reply.body.value()?,)+)?
-                    $($($result: _reply.body.value()?,)+)?
+                    $($($field: <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::read(
+                        &mut _reply.body,
+                    )?,)+)?
+                    $($($result: <$crate::request!(@codec $($result_codec)?) as $crate::body::Codec<$result_ty>>::read(
+                        &mut _reply.body,
+                    )?,)+)?
                 })))
             }
         }
@@ -766,6 +797,7 @@ mod tests {
 
     reply! {
         /// A reply with both kinds of ports, and fields of one word and of two.
+        #[derive(Copy, Eq)]
         PortsReply for Bare, 84 bytes
         fixed ports { SESSION: MakeSend }
         ports {
@@ -784,6 +816,7 @@ mod tests {
 
     reply! {
         /// A reply with a status.
+        #[derive(Copy, Eq)]
         ResultReply for Bare, 44 bytes
         status body {
             /// One word.
@@ -795,11 +828,65 @@ mod tests {
 
     reply! {
         /// A reply that is only a port.
+        #[derive(Copy, Eq)]
         PortReply for Bare, 40 bytes
         ports {
             /// The port.
             port: MoveSend,
         }
+    }
+
+    reply! {
+        /// A reply with a status, and fields of variable length.
+        #[derive(Eq)]
+        ListsReply for Bare, 48 to 64 bytes
+        status body {
+            /// A string.
+            name: Text as InlineText<6>,
+            /// A list.
+            list: Vec<WindowId> as List<2>,
+        }
+    }
+
+    reply! {
+        /// A reply with memory, and so without a status.
+        #[derive(Eq)]
+        MemoryReply for Bare, 76 bytes
+        body {
+            /// Some bytes.
+            bytes: Vec<u8> as OutOfLine,
+            /// Some words.
+            windows: Vec<WindowId> as OutOfLineList,
+        }
+    }
+
+    #[test]
+    fn a_reply_has_the_codecs_of_a_request() {
+        fn check<R: ReplyMessage + PartialEq + std::fmt::Debug>(reply: R, wanted: &[u8]) {
+            assert_eq!(reply.encode(), wanted);
+            let message = Message::parse(wanted).unwrap();
+            assert_eq!(R::decode(&message), Some(Ok(reply)));
+        }
+        let lists = ListsReply {
+            name: "abc".into(),
+            list: vec![WindowId(7)],
+        };
+        let name = u32::from_le_bytes(*b"abc\0");
+        let words = [0, 56, 0, 0, 0, 102, 0, 1, 0, 0, 4, name, 1, 7];
+        check(lists, &words.map(u32::to_le_bytes).concat());
+        let memory = MemoryReply {
+            bytes: vec![1, 2, 3, 4],
+            windows: vec![WindowId(7), WindowId(8)],
+        };
+        #[rustfmt::skip]
+        let words = [
+            0x8000_0000, 76, 0, 0, 0, 102, 2,
+            0, 0, 0x100_0101, 4,
+            4, 0, 0x100_0101, 8,
+            0, 1, 4, 2,
+            0x0403_0201, 7, 8,
+        ];
+        check(memory, &words.map(u32::to_le_bytes).concat());
     }
 
     #[test]
@@ -857,6 +944,7 @@ mod tests {
 
     reply! {
         /// The reply to it.
+        #[derive(Copy, Eq)]
         PortOfReply for Port, 40 bytes
         ports {
             /// The port.

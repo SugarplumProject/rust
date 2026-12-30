@@ -4,9 +4,9 @@ use sugarplum_models::{OrderPlace, ReturnCode, WindowId, WindowLevel};
 use sugarplum_skylight_protocol::replies::WordsReply;
 use sugarplum_skylight_protocol::window::{
     AddWindowToWindowOrderingGroup, BlockWindowOrdering, DoDeferredOrdering, GetWindowLevel,
-    GetWindowLevelReply, GetWindowOrderingGroup, OrderFrontConditionally, OrderWindow,
-    OrderingGroupReply, RemoveWindowFromWindowOrderingGroup, ReorderWindows, SetWindowLevel,
-    WindowIsOrderedIn,
+    GetWindowLevelReply, GetWindowOrderingGroup, GetWindowOrderingGroupReply,
+    OrderFrontConditionally, OrderWindow, RemoveWindowFromWindowOrderingGroup, ReorderWindows,
+    SetWindowLevel, WindowIsOrderedIn,
 };
 
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
@@ -101,7 +101,7 @@ impl WindowHandler for GetWindowOrderingGroup {
     on_window!(Read, Answered);
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        Ok(OrderingGroupReply {
+        Ok(GetWindowOrderingGroupReply {
             windows: cx.server.ordering_group(key),
         })
     }

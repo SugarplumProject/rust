@@ -3,10 +3,11 @@
 use sugarplum_models::{DesktopPoint, DesktopRect, DisplayUuid, ReturnCode, window_to_desktop};
 use sugarplum_skylight_protocol::window::{
     AddWindowToWindowMovementGroup, ClearWindowMovementGroup, CopyManagedDisplayForWindow,
-    CopyManagedDisplayForWindowReply, GetWindowMovementGroup, GetWindowSnappingRects2,
-    GetWindowSnappingRects2Reply, GetWindowTransform, MoveWindowOnMatchingDisplayChangedSeed,
-    MovementGroupReply, PackagesSetWindowConstraints, RemoveWindowFromWindowMovementGroup,
-    SetWindowOriginRelativeToWindow, SetWindowTransform, SnapEdges, SnappingRect,
+    CopyManagedDisplayForWindowReply, GetWindowMovementGroup, GetWindowMovementGroupReply,
+    GetWindowSnappingRects2, GetWindowSnappingRects2Reply, GetWindowTransform,
+    MoveWindowOnMatchingDisplayChangedSeed, PackagesSetWindowConstraints,
+    RemoveWindowFromWindowMovementGroup, SetWindowOriginRelativeToWindow, SetWindowTransform,
+    SnapEdges, SnappingRect,
 };
 
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
@@ -91,7 +92,7 @@ impl Handler for GetWindowMovementGroup {
             return Err(Reason::NoWindow(self.window).with(ReturnCode::CG_ILLEGAL_ARGUMENT));
         };
         let members = cx.server.scene.movement_group(key);
-        Ok(MovementGroupReply {
+        Ok(GetWindowMovementGroupReply {
             windows: members.iter().map(|&(_, wid)| wid).collect(),
         })
     }

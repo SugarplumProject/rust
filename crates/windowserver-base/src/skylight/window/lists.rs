@@ -35,7 +35,7 @@ impl Handler for GetWindowListWithTags {
             })
             .take((self.max as usize).min(GetWindowListWithTagsReply::MAX_WINDOWS))
             .map(Window::wid)
-            .collect();
-        Ok(GetWindowListWithTagsReply { windows })
+            .collect::<Vec<_>>();
+        Ok(windows.into())
     }
 }
