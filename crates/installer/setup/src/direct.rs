@@ -10,6 +10,7 @@ use std::sync::{Mutex, PoisonError};
 use crate::installer;
 use crate::machine::Machine;
 use crate::progress::{Event, Outcome, Step, Writer};
+use crate::source::Source;
 use crate::start::lock;
 
 /// This many lines of what `install.sh` said are shown if it failed.
@@ -63,11 +64,17 @@ pub fn undo(machine: &Machine, undo: Undo, output: impl Write + Send) -> Result<
     let result = lock(machine)
         .map_err(|error| error.outcome())
         .and_then(|_lock| {
-            installer::run(machine, &[OsStr::new(undo.command())], &write, &|line| {
-                said.lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .push(line.to_owned());
-            })
+            installer::run(
+                machine,
+                &Source::Package,
+                &[OsStr::new(undo.command())],
+                &write,
+                &|line| {
+                    said.lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push(line.to_owned());
+                },
+            )
         });
     write(Event::Result(match &result {
         Ok(()) => Outcome::ok(),

@@ -1,8 +1,10 @@
 //! What is installed, and whether it is as it should be. This changes nothing, and needs no root.
 
-use std::ffi::OsString;
+use std::collections::BTreeSet;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::{self, Read};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 use std::process::Stdio;
@@ -16,6 +18,7 @@ use zeroize::Zeroizing;
 use crate::face::{Face, Unfinished};
 use crate::installer::for_each_line;
 use crate::machine::Machine;
+use crate::source::{Source, on_one_line};
 
 /// So many things that are wrong are named.
 const NAMED: usize = 5;
@@ -133,36 +136,103 @@ pub(crate) fn key(machine: &Machine) -> Finding {
     }
 }
 
-/// Our files, which are right if they are those of the package.
-pub(crate) fn files(machine: &Machine) -> Finding {
-    let package = machine.at(&paths::package_payload());
+/// Our files, which are right if they are those of `source`.
+pub(crate) fn files(machine: &Machine, source: &Source) -> Finding {
+    let given = machine.at(&source.payload());
     let installed = machine.at(&paths::installed_payload());
     if fs::symlink_metadata(&installed).is_err() {
         return Finding::Missing;
     }
     let mut wrong = Vec::new();
-    match compare(machine, &package, &installed, "", &mut wrong) {
+    match compare(machine, &given, &installed, "", &mut wrong) {
         Ok(()) => differences(wrong.into_iter()),
         Err(error) => Finding::Wrong(error.to_string()),
     }
 }
 
-/// The system image in use, which is right if it is the one that the package and Apple's files give. Its contents are not read.
-pub(crate) fn image(machine: &Machine) -> Finding {
+/// The folder that the installed files came from, if they are a development version. It is for people, since its characters are made harmless.
+pub(crate) fn development(machine: &Machine) -> Option<String> {
+    /// No path is longer.
+    const MAX_PATH: u64 = 4096;
+
+    let path = machine.at(&paths::development(&paths::installed_payload()));
+    let mut text = Vec::new();
+    match File::open(path).and_then(|file| file.take(MAX_PATH).read_to_end(&mut text)) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return None,
+        // It is there, whatever it says.
+        Err(_) => text.clear(),
+        Ok(_) => {}
+    }
+    let line = text.split(|&byte| byte == b'\n').next().unwrap_or_default();
+    Some(if line.is_empty() {
+        "an unknown folder".to_owned()
+    } else {
+        on_one_line(Path::new(OsStr::from_bytes(line)))
+    })
+}
+
+/// What the installed files say about where they came from, which is right if that is `source`.
+pub(crate) fn origin(machine: &Machine, source: &Source) -> Finding {
+    let wanted = match source {
+        Source::Package => None,
+        Source::Folder(folder) => Some(on_one_line(&machine.at(folder))),
+    };
+    // A slash more or less is no other folder.
+    if development(machine).as_deref().map(Path::new) == wanted.as_deref().map(Path::new) {
+        Finding::Right
+    } else {
+        Finding::Wrong("the installed files say that they came from elsewhere".to_owned())
+    }
+}
+
+/// The installed files of a development version, whose folder can be another one by now. So this only looks whether those are there that
+/// every version has, and can be read.
+pub(crate) fn development_files(machine: &Machine) -> Finding {
+    let payload = paths::installed_payload();
+    let folder = machine.at(&payload);
+    // The compositor is in two of the lists.
+    let files: BTreeSet<_> = Source::needed_files(&payload)
+        .iter()
+        .chain(&paths::payload_programs(&payload))
+        .map(|file| machine.at(file))
+        .chain(paths::login_files().map(|file| folder.join(file.name)))
+        .collect();
+    differences(files.iter().filter_map(|path| {
+        // Opening something else could wait forever.
+        let found = fs::symlink_metadata(path).and_then(|metadata| {
+            if metadata.is_file() {
+                File::open(path).map(|_| true)
+            } else {
+                Ok(false)
+            }
+        });
+        match found {
+            Ok(true) => None,
+            Ok(false) => Some(format!("{} is something else", path.display())),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                Some(format!("{} is missing", path.display()))
+            }
+            Err(error) => Some(format!("{}: {error}", path.display())),
+        }
+    }))
+}
+
+/// The system image in use, which is right if it is the one that `source` and Apple's files give. Its contents are not read.
+pub(crate) fn image(machine: &Machine, source: &Source) -> Finding {
     let link = machine.at(&paths::current_image());
     let current = match image_in_use(machine) {
         Ok(Some(id)) => id,
         Ok(None) => return Finding::Wrong("the system image is not one of Sugarplum's".to_owned()),
         Err(error) => return Finding::of_error(&link, &error),
     };
-    let payload = machine.at(&paths::package_payload());
+    let payload = source.payload();
     let output = machine
         .command("python3")
         .arg("-I")
-        .arg(machine.at(&paths::image_builder(&paths::package_payload())))
+        .arg(machine.at(&paths::image_builder(&payload)))
         .arg("id")
         .arg("--payload")
-        .arg(&payload)
+        .arg(machine.at(&payload))
         .arg("--apple")
         .arg(machine.at(&paths::installed_apple()))
         .stdin(Stdio::null())
@@ -180,7 +250,7 @@ pub(crate) fn image(machine: &Machine) -> Finding {
         Finding::Right
     } else {
         Finding::Wrong(format!(
-            "the system image is {current}, and the package gives {wanted}"
+            "the system image is {current}, and Sugarplum's files give {wanted}"
         ))
     }
 }
@@ -206,8 +276,13 @@ pub(crate) fn is_complete(machine: &Machine) -> Finding {
     }
 }
 
-/// The contents of a system image, which it reads in full. It shows how far it is.
-pub(crate) fn image_contents(machine: &Machine, image: &HostPath, face: &dyn Face) -> Finding {
+/// The contents of a system image, which it reads in full, with the `image.py` of `payload`. It shows how far it is.
+pub(crate) fn image_contents(
+    machine: &Machine,
+    payload: &HostPath,
+    image: &HostPath,
+    face: &dyn Face,
+) -> Finding {
     /// A line `progress DONE TOTAL` of `image.py`.
     fn progress_of(line: &str) -> Option<(u64, u64)> {
         let (done, total) = line.strip_prefix("progress ")?.split_once(' ')?;
@@ -218,7 +293,7 @@ pub(crate) fn image_contents(machine: &Machine, image: &HostPath, face: &dyn Fac
     if let Err(error) = fs::read_dir(&image) {
         return Finding::of_error(&image, &error);
     }
-    let program = machine.at(&paths::image_builder(&paths::package_payload()));
+    let program = machine.at(&paths::image_builder(payload));
     let child = machine
         .command("python3")
         .arg("-I")
@@ -256,24 +331,29 @@ pub(crate) fn image_contents(machine: &Machine, image: &HostPath, face: &dyn Fac
     }
 }
 
-/// The same for the image of the version before, which only root can enter unless it is the one in use too.
+/// The same for the image of the version before, which only root can enter unless it is the one in use too. As in a rollback, its own
+/// `image.py` does it.
 pub(crate) fn previous_contents(machine: &Machine, face: &dyn Face) -> Finding {
     let image = paths::previous_image();
+    let payload = paths::previous_payload();
     match fs::read_dir(machine.at(&image)) {
         Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
             Finding::Unknown("that needs root".to_owned())
         }
-        _ => image_contents(machine, &image, face),
+        _ if !machine.at(&paths::image_builder(&payload)).is_file() => {
+            Finding::Wrong("its image.py is missing".to_owned())
+        }
+        _ => image_contents(machine, &payload, &image, face),
     }
 }
 
-/// What makes Sugarplum a choice on the login screen.
-pub(crate) fn login(machine: &Machine) -> Finding {
-    let package = machine.at(&paths::package_payload());
+/// What makes Sugarplum a choice on the login screen, which is right if it is that of `payload`.
+pub(crate) fn login(machine: &Machine, payload: &HostPath) -> Finding {
+    let payload = machine.at(payload);
     let mut wrong = Vec::new();
     for LoginFile { name, place } in paths::login_files() {
         let path = machine.at(&place);
-        match (fs::read(package.join(name)), fs::read(&path)) {
+        match (fs::read(payload.join(name)), fs::read(&path)) {
             (Ok(expected), Ok(found)) if expected == found => {}
             (_, Err(error)) if error.kind() == io::ErrorKind::NotFound => {
                 wrong.push(format!("{} is missing", path.display()));
@@ -285,9 +365,9 @@ pub(crate) fn login(machine: &Machine) -> Finding {
     differences(wrong.into_iter())
 }
 
-/// Whether the login screen has to be restarted to know Sugarplum.
-pub(crate) fn needs_restart(machine: &Machine) -> bool {
-    let script = machine.at(&paths::install_script(&paths::package_payload()));
+/// Whether the login screen has to be restarted to know Sugarplum. The `install.sh` of `payload` says so.
+pub(crate) fn needs_restart(machine: &Machine, payload: &HostPath) -> bool {
+    let script = machine.at(&paths::install_script(payload));
     machine
         .command("bash")
         .arg(script)
@@ -323,10 +403,11 @@ fn image_in_use(machine: &Machine) -> io::Result<Option<ImageId>> {
         .map(|(id, _)| ImageId::new(id)))
 }
 
-/// Compares a file or a folder of the package with the installed one, which has the modes that `install.sh` gives.
+/// Compares a given file or folder of ours with the installed one, which has the modes that `install.sh` gives. `name` is empty for the
+/// whole payload.
 fn compare(
     machine: &Machine,
-    package: &Path,
+    given: &Path,
     installed: &Path,
     name: &str,
     wrong: &mut Vec<String>,
@@ -335,10 +416,16 @@ fn compare(
     fn at(path: &Path) -> impl Fn(io::Error) -> io::Error {
         move |error| io::Error::new(error.kind(), format!("{}: {error}", path.display()))
     }
-    fn names(folder: &Path) -> io::Result<Vec<OsString>> {
+    /// Without what `install.sh` adds to a payload. A given one has that too if it is a copy of an installed one.
+    fn names(folder: &Path, is_payload: bool) -> io::Result<Vec<OsString>> {
         let mut names = fs::read_dir(folder)?
             .map(|entry| entry.map(|entry| entry.file_name()))
             .collect::<io::Result<Vec<_>>>()?;
+        if is_payload {
+            let payload = HostPath::new(folder);
+            let added = [paths::image_id(&payload), paths::development(&payload)];
+            names.retain(|name| added.iter().all(|path| folder.join(name) != path.as_ref()));
+        }
         names.sort_unstable();
         Ok(names)
     }
@@ -358,7 +445,7 @@ fn compare(
         }
     }
 
-    let expected = fs::metadata(package).map_err(at(package))?;
+    let expected = fs::metadata(given).map_err(at(given))?;
     let found = match fs::symlink_metadata(installed) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             wrong.push(format!("{name} is missing"));
@@ -381,7 +468,7 @@ fn compare(
     if expected.is_file() {
         let is_same = expected.len() == found.len()
             && have_same_contents(
-                File::open(package).map_err(at(package))?,
+                File::open(given).map_err(at(given))?,
                 File::open(installed).map_err(at(installed))?,
             )?;
         if !is_same {
@@ -389,19 +476,19 @@ fn compare(
         }
         return Ok(());
     }
-    let expected = names(package).map_err(at(package))?;
-    let image_id = machine.at(&paths::image_id(&paths::installed_payload()));
-    for extra in names(installed).map_err(at(installed))? {
-        if expected.binary_search(&extra).is_err() && installed.join(&extra) != image_id {
+    let is_payload = name.is_empty();
+    let expected = names(given, is_payload).map_err(at(given))?;
+    for extra in names(installed, is_payload).map_err(at(installed))? {
+        if expected.binary_search(&extra).is_err() {
             let extra = Path::new(name).join(&extra);
-            wrong.push(format!("{} is not in the package", extra.display()));
+            wrong.push(format!("{} is not one of these files", extra.display()));
         }
     }
     for each in expected {
         let name = Path::new(name).join(&each).display().to_string();
         compare(
             machine,
-            &package.join(&each),
+            &given.join(&each),
             &installed.join(&each),
             &name,
             wrong,

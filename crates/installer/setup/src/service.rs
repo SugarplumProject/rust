@@ -15,6 +15,7 @@ use crate::computer;
 use crate::installer;
 use crate::machine::{Machine, Owner, remove};
 use crate::progress::{Code, Event, Outcome, Step, Writer};
+use crate::source::Source;
 use crate::start::{Request, systemctl};
 use crate::unpack::{self, UNPACK_SERVICE};
 
@@ -144,10 +145,11 @@ fn install(machine: &Machine, log: &Log) -> Result<(), Outcome> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => false,
         Err(error) => return Err(failure("could not read the key")(error)),
     };
+    let source = request.source();
     let apple = match request.installer() {
         Some(path) => {
             // Before the work of minutes. install.sh looks again when it begins.
-            installer::refuse_session(machine)?;
+            installer::refuse_session(machine, &source)?;
             let installer = open_installer(path).map_err(|error| {
                 // The user's side has read it, so it is a place that only the user can enter, such as a mounted server.
                 let code = if error.kind() == io::ErrorKind::PermissionDenied {
@@ -158,14 +160,15 @@ fn install(machine: &Machine, log: &Log) -> Result<(), Outcome> {
                 // Without its path, because everybody can read this.
                 Outcome::failure(code, format_args!("could not open the installer: {error}"))
             })?;
-            installer::tidy(machine)?;
-            check_space(machine)?;
-            unpack_apple(machine, installer, log)?
+            installer::tidy(machine, &source)?;
+            check_space(machine, &source)?;
+            unpack_apple(machine, &source, installer, log)?
         }
         None => None,
     };
     installer::install(
         machine,
+        &source,
         apple.as_deref(),
         has_key.then_some(key.as_path()),
         request.repairs(),
@@ -175,9 +178,9 @@ fn install(machine: &Machine, log: &Log) -> Result<(), Outcome> {
 
 /// Fails if there is too little space for a setup that unpacks an installer. The user's side has looked too, but it can't tell how much is
 /// free after the leftovers of an earlier run are gone.
-fn check_space(machine: &Machine) -> Result<(), Outcome> {
+fn check_space(machine: &Machine, source: &Source) -> Result<(), Outcome> {
     let cannot = "could not find out how much space is free";
-    let needed = computer::needed_space(machine, true, false).map_err(failure(cannot))?;
+    let needed = computer::needed_space(machine, source, true, false).map_err(failure(cannot))?;
     let free = computer::free_space(machine).map_err(failure(cannot))?;
     if free < needed {
         let (needed, free) = (computer::gigabytes(needed), computer::gigabytes(free));
@@ -188,7 +191,12 @@ fn check_space(machine: &Machine) -> Result<(), Outcome> {
 }
 
 /// Unpacks Apple's files and makes sure that they are Apple's. If none are installed, they are then, else it returns where they are.
-fn unpack_apple(machine: &Machine, installer: File, log: &Log) -> Result<Option<PathBuf>, Outcome> {
+fn unpack_apple(
+    machine: &Machine,
+    source: &Source,
+    installer: File,
+    log: &Log,
+) -> Result<Option<PathBuf>, Outcome> {
     let make = |path: &Path| {
         let error = failure(format!("could not make {}", path.display()));
         machine.make_folder(path, 0o755).map_err(error)
@@ -221,7 +229,7 @@ fn unpack_apple(machine: &Machine, installer: File, log: &Log) -> Result<Option<
     let installed = machine.at(&paths::installed_apple());
     if fs::symlink_metadata(&installed).is_ok() {
         // Somebody can have logged in since, and has the old cache in use.
-        installer::refuse_session(machine)?;
+        installer::refuse_session(machine, source)?;
         // install.sh exchanges the two. But it would keep a damaged cache, as it only looks at its size and its UUID. So that one gets
         // its place now, which also saves copying it. If the folder is not as it should be, install.sh copies it.
         let [new, old] = [paths::unpacked_apple(), paths::installed_apple()]
@@ -383,6 +391,38 @@ mod tests {
         assert_eq!(outcome(&sandbox), Outcome::ok());
         let install = "install.sh install --payload /usr/lib/sugarplum/payload --progress";
         assert_eq!(sandbox.calls()[2..], [install]);
+    }
+
+    #[test]
+    fn a_development_version_is_installed_by_its_own_script() {
+        let sandbox = Sandbox::new("run-from");
+        sandbox.set("unpack", UNPACK);
+        let folder = sandbox.copy_package("/home/a build");
+        let installer = sandbox.machine.root.join("Installer.iso");
+        fs::write(&installer, "an installer").unwrap();
+        // Nothing of the package is used.
+        fs::remove_dir_all(sandbox.machine.at(&paths::package_payload())).unwrap();
+        for (installer, before) in [(None, &[][..]), (Some(installer), &["in-use", "tidy"])] {
+            let mut input = Vec::new();
+            Request::new(installer)
+                .with_folder(folder.clone())
+                .send(None, &mut input)
+                .unwrap();
+            start(&sandbox.machine, &*input, &GO_ON).unwrap();
+            run(&sandbox.machine).unwrap();
+            let calls = sandbox.calls();
+            let scripts: Vec<_> = calls
+                .iter()
+                .filter_map(|call| call.strip_prefix("install.sh "))
+                .collect();
+            let mut expected: Vec<_> = before
+                .iter()
+                .map(|command| format!("{command} --progress"))
+                .collect();
+            expected.push("install --payload /home/a build --development --progress".to_owned());
+            assert_eq!(scripts, expected);
+            sandbox.forget_calls();
+        }
     }
 
     #[test]

@@ -32,6 +32,7 @@ mod inspect;
 mod installer;
 mod machine;
 mod service;
+mod source;
 mod start;
 mod unpack;
 

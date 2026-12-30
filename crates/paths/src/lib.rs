@@ -211,6 +211,16 @@ pub fn payload_windowserver(payload: &HostPath) -> HostPath {
     payload.join("bin/sugarplum-windowserver")
 }
 
+/// All our programs in a payload, which make a session together.
+#[must_use]
+pub fn payload_programs(payload: &HostPath) -> [HostPath; 3] {
+    [
+        payload_windowserver(payload),
+        payload.join("bin/sugarplum-mach-relay"),
+        payload.join("bin/sugarplum-render-server"),
+    ]
+}
+
 /// Darling in a payload, which is still packed.
 #[must_use]
 pub fn darling_archive(payload: &HostPath) -> HostPath {
@@ -221,6 +231,12 @@ pub fn darling_archive(payload: &HostPath) -> HostPath {
 #[must_use]
 pub fn image_id(payload: &HostPath) -> HostPath {
     payload.join("image-id")
+}
+
+/// What says that an installed payload is a development version: a line with the folder that it came from. That of the package has none.
+#[must_use]
+pub fn development(payload: &HostPath) -> HostPath {
+    payload.join("development")
 }
 
 /// What a system image says about itself, in that image.
