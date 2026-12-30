@@ -99,7 +99,6 @@ impl<B: Backings> WindowServer<B> {
         tracing::info!(cid = client.0, ?peer, "render server attached");
         let display = self.display();
         fx.send(client, ServerMessage::PresenterAttached { display });
-        self.told_layers.clear();
         fx
     }
 
@@ -187,26 +186,29 @@ impl<B: Backings> WindowServer<B> {
         fx
     }
 
-    /// `client` presents nothing any more. Its windows still show their last frames, but what their Mach clients flush counts
-    /// again, and the shared buffers go: a presenter that attaches later asks for new ones.
-    pub(crate) fn presenter_left(&mut self, client: ConnectionId, presenting: PresentsFor) {
-        if presenting == PresentsFor::LayerContexts {
-            // The harness looks for this text.
-            tracing::info!(cid = client.0, "render server left");
-            self.told_layers.clear();
-        }
-        self.client_backing_presenter_left(client, presenting);
+    /// The render server's connection closed. An app connects to the render server once, so one that is started later would
+    /// not have the layers of the apps that are open: the session is over.
+    pub(crate) fn render_server_left(client: ConnectionId, fx: &mut Outgoing) {
+        // The harness looks for both texts.
+        tracing::info!(cid = client.0, "render server left");
+        tracing::error!("the render server stopped: ending the session");
+        fx.render_server_gone = true;
+    }
+
+    /// `client` presents the windows of process `pid` no more. They still show their last frames, but what their Mach clients
+    /// flush counts again, and the shared buffers go: a presenter that attaches later asks for new ones.
+    pub(crate) fn presenter_left(&mut self, client: ConnectionId, pid: Pid) {
+        self.client_backing_presenter_left(client, pid);
         let buffers = self.shared_buffers.forget_presenter(client);
         self.drop_buffers(buffers);
     }
 
     /// The last connection of process `pid` closed, so nothing presents for it any more.
     pub(crate) fn detach_presenter(&mut self, pid: Pid) {
-        let presenting = PresentsFor::Process(pid);
-        let Some(presenter) = self.connections.presenter_of(presenting) else {
+        let Some(presenter) = self.connections.presenter_of(PresentsFor::Process(pid)) else {
             return;
         };
-        self.presenter_left(presenter, presenting);
+        self.presenter_left(presenter, pid);
         if let Some(connection) = self.connections.get_mut(presenter) {
             connection.presents_for = None;
         }

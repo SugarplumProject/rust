@@ -100,6 +100,21 @@ mod tests {
 
     use super::*;
 
+    /// The harness looks for lines such as this one of WindowServer, whose reason has spaces in it.
+    #[test]
+    fn a_line_has_its_message_and_then_the_fields_without_quotes() {
+        let path = std::env::temp_dir().join(format!("sugarplum-line-{}.log", std::process::id()));
+        let dispatch = subscriber(&path, open_log(&path).map(BoxMakeWriter::new));
+        let reason = "render server gone";
+        tracing::dispatcher::with_default(&dispatch, || tracing::info!(%reason, "exiting"));
+        let written = fs::read_to_string(&path).unwrap();
+        fs::remove_file(&path).unwrap();
+        assert!(
+            written.ends_with(": exiting reason=render server gone\n"),
+            "{written}"
+        );
+    }
+
     #[test]
     fn appends_to_the_exact_path() {
         let root = std::env::temp_dir().join(format!("sugarplum-logging-{}", std::process::id()));

@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use anyhow::Context as _;
 use calloop::timer::{TimeoutAction, Timer};
 use calloop::{EventLoop, LoopHandle, LoopSignal, PostAction};
 use smithay::backend::input::{AbsolutePositionEvent, InputEvent};
@@ -17,6 +18,7 @@ use sugarplum_skylight_protocol::session::SessionUser;
 use sugarplum_windowserver_base::{Config, FADE_STEP, Input, ScrollReport, WindowServer};
 
 use crate::compositor::{Compositor, IDLE_REDRAW, Mappings, insert_error};
+use crate::exit::ExitReason;
 use crate::input;
 use crate::ipc::IpcServer;
 use crate::scene::{self, Layout, SceneRenderer};
@@ -35,6 +37,7 @@ struct State {
     last_redraw: Instant,
     /// A rendering error, which ends the loop.
     failure: Option<anyhow::Error>,
+    exit: Option<ExitReason>,
     signal: LoopSignal,
     handle: LoopHandle<'static, State>,
     /// Whether the timer that steps window fades is armed. It is only while one runs or a front app report waits.
@@ -47,7 +50,7 @@ pub fn run(
     scale: Option<u32>,
     ipc: IpcServer,
     screenshot_dir: &Path,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<ExitReason> {
     let desktop = config.desktop;
     let mut event_loop: EventLoop<'static, State> = EventLoop::try_new()?;
     let handle = event_loop.handle();
@@ -74,8 +77,10 @@ pub fn run(
         .map_err(insert_error)?;
     handle
         .insert_source(compositor.client_source()?, |_, _, state| {
-            if state.compositor.poll() {
-                state.needs_redraw = true;
+            let effects = state.compositor.poll();
+            state.needs_redraw |= effects.redraw;
+            if effects.render_server_gone {
+                state.request_exit(ExitReason::RenderServerGone);
             }
             Ok(PostAction::Continue)
         })
@@ -107,6 +112,7 @@ pub fn run(
         needs_redraw: true,
         last_redraw: Instant::now(),
         failure: None,
+        exit: None,
         signal: event_loop.get_signal(),
         handle: handle.clone(),
         fade_timer: false,
@@ -114,10 +120,20 @@ pub fn run(
     // Ask for the first frame.
     state.after_dispatch();
     event_loop.run(None, &mut state, State::after_dispatch)?;
-    state.failure.map_or(Ok(()), Err)
+    if let Some(failure) = state.failure {
+        return Err(failure);
+    }
+    let reason = state.exit.context("the event loop stopped by itself")?;
+    tracing::info!(%reason, "exiting");
+    Ok(reason)
 }
 
 impl State {
+    fn request_exit(&mut self, reason: ExitReason) {
+        self.exit.get_or_insert(reason);
+        self.signal.stop();
+    }
+
     fn refresh_layout(&mut self) -> Layout {
         let host_scale = self.backend.scale_factor();
         let layout = Layout::at_scale(
@@ -150,10 +166,7 @@ impl State {
                     self.signal.stop();
                 }
             }
-            WinitEvent::CloseRequested => {
-                tracing::info!("close requested; exiting");
-                self.signal.stop();
-            }
+            WinitEvent::CloseRequested => self.request_exit(ExitReason::Closed),
             WinitEvent::Focus(false) => {
                 self.needs_redraw |= self.compositor.input(Input::ReleaseAll).redraw;
             }

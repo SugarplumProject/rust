@@ -243,8 +243,10 @@ impl<B: Backings> WindowServer<B> {
         spaces.forget_connection(client);
         background.remove_client(client);
         scroll_gesture.forget_connection(client);
-        if let Some(presenting) = self.connections.presents_for(client) {
-            self.presenter_left(client, presenting);
+        match self.connections.presents_for(client) {
+            Some(PresentsFor::Process(pid)) => self.presenter_left(client, pid),
+            Some(PresentsFor::LayerContexts) => Self::render_server_left(client, &mut fx),
+            None => {}
         }
         self.remove_connection(client, &mut fx);
         self.tell_clients(&mut fx);

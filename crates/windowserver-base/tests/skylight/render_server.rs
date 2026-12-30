@@ -256,15 +256,10 @@ fn only_the_program_that_the_session_trusts_becomes_the_render_server() {
     );
     refuse_all(&mut server);
     assert!(server.is_presenter(renderer));
-    let _ = server.disconnect(renderer);
-    refuse_all(&mut server);
-    // The one that launchd starts again.
-    let (next, fx) = claim(&mut server, Peer::RenderServer(Pid(901)));
-    assert_eq!(told(&fx, next)[1..], [context_of(wid, 7, (100, 80), 2.0)]);
 }
 
 #[test]
-fn a_session_has_one_render_server_at_a_time() {
+fn a_session_has_one_render_server() {
     let mut server = retina_server();
     let (first, fx) = attach(&mut server);
     assert!(matches!(
@@ -278,20 +273,14 @@ fn a_session_has_one_render_server_at_a_time() {
     let (second, fx) = attach(&mut server);
     assert_eq!(told(&fx, second), [ServerMessage::PresenterRefused]);
     // An app's connection and an app's presenter do not either, and the render server is no app's presenter.
-    let _ = server.disconnect(first);
     let app = connect(&mut server, 1000, "com.apple.calculator");
     let library = presenter(&mut server, 1000);
     for client in [app, library] {
         let fx = server.handle(client, ClientMessage::PresentLayerContexts);
         assert_eq!(told(&fx, client), [ServerMessage::PresenterRefused]);
     }
-    let fx = server.handle(second, ClientMessage::PresentLayerContexts);
-    assert!(matches!(
-        told(&fx, second)[..],
-        [ServerMessage::PresenterAttached { .. }]
-    ));
-    let fx = server.handle(second, ClientMessage::Present { pid: Pid(900) });
-    assert_eq!(told(&fx, second), [ServerMessage::PresenterRefused]);
+    let fx = server.handle(first, ClientMessage::Present { pid: Pid(900) });
+    assert_eq!(told(&fx, first), [ServerMessage::PresenterRefused]);
 }
 
 #[test]
@@ -575,25 +564,17 @@ fn a_window_has_the_buffers_of_the_presenter_that_asked_last() {
 }
 
 #[test]
-fn its_windows_keep_their_last_frames_when_it_leaves() {
+fn the_session_ends_with_the_render_server_and_with_no_other_connection() {
     let mut server = retina_server();
-    let (client, wid) = shaped_client(&mut server, 1000, 50, 40);
-    let _ = set_context(&mut server, client, 1000, wid, 7);
-    let (_, plain) = shaped_client(&mut server, 1001, 50, 40);
-    let library = presenter(&mut server, 1001);
-    let size = PixelSize::new(100, 80);
-    let _ = present_frame(&mut server, library, plain, size, &[1]);
+    let (client, _) = shaped_client(&mut server, 1000, 50, 40);
+    let library = presenter(&mut server, 1000);
+    // One that never said that it is the render server, and two that were refused.
+    let silent = server.connect(Peer::RenderServer(Pid(900))).unwrap();
+    let (impostor, _) = claim(&mut server, Peer::Process(Pid(901)));
     let (renderer, _) = attach(&mut server);
-    let _ = present_frame(&mut server, renderer, wid, size, &[1]);
-    assert_eq!(server.backings().buffers().len(), 4);
-    let _ = server.disconnect(renderer);
-    assert_eq!(server.backings().buffers().len(), 2);
-    for key in [(Pid(1000), wid), (Pid(1001), plain)] {
-        assert!(server.backings().pixels(key).is_some());
+    let (second, _) = attach(&mut server);
+    for other in [client, library, silent, impostor, second] {
+        assert!(!server.disconnect(other).render_server_gone, "{other}");
     }
-    // The next one starts with new buffers.
-    let (next, fx) = attach(&mut server);
-    assert_eq!(told(&fx, next)[1..], [context_of(wid, 7, (100, 80), 2.0)]);
-    let fx = present_frame(&mut server, next, wid, size, &[1]);
-    assert!(taken(&fx, next));
+    assert!(server.disconnect(renderer).render_server_gone);
 }

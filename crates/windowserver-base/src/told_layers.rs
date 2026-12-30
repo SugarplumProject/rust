@@ -12,7 +12,7 @@ use crate::connection::PresentsFor;
 use crate::operations::expected_frame;
 use crate::{Backings, Outgoing, Window, WindowServer};
 
-/// The windows as the render server was last told of them.
+/// The windows as the render server was last told of them: none before there is one, and there is only one in a session.
 #[derive(Debug, Default)]
 pub(crate) struct ToldLayers {
     windows: BTreeMap<WindowId, WindowLayers>,
@@ -28,11 +28,6 @@ pub(crate) struct LayerNews {
 }
 
 impl ToldLayers {
-    /// Forget everything: there is no render server, or a new one.
-    pub fn clear(&mut self) {
-        self.windows.clear();
-    }
-
     /// Take the windows that show layer contexts now, and return what is new in them.
     pub fn update(&mut self, now: impl IntoIterator<Item = WindowLayers>) -> LayerNews {
         let now: BTreeMap<_, _> = now.into_iter().map(|layers| (layers.wid, layers)).collect();
@@ -127,8 +122,5 @@ mod tests {
             (news.gone, news.changed),
             (vec![WindowId(5)], next.to_vec())
         );
-        // Another render server knows none of them.
-        told.clear();
-        assert_eq!(told.update(next.clone()).changed, next);
     }
 }

@@ -164,15 +164,15 @@ impl Compositor {
         self.ipc.resume_accepting();
     }
 
-    /// Serve the clients. Returns whether the screen changed.
-    pub fn poll(&mut self) -> bool {
+    /// Serve the clients. Of the returned effects, only that the screen changed and that the session is over are left to do.
+    pub fn poll(&mut self) -> Outgoing {
         self.advance();
-        let effects = self.ipc.poll(&mut self.server);
-        self.screenshots.extend(effects.screenshots);
-        for request in &effects.window_lists {
-            self.write_window_list(request);
+        let mut effects = self.ipc.poll(&mut self.server);
+        self.screenshots.append(&mut effects.screenshots);
+        for request in effects.window_lists.drain(..) {
+            self.write_window_list(&request);
         }
-        effects.redraw
+        effects
     }
 
     /// Write a window list (atomically, like a screenshot) and answer the requester.

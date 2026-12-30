@@ -38,6 +38,7 @@ use sugarplum_windowserver_base::{
 };
 
 use crate::compositor::{Compositor, IDLE_REDRAW, Mappings, insert_error};
+use crate::exit::ExitReason;
 use crate::input;
 use crate::ipc::IpcServer;
 use crate::scene::{self, Layout, SceneRenderer};
@@ -65,7 +66,7 @@ struct State {
     needs_redraw: bool,
     started: bool,
     last_redraw: Instant,
-    exit: Option<String>,
+    exit: Option<ExitReason>,
     signal: LoopSignal,
     handle: LoopHandle<'static, State>,
     /// Whether the timer that steps window fades is armed. It is only while one runs or a front app report waits.
@@ -86,7 +87,7 @@ pub fn run(
     ipc: IpcServer,
     screenshot_dir: &Path,
     signals: Signals,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<ExitReason> {
     fn pick_output(drm: &DrmDevice) -> anyhow::Result<Output> {
         let resources = drm.resource_handles()?;
         for &handle in resources.connectors() {
@@ -250,13 +251,15 @@ pub fn run(
 
     handle
         .insert_source(signals, |event, _, state| {
-            state.request_exit(format!("{:?}", event.signal()));
+            state.request_exit(ExitReason::Signal(event.signal()));
         })
         .map_err(insert_error)?;
     handle
         .insert_source(compositor.client_source()?, |_, _, state| {
-            if state.compositor.poll() {
-                state.needs_redraw = true;
+            let effects = state.compositor.poll();
+            state.needs_redraw |= effects.redraw;
+            if effects.render_server_gone {
+                state.request_exit(ExitReason::RenderServerGone);
             }
             Ok(PostAction::Continue)
         })
@@ -297,18 +300,15 @@ pub fn run(
             state.signal.stop();
         }
     })?;
-    tracing::info!(
-        "exiting reason={}",
-        state.exit.as_deref().unwrap_or("event loop stopped")
-    );
-    Ok(())
+    let reason = state.exit.context("the event loop stopped by itself")?;
+    // The harness looks for `exiting reason=…`.
+    tracing::info!(%reason, "exiting");
+    Ok(reason)
 }
 
 impl State {
-    fn request_exit(&mut self, reason: String) {
-        if self.exit.is_none() {
-            self.exit = Some(reason);
-        }
+    fn request_exit(&mut self, reason: ExitReason) {
+        self.exit.get_or_insert(reason);
         self.signal.stop();
     }
 
@@ -565,7 +565,7 @@ impl State {
                     tracing::warn!("vt switch failed vt={vt}: {e:?}");
                 }
             }
-            Some(Hotkey::Exit) => self.request_exit("ctrl-alt-backspace".to_string()),
+            Some(Hotkey::Exit) => self.request_exit(ExitReason::Shortcut),
             None => {}
         }
     }

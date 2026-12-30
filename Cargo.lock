@@ -2194,6 +2194,7 @@ dependencies = [
  "anyhow",
  "calloop",
  "clap",
+ "derive_more",
  "directories",
  "euclid",
  "memmap2",

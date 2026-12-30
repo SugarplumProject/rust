@@ -409,6 +409,7 @@ impl<T: Transport> Clients<T> {
         result.screenshots.extend(effects.screenshots);
         result.window_lists.extend(effects.window_lists);
         result.redraw |= effects.redraw;
+        result.render_server_gone |= effects.render_server_gone;
     }
 }
 
@@ -1439,6 +1440,28 @@ pub(crate) mod tests {
             harness.poll();
             assert_eq!(pipe.received(), [message]);
         }
+    }
+
+    #[test]
+    fn the_session_is_over_once_the_render_server_hangs_up() {
+        let mut harness = Harness::new();
+        let claim = |harness: &mut Harness, peer| {
+            let (_, pipe) = harness.connect_from(peer);
+            pipe.write_in(&encoded(&ClientMessage::PresentLayerContexts));
+            assert!(!harness.clients.poll(&mut harness.server).render_server_gone);
+            pipe
+        };
+        let impostor = claim(&mut harness, Peer::Process(Pid(60)));
+        assert_eq!(impostor.received(), [ServerMessage::PresenterRefused]);
+        let real = claim(&mut harness, Peer::RenderServer(Pid(61)));
+        assert!(matches!(
+            real.received()[..],
+            [ServerMessage::PresenterAttached { .. }]
+        ));
+        impostor.hang_up();
+        assert!(!harness.clients.poll(&mut harness.server).render_server_gone);
+        real.hang_up();
+        assert!(harness.clients.poll(&mut harness.server).render_server_gone);
     }
 
     #[test]

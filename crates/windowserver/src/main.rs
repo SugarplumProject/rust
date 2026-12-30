@@ -10,6 +10,7 @@
 mod compositor;
 mod cursor;
 mod drm;
+mod exit;
 mod input;
 mod ipc;
 mod peer;
@@ -130,7 +131,7 @@ fn main() -> anyhow::Result<ExitCode> {
         hotkeys: args.backend == Backend::Drm,
     };
 
-    match signals {
+    let reason = match signals {
         Some(signals) => drm::run(
             config,
             session_user(),
@@ -141,7 +142,7 @@ fn main() -> anyhow::Result<ExitCode> {
         ),
         None => winit::run(config, session_user(), args.scale, ipc, &screenshot_dir),
     }?;
-    Ok(ExitCode::SUCCESS)
+    Ok(ExitCode::from(reason.status()))
 }
 
 /// The user the compositor runs as, from `/etc/passwd` (the real user, as `CopySessionClientDictionary` names it): its group
