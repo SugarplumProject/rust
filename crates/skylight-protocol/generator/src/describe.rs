@@ -154,7 +154,7 @@ impl<'c> Context<'c> {
         Ok(said!("`", name, "`: ", meaning, " ", layout))
     }
 
-    /// The items of a list with every field of a message, for one that is written by hand or that has no type of its own.
+    /// The items of a list with every field of a message, for one that is converted or that has no type of its own.
     pub(crate) fn described(
         &self,
         fields: &[Field<'_>],

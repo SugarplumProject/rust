@@ -107,7 +107,7 @@ mod tests {
     };
     use crate::fields::WideBool;
     use crate::handshake::{
-        ConnectionGetPidAndVersion, ConnectionGetPidAndVersionReply, GetCoreGraphicsServerVersion,
+        ConnectionGetPIDAndVersion, ConnectionGetPIDAndVersionReply, GetCoreGraphicsServerVersion,
         GetCoreGraphicsServerVersionReply, GetSessionPort, GetSessionPortReply, NewConnectionPort,
         NewConnectionPortReply,
     };
@@ -672,8 +672,8 @@ mod tests {
         );
         assert_eq!(
             get(&recorded::CONNECTION_GET_PID, PortKind::Session, 29801),
-            Ok(Call::ConnectionGetPidAndVersion(
-                ConnectionGetPidAndVersion {
+            Ok(Call::ConnectionGetPIDAndVersion(
+                ConnectionGetPIDAndVersion {
                     connection: ConnectionId(0x1ce0f)
                 }
             ))
@@ -726,7 +726,7 @@ mod tests {
             0,
         );
         same(
-            RequestMessage::encode(&ConnectionGetPidAndVersion {
+            RequestMessage::encode(&ConnectionGetPIDAndVersion {
                 connection: ConnectionId(0x1ce0f),
             }),
             &recorded::CONNECTION_GET_PID,
@@ -765,7 +765,7 @@ mod tests {
 
         let mut expected = recorded::CONNECTION_GET_PID_REPLY;
         expected[40..44].fill(0); // the second word is not understood and is sent as zero
-        let reply = ConnectionGetPidAndVersionReply {
+        let reply = ConnectionGetPIDAndVersionReply {
             pid: Pid(0x39c),
             unknown_40: 0,
         }
@@ -879,7 +879,7 @@ mod tests {
                 typed += 1;
             }
         }
-        // 95 when this was written, by hand or with `request!`.
+        // 95 when this was written.
         assert!(typed >= 95, "only {typed} typed routines were checked");
     }
 

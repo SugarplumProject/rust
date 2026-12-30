@@ -192,7 +192,6 @@ impl<'c> Docs<'_, 'c> {
 
     /// The documentation of a reply. `held` is the names of its fields.
     pub(crate) fn reply(&self, name: &'c str, held: &[&str]) -> Result<Vec<Paragraph>, Problem> {
-        let rust = self.context.rust_name(name);
         let Some(message) = &self.context.routine(name)?.reply else {
             return Err(Problem::new(format!("{name}: it has no reply to describe")));
         };
@@ -228,7 +227,7 @@ impl<'c> Docs<'_, 'c> {
         }
         let held: Vec<_> = held.iter().map(|field| format!("`{field}`")).collect();
         let summary = format!(
-            "The reply to [`{rust}`](crate::{rust}): {}.",
+            "The reply to [`{name}`](crate::{name}): {}.",
             listing(&held, "and")
         );
         Ok(vec![

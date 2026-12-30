@@ -8,7 +8,7 @@ use skylight_idl::definitions::Way;
 use crate::model::{Field, Format, Model, Routine, Type};
 use crate::problem::Problem;
 use crate::rust_types::NUMBER;
-use crate::settings::{RoutineSettings, Settings, words};
+use crate::settings::{RoutineSettings, Settings};
 use crate::shared::crate_of;
 use crate::wire::is_number;
 
@@ -123,12 +123,6 @@ impl<'c> Context<'c> {
     }
 
     // --- Rust ---
-
-    pub(crate) fn rust_name(&self, routine: &'c str) -> &'c str {
-        let settings = self.settings.routine(routine);
-        let name = settings.and_then(|settings| words(settings.name.as_ref()));
-        name.unwrap_or(routine)
-    }
 
     /// The Rust type for one of the definitions, without its parameters. That of a unit is what euclid counts in, if it has one.
     pub(crate) fn rust_type<'k>(&self, kind: &'k str) -> &'k str

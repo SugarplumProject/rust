@@ -42,17 +42,16 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
      | --- | --- | --- |
      | `src/lib.rs` | `src/lib.rs` | The crate's documentation. With several subjects also only those types of fields that more than one of them uses |
      | `src/lib.rs` | `src/<subject>.rs` | The types of fields, with their methods, codecs and constants |
-     | `src/requests.rs` | `src/<subject>/requests.rs` | The structs of requests decoded by hand |
+     | `src/requests.rs` | `src/<subject>/requests.rs` | The structs of requests that have a type of our own |
      | `src/generated.rs` | `src/generated.rs` | The enums that decode the requests (`SpaceCall` and `SpaceReply`), which a build generates from `[subjects]` and `[calls]` in `generate.toml`. A variant has the name of its request |
      | `src/requests/generated.rs`, `src/replies/generated.rs` | `src/<subject>/requests/generated.rs`, `src/<subject>/replies/generated.rs` | The `request!` and `reply!` blocks that a build generates. The generated files are in `OUT_DIR`, without the `src/`, and not in the repository. The parent includes and re-exports them, and holds only what is written by hand |
      | `src/generated/NAME.txt` | `src/<subject>/generated/NAME.txt` | The generated documentation of a type that is written by hand, which includes it |
      | `src/generated/NAME.rs` | `src/generated/NAME.rs` | A generated type that is a number or a set of flags, which `src/<subject>.rs` includes |
      | `src/requests/helpers.rs` | `src/<subject>/requests/helpers.rs` | The constants of the requests, such as the most items one may list |
-     | `src/requests/impls.rs` | `src/<subject>/requests/impls.rs` | Hand-written `impl`s of the requests: `RequestMessage` and methods |
-     | `src/replies.rs` | `src/<subject>/replies.rs` | The structs of replies encoded by hand, and the types that are part of one |
+     | `src/requests/impls.rs` | `src/<subject>/requests/impls.rs` | Hand-written `impl`s of the requests: the conversions of those that have a type of our own, and methods |
+     | `src/replies.rs` | `src/<subject>/replies.rs` | Types of our own that are part of a reply |
      | `src/replies/helpers.rs` | `src/<subject>/replies/helpers.rs` | The helpers of the replies: free functions, constants, macros, and the recorded data, whose files are in `src/recorded/` |
      | `src/replies/impls.rs` | `src/<subject>/replies/impls.rs` | Hand-written `impl`s of the replies |
-     | | `src/helpers.rs` | A helper that several subjects share, such as `window_ids_reply` in `window` |
      | `src/display_state.rs` in `displays`, `src/operation_list.rs` in `transaction` | `src/event_stream.rs` in `connection` | A data format that only this group uses, as a public module, with a private `raw` or `helpers` submodule if it needs one. What a build generates of it is in a private `generated` submodule. `event_stream` also has the public submodule `shapes`, behind `test-support`: the fields of each event and the decoder for the tests |
      | `src/tests.rs` | `src/<subject>/tests.rs` | The unit tests. Those that span subjects are in `src/tests.rs` |
 
@@ -64,11 +63,11 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
      }
      ```
 
-     A crate that includes its first one needs `build = "../build.rs"` in its manifest. A fact about macOS that its comment should have goes in the definition, and only what is about Rust goes in `generate.toml`. A message that has to be written by hand is marked there with the reason: `by_hand` for a request and `reply_by_hand` for a reply.
+     A crate that includes its first one needs `build = "../build.rs"` in its manifest. A fact about macOS that its comment should have goes in the definition, and only what is about Rust goes in `generate.toml`. **No layout of a message is written by hand.** If the fields of a request don't say what we need one by one, or one is refused with a status that no codec gives, mark it there as `converted` with the reason. The generated `ROUTINEWire` then has the fields on the wire, and by hand are only our type, a `TryFrom<ROUTINEWire>` and a `From<&ROUTINE>` for the way back.
 
-     `request!` can also describe a request that carries ports: they are in its `ports` section and the other fields in its `body`. Decode one by hand only if the macro can't describe it, such as one with a port next to an out-of-line region, or one that is refused with an error of its own. `NewConnectionPort` stays decoded by hand although the macro could describe it, because the relay treats it specially and its id and decoder document that.
+     `request!` can also describe a request that carries ports: they are in its `ports` section and the other fields in its `body`.
 
-     The Rust type of a field follows from its type in the definitions, by `[types]` and `[units]` in `generate.toml`, and its codec from what the definition says about it: the `max` of a text or a list, and a `none`, which makes the field an `Option`. A field has its name from the definition, and one that nobody knows the meaning of is called after its place, such as `unknown_44`. So a name, a type or a codec for one field alone needs a comment with the reason. A text is a `Text`, which keeps what was sent, also if it is not UTF-8. The handler decides what that means. A message that is written by hand has its limits as generated constants, such as `RegisterCursorImages::MAX_NAME`.
+     The Rust type of a field follows from its type in the definitions, by `[types]` and `[units]` in `generate.toml`, and its codec from what the definition says about it: the `max` of a text or a list, and a `none`, which makes the field an `Option`. A field has its name from the definition, and one that nobody knows the meaning of is called after its place, such as `unknown_44`. So a name, a type or a codec for one field alone needs a comment with the reason. A text is a `Text`, which keeps what was sent, also if it is not UTF-8. The handler decides what that means. A field that is called `type` is `kind` in Rust. A request with a type of our own has its limits as generated constants, such as `RegisterCursorImages::MAX_NAME`.
 
      A yes or no is a `Bool<u8>` in the definitions if the stub reads its low byte, and a `Bool<u32>` if it reads the whole word. In Rust these are `bool` and `WideBool`. If neither is known, the definition keeps the number and says so.
 
@@ -178,9 +177,9 @@ Every request and reply of the `sugarplum-skylight-protocol` crates has a one-pa
 **For a type that is written by hand** a build writes the same text to a file of its own. Put it on the type, by its place below `src/`, and add only what is about our code:
 
 ```rust
-#[doc = include_str!(concat!(env!("OUT_DIR"), "/shape/generated/ShapeWindow.txt"))]
-/// The type leaves out the second shape.
-pub struct ShapeWindow {
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/lifetime/generated/CreateWindow.txt"))]
+/// `meta/tests/stub_errors.rs` has a request for each error.
+pub struct CreateWindow {
 ```
 
 The labels come in this order, each at most once. Each ends with a period, or with how we know it:

@@ -594,7 +594,6 @@ Region = "Region"
 # --- Routines ---
 
 # For one routine:
-# - `name`: what Rust calls it.
 # - `converted`: why our type of its request is one of our own, written by hand and converted from the fields on the wire, which are in a
 #   generated type `ROUTINEWire`.
 # - `reply`: the type of the reply of a routine that has none in the definitions, if a client that asks for one gets no status.
@@ -603,19 +602,12 @@ Region = "Region"
 # - `doc`, also for a field: a sentence about our code to add to the comment, such as a link. Facts about macOS go in the
 #   definitions.
 
-[routines.AddStructuralRegionOfType.request]
-# `type` is a keyword in Rust.
-type = { name = "kind" }
-
 [routines.AddWindowToWindowOrderingGroup.request]
 # Every number but -1 is above here, and `OrderMode` has no others than its own.
 place = { type = "GroupOrdering" }
 
 [routines.BindSurface]
 converted = "`content` is made from the kind and the id, and the flags are between the two"
-
-[routines.ConnectionGetPIDAndVersion]
-name = "ConnectionGetPidAndVersion"
 
 [routines.ConnectionGetPIDAndVersion.reply_fields]
 unknown_40 = { doc = "Our server sends 0." }
@@ -800,10 +792,6 @@ second_shape = { type = "Vec<u8>" }
 
 [routines.SpaceCreate.request]
 attributes = { doc = "[`Self::new_space`] reads it." }
-
-[routines.SpaceGetType.reply_fields]
-# `type` is a keyword in Rust.
-type = { name = "kind" }
 
 [routines.TrackingRegionSetForceConfig.request]
 # Our type knows what is a valid configuration.

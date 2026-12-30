@@ -85,6 +85,23 @@ fn a_type_that_is_a_number_is_written_unless_it_is_by_hand() {
 }
 
 #[test]
+fn a_field_that_is_called_like_a_keyword_has_another_name() {
+    let change = (
+        "definitions/routines/things/CountThings.sky",
+        "count: u32",
+        "type: u32",
+    );
+    let replies = file(&[change], &format!("{PART}/replies/generated.rs"));
+    assert!(replies.contains("        kind: u32,\n"), "{replies}");
+    let names = "crates/skylight-protocol/meta/tests/definitions/names/generated.rs";
+    let names = file(&[change], names);
+    assert!(
+        names.contains("(\"CountThings\", \"type\", \"kind\")"),
+        "{names}"
+    );
+}
+
+#[test]
 fn what_a_macro_can_not_declare_is_refused() {
     for (change, wanted) in [
         (

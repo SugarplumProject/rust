@@ -17,7 +17,7 @@ fn every_routine_is_in_the_table_under_its_name() {
         Some("NewConnectionPort")
     );
     assert_eq!(
-        name(ConnectionGetPidAndVersion::routine()),
+        name(ConnectionGetPIDAndVersion::routine()),
         Some("ConnectionGetPIDAndVersion")
     );
 }
@@ -62,7 +62,7 @@ fn every_field_of_a_reply_has_its_own_place() {
         [1, 2, 3, 4]
     );
     assert_eq!(
-        body(&ConnectionGetPidAndVersionReply {
+        body(&ConnectionGetPIDAndVersionReply {
             pid: Pid(0x0403_0201),
             unknown_40: 0x0807_0605,
         }),
@@ -102,7 +102,7 @@ fn whole_replies_name_the_relays_ports() {
         0, 1, 2,
     ];
     assert_eq!(port.encode(), payload(expected));
-    let pid = ConnectionGetPidAndVersionReply {
+    let pid = ConnectionGetPIDAndVersionReply {
         pid: Pid(2),
         unknown_40: 3,
     };

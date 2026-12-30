@@ -33,7 +33,7 @@ fn every_field_is_where_its_definition_has_it() {
             report.problem(name, format!("no type has its id, {}", routine.id));
             continue;
         };
-        if !names::is_routine(ours.name, name) {
+        if ours.name != name {
             report.problem(name, format!("the type is called {}", ours.name));
         }
         compare(&mut report, &layouts, routine, ours);

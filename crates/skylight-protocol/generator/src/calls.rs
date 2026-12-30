@@ -23,7 +23,7 @@ pub(crate) fn files(context: &Context<'_>, files: &mut Files) -> Result<(), Prob
     let mut of_crate: IndexMap<&str, Vec<&str>> = IndexMap::new();
     for (subject, names) in context.settings.subjects.iter() {
         let requests = of_crate.entry(crate_of_subject(subject)).or_default();
-        requests.extend(names.iter().map(|name| context.rust_name(name)));
+        requests.extend(names.iter());
     }
     let mut groups = Vec::new();
     for (name, settings) in context.settings.calls.iter() {

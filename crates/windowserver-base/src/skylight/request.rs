@@ -93,7 +93,7 @@ impl<B: Backings> WindowServer<B> {
             GetSessionPort,
             GetCoreGraphicsServerVersion,
             NewConnectionPort,
-            ConnectionGetPidAndVersion,
+            ConnectionGetPIDAndVersion,
             GetEventShmem,
             GetDisplayShmem,
             GetRealtimeDisplayInfoShmem,

@@ -50,7 +50,6 @@ keys! {
 
     /// The settings of one routine.
     RoutineSettings {
-        name: Option<Setting<Words>>,
         converted: Option<Setting<Words>>,
         reply: Option<Setting<Words>>,
         doc: Option<Setting<Words>>,

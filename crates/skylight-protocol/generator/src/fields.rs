@@ -142,8 +142,7 @@ impl<'c> Reader<'_, 'c> {
         let settings = self.settings(&field.name);
         let own = settings.and_then(|settings| words(settings.name.as_ref()));
         let name = own.unwrap_or(&field.name);
-        self.names
-            .call(self.routine, &field.name, name, own.is_some())?;
+        self.names.call(self.routine, &field.name, name)?;
         Ok(Port {
             name,
             right,

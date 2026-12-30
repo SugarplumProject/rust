@@ -31,9 +31,8 @@ converted = "its mode is looked at"
 [routines.DrawThing.request]
 mask = { codec = "Inline" }
 
-[routines.PlaceTHING]
-name = "PlaceThing"
-request = { tap = { name = "port" } }
+[routines.PlaceTHING.request]
+tap = { name = "port" }
 
 [routines.GetThing.reply_fields]
 color = { name = "hue" }

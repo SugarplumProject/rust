@@ -29,6 +29,11 @@ struct Usuals<'g, 'c> {
     fields: &'c [Field<'c>],
 }
 
+/// What Rust calls a field: as the definition does, except for the one name that is a keyword.
+fn usual_name(theirs: &str) -> &str {
+    if theirs == "type" { "kind" } else { theirs }
+}
+
 /// What a field usually has, or why it has none, and the settings that say so. They count as needed only if the field has none of
 /// its own.
 struct Usual<'c> {
@@ -63,7 +68,7 @@ pub(crate) fn of_structure<'c>(
         let codec = usuals.codec(field, &kind).map(Usual::take).transpose();
         let codec = codec.map_err(problem)?;
         Ok(RustField {
-            name: field.name.clone(),
+            name: usual_name(&field.name).to_owned(),
             docs: FieldDocs {
                 field,
                 kind: Some(kind.clone()),
@@ -109,7 +114,7 @@ impl<'c> Reader<'_, 'c> {
             fields: self.message,
         };
         let name = Usual {
-            value: Ok(theirs.to_owned()),
+            value: Ok(usual_name(theirs).to_owned()),
             rules: Vec::new(),
         };
         let name = choose(&path, "name", own_name, name)?;
@@ -127,8 +132,7 @@ impl<'c> Reader<'_, 'c> {
         if is_nameless(theirs) {
             self.names.call_nameless(self.routine, theirs, &name);
         } else {
-            self.names
-                .call(self.routine, theirs, &name, own_name.is_some())?;
+            self.names.call(self.routine, theirs, &name)?;
         }
         let docs = FieldDocs {
             field,

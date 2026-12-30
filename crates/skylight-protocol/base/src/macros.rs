@@ -158,7 +158,7 @@
 //!
 //! # `calls!`
 //!
-//! An enum with a variant for each request, declared by `request!` or by hand, and one with the reply to each of them. A variant
+//! An enum with a variant for each request, declared by `request!`, and one with the reply to each of them. A variant
 //! has the name of its request. `sugarplum-skylight-protocol-generator` writes the lists.
 //!
 //! ```text

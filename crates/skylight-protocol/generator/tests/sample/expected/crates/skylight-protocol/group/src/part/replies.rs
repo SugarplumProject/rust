@@ -1,6 +1,6 @@
 // `sugarplum-skylight-protocol-generator` writes this from the definitions of the messages, when the crate is built.
 
-use crate::{CopyThings, CountThings, GetEvents, GetThing, ListThings, PlaceThing, WireMode};
+use crate::{CopyThings, CountThings, GetEvents, GetThing, ListThings, PlaceTHING, WireMode};
 use sugarplum_models::{Bytes, Outside, Several, ThingId};
 use sugarplum_skylight_protocol_base::{reply};
 
@@ -59,11 +59,11 @@ reply! {
 }
 
 reply! {
-    /// The reply to [`PlaceThing`](crate::PlaceThing): `old`, `new` and `thing`.
+    /// The reply to [`PlaceTHING`](crate::PlaceTHING): `old`, `new` and `thing`.
     ///
     /// - **Layout:** 64 bytes, complex: the ports, then the other fields without a status.
     #[derive(Copy, Eq)]
-    PlaceThingReply for PlaceThing, 64 bytes
+    PlaceTHINGReply for PlaceTHING, 64 bytes
     ports {
         /// The old one. *(recorded)*
         ///

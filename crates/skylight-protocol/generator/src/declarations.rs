@@ -1,4 +1,4 @@
-//! The `request!` and `reply!` declarations of the messages, and the texts for those that are written by hand.
+//! The `request!` and `reply!` declarations of the messages, and the texts for the requests that are converted to a type of our own.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -93,7 +93,7 @@ fn reply_type<'c>(context: &Context<'c>, name: &'c str) -> Result<ReplyType<'c>,
         (None, []) => Ok(ReplyType::Named("()")),
         (None, [only]) if is_yes_or_no(only) => Ok(ReplyType::Named("bool")),
         (None, _) => {
-            let name = format!("{}Reply", context.rust_name(name));
+            let name = format!("{name}Reply");
             Ok(ReplyType::Generated(name))
         }
     }
@@ -187,7 +187,7 @@ impl<'c> Writer<'_, 'c> {
                 let reply = reply_type(context, name)?;
                 let reply = self.declared_reply(&reply, home)?;
                 let docs = self.docs.converted_request(name, home, &reply)?;
-                let path = format!("{folder}/{TEXTS}/{}.txt", context.rust_name(name));
+                let path = format!("{folder}/{TEXTS}/{name}.txt");
                 add_file(files, path, as_file(&docs))?;
             }
         }
@@ -222,7 +222,7 @@ impl<'c> Writer<'_, 'c> {
         }
         let reply;
         let kind = match way {
-            Way::Request => context.rust_name(name),
+            Way::Request => name,
             Way::Reply => {
                 reply = reply_type(context, name)?;
                 reply.as_str()
@@ -275,12 +275,11 @@ impl<'c> Writer<'_, 'c> {
             names: &names,
         };
 
-        let rust = context.rust_name(name);
         let is_converted = is_converted(context, name);
         let docs = if is_converted {
             // The type that it is converted to has the rest.
             let summary =
-                format!("What [`{rust}`](crate::{rust}) is made from: the fields of its message.");
+                format!("What [`{name}`](crate::{name}) is made from: the fields of its message.");
             vec![Paragraph::one(summary)]
         } else {
             let mut docs = self.docs.request(name, home, &reply)?;
@@ -297,11 +296,11 @@ impl<'c> Writer<'_, 'c> {
             ""
         };
         let wire = if is_converted {
-            format!(" through {rust}Wire")
+            format!(" through {name}Wire")
         } else {
             String::new()
         };
-        let declaration = format!("    {rust}{wire} = {} -> {}{brace}", routine.id, reply.kind);
+        let declaration = format!("    {name}{wire} = {} -> {}{brace}", routine.id, reply.kind);
         lines.push(declaration.into());
         if !ports.is_empty() {
             lines.extend(fields.ports(ports)?);
@@ -315,7 +314,7 @@ impl<'c> Writer<'_, 'c> {
         let mut imports = fields.imports(body)?;
         imports.extend(reply.path);
         if is_converted {
-            imports.insert(format!("crate::{rust}"));
+            imports.insert(format!("crate::{name}"));
         }
         Ok(Declaration {
             text: Text::joined(lines, "\n"),
@@ -330,7 +329,6 @@ impl<'c> Writer<'_, 'c> {
         declared: &Declared<'c>,
     ) -> Result<Declaration, Problem> {
         let context = self.docs.context;
-        let rust = context.rust_name(name);
         let reply = context.routine(name)?.reply.as_ref();
         let Message { size, fields, .. } =
             reply.ok_or_else(|| Problem::new(format!("{name}: nobody sends a reply")))?;
@@ -356,7 +354,7 @@ impl<'c> Writer<'_, 'c> {
         } else {
             format!("{} to {}", size.least, size.most)
         };
-        lines.push(format!("    {rust}Reply for {rust}, {size} bytes").into());
+        lines.push(format!("    {name}Reply for {name}, {size} bytes").into());
         if !ports.is_empty() {
             lines.extend(fields.ports(ports)?);
         }
@@ -372,7 +370,7 @@ impl<'c> Writer<'_, 'c> {
         }
         lines.push("}".into());
         let mut imports = fields.imports(body)?;
-        imports.insert(format!("crate::{rust}"));
+        imports.insert(format!("crate::{name}"));
         Ok(Declaration {
             text: Text::joined(lines, "\n"),
             imports,

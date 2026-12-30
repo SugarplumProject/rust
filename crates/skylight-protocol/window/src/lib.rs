@@ -4,7 +4,7 @@
 //! `harness/macos-probe/mig-samples.py`) and the disassembly of the server stubs in SkyLight 20G1443. A plain window request
 //! is NDR, the window id and some words; its reply is a status and some words. Regions travel out of line in the format of
 //! [`sugarplum_skylight_protocol_base::formats::region`]. Every type says which fields are understood. How that is known
-//! is in the book, or here for a message that is written by hand.
+//! is in the book, or here for a request that has a type of our own.
 
 #![forbid(unsafe_code)]
 

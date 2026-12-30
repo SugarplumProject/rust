@@ -43,7 +43,7 @@ impl Key {
 pub(crate) struct Names {
     /// The name of each field.
     called: BTreeMap<Key, String>,
-    /// Those that only this routine has.
+    /// Those that are other than the definition's.
     renamed: BTreeMap<Key, String>,
     /// Those of fields without a name in the definitions, which only the documentation needs.
     nameless: BTreeMap<Key, String>,
@@ -56,14 +56,8 @@ pub(crate) fn is_nameless(field: &str) -> bool {
 
 impl Names {
     /// Notes what Rust calls a field. It is one name for a routine, because the texts and the tests don't tell its request from its
-    /// reply. `is_own` is whether the routine has a name of its own for it.
-    pub(crate) fn call(
-        &mut self,
-        routine: &str,
-        theirs: &str,
-        ours: &str,
-        is_own: bool,
-    ) -> Result<(), Problem> {
+    /// reply.
+    pub(crate) fn call(&mut self, routine: &str, theirs: &str, ours: &str) -> Result<(), Problem> {
         let called = self.called.entry(Key::new(routine, theirs));
         let other = called.or_insert_with(|| ours.to_owned());
         if other != ours {
@@ -72,7 +66,7 @@ impl Names {
             );
             return Err(Problem::new(message));
         }
-        if is_own {
+        if ours != theirs {
             self.renamed
                 .insert(Key::new(routine, theirs), ours.to_owned());
         }
@@ -97,7 +91,7 @@ impl Names {
             .map(String::as_str)
     }
 
-    /// The names that only one routine has: the routine, the definition's name and Rust's.
+    /// The names that are other than the definition's: the routine, the definition's name and Rust's.
     pub(crate) fn renamed(&self) -> impl Iterator<Item = (&str, &str, &str)> {
         let all = self.renamed.iter();
         all.map(|(Key { routine, field }, ours)| (routine.as_str(), field.as_str(), ours.as_str()))

@@ -181,7 +181,7 @@ impl Shape {
 /// One field of a message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FieldLayout {
-    /// Its name in the type, or `None` if it has none of its own, as in a reply that several routines share.
+    /// Its name in the type, or `None` for the boolean of a reply that is nothing else, which is a `bool`.
     pub name: Option<&'static str>,
     /// What it takes.
     pub shape: Shape,

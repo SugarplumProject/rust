@@ -37,7 +37,7 @@ One mode, recorded in `one-1`.
 
 # Used by
 
-[`GetThing`](crate::GetThing) and [`PlaceThing`](crate::PlaceThing).
+[`GetThing`](crate::GetThing) and [`PlaceTHING`](crate::PlaceTHING).
 
 In the book: [Mode](https://sugarplumproject.github.io/macos-internals/reference/types.html#mode) and
 [Mode](https://sugarplumproject.github.io/macos-internals/reference/formats/modes.html#mode).

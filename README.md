@@ -35,13 +35,13 @@ On Linux, `nix build` makes the compositor without Docker, and `scripts/check-li
 The tests in [`meta/tests/definitions/`](crates/skylight-protocol/meta/tests/definitions/main.rs) compare the types in `crates/skylight-protocol` with the definitions in [`skylight-protocol`](https://github.com/SugarplumProject/skylight-protocol): where each field is, what it takes, and the bytes of every recorded message. `nix develop` names the folder with the definitions of the commit in `flake.lock` in `SUGARPLUM_HARNESS_MIG_DEFINITIONS`. To change a definition and its type together:
 
 1. Change the definitions in a checkout of `skylight-protocol`, and check them there with `just check`.
-2. Build and test with its folder, which wins over the pinned one. The build [generates](#generated-code) the type from it, unless it is written by hand. What the generator can't know, such as the Rust type for a new type of the definitions, it asks for, and that goes in `generate.toml`:
+2. Build and test with its folder, which wins over the pinned one. The build [generates](#generated-code) the type from it. A request that has a type of our own is converted from the generated one, so change that conversion too. What the generator can't know, such as the Rust type for a new type of the definitions, it asks for, and that goes in `generate.toml`:
    ```sh
    export SUGARPLUM_HARNESS_MIG_DEFINITIONS=/path/to/skylight-protocol/definitions
    nix develop -c cargo test -p sugarplum-skylight-protocol --test definitions
    nix develop -c just check-quick
    ```
-   What can't agree yet goes in `exceptions.rs` there, with the reason. A field has its name from the definition, in a message written by hand too. Only one that Rust can't have, such as `type`, has another in `generate.toml`.
+   What can't agree yet goes in `exceptions.rs` there, with the reason. A field has its name from the definition. Only `type`, which Rust can't have, is `kind`.
 3. Push the definitions, lock their commit here, check again without the variable, and commit `flake.lock` with the change:
    ```sh
    unset SUGARPLUM_HARNESS_MIG_DEFINITIONS
@@ -53,7 +53,7 @@ The tests in [`meta/tests/definitions/`](crates/skylight-protocol/meta/tests/def
 
 A build generates these from the definitions:
 
-- the declarations of the messages, except for those that [`generate.toml`](crates/skylight-protocol/generate.toml) says are written by hand,
+- the declarations of all messages. A request that [`generate.toml`](crates/skylight-protocol/generate.toml) says is `converted` has a type of our own, which is made from the generated one,
 - the documentation of the messages, shared types and formats, which says as much as the book. A type that is written by hand includes its own from a `generated/NAME.txt`,
 - the types of ids, quantities, enums and flags, with their constants, and the constants of `FieldId`,
 - the enums that decode the requests,

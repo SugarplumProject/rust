@@ -6,11 +6,12 @@
 //!
 //! What the definitions don't say, because it is only about Rust, is in `crates/skylight-protocol/generate.toml`, which covers the
 //! groups that are listed there. There is a file for the requests and one for the replies of each subject, one with the names that
-//! Rust gives to fields, for the tests in `meta/tests/definitions/`, one with the table of all routines, the one with the
+//! Rust gives to fields if they are others, for the tests in `meta/tests/definitions/`, one with the table of all routines, the one with the
 //! constants of `FieldId`, and those with the `calls!` of each crate, which decode the requests. An id, a quantity, an enum, flags or a structure
-//! of the definitions is a type in `generated/NAME.rs`. For a message or a type that is written by hand there is only the
-//! documentation, as `generated/NAME.txt`, and also for the other types and the formats of the definitions. One that has no type in
-//! Rust is only in the book. A message, field, type or format that no setting covers is an error.
+//! of the definitions is a type in `generated/NAME.rs`. For a type that is written by hand there is only the documentation, as
+//! `generated/NAME.txt`. That is so for some numbers, for the other types and the formats of the definitions, and for a request that is
+//! converted to a type of our own. One that has no type in Rust is only in the book. A message, field, type or format that no setting
+//! covers is an error.
 //!
 //! Every text that comes from the definitions knows its place there, so what no file shows is known at the end:
 //! [`Generated::left_over`].
@@ -68,7 +69,7 @@ const HEADER: &str = "// `sugarplum-skylight-protocol-generator` writes this fro
 /// The folder of the crates that have the messages.
 const CRATES: &str = "crates/skylight-protocol";
 const SETTINGS: &str = "crates/skylight-protocol/generate.toml";
-/// The folder of our types that are numbers, and of the texts for those that are written by hand.
+/// The folder of our types that are numbers or structures, and of the texts for those that are written by hand.
 const TEXTS: &str = "generated";
 
 /// Files that are being written, by their path in the repository.
@@ -237,7 +238,7 @@ fn files_of(context: &Context<'_>, loaded: &Loaded) -> Result<Files, Problem> {
     for (path, text) in [
         (
             format!("{CRATES}/meta/tests/definitions/names/generated.rs"),
-            names_for_tests::file(context, &names).into(),
+            names_for_tests::file(&names).into(),
         ),
         (
             format!("{CRATES}/base/src/table/generated.rs"),

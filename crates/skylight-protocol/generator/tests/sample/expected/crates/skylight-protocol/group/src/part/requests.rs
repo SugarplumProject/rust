@@ -1,6 +1,6 @@
 // `sugarplum-skylight-protocol-generator` writes this from the definitions of the messages, when the crate is built.
 
-use crate::{CopyThingsReply, CountThingsReply, DrawThing, GetEventsReply, GetThingReply, ListThingsReply, PlaceThingReply};
+use crate::{CopyThingsReply, CountThingsReply, DrawThing, GetEventsReply, GetThingReply, ListThingsReply, PlaceTHINGReply};
 use euclid::{Point2D};
 use sugarplum_models::{Box, Dot, Gap, Inline, NoReply, NoneIs, Outside, Text, ThingId, Two, WideBool};
 use sugarplum_skylight_protocol_base::{request};
@@ -166,7 +166,7 @@ request! {
     /// `PlaceTHING` (6): places a thing.
     ///
     /// - **Request:** 72 bytes, to the connection port.
-    /// - **Reply:** [`PlaceThingReply`](crate::PlaceThingReply), or a status:
+    /// - **Reply:** [`PlaceTHINGReply`](crate::PlaceTHINGReply), or a status:
     ///   - 1000 for a reason that is not known. *(recorded)*
     ///   - 1001 for `two` 3: it is taken. *(recorded)*
     /// - **Samples:** 4 in `one`.
@@ -185,7 +185,7 @@ request! {
     ///
     /// In the book: [PlaceTHING](https://sugarplumproject.github.io/macos-internals/reference/page.html#placething).
     #[derive(Copy, Eq)]
-    PlaceThing = 6 -> PlaceThingReply
+    PlaceTHING = 6 -> PlaceTHINGReply
     ports {
         /// Where to. *(recorded)*
         ///
@@ -300,7 +300,7 @@ request! {
 }
 
 request! {
-    /// `ListThings` (7): lists [`PlaceThing`](crate::PlaceThing)'s things.
+    /// `ListThings` (7): lists [`PlaceTHING`](crate::PlaceTHING)'s things.
     ///
     /// - **Client:** `SLSListThings`.
     /// - **Request:** 24 bytes, to the connection port.

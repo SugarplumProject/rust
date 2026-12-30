@@ -2,7 +2,7 @@
 
 use sugarplum_models::{Pid, PortHandle};
 use sugarplum_skylight_protocol::handshake::{
-    ConnectionGetPidAndVersion, ConnectionGetPidAndVersionReply, GetCoreGraphicsServerVersion,
+    ConnectionGetPIDAndVersion, ConnectionGetPIDAndVersionReply, GetCoreGraphicsServerVersion,
     GetCoreGraphicsServerVersionReply, GetSessionPort, GetSessionPortReply, NewConnectionPort,
     NewConnectionPortReply,
 };
@@ -69,13 +69,13 @@ impl Handler for NewConnectionPort {
 
 /// The process of a connection, for any connection that is bound. An unknown one gets [`MigError::BadArguments`], as the
 /// stub gives.
-impl Handler for ConnectionGetPidAndVersion {
+impl Handler for ConnectionGetPIDAndVersion {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let pid = cx.server.pid_of(self.connection);
         let pid = pid.ok_or(Reason::NoConnection(self.connection).with(MigError::BadArguments))?;
-        Ok(ConnectionGetPidAndVersionReply { pid, unknown_40: 0 })
+        Ok(ConnectionGetPIDAndVersionReply { pid, unknown_40: 0 })
     }
 }
 
@@ -147,11 +147,11 @@ mod tests {
         assert_eq!(app.event_port, PortHandle(3));
 
         // The control socket asks about it on the session port, as SLSConnectionGetPID does.
-        let about = ConnectionGetPidAndVersion { connection: socket };
+        let about = ConnectionGetPIDAndVersion { connection: socket };
         let reply = ask(&mut server, control, sender(0x1234, 2), &about);
         assert_eq!(
             reply,
-            ConnectionGetPidAndVersionReply {
+            ConnectionGetPIDAndVersionReply {
                 pid: Pid(0x39c),
                 unknown_40: 0
             }
@@ -159,7 +159,7 @@ mod tests {
         );
 
         // An unknown connection is a MIG error, and so is binding a socket twice.
-        let unknown = ConnectionGetPidAndVersion {
+        let unknown = ConnectionGetPIDAndVersion {
             connection: ConnectionId(0xdead),
         };
         let reply = ask(&mut server, control, sender(1, 3), &unknown);

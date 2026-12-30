@@ -83,9 +83,8 @@ impl Context<'_> {
     /// A link to a routine or a type of the definitions.
     pub(crate) fn link(&self, name: &str, home: &str) -> Result<String, Problem> {
         if let Some((name, subject)) = self.subjects.get_key_value(name) {
-            let ours = self.rust_name(name);
             let its_crate = crate_name(crate_of_subject(subject));
-            if let Some(link) = self.reached(ours, &format!("{its_crate}::{ours}"), home) {
+            if let Some(link) = self.reached(name, &format!("{its_crate}::{name}"), home) {
                 return Ok(link);
             }
             return Ok(format!("[`{name}`]({})", self.page_of(name)?));

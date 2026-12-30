@@ -1,20 +1,14 @@
-//! What the types call the routines and fields of the definitions.
+//! What the types call the fields of the definitions.
 //!
-//! They have the same names, except where Rust can't have the one of the definition or has several fields as one. Those are in the
-//! settings of `sugarplum-skylight-protocol-generator`, `generate.toml`, and it puts them in `generated` for the tests. They count
-//! for the hand-written messages too. The Rust fields of a reply that several routines share have no name to compare. One of
-//! several numbers in a field is called after its place, as `pieces` says, so that two of them can't change places.
+//! They have the same names, except where Rust can't have the one of the definition, or where the settings of
+//! `sugarplum-skylight-protocol-generator`, `generate.toml`, have another. The generator puts those in `generated` for the tests. One
+//! of several numbers in a field is called after its place, as `pieces` says, so that two of them can't change places.
 
 mod generated {
     include!(concat!(
         env!("OUT_DIR"),
         "/tests/definitions/names/generated.rs"
     ));
-}
-
-/// Whether `ours` is what the types call the routine `theirs` of the definitions.
-pub fn is_routine(ours: &str, theirs: &str) -> bool {
-    ours == theirs || generated::ROUTINES.contains(&(theirs, ours))
 }
 
 /// Whether `ours` is what the type of `routine` calls the field `theirs` of its definition.

@@ -3,7 +3,7 @@
 //!
 //! Layouts are from the Big Sur recordings (`goal27-mig-paired-3` and `-nohost`, decoded with
 //! `harness/macos-probe/mig-samples.py`). Every type says which fields are understood.
-//! How that is known is in the book, or here for a message that is written by hand. A request that the recordings show
+//! How that is known is in the book, or here for a request that has a type of our own. A request that the recordings show
 //! without a reply port (header bits `0x1100`) gets no reply from the server whatever this crate could build: the relay
 //! passes a zero token.
 //!
