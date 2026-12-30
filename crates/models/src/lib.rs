@@ -15,7 +15,6 @@ pub mod process;
 pub mod space;
 pub mod status;
 pub mod status_item;
-pub mod surfaces;
 pub mod time;
 pub mod window;
 
@@ -52,7 +51,6 @@ pub use status::{CgError, ScreenshotError, ScreenshotFlags};
 pub use status_item::{
     AppearanceTheme, StatusItemFlags, StatusItemPriority, StatusItemRegistration,
 };
-pub use surfaces::{Surface, Surfaces};
 pub use time::HostTime;
 pub use window::{
     BackingType, FrontOptions, GroupOrdering, OrderMode, OrderPlace, StructuralRegionType,
