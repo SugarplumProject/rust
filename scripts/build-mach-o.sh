@@ -20,7 +20,6 @@ export TMPDIR=/tmp
 tmp_dir=$(mktemp -d /tmp/sugarplum-mach-o.XXXXXX)
 trap 'rm -rf "$tmp_dir"' EXIT
 # Kept between runs (gitignored `target/`) so cargo builds incrementally.
-# The library's symbol table names the static library's path, so another directory gives a different file.
 rust_target="$project_root/target/overlays"
 
 rust_env() {
@@ -32,6 +31,10 @@ rust_env() {
         export AR="$clt_bin/ar"
         export RANLIB="$clt_bin/ranlib"
         export CARGO_PROFILE_RELEASE_PANIC=abort
+        # The files go into a package for other people, so they must not name folders of this Mac. That also makes them the same in
+        # every checkout.
+        local cargo_home=${CARGO_HOME:-$HOME/.cargo}
+        export RUSTFLAGS="--remap-path-prefix=$cargo_home=/cargo --remap-path-prefix=$project_root=/rust"
         "$@"
     )
 }
@@ -53,6 +56,7 @@ rust_build -p sugarplum-layer-readback --crate-type staticlib
     -Wl,-not_for_dyld_shared_cache \
     -Wl,-undefined,dynamic_lookup \
     -Wl,-dead_strip \
+    -Wl,-S \
     -Wl,-exported_symbols_list,"$tmp_dir/readback-export-names" \
     -Wl,-force_load,"$rust_target/x86_64-apple-darwin/release/libsugarplum_layer_readback.a" \
     -framework CoreFoundation \
