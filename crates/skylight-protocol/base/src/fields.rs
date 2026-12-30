@@ -1,10 +1,11 @@
 //! The fields that messages of several groups carry: their types, and the values that mean something of their own.
 
 use std::fmt;
+use std::time::Duration;
 
 use sugarplum_models::DisplayUuid;
 
-use crate::body::{BodyReader, Codec, Field, InlineText, Text};
+use crate::body::{BodyReader, Codec, Field, InlineText, Text, Words};
 use crate::layout::{Number, Shape};
 use crate::message::{MessageBuilder, MigError};
 
@@ -26,6 +27,64 @@ impl Field for WideBool {
     }
     fn word(self) -> u32 {
         u32::from(self.0)
+    }
+}
+
+#[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/Seconds.txt"))]
+///
+/// It keeps the number as sent beside the time, and is encoded from it: a [`Duration`] rounds to nanoseconds, and cannot hold
+/// every `f32`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Seconds {
+    time: Option<Duration>,
+    sent: f32,
+}
+
+impl Seconds {
+    /// The length of time that an app sends as this many seconds.
+    #[must_use]
+    pub fn from_secs_f32(sent: f32) -> Self {
+        // `f32::max` makes a 0 of NaN, which is no time.
+        let time = Duration::try_from_secs_f32(sent.max(0.0))
+            .ok()
+            .filter(|_| !sent.is_nan());
+        Self { time, sent }
+    }
+
+    /// The time: zero for a negative number, and `None` for NaN, infinity and a number too large for a [`Duration`].
+    #[must_use]
+    pub const fn time(self) -> Option<Duration> {
+        self.time
+    }
+
+    /// The number of seconds as sent, for a log.
+    #[must_use]
+    pub const fn as_sent(self) -> f32 {
+        self.sent
+    }
+}
+
+impl Field for Seconds {
+    const NUMBER: Number = f32::NUMBER;
+    fn from_word(word: u32) -> Self {
+        Self::from_secs_f32(f32::from_word(word))
+    }
+    fn word(self) -> u32 {
+        self.sent.word()
+    }
+}
+
+/// [`Codec`] of a length of time as a `u32` of nanoseconds. One that is too long for that is written as the longest.
+pub enum Nanoseconds {}
+
+impl Codec<Duration> for Nanoseconds {
+    const SHAPE: Shape = Shape::Fixed(u32::RUNS);
+    fn read(body: &mut BodyReader<'_>) -> Result<Duration, MigError> {
+        let nanoseconds: u32 = body.value()?;
+        Ok(Duration::from_nanos(nanoseconds.into()))
+    }
+    fn write(value: &Duration, message: MessageBuilder) -> MessageBuilder {
+        message.value(u32::try_from(value.as_nanos()).unwrap_or(u32::MAX))
     }
 }
 
@@ -92,7 +151,10 @@ impl<const MAX: usize> Codec<DisplayIdentifier> for InlineText<MAX> {
 
 #[cfg(test)]
 mod tests {
+    use sugarplum_models::MessageId;
+
     use super::*;
+    use crate::message::Message;
 
     #[test]
     fn a_wide_flag_is_its_whole_word_and_a_plain_one_its_low_byte() {
@@ -107,6 +169,63 @@ mod tests {
         }
         for on in [false, true] {
             assert_eq!(WideBool(on).word(), u32::from(on));
+        }
+    }
+
+    #[test]
+    fn seconds_are_a_duration_and_are_encoded_as_they_were_sent() {
+        let nanos = Duration::from_nanos;
+        for (sent, time) in [
+            (0.0, Some(Duration::ZERO)),
+            (-0.0, Some(Duration::ZERO)),
+            (-1.0, Some(Duration::ZERO)),
+            (f32::NEG_INFINITY, Some(Duration::ZERO)),
+            (0.25, Some(nanos(250_000_000))),
+            // Numbers a `Duration` rounds: a fraction with no exact nanoseconds, and less than half of one.
+            (0.005_000_001, Some(nanos(5_000_001))),
+            (1e-12, Some(Duration::ZERO)),
+            (f32::MIN_POSITIVE / 2.0, Some(Duration::ZERO)),
+            // The most a `Duration` holds is less than 2^64 seconds.
+            (2.0f32.powi(63), Some(Duration::from_secs(1 << 63))),
+            (2.0f32.powi(64), None),
+            (f32::MAX, None),
+            (f32::INFINITY, None),
+            (f32::NAN, None),
+            (-f32::NAN, None),
+        ] {
+            assert_eq!(Seconds::from_word(sent.to_bits()).time(), time, "{sent}");
+        }
+        // Every sign and exponent, with the lowest, highest and some other fractions, NaNs with a payload included.
+        for top in 0..0x200 {
+            for fraction in [0, 1, 0x2a_aaaa, 0x40_0000, 0x55_5555, 0x7f_ffff] {
+                let word = (top << 23) | fraction;
+                assert_eq!(Seconds::from_word(word).word(), word, "{word:#x}");
+            }
+        }
+    }
+
+    #[test]
+    fn nanoseconds_are_a_word() {
+        let written = |time: Duration| {
+            let message = MessageBuilder::request(MessageId(1)).ndr();
+            let message = Nanoseconds::write(&time, message).build();
+            let bytes = message.last_chunk().copied().expect("a word");
+            let message = Message::parse(&message).expect("a message");
+            let mut body = BodyReader::new(&message).expect("a body");
+            (u32::from_le_bytes(bytes), Nanoseconds::read(&mut body))
+        };
+        let longest = Duration::from_nanos(u32::MAX.into());
+        for (time, word, read) in [
+            (Duration::ZERO, 0, Duration::ZERO),
+            (
+                Duration::from_nanos(33_333_333),
+                33_333_333,
+                Duration::from_nanos(33_333_333),
+            ),
+            (longest, u32::MAX, longest),
+            (Duration::from_secs(5), u32::MAX, longest),
+        ] {
+            assert_eq!(written(time), (word, Ok(read)));
         }
     }
 

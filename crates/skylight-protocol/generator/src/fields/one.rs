@@ -207,23 +207,23 @@ impl<'c> Usuals<'_, 'c> {
         })
     }
 
-    /// The bytes of one item on the wire, if it is a number or a structure.
-    fn item_size(self, item: &ItemType<'_>) -> Option<u64> {
-        if let ItemType::Number(number) = item {
-            return Some(number_size(*number));
-        }
-        match self.context.definition(item.name()?)?.wired {
-            Wired::Struct(size) => Some(size),
-            Wired::Other {
-                wire: Wire::Numbers(OnWire::One(number)),
-                ..
-            } => Some(number_size(number)),
-            Wired::Other { .. } | Wired::Varies => None,
-        }
-    }
-
     /// A codec with the numbers of the definition in it.
     fn with_limits(self, field: &Field<'c>, codec: &str) -> Result<String, String> {
+        /// The bytes of one item on the wire, if it is a number or a structure.
+        fn item_size(context: &Context<'_>, item: &ItemType<'_>) -> Option<u64> {
+            if let ItemType::Number(number) = item {
+                return Some(number_size(*number));
+            }
+            match context.definition(item.name()?)?.wired {
+                Wired::Struct(size) => Some(size),
+                Wired::Other {
+                    wire: Wire::Numbers(OnWire::One(number)),
+                    ..
+                } => Some(number_size(number)),
+                Wired::Other { .. } | Wired::Varies => None,
+            }
+        }
+
         let mut filled = codec.to_owned();
         if codec.contains(MAX) {
             let max = field.most(self.fields);
@@ -233,7 +233,7 @@ impl<'c> Usuals<'_, 'c> {
         if codec.contains(UNIT) {
             let unit = match (field.counter(self.fields), &field.ty) {
                 (Some(counter), _) if counter.is_size => Some(1),
-                (_, Some(item)) => self.item_size(item),
+                (_, Some(item)) => item_size(self.context, item),
                 (_, None) => None,
             };
             let unit = unit.ok_or_else(|| {

@@ -8,7 +8,7 @@ use sugarplum_models::{
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::surface::{
     AddSurface, BindSurface, OrderSurface, RemoveAllSurfaces, RemoveSurface, SetSurfaceOpacity,
-    SetSurfaceResolution, ShapeSurfaceInline, SurfaceContent as Asked,
+    SetSurfaceResolution, ShapeSurfaceInline, SurfaceContent as Asked, SurfaceContentKind,
 };
 use sugarplum_skylight_protocol::window::CreateWindow;
 use sugarplum_windowserver_base::{SurfaceContent, WindowServer};
@@ -152,8 +152,8 @@ fn a_surface_request_is_refused_as_on_big_sur() {
             1001,
         ),
         (bind(surface, Asked::Window(WindowId(999))), 1001),
-        (bind(surface, other(Asked::REFUSED)), 1001),
-        (bind(surface, other(5)), 0),
+        (bind(surface, other(SurfaceContentKind::REFUSED)), 1001),
+        (bind(surface, other(SurfaceContentKind(5))), 0),
     ] {
         assert_eq!(retcode(&ask(&mut server, client, 30, 5, &request)), status);
     }

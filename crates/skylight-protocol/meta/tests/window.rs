@@ -1,5 +1,9 @@
 //! The window requests of the recordings, decoded by [`decode`] and encoded again, and their replies.
 
+mod support {
+    pub mod padding;
+}
+
 use sugarplum_models::{
     ColorSpaceId, ConnectionId, HostTime, MessageId, PortHandle, PortKind, ShowHideOperation,
     SpaceMask, TransformPlacement, UserId, WindowId, WindowLevel,
@@ -8,8 +12,9 @@ use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::request::{Call, decode};
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
-use sugarplum_skylight_protocol::transaction::TransactionCommitAsync;
 use sugarplum_skylight_protocol::window::*;
+
+use crate::support::padding::with_clear_padding;
 
 /// Calculator's window requests from the Big Sur recording `goal27-mig-paired-3`, in the relay's forwarded form
 /// (`harness/macos-probe/mig-fixture.py`); the same file the server's replay test uses.
@@ -41,17 +46,6 @@ fn every_recorded_window_request_decodes_and_encodes_back_to_the_recorded_bytes(
     // The fixture has every routine the `window` crate types but `SetKeyTranslationTable`, whose recorded table the
     // dump cut short.
     assert_eq!(seen.len(), 57, "{seen:?}");
-}
-
-/// The request with zeros after the list of a transaction, where the client does not clear its padding and we do.
-fn with_clear_padding(id: MessageId, mut request: Vec<u8>) -> Vec<u8> {
-    if id == TransactionCommitAsync::ID {
-        // The list follows its size.
-        let (sizes, list) = request.split_at_mut(56);
-        let size = u32::from_le_bytes(sizes[52..].try_into().unwrap()) as usize;
-        list[size..size.next_multiple_of(4)].fill(0);
-    }
-    request
 }
 
 #[test]

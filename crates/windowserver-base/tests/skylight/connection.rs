@@ -12,6 +12,7 @@ use sugarplum_skylight_protocol::connection::{
     IsCursorRegistered, ReenableUpdateForConnectionSync, RegisterCursorImages,
     SetConnectionProperty, SetRegisteredCursor,
 };
+use sugarplum_skylight_protocol::fields::Seconds;
 use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::window::TerminateWindow;
@@ -532,7 +533,7 @@ fn cursor(name: &str, for_session: bool, make_current: bool) -> Vec<u8> {
         size: size2(1.0, 1.0),
         hot_spot: point2(0.0, 0.0),
         frames: 1,
-        frame_time: 0.0,
+        frame_time: Seconds::from_secs_f32(0.0),
         images: vec![CursorImage {
             width: 1,
             height: 1,

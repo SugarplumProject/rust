@@ -180,6 +180,15 @@ impl<'c> Docs<'_, 'c> {
         home: &str,
         reply: &Reply<'_>,
     ) -> Result<Vec<Paragraph>, Problem> {
+        /// The section with the fields of a message that is converted.
+        fn on_the_wire(items: Vec<Text>) -> Vec<Paragraph> {
+            if items.is_empty() {
+                return Vec::new();
+            }
+            let items = items.iter().map(|item| said!("- ", item)).collect();
+            vec![Paragraph::title("On the wire"), Paragraph::Lines(items)]
+        }
+
         let mut docs = self.request(name, home, reply)?;
         let fields = self.context.routine(name)?.fields(Way::Request);
         docs.extend(on_the_wire(self.context.described(
@@ -236,13 +245,4 @@ impl<'c> Docs<'_, 'c> {
             Paragraph::one(format!("- **Layout:** {layout}")),
         ])
     }
-}
-
-/// The section with the fields of a message that is converted.
-fn on_the_wire(items: Vec<Text>) -> Vec<Paragraph> {
-    if items.is_empty() {
-        return Vec::new();
-    }
-    let items = items.iter().map(|item| said!("- ", item)).collect();
-    vec![Paragraph::title("On the wire"), Paragraph::Lines(items)]
 }

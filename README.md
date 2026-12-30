@@ -55,7 +55,7 @@ A build generates these from the definitions:
 
 - the declarations of all messages. A request that [`generate.toml`](crates/skylight-protocol/generate.toml) says is `converted` has a type of our own, which is made from the generated one,
 - the documentation of the messages, shared types and formats, which says as much as the book. A type that is written by hand includes its own from a `generated/NAME.txt`,
-- the types of ids, quantities, enums and flags, with their constants, and the constants of `FieldId`,
+- the types of ids, quantities, enums and flags, with their constants, the structures that messages hold, and the constants of `FieldId`,
 - the enums that decode the requests,
 - the table of the server's routines.
 

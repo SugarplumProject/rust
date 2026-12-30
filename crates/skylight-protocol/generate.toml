@@ -305,6 +305,7 @@ StatusBarCall = { crates = ["status-bar"], group = "StatusBar", about = "routine
 
 # Where each type, codec and constant is that a declaration names. The path of the crate itself becomes `crate`.
 [use]
+"std::time" = ["Duration"]
 euclid = ["Length", "Point2D", "Rect", "Size2D", "Transform2D", "UnknownUnit"]
 sugarplum_models = [
     "AppearanceTheme",
@@ -368,7 +369,7 @@ sugarplum_models = [
     "OutOfLineUnits",
     "Text",
 ]
-"sugarplum_skylight_protocol_base::fields" = ["DisplayIdentifier", "WideBool"]
+"sugarplum_skylight_protocol_base::fields" = ["DisplayIdentifier", "Nanoseconds", "Seconds", "WideBool"]
 "sugarplum_skylight_protocol_base::formats::plist" = ["PropertyList"]
 "sugarplum_skylight_protocol_base::formats::region" = ["Region"]
 "sugarplum_skylight_protocol_base::replies" = ["NoReply"]
@@ -405,7 +406,7 @@ sugarplum_skylight_protocol_session = [
     "UnresponsiveFlags",
 ]
 sugarplum_skylight_protocol_spaces = ["SpaceCreateOptions", "SpaceManagementMode", "WindowListOptions"]
-sugarplum_skylight_protocol_window = ["FadeTime", "PropertyValue", "SharingState", "SnapEdges", "WindowRight"]
+sugarplum_skylight_protocol_window = ["PropertyValue", "SharingState", "SnapEdges", "WindowRight"]
 
 # The Rust type for a type of the definitions, if it is not one of the same name in `use`. `{number}` is the number that a field
 # gives with the type, or its usual one, and `{unit}` is what `units` has for the unit there. `Bool<u8>` is `bool`, because the
@@ -414,11 +415,12 @@ sugarplum_skylight_protocol_window = ["FadeTime", "PropertyValue", "SharingState
 KeyCode = "VirtualKeycode" # `KeyCode` is a key of Linux, in the crate `evdev`.
 Pixels = "Length<{number}, Pixel>"
 PixelsPerPoint = "PixelScale"
+Seconds = "Seconds"
+Nanoseconds = "Duration"
 Point = "Point2D<{number}, {unit}>"
 Points = "Length<{number}, Desktop>"
 Rect = "Rect<{number}, {unit}>"
 Region = "Region<{unit}>"
-Seconds = "FadeTime"
 Size = "Size2D<{number}, {unit}>"
 WindowPoints = "Length<{number}, WindowLocal>"
 Transform = "Transform2D<{number}, {unit}, {unit}>"
@@ -430,7 +432,6 @@ TransformOptions = "{number}"
 WindowAccess = "{number}"
 Bytes = "{number}"
 Fraction = "{number}"
-Nanoseconds = "{number}"
 Utf16Unit = "{number}"
 
 # What euclid counts in for a unit of the definitions. A unit is here if it is one of a point, a rectangle or a region, and above if
@@ -459,7 +460,7 @@ text = "InlineText<{max}>"
 # The types that are not `Copy` or not `Eq`. A request derives what all of its fields have.
 [not]
 Copy = ["DisplayIdentifier", "PressureConfiguration", "PropertyList", "PropertyValue", "Region", "SerializedColorSpace", "Text", "Vec"]
-Eq = ["DockFrame", "FadeTime", "PixelScale", "PropertyValue", "f32", "f64"]
+Eq = ["DockFrame", "PixelScale", "PropertyValue", "Seconds", "f32", "f64"]
 
 # The ids, quantities, enums, flags and structures of the definitions are written by the generator, unless `by_hand` says why one is not. `doc` is what
 # only we know about one.
@@ -550,6 +551,10 @@ converted = "a `backing` other than 2, 3 or 5 and a `shape` that is no region ea
 # What is no region gets another status than the codec's, after the backing was looked at.
 shape = { type = "Vec<u8>" }
 
+[routines.DisplayGetRefreshTiming.reply_fields]
+# A `Duration` doesn't say what it is counted in on the wire.
+interval = { codec = "Nanoseconds" }
+
 [routines.CreateWindow.reply_fields]
 state = { doc = "The relay makes the memory entry, and this is the relay's handle." }
 
@@ -558,10 +563,6 @@ tap = { doc = "0 is [`EventTapId::ALL`]." }
 
 [routines.EventAppUnresponsiveStatus]
 doc = "[`EventAppUnresponsiveStatusReply::new`](crate::EventAppUnresponsiveStatusReply::new) makes it from a `Duration`."
-
-[routines.EventAppUnresponsiveStatus.reply_fields]
-# Our type for seconds is that of a fade, which the `window` crate has.
-unresponsive_for = { type = "f32" }
 
 [routines.ExitSpecialKeyMode.request]
 key = { doc = "It can be [`SpecialKey::ANY`]." }
@@ -641,8 +642,6 @@ converted = "its words are put together into images, and each has to be inside t
 [routines.RegisterCursorImages.request]
 # The bytes as they are, because the server copies them into a texture and looks at no pixel.
 pixels = { type = "Vec<u8>" }
-# Our type for seconds is about fades.
-frame_time = { type = "f32" }
 
 [routines.SetActiveMenuBarDisplayIdentifier.request]
 # The definition has a text. Our type knows which ones name a display.

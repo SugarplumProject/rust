@@ -4,6 +4,8 @@
 mod display_state;
 mod helpers;
 
+use std::time::Duration;
+
 use sugarplum_models::{PortHandle, ReturnCode};
 use sugarplum_skylight_protocol::displays::{
     AcceleratorForDisplayNumber, AcceleratorForDisplayNumberReply, AcceleratorId,
@@ -115,7 +117,7 @@ impl Handler for DisplayGetRefreshTiming {
         Ok(DisplayGetRefreshTimingReply {
             unknown_36: 0,
             unknown_40: 0,
-            interval: 33_333_333,
+            interval: Duration::from_nanos(33_333_333),
             unknown_48: 0,
         })
     }

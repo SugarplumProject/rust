@@ -1,4 +1,5 @@
 use euclid::{point2, size2};
+use sugarplum_skylight_protocol_base::fields::Seconds;
 use sugarplum_skylight_protocol_base::message::{Message, MigError};
 use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
 
@@ -20,7 +21,7 @@ fn docks_cursor() -> RegisterCursorImages {
         size: size2(32.0, 32.0),
         hot_spot: point2(13.0, 8.0),
         frames: 1,
-        frame_time: 0.0,
+        frame_time: Seconds::from_secs_f32(0.0),
         images: vec![image(32, 0), image(64, 32 * 32)],
         pixels: vec![0; 0x5000],
     }

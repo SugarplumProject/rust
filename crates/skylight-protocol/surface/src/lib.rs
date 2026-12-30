@@ -29,29 +29,24 @@ pub enum SurfaceContent {
     Display(DisplayId),
     /// Kind 4: a `CAContext`, the only one in the samples.
     LayerContext(LayerContextId),
-    /// Any other kind, with the id as sent: [`NOTHING`](Self::NOTHING), [`REFUSED`](Self::REFUSED), or one that the server
-    /// takes and that changes nothing.
+    /// Any other kind, with the id as sent: [`NOTHING`](SurfaceContentKind::NOTHING), which ends a binding,
+    /// [`REFUSED`](SurfaceContentKind::REFUSED), or one that the server takes and that changes nothing.
     Other {
         /// The kind.
-        kind: u32,
+        kind: SurfaceContentKind,
         /// The id, which means nothing.
         id: u32,
     },
 }
 
 impl SurfaceContent {
-    /// The kind of no content, which ends a binding.
-    pub const NOTHING: u32 = SurfaceContentKind::NOTHING.0;
-    /// The kind that the server refuses with status 1001.
-    pub const REFUSED: u32 = 3;
-
     /// The content of a kind and an id.
     const fn from_words(kind: SurfaceContentKind, id: u32) -> Self {
         match kind {
             SurfaceContentKind::WINDOW => Self::Window(WindowId(id)),
             SurfaceContentKind::DISPLAY => Self::Display(DisplayId(id)),
             SurfaceContentKind::LAYER_CONTEXT => Self::LayerContext(LayerContextId(id)),
-            SurfaceContentKind(kind) => Self::Other { kind, id },
+            kind => Self::Other { kind, id },
         }
     }
 
@@ -61,12 +56,17 @@ impl SurfaceContent {
             Self::Window(window) => (SurfaceContentKind::WINDOW, window.0),
             Self::Display(display) => (SurfaceContentKind::DISPLAY, display.0),
             Self::LayerContext(context) => (SurfaceContentKind::LAYER_CONTEXT, context.0),
-            Self::Other { kind, id } => (SurfaceContentKind(kind), id),
+            Self::Other { kind, id } => (kind, id),
         }
     }
 }
 
 include!(concat!(env!("OUT_DIR"), "/generated/SurfaceContentKind.rs"));
+
+impl SurfaceContentKind {
+    /// The kind that the server refuses with status 1001.
+    pub const REFUSED: Self = Self(3);
+}
 
 wire!(newtype Field: SurfaceContentKind);
 

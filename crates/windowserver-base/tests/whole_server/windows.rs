@@ -7,8 +7,9 @@ use sugarplum_models::{
     DesktopPoint, HostTime, OrderPlace, Pid, PixelScale, PixelSize, TransformPlacement, WindowId,
     WindowLevel, WindowPoint,
 };
+use sugarplum_skylight_protocol::fields::Seconds;
 use sugarplum_skylight_protocol::window::{
-    FadeTime, FoundWindow, PropertyValue, SetWindowHasAlpha, SetWindowListAlpha, SetWindowTransform,
+    FoundWindow, PropertyValue, SetWindowHasAlpha, SetWindowListAlpha, SetWindowTransform,
 };
 use sugarplum_windowserver_base::WindowKey;
 
@@ -296,7 +297,7 @@ fn set_fade_on_order_out(server: &mut Server, window: WindowKey, fades: bool) {
 }
 
 /// Fade a window to an opacity. Returns whether the screen changed.
-fn set_alpha(server: &mut Server, window: WindowKey, alpha: f32, duration: FadeTime) -> bool {
+fn set_alpha(server: &mut Server, window: WindowKey, alpha: f32, duration: Seconds) -> bool {
     let request = SetWindowListAlpha {
         window: window.1,
         opacity: alpha,
@@ -306,8 +307,8 @@ fn set_alpha(server: &mut Server, window: WindowKey, alpha: f32, duration: FadeT
 }
 
 /// No fade.
-fn at_once() -> FadeTime {
-    FadeTime::from_secs_f32(0.0)
+fn at_once() -> Seconds {
+    Seconds::from_secs_f32(0.0)
 }
 
 const MS: Duration = Duration::from_millis(1);
@@ -388,7 +389,7 @@ fn a_fade_goes_with_its_client() {
 fn a_window_fades_to_its_alpha_and_back_from_it_when_ordered_out() {
     let (mut server, _, window, menu) = fading_menu(true);
     // 200 ms. The `f32` nearest to 0.2 is a little more, and the fade would not be over at that time.
-    let fade = FadeTime::from_secs_f32(0.2_f32.next_down());
+    let fade = Seconds::from_secs_f32(0.2_f32.next_down());
     let alpha = |server: &Server| server.window(menu).unwrap().alpha();
     assert!(set_alpha(&mut server, menu, 0.0, at_once()));
     assert!(!server.fading());

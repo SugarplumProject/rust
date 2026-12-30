@@ -13,6 +13,8 @@ impl GetWindowTransformReply {
     pub fn main(transform: Transform2D<f32, Desktop, WindowLocal>) -> Self {
         Self {
             options: 0,
+            // The field has one type for both kinds of transform. A stored one takes points of the window's picture, and this
+            // one takes points of the desktop.
             transform: transform.with_source(),
         }
     }

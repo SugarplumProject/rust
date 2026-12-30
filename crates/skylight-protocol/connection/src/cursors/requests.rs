@@ -8,6 +8,7 @@ mod impls;
 use euclid::{Point2D, Size2D};
 use sugarplum_models::Desktop;
 use sugarplum_skylight_protocol_base::body::Text;
+use sugarplum_skylight_protocol_base::fields::Seconds;
 
 use super::CursorImage;
 
@@ -28,8 +29,8 @@ pub struct RegisterCursorImages {
     pub hot_spot: Point2D<f32, Desktop>,
     /// How many frames it has.
     pub frames: u32,
-    /// How long each frame is shown, in seconds.
-    pub frame_time: f32,
+    /// How long each frame is shown.
+    pub frame_time: Seconds,
     /// Its drawings, each at another number of pixels to a point.
     pub images: Vec<CursorImage>,
     /// The pixels of all images, four bytes each.

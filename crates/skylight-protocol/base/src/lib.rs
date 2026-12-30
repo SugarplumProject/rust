@@ -10,8 +10,9 @@
 //!   message builder, and the codecs that lay out a request's fields.
 //! - [`fields`] and [`replies`]: the types of fields and the replies that several of the groups use.
 //! - [`layout`]: what each message has on the wire, as constants, which the tests compare with the definitions.
-//! - [`macros`]: [`request!`] and [`reply!`], which declare a request and a reply of a fixed size from the list of their
-//!   fields, [`calls!`], which declares two enums for a list of requests, one that decodes them and one of their replies, and
+//! - [`macros`]: [`request!`] and [`reply!`], which declare a request and a reply from the list of their fields,
+//!   [`structure!`], which declares a structure in one, [`calls!`], which declares two enums for a list of requests, one that
+//!   decodes them and one of their replies, and
 //!   [`wire!`], which lays out the types that only wrap a number or a set of flags.
 //! - [`routine`]: the 656 routines of the Big Sur `20G1443` server ([`table`], generated from
 //!   `20G1443.tsv` of the `skylight-protocol` repository), which port kind serves which subsystem, and the generic size and

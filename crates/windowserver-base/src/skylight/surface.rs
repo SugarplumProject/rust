@@ -10,7 +10,7 @@ use sugarplum_models::{OrderPlace, ReturnCode};
 use sugarplum_skylight_protocol::surface::{
     AddSurface, AddSurfaceReply, BindSurface, OrderSurface, RemoveAllSurfaces, RemoveSurface,
     SetSurfaceOpacity, SetSurfaceResolution, ShapeSurfaceInline, SurfaceCall,
-    SurfaceContent as Asked, SurfaceReply,
+    SurfaceContent as Asked, SurfaceContentKind, SurfaceReply,
 };
 
 use crate::limits::MAX_SURFACES_PER_WINDOW;
@@ -90,8 +90,8 @@ impl Handler for BindSurface {
             Asked::Display(display) => SurfaceContent::Display(display),
             Asked::LayerContext(context) => SurfaceContent::LayerContext(context),
             Asked::Other { kind, .. } => match kind {
-                Asked::NOTHING => SurfaceContent::None,
-                Asked::REFUSED => return refused(Reason::SurfaceContent(kind)),
+                SurfaceContentKind::NOTHING => SurfaceContent::None,
+                SurfaceContentKind::REFUSED => return refused(Reason::SurfaceContent(kind)),
                 // Big Sur ignores any other number.
                 _ => return Ok(()),
             },

@@ -14,7 +14,7 @@ use sugarplum_models::{
 use sugarplum_skylight_protocol::backing::FlushRegion;
 use sugarplum_skylight_protocol::connection::*;
 use sugarplum_skylight_protocol::displays::*;
-use sugarplum_skylight_protocol::fields::WideBool;
+use sugarplum_skylight_protocol::fields::{Seconds, WideBool};
 use sugarplum_skylight_protocol::formats::plist::PropertyList;
 use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::handshake::*;
@@ -331,7 +331,7 @@ fn the_replies_of_a_few_numbers() {
     let timing = DisplayGetRefreshTimingReply {
         unknown_36: 1,
         unknown_40: 2,
-        interval: 3,
+        interval: Duration::from_nanos(3),
         unknown_48: 4,
     };
     assert_eq!(timing.encode(), answer(30123, &[1, 2, 3, 4]));
@@ -594,7 +594,13 @@ fn a_surfaces_content_is_a_kind_before_the_unknown_word_and_an_id_after_it() {
         (SurfaceContent::Window(WindowId(9)), 1),
         (SurfaceContent::Display(DisplayId(9)), 2),
         (SurfaceContent::LayerContext(LayerContextId(9)), 4),
-        (SurfaceContent::Other { kind: 3, id: 9 }, 3),
+        (
+            SurfaceContent::Other {
+                kind: SurfaceContentKind::REFUSED,
+                id: 9,
+            },
+            3,
+        ),
     ] {
         let request = BindSurface {
             window: WindowId(7),
@@ -621,7 +627,7 @@ fn a_cursors_images_are_whole_and_lie_inside_its_pixels() {
         size: size2(1.0, 0.0),
         hot_spot: point2(0.0, 1.0),
         frames: 3,
-        frame_time: 1.0,
+        frame_time: Seconds::from_secs_f32(1.0),
         images: vec![image],
         pixels: vec![5; 8],
     };

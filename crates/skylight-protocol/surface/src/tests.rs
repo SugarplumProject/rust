@@ -69,9 +69,9 @@ fn a_surfaces_content_keeps_its_kind_and_id() {
         (SurfaceContent::Window(WindowId(9)), 1, 9),
         (SurfaceContent::Display(DisplayId(9)), 2, 9),
         (SurfaceContent::LayerContext(LayerContextId(9)), 4, 9),
-        (other(SurfaceContent::NOTHING, 7), 0, 7),
-        (other(SurfaceContent::REFUSED, 7), 3, 7),
-        (other(u32::MAX, 7), u32::MAX, 7),
+        (other(SurfaceContentKind::NOTHING, 7), 0, 7),
+        (other(SurfaceContentKind::REFUSED, 7), 3, 7),
+        (other(SurfaceContentKind(u32::MAX), 7), u32::MAX, 7),
     ] {
         let bind = BindSurface {
             window: WID,

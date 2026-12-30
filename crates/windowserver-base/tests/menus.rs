@@ -25,7 +25,7 @@ use sugarplum_skylight_protocol::connection::{
 };
 use sugarplum_skylight_protocol::displays::AcceleratorForDisplayNumber;
 use sugarplum_skylight_protocol::displays::display_state::DisplayUnit;
-use sugarplum_skylight_protocol::fields::{DisplayIdentifier, WideBool};
+use sugarplum_skylight_protocol::fields::{DisplayIdentifier, Seconds, WideBool};
 use sugarplum_skylight_protocol::formats::plist::{PropertyList, Value};
 use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::handshake::NewConnectionPort;
@@ -43,7 +43,7 @@ use sugarplum_skylight_protocol::spaces::{
 };
 use sugarplum_skylight_protocol::transaction::{Operation, OperationList, TransactionCommitAsync};
 use sugarplum_skylight_protocol::window::{
-    BlockWindowOrdering, CreateWindow, FadeTime, FindWindow, GetWindowLevel, GetWindowOwner,
+    BlockWindowOrdering, CreateWindow, FindWindow, GetWindowLevel, GetWindowOwner,
     GetWindowRightHolder, GetWindowSnappingRects2, GetWindowTags, GetWindowTransform,
     MoveWindowOnMatchingDisplayChangedSeed, OrderWindow, SetMouseFocusWindow, SetWindowLevel,
     SetWindowListAlpha, SetWindowListTags, SetWindowTransform, ShapeWindow, TerminateWindow,
@@ -1180,7 +1180,7 @@ fn a_window_is_drawn_with_the_alpha_and_transforms_its_owner_sets() {
     let set_alpha = |window, alpha, duration| SetWindowListAlpha {
         window,
         opacity: alpha,
-        duration: FadeTime::from_secs_f32(duration),
+        duration: Seconds::from_secs_f32(duration),
     };
     let drawn = |server: &Server| server.window((app.pid, window)).unwrap().alpha();
     let fx = send(

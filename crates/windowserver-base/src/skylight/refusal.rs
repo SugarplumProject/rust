@@ -17,6 +17,7 @@ use sugarplum_skylight_protocol::session::{
     EventTapId, EventTapLocation, InterestOperation, NotificationKind,
 };
 use sugarplum_skylight_protocol::spaces::SpaceCreateOptions;
+use sugarplum_skylight_protocol::surface::SurfaceContentKind;
 use sugarplum_skylight_protocol::window::WindowRight;
 
 /// A refused request: what the client is told, and what the log says.
@@ -138,8 +139,8 @@ pub(super) enum Reason {
     NoStatusItem(WindowId),
     #[error("window {wid} has no surface {surface}")]
     NoSurface { wid: WindowId, surface: SurfaceId },
-    #[error("a surface cannot show content of kind {0}")]
-    SurfaceContent(u32),
+    #[error("a surface cannot show content of kind {}", .0.0)]
+    SurfaceContent(SurfaceContentKind),
 
     // Displays and Spaces.
     #[error("there is no display {0}")]

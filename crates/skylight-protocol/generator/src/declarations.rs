@@ -393,15 +393,6 @@ pub(crate) fn derives(
     (!traits.is_empty()).then(|| format!("    #[derive({})]", traits.join(", ")).into())
 }
 
-/// The type in Rust for the right that comes with a port.
-const fn right_type(right: Right) -> &'static str {
-    match right {
-        Right::MoveSend => "MoveSend",
-        Right::CopySend => "CopySend",
-        Right::MakeSend => "MakeSend",
-    }
-}
-
 /// What is needed to write the fields between two braces.
 pub(crate) struct Fields<'g, 'c> {
     pub(crate) context: &'g Context<'c>,
@@ -433,6 +424,15 @@ impl<'c> Fields<'_, 'c> {
 
     /// The section with the ports, and its braces.
     fn ports(&self, ports: &[Port<'c>]) -> Result<Vec<Text>, Problem> {
+        /// The type in Rust for the right that comes with a port.
+        const fn right_type(right: Right) -> &'static str {
+            match right {
+                Right::MoveSend => "MoveSend",
+                Right::CopySend => "CopySend",
+                Right::MakeSend => "MakeSend",
+            }
+        }
+
         let mut lines = vec!["    ports {".into()];
         for port in ports {
             let docs = &port.docs;
