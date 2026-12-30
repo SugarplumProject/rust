@@ -195,6 +195,7 @@ impl Rig {
             shape: region(size.0, size.1),
             unknown_72: 1,
             unknown_76: 0,
+            second_shape: Vec::new(),
         };
         let _ = self.send(
             app.client,
@@ -1119,6 +1120,7 @@ fn an_event_says_what_was_so_when_it_was_queued() {
         )),
         unknown_72: 1,
         unknown_76: 0,
+        second_shape: Vec::new(),
     };
     let application = CreateApplication {
         process: ProcessSerialNumber {

@@ -2,6 +2,7 @@
 //!
 //! The values are read from the recorded bytes, by the type too.
 
+use skylight_idl::definitions::Way;
 use skylight_idl::layout::Layouts;
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::request::CallReply;
@@ -61,7 +62,12 @@ fn encode(
 
 fn compare(report: &mut Report, label: &str, ours: &[u8], theirs: &[u8]) {
     if ours != theirs {
-        report.bytes(label, &differing(ours, theirs), describe(ours, theirs));
+        report.bytes(
+            Way::Reply,
+            label,
+            &differing(ours, theirs),
+            describe(ours, theirs),
+        );
     }
 }
 

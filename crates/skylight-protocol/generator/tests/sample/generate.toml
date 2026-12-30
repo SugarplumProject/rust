@@ -23,8 +23,10 @@ Copy = ["String", "Vec"]
 Eq = ["Two"]
 
 [routines.ListThings]
-by_hand = "it has none"
 reply_fields = { things = { name = "items" } }
+
+[routines.DrawThing]
+converted = "its mode is looked at"
 
 [routines.DrawThing.request]
 mask = { codec = "Inline" }

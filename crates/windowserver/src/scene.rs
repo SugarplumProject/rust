@@ -907,6 +907,7 @@ mod tests {
                 shape: Region::from_box(WindowBox::new(euclid::point2(0, 0), end)).cast_unit(),
                 unknown_72: 1,
                 unknown_76: 0,
+                second_shape: Vec::new(),
             };
             self.harness.ask(&self.app, 10, &request);
             assert_eq!(

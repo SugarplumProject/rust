@@ -89,10 +89,14 @@ stored! {
     SetWindowOpaqueShape => |held, sent| held.opaque_shape = sent.shape, limit over_shape_limit(&sent.shape);
     SetWindowEventShape => |held, sent| held.event_shape = sent.shape, limit over_shape_limit(&sent.shape);
     SetWindowCornerMask => |held, sent| held.corner_mask = Some(CornerMask {
-        parameters: sent.parameters,
         mask: sent.mask,
+        width: sent.width,
+        height: sent.height,
+        corners: sent.corners,
+        stretch: sent.stretch,
     }), limit {
-        let bytes = sent.parameters.len().saturating_add(sent.mask.len());
+        // What describes the mask counts too: three words and four doubles.
+        let bytes = sent.mask.len().saturating_add(3 * size_of::<u32>() + 4 * size_of::<f64>());
         (bytes > MAX_BLOB_BYTES).then_some("corner mask bytes")
     };
 }

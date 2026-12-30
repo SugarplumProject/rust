@@ -8,6 +8,7 @@ use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::request::{Call, decode};
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
+use sugarplum_skylight_protocol::transaction::TransactionCommitAsync;
 use sugarplum_skylight_protocol::window::*;
 
 /// Calculator's window requests from the Big Sur recording `goal27-mig-paired-3`, in the relay's forwarded form
@@ -42,6 +43,17 @@ fn every_recorded_window_request_decodes_and_encodes_back_to_the_recorded_bytes(
     assert_eq!(seen.len(), 57, "{seen:?}");
 }
 
+/// The request with zeros after the list of a transaction, where the client does not clear its padding and we do.
+fn with_clear_padding(id: MessageId, mut request: Vec<u8>) -> Vec<u8> {
+    if id == TransactionCommitAsync::ID {
+        // The list follows its size.
+        let (sizes, list) = request.split_at_mut(56);
+        let size = u32::from_le_bytes(sizes[52..].try_into().unwrap()) as usize;
+        list[size..size.next_multiple_of(4)].fill(0);
+    }
+    request
+}
+
 #[test]
 fn every_recorded_request_of_a_menu_decodes_and_encodes_back_to_the_recorded_bytes() {
     /// What Calculator sends while its View menu opens and closes, from the Big Sur recording `goal27-mig-menu3`.
@@ -57,7 +69,7 @@ fn every_recorded_request_of_a_menu_decodes_and_encodes_back_to_the_recorded_byt
         seen.insert(id.0);
         assert_eq!(
             decoded.encode(),
-            Some(request),
+            Some(with_clear_padding(id, request)),
             "encode of the decoded {id}"
         );
     }

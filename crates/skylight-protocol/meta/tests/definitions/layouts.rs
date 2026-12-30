@@ -42,12 +42,7 @@ fn every_field_is_where_its_definition_has_it() {
         let text = format!("no definition has its id, {}", ours.id);
         report.problem(ours.name, text);
     }
-    report.finish(|what| {
-        matches!(
-            what,
-            What::RequestByHand | What::NoStatus | What::Number { .. }
-        )
-    });
+    report.finish(|what| matches!(what, What::NoStatus | What::Number { .. }));
 }
 
 /// The size that the server's stub takes, and the name it has there.
@@ -81,17 +76,12 @@ fn compare(
 ) {
     let name = routine.name;
     let request = format!("{name}.request");
-    match ours.request {
-        None => report.unless_excepted(&What::RequestByHand, name, "its request has no layout"),
-        Some(layout) => {
-            let mut message = Comparison {
-                report,
-                routine: name,
-                message: &request,
-            };
-            message.compare(layout, &routine.request, layouts);
-        }
-    }
+    let mut message = Comparison {
+        report,
+        routine: name,
+        message: &request,
+    };
+    message.compare(ours.request, &routine.request, layouts);
     let layout = match ours.reply {
         ReplyLayout::None => &[],
         ReplyLayout::Fields(layout) => layout,

@@ -1,5 +1,5 @@
 use euclid::{point2, size2};
-use sugarplum_skylight_protocol_base::message::Message;
+use sugarplum_skylight_protocol_base::message::{Message, MigError};
 use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
 
 use super::*;

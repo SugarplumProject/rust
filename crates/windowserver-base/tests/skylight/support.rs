@@ -178,6 +178,7 @@ pub(crate) fn shape_window(
         shape: window_region(width, height),
         unknown_72: 1,
         unknown_76: 0,
+        second_shape: Vec::new(),
     };
     let answered = reply(&send(
         server,

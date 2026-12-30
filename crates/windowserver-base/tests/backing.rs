@@ -184,6 +184,7 @@ fn shape(
         shape: region(0, 0, width, height),
         unknown_72: 1,
         unknown_76: 0,
+        second_shape: Vec::new(),
     };
     call(server, client, &shape)
 }
@@ -1015,9 +1016,9 @@ fn menu_bars(image: WindowId, highlight: Option<f64>) -> SetMenuBars {
             full_screen_fill_window: WindowId::NONE,
             full_screen_apple_window: WindowId::NONE,
             filter: 0,
-            active_material: -1,
-            inactive_material: -1,
-            title_material: -1,
+            active_material: None,
+            inactive_material: None,
+            title_material: None,
             title_tint: AlphaColor::new([0.0, 0.439_215_7, 0.960_784_3, 1.0]),
             has_hidden_bar: false,
             right_to_left: false,

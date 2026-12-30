@@ -1,6 +1,6 @@
 // `sugarplum-skylight-protocol-generator` writes this from the definitions of the messages, when the crate is built.
 
-use crate::{CopyThingsReply, CountThingsReply, GetEventsReply, GetThingReply, PlaceThingReply};
+use crate::{CopyThingsReply, CountThingsReply, DrawThing, GetEventsReply, GetThingReply, ListThingsReply, PlaceThingReply};
 use euclid::{Point2D};
 use sugarplum_models::{Box, Dot, Gap, Inline, NoReply, NoneIs, Outside, Text, ThingId, Two, WideBool};
 use sugarplum_skylight_protocol_base::{request};
@@ -213,28 +213,9 @@ request! {
 }
 
 request! {
-    /// `DrawThing` (8): draws a thing.
-    ///
-    /// - **Request:** 40 to 104 bytes, to the connection port.
-    /// - **Reply:** a status (36 bytes).
-    /// - **Samples:** none, because nobody has counted them.
-    ///
-    /// # Example
-    ///
-    /// A mask, recorded in `one-1`.
-    ///
-    /// - Request: `mask` = `01020304 05060708`, `mode` = `0x1`.
-    ///
-    /// ```text
-    /// request  00120000 30000000 00000000 00000000 00000000 08000000 00000000 01000000
-    ///          08000000 01020304 05060708 01000000
-    /// reply    00120000 24000000 00000000 00000000 00000000 6c000000 00000000 01000000
-    ///          00000000
-    /// ```
-    ///
-    /// In the book: [DrawThing](https://sugarplumproject.github.io/macos-internals/reference/page.html#drawthing).
+    /// What [`DrawThing`](crate::DrawThing) is made from: the fields of its message.
     #[derive(Eq)]
-    DrawThing = 8 -> () {
+    DrawThing through DrawThingWire = 8 -> () {
         /// The bits. *(recorded)*
         ///
         /// At 36, bytes. `mask_size` at 32, a `u32`: the mask size. *(recorded)*
@@ -316,4 +297,37 @@ request! {
     ///
     /// In the book: [GetEvents](https://sugarplumproject.github.io/macos-internals/reference/page.html#getevents).
     GetEvents = 10 -> GetEventsReply
+}
+
+request! {
+    /// `ListThings` (7): lists [`PlaceThing`](crate::PlaceThing)'s things.
+    ///
+    /// - **Client:** `SLSListThings`.
+    /// - **Request:** 24 bytes, to the connection port.
+    /// - **Reply:** [`ListThingsReply`](crate::ListThingsReply).
+    /// - **Samples:** none, because nobody has counted them.
+    ///
+    /// # Examples
+    ///
+    /// Two things, recorded in `one-1`.
+    ///
+    /// - Reply: `items` = `[5, 6]`.
+    ///
+    /// ```text
+    /// request  00120000 18000000 00000000 00000000 00000000 07000000
+    /// reply    00120000 30000000 00000000 00000000 00000000 6b000000 00000000 01000000
+    ///          00000000 02000000 05000000 06000000
+    /// ```
+    ///
+    /// A long list, made up. The entry in the book has its bytes.
+    ///
+    /// - Reply: `items` = `[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, …]`.
+    ///
+    /// In the book: [ListThings](https://sugarplumproject.github.io/macos-internals/reference/page.html#listthings).
+    ListThings = 7 -> ListThingsReply
+}
+
+impl crate::DrawThing {
+    /// The most bytes that `mask` has.
+    pub const MAX_MASK: usize = 64;
 }

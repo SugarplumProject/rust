@@ -55,12 +55,12 @@ use std::fmt;
 
 use euclid::{Length, Point2D, Rect, Size2D, Transform2D};
 use sugarplum_models::{
-    AppearanceTheme, ColorSpaceId, ConnectionId, DisplayChangedSeed, DisplayId, DisplayUuid,
-    DockOrientation, DockReason, EventFlags, EventMask, EventNumber, FrontOptions, GroupOrdering,
-    HostTime, HotKeyId, KeyFocusId, KeyFocusOptions, LayerContextId, OrderMode, Pid, PixelScale,
-    PortHandle, ProcessSerialNumber, RowBytes, ShowHideOperation, SpaceId, SpaceMask, SpaceType,
-    StructuralRegionId, StructuralRegionType, SurfaceId, TransformPlacement, UpdateSeed, UserId,
-    VirtualKeycode, WindowId, WindowLevel, WindowRole, WindowTags,
+    AppearanceTheme, BackingType, ColorSpaceId, ConnectionId, DisplayChangedSeed, DisplayId,
+    DisplayUuid, DockOrientation, DockReason, EventFlags, EventMask, EventNumber, FrontOptions,
+    GroupOrdering, HostTime, HotKeyId, KeyFocusId, KeyFocusOptions, LayerContextId, OrderMode, Pid,
+    PixelScale, PortHandle, ProcessSerialNumber, RowBytes, ShowHideOperation, SpaceId, SpaceMask,
+    SpaceType, StructuralRegionId, StructuralRegionType, SurfaceId, TransformPlacement, UpdateSeed,
+    UserId, VirtualKeycode, WindowId, WindowLevel, WindowRole, WindowTags,
 };
 use zerocopy::FromBytes;
 use zerocopy::little_endian::{U32, U64};
@@ -366,6 +366,7 @@ impl Field for GroupOrdering {
 }
 wire!(newtype Field:
     AppearanceTheme,
+    BackingType,
     EventNumber,
     Pid,
     ConnectionId,
@@ -583,6 +584,14 @@ impl<'a> BodyReader<'a> {
             return Err(MigError::BadArguments);
         }
         Ok(count)
+    }
+
+    /// The region in these bytes. What is none is refused by [`finish`](Self::finish), after the sizes, which are compared first.
+    fn region_in<U>(&mut self, bytes: &[u8]) -> Region<U> {
+        Region::decode(bytes).unwrap_or_else(|_| {
+            self.refused.get_or_insert(MigError::BadArguments);
+            Region::default()
+        })
     }
 
     /// The next `count` bytes with their padding to four.
@@ -885,7 +894,8 @@ pub enum InlineRegion<const MAX: usize> {}
 impl<U, const MAX: usize> Codec<Region<U>> for InlineRegion<MAX> {
     const SHAPE: Shape = Shape::Bytes { max: MAX };
     fn read(body: &mut BodyReader<'_>) -> Result<Region<U>, MigError> {
-        Region::decode(body.bytes(MAX)?).map_err(|_| MigError::BadArguments)
+        let bytes = body.bytes(MAX)?;
+        Ok(body.region_in(bytes))
     }
     fn write(value: &Region<U>, message: MessageBuilder) -> MessageBuilder {
         message.bytes(&value.encode())
@@ -909,7 +919,8 @@ impl<T: From<Vec<u8>> + AsRef<[u8]>> Codec<T> for OutOfLine {
 impl<U> Codec<Region<U>> for OutOfLine {
     const SHAPE: Shape = Shape::Memory { unit: 1 };
     fn read(body: &mut BodyReader<'_>) -> Result<Region<U>, MigError> {
-        Region::decode(body.region(1)?).map_err(|_| MigError::BadArguments)
+        let bytes = body.region(1)?;
+        Ok(body.region_in(bytes))
     }
     fn write(value: &Region<U>, message: MessageBuilder) -> MessageBuilder {
         message.counted_region(&value.encode(), 1)

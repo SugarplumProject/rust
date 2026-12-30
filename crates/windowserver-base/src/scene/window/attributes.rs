@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use euclid::Size2D;
-use sugarplum_models::{ColorSpaceId, Desktop, EventMask, WindowLocal};
+use euclid::{Length, Rect, Size2D, UnknownUnit};
+use sugarplum_models::{ColorSpaceId, Desktop, EventMask, Pixel, WindowLocal};
 use sugarplum_skylight_protocol::body::Text;
 use sugarplum_skylight_protocol::formats::plist::PropertyList;
 use sugarplum_skylight_protocol::formats::region::Region;
@@ -47,12 +47,18 @@ pub struct WindowAttributes {
 }
 
 /// The mask that rounds a window's corners, as sent.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct CornerMask {
-    /// What describes the mask: the request's body after the mask's byte count, not decoded.
-    pub parameters: Vec<u8>,
     /// The mask's own bytes.
     pub mask: Vec<u8>,
+    /// Its width.
+    pub width: Length<u32, Pixel>,
+    /// Its height.
+    pub height: Length<u32, Pixel>,
+    /// Not understood.
+    pub corners: u32,
+    /// The part of it that stretches, in parts of the whole.
+    pub stretch: Rect<f64, UnknownUnit>,
 }
 
 /// The sizes that a client gives a window, as sent. Nothing holds the window to them yet.

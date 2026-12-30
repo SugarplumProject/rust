@@ -10,12 +10,12 @@ use skylight_idl::words::{NumberType, Right};
 use crate::context::Context;
 use crate::fields::{Declared, Port, RustField, declared};
 use crate::links::crate_of_subject;
-use crate::messages::{Docs, Reply, call_by_hand};
+use crate::messages::{Docs, Reply};
 use crate::model::{Field, Meaning, Message, Wire};
 use crate::names::{FieldNames, Names};
 use crate::problem::Problem;
 use crate::settings::words;
-use crate::text::{Text, as_comment, as_file, said};
+use crate::text::{Paragraph, Text, as_comment, as_file, said};
 use crate::{CRATES, Files, HEADER, TEXTS, add_file};
 
 pub(crate) const BASE: &str = "sugarplum_skylight_protocol_base";
@@ -66,10 +66,10 @@ pub(crate) fn grouped(paths: &BTreeSet<String>) -> String {
     lines.collect::<Vec<_>>().join("\n")
 }
 
-/// Whether a request is written by hand, which its setting gives the reason for.
-fn is_by_hand(context: &Context<'_>, name: &str) -> bool {
+/// Whether a request is converted to a type of our own, which its setting gives the reason for.
+fn is_converted(context: &Context<'_>, name: &str) -> bool {
     let settings = context.settings.routine(name);
-    let reason = settings.and_then(|settings| words(settings.by_hand.as_ref()));
+    let reason = settings.and_then(|settings| words(settings.converted.as_ref()));
     reason.is_some()
 }
 
@@ -108,11 +108,7 @@ pub(crate) fn files(context: &Context<'_>, files: &mut Files) -> Result<Names, P
             subject.use_name(name);
         }
         let of_routine = messages.entry(name).or_default();
-        if is_by_hand(context, name) {
-            call_by_hand(context, &mut names, name)?;
-        } else {
-            of_routine.request = Some(declared(context, &mut names, name, Way::Request)?);
-        }
+        of_routine.request = Some(declared(context, &mut names, name, Way::Request)?);
         if let ReplyType::Generated(_) = reply_type(context, name)? {
             of_routine.reply = Some(declared(context, &mut names, name, Way::Reply)?);
         }
@@ -187,10 +183,10 @@ impl<'c> Writer<'_, 'c> {
             }
         }
         for name in names {
-            if is_by_hand(context, name) {
+            if is_converted(context, name) {
                 let reply = reply_type(context, name)?;
                 let reply = self.declared_reply(&reply, home)?;
-                let docs = self.docs.request_by_hand(name, home, &reply)?;
+                let docs = self.docs.converted_request(name, home, &reply)?;
                 let path = format!("{folder}/{TEXTS}/{}.txt", context.rust_name(name));
                 add_file(files, path, as_file(&docs))?;
             }
@@ -198,10 +194,10 @@ impl<'c> Writer<'_, 'c> {
         Ok(())
     }
 
-    /// The limits of a message that our code makes, which is a reply or a request that is written by hand.
+    /// The limits of a message that our code makes, which is a reply or a request of a type of our own.
     fn limits(&self, name: &'c str, way: Way) -> Result<Option<Text>, Problem> {
         let context = self.docs.context;
-        if way == Way::Request && !is_by_hand(context, name) {
+        if way == Way::Request && !is_converted(context, name) {
             return Ok(None);
         }
         let message = context.routine(name)?.fields(way);
@@ -264,6 +260,11 @@ impl<'c> Writer<'_, 'c> {
             let message = format!("{name}: `request!` can't declare ports without a body");
             return Err(Problem::new(message));
         }
+        if is_converted(context, name) && (!ports.is_empty() || body.is_empty()) {
+            let message =
+                format!("{name}: `request!` converts only a message with a body and no ports");
+            return Err(Problem::new(message));
+        }
         let reply = reply_type(context, name)?;
         let reply = self.declared_reply(&reply, home)?;
         let names = self.docs.names_of(name)?;
@@ -274,8 +275,18 @@ impl<'c> Writer<'_, 'c> {
             names: &names,
         };
 
-        let mut docs = self.docs.request(name, home, &reply)?;
-        docs.extend(self.docs.request_ending(name, home)?);
+        let rust = context.rust_name(name);
+        let is_converted = is_converted(context, name);
+        let docs = if is_converted {
+            // The type that it is converted to has the rest.
+            let summary =
+                format!("What [`{rust}`](crate::{rust}) is made from: the fields of its message.");
+            vec![Paragraph::one(summary)]
+        } else {
+            let mut docs = self.docs.request(name, home, &reply)?;
+            docs.extend(self.docs.request_ending(name, home)?);
+            docs
+        };
         let mut lines = vec!["request! {".into(), as_comment(&docs, 4)];
         if !body.is_empty() {
             lines.extend(derives(context, &["Copy", "Eq"], body));
@@ -285,12 +296,12 @@ impl<'c> Writer<'_, 'c> {
         } else {
             ""
         };
-        let declaration = format!(
-            "    {} = {} -> {}{brace}",
-            context.rust_name(name),
-            routine.id,
-            reply.kind
-        );
+        let wire = if is_converted {
+            format!(" through {rust}Wire")
+        } else {
+            String::new()
+        };
+        let declaration = format!("    {rust}{wire} = {} -> {}{brace}", routine.id, reply.kind);
         lines.push(declaration.into());
         if !ports.is_empty() {
             lines.extend(fields.ports(ports)?);
@@ -303,6 +314,9 @@ impl<'c> Writer<'_, 'c> {
         lines.push("}".into());
         let mut imports = fields.imports(body)?;
         imports.extend(reply.path);
+        if is_converted {
+            imports.insert(format!("crate::{rust}"));
+        }
         Ok(Declaration {
             text: Text::joined(lines, "\n"),
             imports,

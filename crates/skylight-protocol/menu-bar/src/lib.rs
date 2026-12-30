@@ -16,7 +16,6 @@ mod generated {
 mod menu_bar {
     include!(concat!(env!("OUT_DIR"), "/generated/MenuBar.rs"));
 }
-mod raw;
 mod replies;
 mod requests;
 
@@ -38,12 +37,12 @@ pub struct MenuBarAttributes {
     pub full_screen_apple_window: WindowId,
     /// `menuBarFilter`, as sent; 0 for none. What the other numbers name is not understood.
     pub filter: u32,
-    /// `menuBarActiveMaterial`, as sent; -1 for none. What the other numbers name is not understood.
-    pub active_material: i32,
-    /// `menuBarInactiveMaterial`, as sent; -1 for none. What the other numbers name is not understood.
-    pub inactive_material: i32,
-    /// `menuBarTitleMaterial`, as sent; -1 for none. What the other numbers name is not understood.
-    pub title_material: i32,
+    /// `menuBarActiveMaterial`, or `None` if absent.
+    pub active_material: Option<MenuBarMaterial>,
+    /// `menuBarInactiveMaterial`, or `None` if absent.
+    pub inactive_material: Option<MenuBarMaterial>,
+    /// `menuBarTitleMaterial`, or `None` if absent.
+    pub title_material: Option<MenuBarMaterial>,
     /// `menuBarTitleMaterialTintColor`, all 0 if the app gave no color.
     pub title_tint: AlphaColor<Srgb>,
     /// `kSLSMenuBarHasHiddenUserspaceBarKey`.

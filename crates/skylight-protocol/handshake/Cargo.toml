@@ -12,7 +12,5 @@ workspace = true
 sugarplum-models.workspace = true
 sugarplum-skylight-protocol-base.workspace = true
 
-zerocopy.workspace = true
-
 [build-dependencies]
 sugarplum-skylight-protocol-generator.workspace = true

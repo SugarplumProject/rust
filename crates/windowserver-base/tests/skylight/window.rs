@@ -5,6 +5,7 @@
 //! WindowServer built; recorded bytes only, with the requests the recording cut short listed in its header. Only the ids of
 //! windows, structural regions and the connection are rewritten, from Big Sur's to the ones this server allocates.
 
+use euclid::{Length, Rect};
 use rustc_hash::FxHashMap;
 use sugarplum_ipc::ServerMessage;
 use sugarplum_models::{
@@ -500,6 +501,7 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
         shape: window_region(232, 321),
         unknown_72: 1,
         unknown_76: 0,
+        second_shape: Vec::new(),
     };
     assert_eq!(retcode(&call(&mut server, shape.encode())), 0);
     let bounds = call(&mut server, GetWindowShapeBounds { window }.encode());
@@ -558,6 +560,7 @@ fn a_shape_after_a_move_keeps_the_windows_origin() {
         shape: window_region(width, height),
         unknown_72: 5,
         unknown_76: 1,
+        second_shape: Vec::new(),
     };
     assert_eq!(retcode(&call(&mut server, shape(326, 215).encode())), 0);
     let moved = MoveWindowOnMatchingDisplayChangedSeed {
@@ -663,6 +666,7 @@ fn window_zero_and_unknown_windows_are_answered_1000_and_change_nothing() {
             shape: window_region(50, 40),
             unknown_72: 1,
             unknown_76: 0,
+            second_shape: Vec::new(),
         };
         let answer = ask(&mut server, RequestMessage::encode(&shape));
         assert_eq!(retcode(&answer), 1000, "ShapeWindow on {named:?}");
@@ -990,6 +994,14 @@ fn shapes_shadow_properties_and_corner_masks_are_bounded() {
         token += 1;
         retcode(&ask(server, client, 2400, token, &request))
     };
+    let mask = SetWindowCornerMask {
+        window: wid,
+        mask: Vec::new(),
+        width: Length::new(0),
+        height: Length::new(0),
+        corners: 0,
+        stretch: Rect::zero(),
+    };
     let big = region_of_bands(5000);
     assert!(big.encode().len() > MAX_BLOB_BYTES);
     let small = region_of_bands(100);
@@ -1030,14 +1042,12 @@ fn shapes_shadow_properties_and_corner_masks_are_bounded() {
         (
             "corner mask",
             RequestMessage::encode(&SetWindowCornerMask {
-                window: wid,
-                parameters: vec![0; 44],
                 mask: vec![0; MAX_BLOB_BYTES],
+                ..mask.clone()
             }),
             RequestMessage::encode(&SetWindowCornerMask {
-                window: wid,
-                parameters: vec![0; 44],
-                mask: vec![0; 1452],
+                mask: vec![0; MAX_BLOB_BYTES - 44],
+                ..mask
             }),
         ),
     ] {

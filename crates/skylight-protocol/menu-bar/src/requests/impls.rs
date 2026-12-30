@@ -1,9 +1,69 @@
-//! The menu bar that a [`SetMenuBars`] describes, as the server keeps it.
+//! How the request about the menu bar is converted, and the bar that it describes, as the server keeps it.
 
+use color::AlphaColor;
 use euclid::{point2, size2};
 use sugarplum_models::{MenuBarRecord, MenuBarRect, MenuBarTitle};
 
-use super::SetMenuBars;
+use sugarplum_skylight_protocol_base::message::MigError;
+
+use super::{SetMenuBars, SetMenuBarsWire};
+use crate::MenuBarAttributes;
+
+/// What applies to all bars is one value of ours, whose tint is a color.
+impl TryFrom<SetMenuBarsWire> for SetMenuBars {
+    type Error = MigError;
+
+    fn try_from(wire: SetMenuBarsWire) -> Result<Self, MigError> {
+        Ok(Self {
+            attributes: MenuBarAttributes {
+                full_screen_fill_window: wire.full_screen_fill_window,
+                full_screen_apple_window: wire.full_screen_apple_window,
+                filter: wire.filter,
+                active_material: wire.active_material,
+                inactive_material: wire.inactive_material,
+                title_material: wire.title_material,
+                title_tint: AlphaColor::new(wire.title_tint),
+                has_hidden_bar: wire.has_hidden_bar,
+                right_to_left: wire.right_to_left,
+                increased_contrast: wire.increased_contrast,
+                reduce_transparency: wire.reduce_transparency,
+            },
+            bars: wire.bars,
+        })
+    }
+}
+
+impl From<&SetMenuBars> for SetMenuBarsWire {
+    fn from(SetMenuBars { bars, attributes }: &SetMenuBars) -> Self {
+        let &MenuBarAttributes {
+            full_screen_fill_window,
+            full_screen_apple_window,
+            filter,
+            active_material,
+            inactive_material,
+            title_material,
+            title_tint,
+            has_hidden_bar,
+            right_to_left,
+            increased_contrast,
+            reduce_transparency,
+        } = attributes;
+        Self {
+            bars: bars.clone(),
+            full_screen_fill_window,
+            full_screen_apple_window,
+            filter,
+            active_material,
+            inactive_material,
+            title_material,
+            title_tint: title_tint.components,
+            has_hidden_bar,
+            right_to_left,
+            increased_contrast,
+            reduce_transparency,
+        }
+    }
+}
 
 impl SetMenuBars {
     /// The bar as the server keeps it: the first one, as there is one display, and the attributes.

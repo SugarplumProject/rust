@@ -20,8 +20,8 @@ use sugarplum_skylight_protocol::backing::BackingCall;
 use sugarplum_skylight_protocol::connection::{ConnectionCall, HotKeyNumber};
 use sugarplum_skylight_protocol::formats::region::{Region, Unestablished};
 use sugarplum_skylight_protocol::request::{Call, decode};
-use sugarplum_skylight_protocol::routine::routine_by_id;
-use sugarplum_skylight_protocol::transaction::OperationList;
+use sugarplum_skylight_protocol::routine::{RequestMessage, routine_by_id};
+use sugarplum_skylight_protocol::transaction::{OperationList, TransactionCommitAsync};
 use sugarplum_skylight_protocol::window::WindowCall;
 
 const SCENARIOS: [&str; 4] = [
@@ -506,6 +506,17 @@ fn differing(left: &[u8], right: &[u8]) -> String {
     )
 }
 
+/// The request with zeros after the list of a transaction, where the client does not clear its padding and we do.
+fn with_clear_padding(id: MessageId, mut request: Vec<u8>) -> Vec<u8> {
+    if id == TransactionCommitAsync::ID {
+        // The list follows its size.
+        let (sizes, list) = request.split_at_mut(56);
+        let size = u32::from_le_bytes(sizes[52..].try_into().unwrap()) as usize;
+        list[size..size.next_multiple_of(4)].fill(0);
+    }
+    request
+}
+
 #[test]
 fn recorded_requests_round_trip() {
     let Some(root) = sugarplum_env::harness::mig_recordings() else {
@@ -600,6 +611,7 @@ fn recorded_requests_round_trip() {
             match accepted {
                 Some(call) => {
                     let again = call.encode().unwrap_or_default();
+                    let payload = with_clear_padding(id, payload);
                     if again == payload {
                         tally.checked += 1;
                         maxima.note(scenario, &exchange, call);

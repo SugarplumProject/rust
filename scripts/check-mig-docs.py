@@ -3,10 +3,10 @@
 docs/RUST_STYLE.md sets ("Documentation of Requests and Replies").
 
 Run in the development shell: python3 scripts/check-mig-docs.py [--staged | --self-test]
-Covers `request!`, `reply!` and the types that implement RequestMessage or ReplyMessage by hand. The **Reply:** of a
-request must agree with the reply type it declares. The generator (crates/skylight-protocol/generator) writes most of these docs:
-those of the declarations in a `generated.rs`, and texts that an `include_str!` of a `generated/NAME.txt` puts on the types that
-are written by hand. They are checked in the same way. No such file is in the repository: this runs the generator, as a build
+Covers `request!` and `reply!`, which are the only way to declare one: an `impl` of RequestMessage or ReplyMessage is a violation.
+The **Reply:** of a request must agree with the reply type it declares. The generator (crates/skylight-protocol/generator) writes
+these docs: those of the declarations in a `generated.rs`, and texts that an `include_str!` of a `generated/NAME.txt` puts on the
+types of our own that a request is converted to (`NAME through NAMEWire`), whose docs are checked here. No such file is in the repository: this runs the generator, as a build
 does, and `just show-generated` writes the files for a reader.
 With --staged it reads the files as they are in Git's index, which is what a commit would have, and builds the generator from
 there, in target/staged. Its target directory is target/staged-build and not the one of the checkout, because Cargo takes the two
@@ -44,12 +44,10 @@ REQUEST_SUMMARY = re.compile(r"`(\w+)` \((\d+)\): \S")
 REPLY_SUMMARY = re.compile(r"The reply to \[`(\w+)`\](?:\([^)]*\))?: \S")
 
 ROUTINE = re.compile(r'id: MessageId\((\d+)\), name: "(\w+)"')
-REQUEST_MACRO = re.compile(r"\s*(\w+) = (\d+) -> ([^{\n]*[^{\s])")
+REQUEST_MACRO = re.compile(r"\s*(\w+)( through \w+)? = (\d+) -> ([^{\n]*[^{\s])")
 REPLY_MACRO = re.compile(r"\s*(\w+)\s+for (\w+), (\d+(?: to \d+)?) bytes")
 TYPE = re.compile(r"pub (?:struct|enum) (\w+)")
 IMPL = re.compile(r"impl(?:<.*?>)? (?:[\w:]+::)?(RequestMessage|ReplyMessage) for (\w+)")
-ID = re.compile(r"const ID: \w+ = MessageId\((\d+)\)")
-REPLY_TYPE = re.compile(r"^    type Reply = ([^;]+);", re.MULTILINE)
 
 
 def doc_above(files, path, index):
@@ -83,7 +81,7 @@ def doc_above(files, path, index):
 
 def items(files):
     """Every request and reply, as dicts, and the violation of each one whose declaration can't be found."""
-    found, missing, types, by_hand = [], [], {}, []
+    found, missing, types, converted = [], [], {}, []
     for path, text in files.items():
         if Path(path).name in SKIPPED or not path.endswith(".rs"):
             continue
@@ -100,7 +98,11 @@ def items(files):
                     at += 1
                 rest = "\n".join(lines[at : at + 3])
                 if line.startswith("request") and (match := REQUEST_MACRO.match(rest)):
-                    found.append(item("request", match[1], at, id=int(match[2]), reply=match[3]))
+                    declared = {"id": int(match[3]), "reply": match[4]}
+                    if match[2]:
+                        converted.append((path, at + 1, match[1], declared))
+                    else:
+                        found.append(item("request", match[1], at, **declared))
                 elif line.startswith("reply") and (match := REPLY_MACRO.match(rest)):
                     found.append(item("reply", match[1], at, request=match[2], size=match[3]))
                 else:
@@ -108,16 +110,12 @@ def items(files):
             elif match := TYPE.match(line):
                 types[match[1]] = item("type", match[1], index)
             elif match := IMPL.match(line):
-                end = lines.index("}", index) if "}" in lines[index:] else len(lines)
-                body = "\n".join(lines[index:end])
-                by_hand.append((path, index + 1, match[1], match[2], ID.search(body), REPLY_TYPE.search(body)))
-    for path, line, trait, name, number, reply in by_hand:
-        if name not in types or (trait == "RequestMessage" and not (number and reply)):
-            missing.append((path, line, f"can't find `pub struct {name}`, or its id or reply type in the `impl`"))
-        elif trait == "RequestMessage":
-            found.append({**types[name], "kind": "request", "id": int(number[1]), "reply": reply[1]})
+                missing.append((path, index + 1, f"declare `{match[2]}` with `request!` or `reply!`, and not by hand"))
+    for path, line, name, declared in converted:
+        if name in types:
+            found.append({**types[name], "kind": "request", **declared})
         else:
-            found.append({**types[name], "kind": "reply"})
+            missing.append((path, line, f"can't find `pub struct {name}`, which this is converted to"))
     return found, missing
 
 
@@ -281,10 +279,12 @@ reply! {
         for GetPidOf, 40 bytes
 }
 
-impl RequestMessage for Flush {
-    /// Its number.
-    const ID: MessageId = MessageId(2);
-    type Reply = ();
+request! {
+    /// What [`Flush`] is made from.
+    Flush through FlushWire = 2 -> () {
+        /// The window.
+        wid: WindowId,
+    }
 }
 """
 
@@ -318,13 +318,13 @@ def self_test():
         ("[`GetPidOfReply`](super::GetPidOfReply)", "a status", 28, "link `GetPidOfReply`"),
         ("40 bytes: a status and the process", "44 bytes: a status and the process", 30, "says 44 bytes, and `reply!` 40"),
         ("GetPidOf, 40 bytes", "GetPidOf, 40 to 80 bytes", 30, "says 40 bytes, and `reply!` 40 to 80"),
-        ("pub struct Flush {", "struct Flush {", 35, "can't find `pub struct Flush`"),
+        ("pub struct Flush {", "struct Flush {", 37, "can't find `pub struct Flush`"),
+        ("pub struct Flush {\n}\n", "pub struct Flush {\n}\n\nimpl RequestMessage for Flush {\n}\n", 27, "declare `Flush` with `request!`"),
         ("40 bytes: a status and the process", "a status and the process", 30, "must start with the size"),
         ("GetPidOf = 1 -> GetPidOfReply {", "GetPidOf = 1 {", 12, "can't read this declaration"),
         ("-> GetPidOfReply {", "-> bool {", 6, "the declared reply, `bool`"),
         ("-> GetPidOfReply {", "-> bool\n    ports { port: MoveSend }\n    body {", 6, "the declared reply, `bool`"),
         ("**Reply:** none.", "**Reply:** a boolean.", 21, "the declared reply, `()`"),
-        ("    type Reply = ();\n", "", 35, "or its id or reply type"),
         ("///\n/// - **Request:** 40 bytes.\n/// - **Reply:** none.\n/// - **Samples:** none; the layout is from the stub.\n", "", 18, "is missing"),
     ]
     for old, new, line, message in cases:
@@ -338,9 +338,10 @@ def self_test():
 pub struct Flush {
 }
 
-impl RequestMessage for Flush {
-    const ID: MessageId = MessageId(2);
-    type Reply = ();
+request! {
+    /// What [`Flush`] is made from.
+    Flush through FlushWire = 2 -> () {
+    }
 }
 """
     text = """`Flush` (2): draws.

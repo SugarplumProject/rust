@@ -233,6 +233,7 @@ fn window(
         shape: region(width, height),
         unknown_72: 1,
         unknown_76: 0,
+        second_shape: Vec::new(),
     };
     assert_eq!(status(&call(server, client, &shape)), 0);
     let place = MoveWindowOnMatchingDisplayChangedSeed {
@@ -471,6 +472,7 @@ fn the_menu_bar_window_has_an_owner_a_level_and_a_transform_and_nothing_else() {
             shape: region(50, 40),
             unknown_72: 1,
             unknown_76: 0,
+            second_shape: Vec::new(),
         };
         assert_eq!(status(&call(&mut server, app, &shape)), 1000);
         let tags = call(&mut server, app, &GetWindowTags { window: bar });
@@ -685,6 +687,7 @@ fn a_connection_can_make_and_end_any_number_of_windows() {
             shape: region(10, 10),
             unknown_72: 1,
             unknown_76: 0,
+            second_shape: Vec::new(),
         };
         assert_eq!(status(&call(&mut server, app, &shape)), 0, "{round}");
         draw(&mut server, presenting, window, 10, 10);

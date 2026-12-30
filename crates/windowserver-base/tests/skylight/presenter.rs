@@ -29,6 +29,7 @@ fn a_presenter_publishes_frames_of_its_own_process_windows_and_no_others() {
             shape: window_region(232, 321),
             unknown_72: 1,
             unknown_76: 0,
+            second_shape: Vec::new(),
         };
         assert_eq!(
             retcode(&reply(&send(
@@ -173,6 +174,7 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
         shape: window_region(232, 321),
         unknown_72: 5,
         unknown_76: 1,
+        second_shape: Vec::new(),
     };
     let _ = call(
         &mut server,

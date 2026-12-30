@@ -1973,7 +1973,6 @@ dependencies = [
  "sugarplum-skylight-protocol-transaction",
  "sugarplum-skylight-protocol-window",
  "thiserror 2.0.27",
- "zerocopy",
 ]
 
 [[package]]
@@ -2050,7 +2049,6 @@ dependencies = [
  "sugarplum-models",
  "sugarplum-skylight-protocol-base",
  "sugarplum-skylight-protocol-generator",
- "zerocopy",
 ]
 
 [[package]]
@@ -2062,7 +2060,6 @@ dependencies = [
  "sugarplum-models",
  "sugarplum-skylight-protocol-base",
  "sugarplum-skylight-protocol-generator",
- "zerocopy",
 ]
 
 [[package]]

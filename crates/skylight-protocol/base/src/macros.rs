@@ -59,11 +59,31 @@
 //!   request is `Copy` and `Eq` too.
 //!
 //! The decoder follows the rules in [`crate::body`]: the descriptors are checked first, then the fields are read, and the
-//! message must end where they do. A request that needs more than its codecs, such as another error for a region it cannot
-//! read, or a port next to a region, implements `RequestMessage` by hand.
+//! message must end where they do.
 //!
 //! The codecs also give the request's [`LAYOUT`](crate::routine::RequestMessage::LAYOUT), which the tests compare with the
-//! definitions of the messages. A request that is decoded by hand has none.
+//! definitions of the messages.
+//!
+//! ## A type of our own
+//!
+//! A request that means more than its fields say one by one has a type that is written by hand, and is converted:
+//!
+//! ```text
+//! request! {
+//!     /// What a [`FlushRegion`] has on the wire.
+//!     FlushRegion through FlushRegionWire = 29281 -> NoReply {
+//!         /// The window.
+//!         window: WindowId,
+//!         /// The region.
+//!         region: Vec<u8> as OutOfLine,
+//!     }
+//! }
+//! ```
+//!
+//! This declares `FlushRegionWire`, with exactly the fields of the message and only for the crate, and the `RequestMessage` of
+//! `FlushRegion` through it. By hand are the type, a `TryFrom<FlushRegionWire>` whose `Error` is a
+//! [`MigError`](crate::message::MigError), also if it refuses nothing, and a `From<&FlushRegion>` for the way back. The
+//! conversion comes after all checks of the message, so its errors do too.
 //!
 //! # `reply!`
 //!
@@ -199,7 +219,7 @@ macro_rules! request {
         impl $crate::routine::RequestMessage for $name {
             const ID: $crate::MessageId = $crate::MessageId($id);
             type Reply = $reply;
-            const LAYOUT: Option<&'static [$crate::layout::FieldLayout]> = Some(&[]);
+            const LAYOUT: &'static [$crate::layout::FieldLayout] = &[];
 
             fn decode(_: &$crate::message::Message<'_>) -> Result<Self, $crate::message::MigError> {
                 Ok(Self)
@@ -210,6 +230,32 @@ macro_rules! request {
             }
         }
     };
+
+    // What the fields of a body are on the wire, and how a message of nothing else is read and written.
+    (@layout { $($field:ident: $ty:ty $(as $codec:ty)?),+ }) => {
+        &[$($crate::layout::FieldLayout::named(
+            stringify!($field),
+            <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::SHAPE,
+        )),+]
+    };
+    (@decode $message:ident { $($field:ident: $ty:ty $(as $codec:ty)?),+ }) => {{
+        const REGIONS: usize =
+            0 $(+ <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::SHAPE.regions())+;
+        let mut body = $crate::body::BodyReader::with_regions($message, REGIONS)?;
+        let request = Self {$(
+            $field: <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::read(&mut body)?,
+        )+};
+        body.finish()?;
+        Ok(request)
+    }};
+    (@encode $request:ident $id:literal { $($field:ident: $ty:ty $(as $codec:ty)?),+ }) => {{
+        let message = $crate::message::MessageBuilder::request($crate::MessageId($id)).ndr();
+        $(let message = <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::write(
+            &$request.$field,
+            message,
+        );)+
+        message.build()
+    }};
 
     ($(#[$meta:meta])* $name:ident = $id:literal -> $reply:ty {
         $($(#[$field_meta:meta])* $field:ident: $ty:ty $(as $codec:ty)?),+ $(,)?
@@ -223,31 +269,50 @@ macro_rules! request {
         impl $crate::routine::RequestMessage for $name {
             const ID: $crate::MessageId = $crate::MessageId($id);
             type Reply = $reply;
-            const LAYOUT: Option<&'static [$crate::layout::FieldLayout]> = Some(&[$(
-                $crate::layout::FieldLayout::named(
-                    stringify!($field),
-                    <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::SHAPE,
-                )
-            ),+]);
+            const LAYOUT: &'static [$crate::layout::FieldLayout] =
+                $crate::request!(@layout { $($field: $ty $(as $codec)?),+ });
 
             fn decode(message: &$crate::message::Message<'_>) -> Result<Self, $crate::message::MigError> {
-                const REGIONS: usize =
-                    0 $(+ <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::SHAPE.regions())+;
-                let mut body = $crate::body::BodyReader::with_regions(message, REGIONS)?;
-                let request = Self {$(
-                    $field: <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::read(&mut body)?,
-                )+};
-                body.finish()?;
-                Ok(request)
+                $crate::request!(@decode message { $($field: $ty $(as $codec)?),+ })
             }
 
             fn encode(&self) -> Vec<u8> {
-                let message = $crate::message::MessageBuilder::request(Self::ID).ndr();
-                $(let message = <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::write(
-                    &self.$field,
-                    message,
-                );)+
-                message.build()
+                $crate::request!(@encode self $id { $($field: $ty $(as $codec)?),+ })
+            }
+        }
+    };
+
+    ($(#[$meta:meta])* $name:ident through $wire:ident = $id:literal -> $reply:ty {
+        $($(#[$field_meta:meta])* $field:ident: $ty:ty $(as $codec:ty)?),+ $(,)?
+    }) => {
+        $(#[$meta])*
+        #[derive(Clone, Debug, PartialEq)]
+        pub(crate) struct $wire {
+            $($(#[$field_meta])* pub(crate) $field: $ty,)+
+        }
+
+        impl $wire {
+            fn decode(message: &$crate::message::Message<'_>) -> Result<Self, $crate::message::MigError> {
+                $crate::request!(@decode message { $($field: $ty $(as $codec)?),+ })
+            }
+
+            fn encode(&self) -> Vec<u8> {
+                $crate::request!(@encode self $id { $($field: $ty $(as $codec)?),+ })
+            }
+        }
+
+        impl $crate::routine::RequestMessage for $name {
+            const ID: $crate::MessageId = $crate::MessageId($id);
+            type Reply = $reply;
+            const LAYOUT: &'static [$crate::layout::FieldLayout] =
+                $crate::request!(@layout { $($field: $ty $(as $codec)?),+ });
+
+            fn decode(message: &$crate::message::Message<'_>) -> Result<Self, $crate::message::MigError> {
+                $wire::decode(message)?.try_into()
+            }
+
+            fn encode(&self) -> Vec<u8> {
+                $wire::from(self).encode()
             }
         }
     };
@@ -272,7 +337,7 @@ macro_rules! request {
         impl $crate::routine::RequestMessage for $name {
             const ID: $crate::MessageId = $crate::MessageId($id);
             type Reply = $reply;
-            const LAYOUT: Option<&'static [$crate::layout::FieldLayout]> = Some(&[
+            const LAYOUT: &'static [$crate::layout::FieldLayout] = &[
                 $($crate::layout::FieldLayout::named(
                     stringify!($port),
                     $crate::layout::Shape::Port($crate::message::Disposition::MoveSend),
@@ -281,7 +346,7 @@ macro_rules! request {
                     stringify!($field),
                     <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::SHAPE,
                 ),)+
-            ]);
+            ];
 
             fn decode(message: &$crate::message::Message<'_>) -> Result<Self, $crate::message::MigError> {
                 let ([$($port),+], mut body) = $crate::body::BodyReader::with_ports(message)?;
@@ -765,6 +830,53 @@ mod tests {
         assert_eq!(Everything::decode(&message), Ok(everything()));
     }
 
+    /// A request of our own, which holds no window 0.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    struct Named(WindowId);
+
+    request! {
+        /// What it has on the wire.
+        #[derive(Copy, Eq)]
+        Named through NamedWire = 7 -> () {
+            /// The window.
+            window: WindowId,
+        }
+    }
+
+    impl TryFrom<NamedWire> for Named {
+        type Error = MigError;
+
+        fn try_from(NamedWire { window }: NamedWire) -> Result<Self, MigError> {
+            let named = (window != WindowId(0)).then_some(Self(window));
+            named.ok_or(MigError::CgFailure)
+        }
+    }
+
+    impl From<&Named> for NamedWire {
+        fn from(&Named(window): &Named) -> Self {
+            Self { window }
+        }
+    }
+
+    #[test]
+    fn a_type_of_our_own_is_converted_after_the_checks_of_its_message() {
+        let payload = |words: &[u32]| {
+            let message = MessageBuilder::request(Named::ID).ndr();
+            let message = words
+                .iter()
+                .fold(message, |message, &word| message.value(word));
+            message.build()
+        };
+        assert_eq!(Named(WindowId(5)).encode(), payload(&[5]));
+        let decode = |words: &[u32]| Named::decode(&Message::parse(&payload(words)).unwrap());
+        assert_eq!(decode(&[5]), Ok(Named(WindowId(5))));
+        assert_eq!(decode(&[0]), Err(MigError::CgFailure));
+        assert_eq!(decode(&[0, 1]), Err(MigError::BadArguments));
+        const WINDOW: &[Run] = &[Run::one(Number::U32)];
+        let window = FieldLayout::named("window", Shape::Fixed(WINDOW));
+        assert_eq!(Named::LAYOUT, [window]);
+    }
+
     #[test]
     fn a_request_has_as_many_regions_as_its_codecs() {
         let one = MessageBuilder::request(Everything::ID)
@@ -1094,7 +1206,7 @@ mod tests {
         const BYTE: &[Run] = &[Run::one(Number::U8)];
         let word = Shape::Fixed(WORD);
         assert_eq!(
-            Everything::LAYOUT.unwrap(),
+            Everything::LAYOUT,
             [
                 FieldLayout::named("window", word),
                 FieldLayout::named("bytes", Shape::Memory { unit: 1 }),
@@ -1103,10 +1215,10 @@ mod tests {
                 FieldLayout::named("list", Shape::List { item: WORD, max: 2 }),
             ]
         );
-        assert_eq!(Bare::LAYOUT, Some(&[][..]));
+        assert_eq!(Bare::LAYOUT, []);
         let port = Shape::Port(Disposition::MoveSend);
         assert_eq!(
-            Ports::LAYOUT.unwrap()[..2],
+            Ports::LAYOUT[..2],
             [
                 FieldLayout::named("first", port),
                 FieldLayout::named("second", port)
@@ -1137,10 +1249,10 @@ mod tests {
             list: vec![],
         };
         // The string has its NUL, padded to a word.
-        let size = least_size(Everything::LAYOUT.unwrap());
+        let size = least_size(Everything::LAYOUT);
         assert_eq!(empty.encode().len(), size + 4);
-        assert_eq!(Bare.encode().len(), least_size(Bare::LAYOUT.unwrap()));
-        assert_eq!(least_size(Ports::LAYOUT.unwrap()), 24 + 28 + 8 + 12);
+        assert_eq!(Bare.encode().len(), least_size(Bare::LAYOUT));
+        assert_eq!(least_size(Ports::LAYOUT), 24 + 28 + 8 + 12);
     }
 
     #[test]

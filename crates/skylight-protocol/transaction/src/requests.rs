@@ -5,6 +5,8 @@ mod generated {
 }
 mod impls;
 
+use generated::TransactionCommitAsyncWire;
+
 #[doc = include_str!(concat!(env!("OUT_DIR"), "/generated/TransactionCommitAsync.txt"))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TransactionCommitAsync {

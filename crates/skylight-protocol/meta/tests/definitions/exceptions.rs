@@ -25,8 +25,6 @@ pub enum What {
     Refused,
     /// The vector has a request and no reply.
     NoReply,
-    /// The routine's request has no layout, because it is decoded by hand.
-    RequestByHand,
     /// The routine is one-way, and its type has no status for a client that asks for one, as the others do.
     NoStatus,
     /// The field is another number in the type than in the definition.
@@ -36,6 +34,8 @@ pub enum What {
         /// The one in the definition.
         theirs: &'static str,
     },
+    /// The type encodes other bytes than the recorded request has, at exactly these offsets.
+    RequestBytes(&'static [Range<usize>]),
     /// The type encodes other bytes than the recorded reply has, at exactly these offsets.
     ReplyBytes(&'static [Range<usize>]),
 }
@@ -85,33 +85,6 @@ pub const EXCEPTIONS: &[Exception] = &[
         reason: "the recorder missed the reply, as the definition says, so only the request is compared",
     },
     Exception {
-        what: What::RequestByHand,
-        names: &[
-            "CreateWindow",
-            "FlushRegion",
-            "ShapeSurfaceInline",
-            "ShapeWindow",
-        ],
-        reason: "bytes that are no region get another error than the codec for regions has; the recorded requests are \
-                 compared",
-    },
-    Exception {
-        what: What::RequestByHand,
-        names: &["BindSurface", "TransactionCommitAsync"],
-        reason: "one field of the type is made from two of the message; the recorded requests are compared",
-    },
-    Exception {
-        what: What::RequestByHand,
-        names: &["NewConnectionPort"],
-        reason: "the relay treats it specially; the recorded requests are compared",
-    },
-    Exception {
-        what: What::RequestByHand,
-        names: &["RegisterCursorImages", "SetMenuBars", "SetWindowCornerMask"],
-        reason: "its memory holds structures or goes with a list, and is checked against the rest of the message; the \
-                 recorded request is compared",
-    },
-    Exception {
         what: What::NoStatus,
         names: &["FlushRegion"],
         reason: "our server sends nothing once it was carried out; the others send a status, which only a client that asks for \
@@ -157,6 +130,16 @@ pub const EXCEPTIONS: &[Exception] = &[
         },
         names: &["SetFrontProcess.request.window"],
         reason: "the server sign-extends it, and `WindowId` has no sign; no recorded one is negative, so the bytes are the same",
+    },
+    Exception {
+        what: What::RequestBytes(&[62..64]),
+        names: &["TransactionCommitAsync.level"],
+        reason: UNCLEARED,
+    },
+    Exception {
+        what: What::RequestBytes(&[114..116]),
+        names: &["TransactionCommitAsync.item"],
+        reason: UNCLEARED,
     },
     Exception {
         what: What::ReplyBytes(&[37..40]),
@@ -207,6 +190,9 @@ pub const EXCEPTIONS: &[Exception] = &[
                  see the sender's value; we send 1 for every region",
     },
 ];
+
+/// Why a request differs after its list.
+const UNCLEARED: &str = "Apple's client does not clear the padding after the list, and only the tests encode this request, with zeros";
 
 /// Why a reply differs after a field of one byte.
 const UNINITIALIZED: &str = "Apple's server leaves uninitialized memory in the three bytes after the flag, and we send zeros \

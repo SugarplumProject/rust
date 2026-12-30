@@ -51,7 +51,7 @@ keys! {
     /// The settings of one routine.
     RoutineSettings {
         name: Option<Setting<Words>>,
-        by_hand: Option<Setting<Words>>,
+        converted: Option<Setting<Words>>,
         reply: Option<Setting<Words>>,
         doc: Option<Setting<Words>>,
         request: Table<FieldSettings>,

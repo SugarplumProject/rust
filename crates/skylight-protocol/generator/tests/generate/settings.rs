@@ -59,8 +59,8 @@ fn a_usual_value_is_not_set() {
             "list.name: that is what it would be anyway",
         ),
         (
-            "by_hand = \"it has none\"",
-            "by_hand = \"it has none\"\nreply = \"ListThingsReply\"",
+            "[routines.ListThings]",
+            "[routines.ListThings]\nreply = \"ListThingsReply\"",
             "ListThings.reply: only a routine without a reply can have it",
         ),
         (
@@ -119,8 +119,8 @@ fn a_setting_that_nothing_needs_is_left_over() {
         ),
         (
             "[routines.GetThing.reply_fields]",
-            "[routines.Gone]\nby_hand = 'so'\n[routines.GetThing.reply_fields]",
-            "routines.Gone.by_hand",
+            "[routines.Gone]\nconverted = 'so'\n[routines.GetThing.reply_fields]",
+            "routines.Gone.converted",
         ),
         ("docs = { 6", "docs = { 10 = \"Ours.\", 6", "events.docs.10"),
         (
@@ -153,13 +153,17 @@ fn a_setting_that_nothing_needs_is_left_over() {
 fn a_reason_says_something() {
     let empty = "it is empty: it has to say something";
     for (old, new, wanted) in [
-        ("\"it has none\"", "\"\"", empty),
+        ("\"its mode is looked at\"", "\"\"", empty),
         (
             "[events]",
             "[unsaid]\n\"types.Mode.summary\" = \"\"\n[events]",
             empty,
         ),
-        ("\"it has none\"", "true", "invalid type: boolean `true`"),
+        (
+            "\"its mode is looked at\"",
+            "true",
+            "invalid type: boolean `true`",
+        ),
     ] {
         assert_problem((SETTINGS, old, new), wanted);
     }

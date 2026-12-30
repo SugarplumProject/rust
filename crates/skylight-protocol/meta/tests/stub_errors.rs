@@ -151,6 +151,7 @@ fn shape_window_and_new_connection_port_refuse_with_type_errors() {
         shape,
         unknown_72: 1,
         unknown_76: 0,
+        second_shape: Vec::new(),
     }
     .encode();
     resized[40..44].copy_from_slice(&4u32.to_le_bytes());

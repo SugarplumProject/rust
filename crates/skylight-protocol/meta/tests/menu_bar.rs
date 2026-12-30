@@ -89,9 +89,9 @@ fn the_recorded_bar_decodes_with_and_without_a_menu_open_and_encodes_back() {
                 full_screen_fill_window: WindowId::NONE,
                 full_screen_apple_window: WindowId::NONE,
                 filter: 0,
-                active_material: -1,
-                inactive_material: -1,
-                title_material: -1,
+                active_material: None,
+                inactive_material: None,
+                title_material: None,
                 title_tint: AlphaColor::new([0.0, 0.439_215_7, 0.960_784_3, 1.0]),
                 has_hidden_bar: false,
                 right_to_left: false,
@@ -210,7 +210,11 @@ fn every_field_is_read_from_its_own_offset() {
             attributes.inactive_material,
             attributes.title_material
         ),
-        (0x4f4e_4d4c, 0x5352_5150, 0x5756_5554)
+        (
+            Some(MenuBarMaterial(0x4f4e_4d4c)),
+            Some(MenuBarMaterial(0x5352_5150)),
+            Some(MenuBarMaterial(0x5756_5554))
+        )
     );
     assert_eq!(attributes.title_tint.components[0].to_bits(), 0x5b5a_5958);
     assert_eq!(attributes.title_tint.components[3].to_bits(), 0x6766_6564);

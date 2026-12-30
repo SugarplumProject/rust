@@ -3,9 +3,6 @@
 mod replies;
 mod requests;
 
-use sugarplum_skylight_protocol_base::body::{BodyReader, Words};
-use sugarplum_skylight_protocol_base::layout::Run;
-use sugarplum_skylight_protocol_base::message::{MessageBuilder, MigError};
 use sugarplum_skylight_protocol_base::{newtype, wire};
 
 pub use replies::*;
@@ -36,19 +33,20 @@ impl CursorImage {
     }
 }
 
-impl Words for CursorImage {
-    const RUNS: &'static [Run] = <[u32; 4]>::RUNS;
-    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
-        let [width, height, first, count] = body.value()?;
-        Ok(Self {
+impl From<[u32; 4]> for CursorImage {
+    fn from([width, height, first, count]: [u32; 4]) -> Self {
+        Self {
             width,
             height,
             first,
             count,
-        })
+        }
     }
-    fn write(self, message: MessageBuilder) -> MessageBuilder {
-        message.value([self.width, self.height, self.first, self.count])
+}
+
+impl From<CursorImage> for [u32; 4] {
+    fn from(image: CursorImage) -> Self {
+        [image.width, image.height, image.first, image.count]
     }
 }
 

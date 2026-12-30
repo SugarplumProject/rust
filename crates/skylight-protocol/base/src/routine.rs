@@ -100,8 +100,8 @@ pub trait RequestMessage: Sized {
     const ID: MessageId;
     /// What the routine sends back when it was carried out: `()` for a status alone.
     type Reply: Reply<Self>;
-    /// The request's fields on the wire, which `request!` works out, or `None` for a request that is decoded by hand.
-    const LAYOUT: Option<&'static [FieldLayout]> = None;
+    /// The request's fields on the wire, which `request!` works out.
+    const LAYOUT: &'static [FieldLayout];
 
     /// The routine's entry in the server's table.
     #[must_use]

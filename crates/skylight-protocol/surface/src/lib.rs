@@ -14,6 +14,7 @@ mod replies;
 mod requests;
 
 use sugarplum_models::{DisplayId, LayerContextId, WindowId};
+use sugarplum_skylight_protocol_base::{newtype, wire};
 
 pub use generated::*;
 pub use replies::*;
@@ -40,34 +41,34 @@ pub enum SurfaceContent {
 
 impl SurfaceContent {
     /// The kind of no content, which ends a binding.
-    pub const NOTHING: u32 = 0;
+    pub const NOTHING: u32 = SurfaceContentKind::NOTHING.0;
     /// The kind that the server refuses with status 1001.
     pub const REFUSED: u32 = 3;
 
-    const WINDOW: u32 = 1;
-    const DISPLAY: u32 = 2;
-    const LAYER_CONTEXT: u32 = 4;
-
     /// The content of a kind and an id.
-    const fn from_words(kind: u32, id: u32) -> Self {
+    const fn from_words(kind: SurfaceContentKind, id: u32) -> Self {
         match kind {
-            Self::WINDOW => Self::Window(WindowId(id)),
-            Self::DISPLAY => Self::Display(DisplayId(id)),
-            Self::LAYER_CONTEXT => Self::LayerContext(LayerContextId(id)),
-            _ => Self::Other { kind, id },
+            SurfaceContentKind::WINDOW => Self::Window(WindowId(id)),
+            SurfaceContentKind::DISPLAY => Self::Display(DisplayId(id)),
+            SurfaceContentKind::LAYER_CONTEXT => Self::LayerContext(LayerContextId(id)),
+            SurfaceContentKind(kind) => Self::Other { kind, id },
         }
     }
 
     /// Its kind and its id.
-    const fn words(self) -> (u32, u32) {
+    const fn words(self) -> (SurfaceContentKind, u32) {
         match self {
-            Self::Window(window) => (Self::WINDOW, window.0),
-            Self::Display(display) => (Self::DISPLAY, display.0),
-            Self::LayerContext(context) => (Self::LAYER_CONTEXT, context.0),
-            Self::Other { kind, id } => (kind, id),
+            Self::Window(window) => (SurfaceContentKind::WINDOW, window.0),
+            Self::Display(display) => (SurfaceContentKind::DISPLAY, display.0),
+            Self::LayerContext(context) => (SurfaceContentKind::LAYER_CONTEXT, context.0),
+            Self::Other { kind, id } => (SurfaceContentKind(kind), id),
         }
     }
 }
+
+include!(concat!(env!("OUT_DIR"), "/generated/SurfaceContentKind.rs"));
+
+wire!(newtype Field: SurfaceContentKind);
 
 #[cfg(test)]
 mod tests;

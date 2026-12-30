@@ -28,7 +28,6 @@ only_in_book = [
     "ScrollLines",
     "ScrollPhase",
     "StatusItemEvents",
-    "SurfaceContentKind",
     "Wakeup",
 ]
 
@@ -398,7 +397,7 @@ Region = "formats/data"
 
 # Where each type, codec and constant is that a declaration names. The path of the crate itself becomes `crate`.
 [use]
-euclid = ["Length", "Point2D", "Rect", "Size2D", "Transform2D"]
+euclid = ["Length", "Point2D", "Rect", "Size2D", "Transform2D", "UnknownUnit"]
 sugarplum_models = [
     "AppearanceTheme",
     "BackingType",
@@ -457,6 +456,8 @@ sugarplum_models = [
     "OutOfLine",
     "OutOfLineList",
     "OutOfLineSized",
+    "OutOfLineStructures",
+    "OutOfLineUnits",
     "Text",
 ]
 "sugarplum_skylight_protocol_base::fields" = ["DisplayIdentifier", "WideBool"]
@@ -480,6 +481,7 @@ sugarplum_skylight_protocol_displays = ["AcceleratorId"]
 "sugarplum_skylight_protocol_displays::display_state" = ["DisplayStateSeed", "DisplayUnit"]
 sugarplum_skylight_protocol_handshake = ["ServerVersion"]
 sugarplum_skylight_protocol_menu_bar = ["MenuBar", "MenuBarMaterial"]
+sugarplum_skylight_protocol_surface = ["SurfaceContentKind"]
 sugarplum_skylight_protocol_session = [
     "AuditSessionId",
     "DockFrame",
@@ -502,6 +504,7 @@ sugarplum_skylight_protocol_window = ["FadeTime", "PropertyValue", "SharingState
 # stubs read its low byte, and `Bool<u32>` is `WideBool`, of which they read the whole word.
 [types]
 KeyCode = "VirtualKeycode" # `KeyCode` is a key of Linux, in the crate `evdev`.
+Pixels = "Length<{number}, Pixel>"
 PixelsPerPoint = "PixelScale"
 Point = "Point2D<{number}, {unit}>"
 Points = "Length<{number}, Desktop>"
@@ -532,7 +535,7 @@ Points = "Desktop"
 WindowPoints = "WindowLocal"
 
 # The codec for a field that has a count, a length, or a number that means that there is none. `{max}` and `{none}` are the numbers in
-# the definition.
+# the definition, and `{unit}` is how many bytes one unit of the count stands for.
 [codecs]
 blob = "InlineRegion<{max}>"
 bytes = "InlineBytes<{max}>"
@@ -540,6 +543,8 @@ list = "List<{max}>"
 memory = "OutOfLine"
 memory_list = "OutOfLineList"
 memory_sized = "OutOfLineSized"
+memory_structures = "OutOfLineStructures"
+memory_units = "OutOfLineUnits<{unit}>"
 none = "NoneIs<{none}>"
 text = "InlineText<{max}>"
 
@@ -590,7 +595,8 @@ Region = "Region"
 
 # For one routine:
 # - `name`: what Rust calls it.
-# - `by_hand`: why its request is written by hand.
+# - `converted`: why our type of its request is one of our own, written by hand and converted from the fields on the wire, which are in a
+#   generated type `ROUTINEWire`.
 # - `reply`: the type of the reply of a routine that has none in the definitions, if a client that asks for one gets no status.
 #   Every other reply is worked out: `()`, `bool`, or a type of the routine's own.
 # - `request` and `reply_fields`: for a field of its definition. Another `name`, `type` or `codec` than the usual needs a comment with the reason.
@@ -606,7 +612,7 @@ type = { name = "kind" }
 place = { type = "GroupOrdering" }
 
 [routines.BindSurface]
-by_hand = "`content` is made from the kind and the id, and the flags are between the two"
+converted = "`content` is made from the kind and the id, and the flags are between the two"
 
 [routines.ConnectionGetPIDAndVersion]
 name = "ConnectionGetPidAndVersion"
@@ -641,7 +647,11 @@ all_clear = { doc = "See also [`WindowListOptions::ANY_CLEAR`]." }
 any_set = { doc = "See also [`WindowListOptions::ALL_SET`]." }
 
 [routines.CreateWindow]
-by_hand = "a `backing` other than 2, 3 or 5 and a `shape` that is no region each get a status that the codecs don't give"
+converted = "a `backing` other than 2, 3 or 5 and a `shape` that is no region each get a status that the codecs don't give"
+
+[routines.CreateWindow.request]
+# What is no region gets another status than the codec's, after the backing was looked at.
+shape = { type = "Vec<u8>" }
 
 [routines.CreateWindow.reply_fields]
 state = { doc = "The relay makes the memory entry, and this is the relay's handle." }
@@ -669,9 +679,13 @@ key = { doc = "It can be [`SpecialKey::ANY`]." }
 relation = { doc = "-1 is [`OrderPlace::Below`](sugarplum_models::OrderPlace::Below)." }
 
 [routines.FlushRegion]
-by_hand = "a shape of no bytes is `None`, one that is no region gets another error than the codec has, and our server never sends a reply"
+converted = "a region of no bytes is `None`, and one that is no region gets another status than the codec's"
 # Every other one-way routine sends a status to a client that asks for a reply. This one sends that only if it is refused.
 reply = "NoReply"
+
+[routines.FlushRegion.request]
+# What is no region gets another status than the codec's.
+region = { type = "Vec<u8>" }
 
 [routines.GetDisplayShmem.reply_fields]
 state = { doc = "It is [`Page::DisplayState`](crate::Page::DisplayState)." }
@@ -718,7 +732,7 @@ doc = "0xbd is [`HotKeyId::LAST`](sugarplum_models::HotKeyId::LAST)."
 display = { type = "DisplayIdentifier" }
 
 [routines.NewConnectionPort]
-by_hand = "the relay treats it specially, which the comments of its id and its decoder explain"
+doc = "It is the one request that the relay treats specially. If it arrives on the session port, the relay opens a new socket and forwards the request there, and not on its control socket. The reply decides whether the socket stays: if it has [`PortHandle::CONNECTION`](sugarplum_models::PortHandle::CONNECTION), the relay makes the connection port for that socket, and otherwise it closes the socket."
 
 [routines.NewConnectionPort.reply_fields]
 id = { doc = "Our server chooses a number of its own, which is no port's name." }
@@ -734,7 +748,13 @@ doc = "[`NotificationKind::BROADCASTS`](crate::NotificationKind::BROADCASTS) has
 plist = { type = "SerializedColorSpace" }
 
 [routines.RegisterCursorImages]
-by_hand = "its words are put together into images, and each has to be inside the pixels in its memory"
+converted = "its words are put together into images, and each has to be inside the pixels in its memory"
+
+[routines.RegisterCursorImages.request]
+# The bytes as they are, because the server copies them into a texture and looks at no pixel.
+pixels = { type = "Vec<u8>" }
+# Our type for seconds is about fades.
+frame_time = { type = "f32" }
 
 [routines.SessionDeathWatchPort.reply_fields]
 watch = { doc = "Our server sends the relay's session port, because it dies with the relay, which ends the session." }
@@ -747,7 +767,7 @@ display = { type = "DisplayIdentifier", doc = "That is [`DisplayUuid::MAIN`](sug
 doc = "[`Self::has_valid_modifiers`] checks the modifiers, and [`Self::key_equivalent`] puts the three fields of the key together."
 
 [routines.SetMenuBars]
-by_hand = "its memory is an array of structures, which are no words and which Rust has as `MenuBar`"
+converted = "what applies to all bars is one value in Rust, which the server keeps, and the color in it is a color"
 
 [routines.SetPreferencesForWorkspaces.request]
 preferences = { doc = "[`Self::switches_on_activation`] reads it." }
@@ -759,18 +779,24 @@ configuration = { type = "PressureConfiguration" }
 [routines.SetSymbolicHotKeyEnabled]
 doc = "0xbd is [`HotKeyId::LAST`](sugarplum_models::HotKeyId::LAST)."
 
-[routines.SetWindowCornerMask]
-by_hand = "the words and doubles after the mask's size are kept as the bytes they are"
+[routines.SetWindowCornerMask.request]
+# Parts of a whole, which count in no unit.
+stretch = { type = "Rect<f64, UnknownUnit>" }
 
 [routines.SetWindowProperty.request]
 # Our type knows the kinds of values that the server reads.
 value = { type = "PropertyValue" }
 
 [routines.ShapeSurfaceInline]
-by_hand = "a shape of no bytes is `None`, and one that is no region gets another error than the codec has"
+converted = "a shape of no bytes is `None`, and one that is no region gets another status than the codec's"
 
-[routines.ShapeWindow]
-by_hand = "the server reads a second region, which the type leaves out"
+[routines.ShapeSurfaceInline.request]
+# What is no region gets another status than the codec's.
+shape = { type = "Vec<u8>" }
+
+[routines.ShapeWindow.request]
+# The server only compares its size, and never reads it as a region.
+second_shape = { type = "Vec<u8>" }
 
 [routines.SpaceCreate.request]
 attributes = { doc = "[`Self::new_space`] reads it." }
@@ -784,7 +810,7 @@ type = { name = "kind" }
 configuration = { type = "PressureConfiguration" }
 
 [routines.TransactionCommitAsync]
-by_hand = "the list of operations is in the message or in memory of its own, depending on its length"
+converted = "the list of operations is in the message or in memory of its own, depending on its length"
 
 [routines.WindowRoutingRecordsForScreenLocation]
 doc = "[`routing_records`](crate::routing_records) makes the property list."

@@ -97,6 +97,14 @@ fn what_a_macro_can_not_declare_is_refused() {
         ),
         (
             (
+                SETTINGS,
+                "[routines.ListThings]",
+                "[routines.ListThings]\nconverted = \"it is odd\"",
+            ),
+            "ListThings: `request!` converts only a message with a body and no ports",
+        ),
+        (
+            (
                 SET,
                 "#[recorded] pair: Pair",
                 "/// No.\n        #[recorded, ignored] pair: Pair",

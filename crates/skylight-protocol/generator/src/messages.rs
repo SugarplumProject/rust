@@ -6,7 +6,7 @@ use skylight_idl::definitions::Way;
 
 use crate::context::Context;
 use crate::model::{Message, Routine};
-use crate::names::{FieldNames, Names, is_nameless};
+use crate::names::{FieldNames, Names};
 use crate::problem::Problem;
 use crate::settings::words;
 use crate::text::{Paragraph, Text, condition, known, listing, said, uncapitalized_summary};
@@ -33,28 +33,6 @@ impl Reply<'_> {
 pub(crate) struct Docs<'g, 'c> {
     pub(crate) context: &'g Context<'c>,
     pub(crate) names: &'g Names,
-}
-
-/// Notes what Rust calls the fields of a request whose type is written by hand. The examples are in its documentation, so this comes
-/// before any documentation.
-pub(crate) fn call_by_hand(
-    context: &Context<'_>,
-    names: &mut Names,
-    routine: &str,
-) -> Result<(), Problem> {
-    let Some(settings) = context.settings.routine(routine) else {
-        return Ok(());
-    };
-    for (field, settings) in settings.request.iter() {
-        if let Some(ours) = words(settings.name.as_ref()) {
-            if is_nameless(field) {
-                names.call_nameless(routine, field, ours);
-            } else {
-                names.call(routine, field, ours, true)?;
-            }
-        }
-    }
-    Ok(())
 }
 
 impl<'c> Docs<'_, 'c> {
@@ -178,7 +156,7 @@ impl<'c> Docs<'_, 'c> {
         Ok(bullets)
     }
 
-    /// What follows the list, and the fields if there is no declaration that has them.
+    /// What follows the list.
     pub(crate) fn request_ending(&self, name: &str, home: &str) -> Result<Vec<Paragraph>, Problem> {
         let context = self.context;
         let routine = context.routine(name)?;
@@ -194,8 +172,8 @@ impl<'c> Docs<'_, 'c> {
         Ok(ending)
     }
 
-    /// The documentation of a request whose type is written by hand, which has its fields too.
-    pub(crate) fn request_by_hand(
+    /// The documentation of a request that is converted to a type of our own, which has the fields on the wire too.
+    pub(crate) fn converted_request(
         &self,
         name: &str,
         home: &str,
@@ -260,7 +238,7 @@ impl<'c> Docs<'_, 'c> {
     }
 }
 
-/// The section with the fields of a message whose type is written by hand.
+/// The section with the fields of a message that is converted.
 fn on_the_wire(items: Vec<Text>) -> Vec<Paragraph> {
     if items.is_empty() {
         return Vec::new();

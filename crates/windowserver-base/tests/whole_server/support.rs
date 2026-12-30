@@ -544,6 +544,7 @@ pub(crate) fn resize(server: &mut Server, window: WindowKey, width: u32, height:
         shape: region(rect(0, 0, width, height)),
         unknown_72: 1,
         unknown_76: 0,
+        second_shape: Vec::new(),
     };
     send_for(server, window, &request)
 }
@@ -841,9 +842,9 @@ pub(crate) fn set_menu_bar(server: &mut Server, client: Client, record: MenuBarR
             full_screen_fill_window: WindowId::NONE,
             full_screen_apple_window: WindowId::NONE,
             filter: 0,
-            active_material: -1,
-            inactive_material: -1,
-            title_material: -1,
+            active_material: None,
+            inactive_material: None,
+            title_material: None,
             title_tint: record
                 .tint
                 .map_or(AlphaColor::TRANSPARENT, AlphaColor::from),

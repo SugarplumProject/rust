@@ -1,51 +1,54 @@
-//! The requests about making and releasing windows that are decoded by hand.
+//! How the request for a new window is converted.
 
-use sugarplum_models::{BackingType, MessageId};
-use sugarplum_skylight_protocol_base::body::BodyReader;
 use sugarplum_skylight_protocol_base::formats::region::Region;
-use sugarplum_skylight_protocol_base::message::{Message, MessageBuilder, MigError};
-use sugarplum_skylight_protocol_base::routine::RequestMessage;
+use sugarplum_skylight_protocol_base::message::MigError;
 
-use super::CreateWindow;
-use crate::CreateWindowReply;
+use super::{CreateWindow, CreateWindowWire};
 
-impl RequestMessage for CreateWindow {
-    const ID: MessageId = MessageId(29463);
-    type Reply = CreateWindowReply;
+/// The checks of the stub after those of the message, in its order, with statuses that no codec gives: a backing type of 2, 3 or 5
+/// (else status 1001), and a region that is present, not empty and readable (else status 1000).
+impl TryFrom<CreateWindowWire> for CreateWindow {
+    type Error = MigError;
 
-    /// The checks of the stub after those of [`sugarplum_skylight_protocol_base::body`], in its order: a backing type of 2,
-    /// 3 or 5 (else status 1001), and a region that is present, not empty and readable (else status 1000).
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let mut body = BodyReader::with_regions(message, 1)?;
-        let backing: u32 = body.value()?;
-        let shape = body.region(1)?;
-        let flags = body.value()?;
-        let tags = body.value()?;
-        let unknown_72 = body.value()?;
-        body.finish()?;
-        if !matches!(backing, 2 | 3 | 5) {
+    fn try_from(wire: CreateWindowWire) -> Result<Self, MigError> {
+        let CreateWindowWire {
+            backing,
+            shape,
+            flags,
+            tags,
+            unknown_72,
+        } = wire;
+        if !matches!(backing.0, 2 | 3 | 5) {
             return Err(MigError::CgIllegalArgument);
         }
         if shape.is_empty() {
             return Err(MigError::CgFailure);
         }
         Ok(Self {
-            backing: BackingType(backing),
-            shape: Region::decode(shape).map_err(|_| MigError::CgFailure)?,
+            backing,
+            shape: Region::decode(&shape).map_err(|_| MigError::CgFailure)?,
             flags,
             tags,
             unknown_72,
         })
     }
+}
 
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::request(Self::ID)
-            .ndr()
-            .value(self.backing.0)
-            .counted_region(&self.shape.encode(), 1)
-            .value(self.flags)
-            .value(self.tags)
-            .value(self.unknown_72)
-            .build()
+impl From<&CreateWindow> for CreateWindowWire {
+    fn from(request: &CreateWindow) -> Self {
+        let CreateWindow {
+            backing,
+            shape,
+            flags,
+            tags,
+            unknown_72,
+        } = request;
+        Self {
+            backing: *backing,
+            shape: shape.encode(),
+            flags: *flags,
+            tags: *tags,
+            unknown_72: *unknown_72,
+        }
     }
 }

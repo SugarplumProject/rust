@@ -267,8 +267,8 @@ pub struct RoutineLayout {
     pub id: MessageId,
     /// The name of the request's type.
     pub name: &'static str,
-    /// The request's fields, or `None` if it is decoded by hand.
-    pub request: Option<&'static [FieldLayout]>,
+    /// The request's fields.
+    pub request: &'static [FieldLayout],
     /// The reply.
     pub reply: ReplyLayout,
 }

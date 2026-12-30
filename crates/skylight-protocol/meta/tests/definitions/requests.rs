@@ -1,12 +1,14 @@
-//! Every recorded request decodes, and encodes back to the bytes it arrived as.
+//! Every recorded request decodes, and encodes back to the bytes it arrived as, but for padding that the client did not
+//! clear.
 
+use skylight_idl::definitions::Way;
 use skylight_idl::layout::Layouts;
 use sugarplum_models::{MessageId, PortKind, ReturnCode};
 use sugarplum_skylight_protocol::request::{Call, decode};
 
 use crate::definitions::{Recorded, load, routines};
 use crate::exceptions::What;
-use crate::report::{Report, describe};
+use crate::report::{Report, describe, differing};
 
 #[test]
 fn every_recorded_request_encodes_back_to_its_bytes() {
@@ -27,7 +29,7 @@ fn every_recorded_request_encodes_back_to_its_bytes() {
         }
     }
     println!("{compared} requests");
-    report.finish(|what| matches!(what, What::NoVector | What::Refused));
+    report.finish(|what| matches!(what, What::NoVector | What::Refused | What::RequestBytes(_)));
 }
 
 fn compare(report: &mut Report, label: &str, vector: &Recorded<'_>, port: PortKind, id: MessageId) {
@@ -52,6 +54,7 @@ fn compare(report: &mut Report, label: &str, vector: &Recorded<'_>, port: PortKi
         return report.problem(label, format!("no type decodes {}", routine.name));
     };
     if encoded != payload {
-        report.problem(label, describe(&encoded, &payload));
+        let ranges = differing(&encoded, &payload);
+        report.bytes(Way::Request, label, &ranges, describe(&encoded, &payload));
     }
 }

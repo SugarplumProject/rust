@@ -535,6 +535,7 @@ fn a_shape_that_is_no_region_is_a_bad_argument_after_the_sizes() {
         shape: box_region(),
         unknown_72: 1,
         unknown_76: 2,
+        second_shape: Vec::new(),
     };
     let shape = bytes(&BOX_REGION);
     let payload = |shape: &[u8], second: &[u8], sizes: [u32; 2]| {
@@ -686,14 +687,16 @@ fn a_transactions_list_has_one_of_two_places() {
     let list = |bytes: [u8; 4]| u32::from_le_bytes(bytes);
     let whole = with_memory(29629, &[&[]], &[4, list([1, 2, 3, 4]), 0]);
     assert_eq!(encode(&[1, 2, 3, 4]), whole);
-    // The client does not clear the padding.
+    // The padding is not compared: the client does not clear it, and we do.
     for len in 1..4 {
         let sent = [1, 2, 3][..len].to_vec();
         let mut padded = sent.clone();
         padded.resize(4, 0xaa);
         let padded = list(padded.try_into().unwrap());
         let wanted = with_memory(29629, &[&[]], &[len as u32, padded, 0]);
-        assert_eq!(encode(&sent), wanted);
+        let mut encoded = encode(&sent);
+        encoded[56 + len..60].fill(0xaa);
+        assert_eq!(encoded, wanted);
     }
     let longest = vec![7; 0x4000];
     let words = [&[0x4000][..], &[list([7; 4]); 0x1000], &[0]].concat();
