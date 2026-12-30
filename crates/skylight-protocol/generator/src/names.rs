@@ -49,11 +49,6 @@ pub(crate) struct Names {
     nameless: BTreeMap<Key, String>,
 }
 
-/// Whether a field has no name in the definitions, but only its offset.
-pub(crate) fn is_nameless(field: &str) -> bool {
-    field.starts_with("unknown_")
-}
-
 impl Names {
     /// Notes what Rust calls a field. It is one name for a routine, because the texts and the tests don't tell its request from its
     /// reply.

@@ -1,13 +1,13 @@
 //! The name, the type and the codec of a field: the usual ones, or those that the settings have for it.
 
 use skylight_idl::layout::{ItemType, OnWire, number_size};
+use skylight_idl::rust_names;
 use skylight_idl::value::Value;
 use skylight_idl::words::{NumberType, PlainType, TypeKind, Word};
 
 use super::{FieldDocs, Reader, RustField};
 use crate::context::Context;
 use crate::model::{Field, Wire, Wired};
-use crate::names::is_nameless;
 use crate::problem::Problem;
 use crate::rust_types::Rule;
 use crate::settings::words;
@@ -27,11 +27,6 @@ struct Usuals<'g, 'c> {
     context: &'g Context<'c>,
     /// All of its fields.
     fields: &'c [Field<'c>],
-}
-
-/// What Rust calls a field: as the definition does, except for the one name that is a keyword.
-fn usual_name(theirs: &str) -> &str {
-    if theirs == "type" { "kind" } else { theirs }
 }
 
 /// What a field usually has, or why it has none, and the settings that say so. They count as needed only if the field has none of
@@ -68,7 +63,7 @@ pub(crate) fn of_structure<'c>(
         let codec = usuals.codec(field, &kind).map(Usual::take).transpose();
         let codec = codec.map_err(problem)?;
         Ok(RustField {
-            name: usual_name(&field.name).to_owned(),
+            name: rust_names::field(&field.name).to_owned(),
             docs: FieldDocs {
                 field,
                 kind: Some(kind.clone()),
@@ -114,7 +109,7 @@ impl<'c> Reader<'_, 'c> {
             fields: self.message,
         };
         let name = Usual {
-            value: Ok(usual_name(theirs).to_owned()),
+            value: Ok(rust_names::field(theirs).to_owned()),
             rules: Vec::new(),
         };
         let name = choose(&path, "name", own_name, name)?;
@@ -129,7 +124,7 @@ impl<'c> Reader<'_, 'c> {
             Some(usual) => Some(choose(&path, "codec", own_codec.as_deref(), usual)?),
             None => own_codec,
         };
-        if is_nameless(theirs) {
+        if rust_names::is_nameless(theirs) {
             self.names.call_nameless(self.routine, theirs, &name);
         } else {
             self.names.call(self.routine, theirs, &name)?;

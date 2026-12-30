@@ -3,12 +3,13 @@
 use std::collections::BTreeMap;
 
 use skylight_idl::layout::OnWire;
+use skylight_idl::rust_names;
 use skylight_idl::words::NumberType;
 
 use crate::HEADER;
 use crate::context::Context;
 use crate::model::{Field, PanelField, PanelPlace, Wire};
-use crate::names::{FieldNames, is_nameless};
+use crate::names::FieldNames;
 use crate::problem::Problem;
 use crate::text::{Paragraph, Text, as_comment, known, number_word, said};
 use crate::wire::none_of;
@@ -33,7 +34,7 @@ struct EventField<'c> {
 /// The constant of a field: its name in capitals, or its number if it has none.
 fn name(field: &PanelField<'_>, key: i128) -> String {
     let name = &field.field.name;
-    if name.is_empty() || is_nameless(name) {
+    if name.is_empty() || rust_names::is_nameless(name) {
         format!("UNKNOWN_{key}")
     } else {
         name.to_uppercase()

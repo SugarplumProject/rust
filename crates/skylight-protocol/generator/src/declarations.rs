@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use indexmap::IndexMap;
 use skylight_idl::definitions::Way;
 use skylight_idl::layout::ItemType;
+use skylight_idl::rust_names;
 use skylight_idl::words::{NumberType, Right};
 
 use crate::context::Context;
@@ -92,10 +93,7 @@ fn reply_type<'c>(context: &Context<'c>, name: &'c str) -> Result<ReplyType<'c>,
         (Some(own), _) => Ok(ReplyType::Named(own)),
         (None, []) => Ok(ReplyType::Named("()")),
         (None, [only]) if is_yes_or_no(only) => Ok(ReplyType::Named("bool")),
-        (None, _) => {
-            let name = format!("{name}Reply");
-            Ok(ReplyType::Generated(name))
-        }
+        (None, _) => Ok(ReplyType::Generated(rust_names::reply(name))),
     }
 }
 
@@ -354,7 +352,8 @@ impl<'c> Writer<'_, 'c> {
         } else {
             format!("{} to {}", size.least, size.most)
         };
-        lines.push(format!("    {name}Reply for {name}, {size} bytes").into());
+        let reply = rust_names::reply(name);
+        lines.push(format!("    {reply} for {name}, {size} bytes").into());
         if !ports.is_empty() {
             lines.extend(fields.ports(ports)?);
         }

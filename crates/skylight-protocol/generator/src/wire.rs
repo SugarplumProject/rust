@@ -1,10 +1,9 @@
 //! Sizes, places, bytes and values in the words of the documentation.
 
-use skylight_idl::ast::NoneValue;
 use skylight_idl::definitions::Bytes;
 use skylight_idl::layout::OnWire;
 use skylight_idl::value::Value;
-use skylight_idl::words::{Limit, NumberType, PlainType, Word};
+use skylight_idl::words::{NumberType, PlainType, Word};
 
 use crate::model::{At, Field, Seen, SeenValues, Size, Wire};
 use crate::problem::Problem;
@@ -200,31 +199,10 @@ pub(crate) fn seen(field: &Field<'_>) -> Result<Text, Problem> {
 
 /// The value of a field that means that there is none, and what number it is.
 pub(crate) fn value_of_none(field: &Field<'_>) -> Option<(Value, NumberType)> {
-    let none = field.none?.value;
     let Wire::Numbers(OnWire::One(number)) = field.wire else {
         return None;
     };
-    let of = |least: i128, most: i128| match none {
-        NoneValue::Integer(integer) => Value::Integer(integer.value),
-        NoneValue::Limit(Limit::Min) => Value::Integer(least),
-        NoneValue::Limit(Limit::Max) => Value::Integer(most),
-    };
-    let of_float = |most: f64| match none {
-        NoneValue::Integer(integer) => Value::Float(integer.value as f64),
-        NoneValue::Limit(Limit::Min) => Value::Float(-most),
-        NoneValue::Limit(Limit::Max) => Value::Float(most),
-    };
-    let value = match number {
-        NumberType::U8 => of(0, u8::MAX.into()),
-        NumberType::U16 => of(0, u16::MAX.into()),
-        NumberType::U32 => of(0, u32::MAX.into()),
-        NumberType::U64 => of(0, u64::MAX.into()),
-        NumberType::I32 => of(i32::MIN.into(), i32::MAX.into()),
-        NumberType::I64 => of(i64::MIN.into(), i64::MAX.into()),
-        NumberType::F32 => of_float(f32::MAX.into()),
-        NumberType::F64 => of_float(f64::MAX),
-    };
-    Some((value, number))
+    Some((field.none?.value.of(number), number))
 }
 
 /// Which value of a field means that there is none, as a sentence, or nothing.
