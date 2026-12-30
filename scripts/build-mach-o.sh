@@ -28,6 +28,10 @@ rust_env() {
         export AR="$clt_bin/ar"
         export RANLIB="$clt_bin/ranlib"
         export CARGO_PROFILE_RELEASE_PANIC=abort
+        # The files go into a package for other people, so they must not name folders of this Mac. That also makes them the same in
+        # every checkout.
+        local cargo_home=${CARGO_HOME:-$HOME/.cargo}
+        export RUSTFLAGS="--remap-path-prefix=$cargo_home=/cargo --remap-path-prefix=$project_root=/rust"
         "$@"
     )
 }

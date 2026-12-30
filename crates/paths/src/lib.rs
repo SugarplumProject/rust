@@ -47,6 +47,10 @@ impl HostPath {
     pub fn into_path_buf(self) -> PathBuf {
         self.0
     }
+
+    fn join(&self, name: &str) -> Self {
+        Self(self.0.join(name))
+    }
 }
 
 impl DarlingPath {
@@ -127,6 +131,206 @@ pub fn windowserver_log(state_dir: Option<&Path>) -> HostPath {
         || state_dir.map_or_else(|| in_logs(NAME), |dir| HostPath(dir.join(NAME))),
         HostPath,
     )
+}
+
+/// The folder of the setup service, for one run at a time. Only root can list it or write to it.
+#[must_use]
+pub fn setup_dir() -> HostPath {
+    HostPath(PathBuf::from("/run/sugarplum/setup"))
+}
+
+/// What the setup service is asked to do.
+#[must_use]
+pub fn setup_request() -> HostPath {
+    setup_dir().join("request.json")
+}
+
+/// The DSMOS key on its way to the setup service, which removes it when it ends.
+#[must_use]
+pub fn setup_key() -> HostPath {
+    setup_dir().join("key")
+}
+
+/// How far the setup service is, for everybody to read (`docs/SETUP_PROGRESS.md`).
+#[must_use]
+pub fn setup_progress() -> HostPath {
+    setup_dir().join("progress.jsonl")
+}
+
+/// Held by the program that starts the setup service, so that two don't do it at once.
+#[must_use]
+pub fn setup_lock() -> HostPath {
+    setup_dir().join("lock")
+}
+
+/// Where Sugarplum is installed (`runtime/install.sh`).
+#[must_use]
+pub fn installed_dir() -> HostPath {
+    HostPath(PathBuf::from("/opt/sugarplum"))
+}
+
+/// Where Apple's files are installed.
+#[must_use]
+pub fn installed_apple() -> HostPath {
+    installed_dir().join("apple/20G1443")
+}
+
+/// The largest of Apple's files, in a folder with them.
+#[must_use]
+pub fn shared_cache(apple: &HostPath) -> HostPath {
+    apple.join("dyld/dyld_shared_cache_x86_64")
+}
+
+/// Our installed files.
+#[must_use]
+pub fn installed_payload() -> HostPath {
+    installed_dir().join("payload")
+}
+
+/// Our files of the version before, if there is one.
+#[must_use]
+pub fn previous_payload() -> HostPath {
+    installed_dir().join("payload.previous")
+}
+
+/// The script that installs a payload, in that payload.
+#[must_use]
+pub fn install_script(payload: &HostPath) -> HostPath {
+    payload.join("runtime/install.sh")
+}
+
+/// The program that makes and checks system images, in a payload.
+#[must_use]
+pub fn image_builder(payload: &HostPath) -> HostPath {
+    payload.join("runtime/image.py")
+}
+
+/// The compositor in a payload.
+#[must_use]
+pub fn payload_windowserver(payload: &HostPath) -> HostPath {
+    payload.join("bin/sugarplum-windowserver")
+}
+
+/// Darling in a payload, which is still packed.
+#[must_use]
+pub fn darling_archive(payload: &HostPath) -> HostPath {
+    payload.join("darling/darling.tar.zst")
+}
+
+/// What says which system image belongs to an installed payload. That of the package has none.
+#[must_use]
+pub fn image_id(payload: &HostPath) -> HostPath {
+    payload.join("image-id")
+}
+
+/// What a system image says about itself, in that image.
+#[must_use]
+pub fn image_description(image: &HostPath) -> HostPath {
+    image.join("image.json")
+}
+
+/// The folder of the system images.
+#[must_use]
+pub fn installed_images() -> HostPath {
+    installed_dir().join("images")
+}
+
+/// The link to the system image that is in use.
+#[must_use]
+pub fn current_image() -> HostPath {
+    installed_dir().join("current")
+}
+
+/// The link to the system image of [`previous_payload`].
+#[must_use]
+pub fn previous_image() -> HostPath {
+    installed_dir().join("previous")
+}
+
+/// The DSMOS key that the sessions use.
+#[must_use]
+pub fn installed_key() -> HostPath {
+    HostPath(PathBuf::from("/etc/sugarplum/dsmos-key"))
+}
+
+/// An installed file that makes Sugarplum a choice on the login screen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LoginFile {
+    /// What it is a copy of, below the folder of a payload.
+    pub name: &'static str,
+    /// Where it is installed.
+    pub place: HostPath,
+}
+
+/// All that make Sugarplum a choice on the login screen.
+#[must_use]
+pub fn login_files() -> [LoginFile; 3] {
+    [
+        (
+            "runtime/session/sugarplum-session.sh",
+            "/usr/local/bin/sugarplum-session",
+        ),
+        (
+            "runtime/session/sddm/sugarplum.desktop",
+            "/usr/local/share/wayland-sessions/sugarplum.desktop",
+        ),
+        (
+            "runtime/session/sddm/sugarplum-sddm.conf",
+            "/etc/sddm.conf.d/sugarplum.conf",
+        ),
+    ]
+    .map(|(name, place)| LoginFile {
+        name,
+        place: HostPath::new(place),
+    })
+}
+
+/// The user's Darling prefix, in their folder for data (`~/.local/share`). The session has `SUGARPLUM_RUNTIME_PREFIX` for another one.
+#[must_use]
+pub fn user_prefix(data_dir: &Path) -> HostPath {
+    HostPath(data_dir.join("sugarplum/prefix"))
+}
+
+/// What says which Linux this is.
+#[must_use]
+pub fn os_release() -> HostPath {
+    HostPath(PathBuf::from("/etc/os-release"))
+}
+
+/// A folder that is there if systemd runs the system.
+#[must_use]
+pub fn systemd_dir() -> HostPath {
+    HostPath(PathBuf::from("/run/systemd/system"))
+}
+
+/// The link to the unit of the login screen that is turned on.
+#[must_use]
+pub fn display_manager() -> HostPath {
+    HostPath(PathBuf::from("/etc/systemd/system/display-manager.service"))
+}
+
+/// Where the setup service has Apple's files unpacked. It is on the disk of [`installed_apple`], so that they can be renamed.
+#[must_use]
+pub fn setup_staging() -> HostPath {
+    installed_dir().join("setup")
+}
+
+/// The folder in [`setup_staging`] that the user of the unpacking unit can write to.
+#[must_use]
+pub fn setup_unpack_dir() -> HostPath {
+    setup_staging().join("files")
+}
+
+/// Apple's files as the setup service has them unpacked, until they get their place.
+#[must_use]
+pub fn unpacked_apple() -> HostPath {
+    setup_unpack_dir().join("apple")
+}
+
+/// Our files as the package has them, which `install.sh` in there installs.
+#[must_use]
+pub fn package_payload() -> HostPath {
+    HostPath(PathBuf::from("/usr/lib/sugarplum/payload"))
 }
 
 /// Create the runtime directory and its directory for logs under `root`, which is

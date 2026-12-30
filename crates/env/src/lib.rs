@@ -112,6 +112,18 @@ pub mod render_server {
     }
 }
 
+/// The variables of `sugarplum setup`.
+pub mod setup {
+    use super::OsString;
+
+    variables! {
+        /// The key for macOS's encrypted apps, for a setup that can't ask for it. It is a secret, so never print it. An empty value counts
+        /// as unset, and what is not UTF-8 is not the key.
+        DSMOS_KEY = "SUGARPLUM_SETUP_DSMOS_KEY" => fn dsmos_key -> Option<String> =
+            |value| value.filter(|value| !value.is_empty()).map(|value| value.to_string_lossy().into_owned());
+    }
+}
+
 /// WindowServer's variables.
 pub mod windowserver {
     use super::{OsString, PathBuf, path};
