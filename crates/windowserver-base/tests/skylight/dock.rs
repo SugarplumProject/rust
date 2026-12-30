@@ -25,8 +25,8 @@ use sugarplum_windowserver_base::{Input, SurfaceContent, WindowServer};
 
 use crate::replay::{KnownDifference, Replies};
 use crate::support::{
-    SharedMemory, ask, client_with_window, connect, fetch, flush, notifications, presenter,
-    recorded, reply, retcode, send, server, shaped_client, status, woken, word,
+    SharedMemory, ask, client_with_window, connect, fetch, flush, notifications, recorded,
+    render_server, reply, retcode, send, server, set_context, shaped_client, status, woken, word,
 };
 
 type Server = WindowServer<SharedMemory>;
@@ -433,7 +433,10 @@ fn the_connections_of_one_process_have_their_own_windows_and_events() {
     let mut server = server();
     let (first, below) = shaped_client(&mut server, DOCK, 100, 100);
     let (second, above) = shaped_client(&mut server, DOCK, 100, 100);
-    let presenting = presenter(&mut server, DOCK);
+    let presenting = render_server(&mut server);
+    for (client, window) in [(first, below), (second, above)] {
+        let _ = set_context(&mut server, client, DOCK, window, 7);
+    }
     let order = |window| OrderWindow {
         window,
         mode: OrderMode::ABOVE,
@@ -464,14 +467,13 @@ fn the_connections_of_one_process_have_their_own_windows_and_events() {
     };
     assert_eq!(click(&mut server), [0, 0]);
 
-    // The process's one presenter draws the windows of both connections.
     for window in [below, above] {
         flush(&mut server, presenting, window, 100, 100);
         server.mark_presented((Pid(DOCK), window));
     }
     assert_eq!(click(&mut server), [0, 1], "only the owner is told");
 
-    // The first connection goes with its window. The second, its window and the presenter stay.
+    // The first connection goes with its window. The second and its window stay.
     let left = server.disconnect(first);
     let gone = |window| {
         left.deliveries.iter().any(|sent| {
@@ -481,8 +483,5 @@ fn the_connections_of_one_process_have_their_own_windows_and_events() {
     };
     assert!(gone(below) && !gone(above));
     assert!(server.find_window(below).is_none());
-    assert!(server.is_presenter(presenting));
     assert_eq!(status(&mut server, second, DOCK, &order(above)), 0);
-    let _ = server.disconnect(second);
-    assert!(!server.is_presenter(presenting));
 }

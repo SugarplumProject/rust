@@ -1,18 +1,20 @@
-//! The pixels of a window: the frames an app draws, the shared buffers it draws them into, and the resolution it draws them at.
+//! The pixels of a window: the frames drawn for it, the shared buffers they are drawn into, and the resolution they are
+//! drawn at.
 
 use std::os::fd::OwnedFd;
 
 use sugarplum_ipc::{BUFFERS_PER_WINDOW, ServerMessage};
 use sugarplum_models::display::backing_size;
 use sugarplum_models::{
-    BufferId, ConnectionId, DisplayConfig, FrameNumber, PixelScale, PixelSize, RowBytes, Rows,
+    BufferId, ConnectionId, DisplayConfig, FrameNumber, LayerContextId, PixelScale, PixelSize,
+    RowBytes, Rows,
 };
 
 use crate::shared_buffers::BufferPair;
 use crate::{Backings, Event, Outgoing, Window, WindowKey, WindowServer};
 
 /// The size in pixels that a frame of a window has now. `None` while the window has no extent: it takes no frame.
-fn expected_frame(win: &Window, display: DisplayConfig) -> Option<PixelSize> {
+pub(crate) fn expected_frame(win: &Window, display: DisplayConfig) -> Option<PixelSize> {
     let scale = display.window_scale(win.resolution());
     let size = backing_size(win.rect().size, scale);
     (!win.rect().size.is_empty() && !size.is_empty()).then_some(size)
@@ -24,7 +26,7 @@ impl<B: Backings> WindowServer<B> {
     /// have as much shared memory, or if the system does not give any.
     pub(crate) fn make_buffers(
         &mut self,
-        presenter: ConnectionId,
+        render_server: ConnectionId,
         key: WindowKey,
         size: PixelSize,
     ) -> Option<(BufferPair, [OwnedFd; BUFFERS_PER_WINDOW])> {
@@ -47,7 +49,7 @@ impl<B: Backings> WindowServer<B> {
         let Some(pair) = self.shared_buffers.plan(size, others) else {
             peer_warn!(
                 self,
-                presenter,
+                render_server,
                 "window contents limit",
                 pid = pid.0,
                 wid = wid.0,
@@ -69,7 +71,7 @@ impl<B: Backings> WindowServer<B> {
                 self.drop_buffers([pair]);
                 peer_warn!(
                     self,
-                    presenter,
+                    render_server,
                     "window buffers not made",
                     pid = pid.0,
                     wid = wid.0,
@@ -100,9 +102,15 @@ impl<B: Backings> WindowServer<B> {
             .get(key)
             .and_then(|win| expected_frame(win, self.display()));
         // Nothing is lost if no frame was taken yet. A window that is being set up keeps buffers that still fit it.
-        if !had_frame && self.shared_buffers.pair_size(key) == expected {
+        let size = self.shared_buffers.pair(key).map(|pair| pair.size);
+        if !had_frame && size == expected {
             return;
         }
+        self.drop_window_buffers(key, fx);
+    }
+
+    /// Drop the shared buffers of a window, if it has any, and tell the render server, which has them too.
+    pub(crate) fn drop_window_buffers(&mut self, key: WindowKey, fx: &mut Outgoing) {
         let Some(pair) = self.shared_buffers.forget_window(key) else {
             return;
         };
@@ -111,12 +119,29 @@ impl<B: Backings> WindowServer<B> {
             pid = key.0.0,
             wid = key.1.0,
             ?pair,
-            "window buffers dropped with the window's contents"
+            "window buffers dropped"
         );
-        if let Some(presenter) = self.connections.presenter_of(key.0) {
-            let (wid, buffers) = (key.1, pair.ids);
-            fx.send(presenter, ServerMessage::BuffersDropped { wid, buffers });
+        let (wid, buffers) = (key.1, pair.ids);
+        if let Some(render_server) = self.connections.render_server() {
+            fx.send(
+                render_server,
+                ServerMessage::BuffersDropped { wid, buffers },
+            );
         }
+    }
+
+    /// Say which layer context fills a window. With [`LayerContextId::NONE`] none does any more.
+    pub(crate) fn set_layer_context(&mut self, key: WindowKey, context: LayerContextId) {
+        let Some(win) = self.scene.get_mut(key) else {
+            return;
+        };
+        win.layer_context = context;
+        tracing::debug!(
+            pid = key.0.0,
+            wid = key.1.0,
+            context = context.0,
+            "window layer context set"
+        );
     }
 
     /// Take the frame that a presenter wrote to one of a window's shared buffers, of which `rows` differ from the last one

@@ -1,4 +1,4 @@
-//! The compositor's part of the shared buffers for the tests: memory that both a test, as the presenter, and the server see.
+//! The compositor's part of the shared buffers for the tests: memory that both a test, as the render server, and the server see.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -22,7 +22,7 @@ pub(crate) struct SharedMemory {
 }
 
 impl SharedMemory {
-    /// Write to a buffer through the presenter's mapping, from byte `at` on.
+    /// Write to a buffer through the render server's mapping, from byte `at` on.
     pub(crate) fn write(&self, buffer: BufferId, at: usize, bytes: &[u8]) {
         let mut buffers = self.buffers.borrow_mut();
         let buffer = buffers.get_mut(&buffer).expect("the server has the buffer");
@@ -53,17 +53,17 @@ fn frame_bytes(size: PixelSize) -> usize {
     Rows::all(size).bytes(RowBytes::packed(size.width)).len()
 }
 
-/// Draw a window as a presenter does that has no buffers for it yet: ask for them, write the frame's first `pixels` to one,
-/// the rest of which is transparent, and present it. Returns what the server did with the frame, or with the request if it
-/// gave no buffers.
+/// Draw a window as the render server does that has no buffers for it yet: ask for them, write the frame's first `pixels` to
+/// one, the rest of which is transparent, and present it. Returns what the server did with the frame, or with the request if
+/// it gave no buffers.
 pub(crate) fn present_frame(
     server: &mut WindowServer<SharedMemory>,
-    presenter: ConnectionId,
+    render_server: ConnectionId,
     wid: WindowId,
     size: PixelSize,
     pixels: &[u8],
 ) -> Outgoing {
-    let fx = server.handle(presenter, ClientMessage::RequestBuffers { wid, size });
+    let fx = server.handle(render_server, ClientMessage::RequestBuffers { wid, size });
     let mut answers = fx.deliveries.iter();
     let given = answers.find_map(|sent| match sent.message {
         ServerMessage::WindowBuffers { buffers, .. } => Some(buffers[0]),
@@ -79,7 +79,7 @@ pub(crate) fn present_frame(
         frame: FrameNumber(1),
         rows: Rows::all(size),
     };
-    server.handle(presenter, message)
+    server.handle(render_server, message)
 }
 
 impl Backings for SharedMemory {

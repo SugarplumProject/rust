@@ -1,7 +1,8 @@
-//! One shared buffer: memory that the server makes, an app draws a window into, and the server copies frames out of.
+//! One shared buffer: memory that the server makes, the render server draws a window into, and the server copies frames
+//! out of.
 //!
-//! The app is not trusted with it. The memory has a fixed size, so that it cannot be taken away under a copy, and the server
-//! never makes a reference to it, because the app can write at any time. What the server reads can be any bytes, so it only
+//! The render server is not trusted with it. The memory has a fixed size, so that it cannot be taken away under a copy, and the server
+//! never makes a reference to it, because the other can write at any time. What the server reads can be any bytes, so it only
 //! ever copies them to memory of its own.
 
 use std::io;
@@ -16,12 +17,12 @@ pub struct SharedBuffer {
 }
 
 impl SharedBuffer {
-    /// Make a buffer of `bytes` zero bytes. The descriptor is for the app, and the mapping does not need it.
+    /// Make a buffer of `bytes` zero bytes. The descriptor is for the render server, and the mapping does not need it.
     pub fn make(bytes: usize) -> io::Result<(Self, OwnedFd)> {
         let flags = MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING;
         let file = memfd_create("sugarplum-window", flags)?;
         ftruncate(&file, bytes as u64)?;
-        // The last one keeps the app from adding seals, such as one that stops its own later writes.
+        // The last one keeps the render server from adding seals, such as one that stops its own later writes.
         fcntl_add_seals(&file, SealFlags::SHRINK | SealFlags::GROW | SealFlags::SEAL)?;
         let memory = MmapOptions::new().len(bytes).map_raw_read_only(&file)?;
         Ok((Self { memory }, file))
@@ -38,8 +39,8 @@ impl SharedBuffer {
         let source = unsafe { self.memory.as_ptr().add(at) };
         // SAFETY: the mapping has `target.len()` bytes from `source` on. They can all be read, because the file is as long as
         // the mapping and its seals keep anyone from shrinking it. `target` is borrowed for this alone and is not shared
-        // memory, so the two do not overlap. The app can write to the source during the copy. Then `target` gets a mix of its
-        // old and new pixels, which only show in its own window: no byte is looked at here, and any byte is a valid `u8`.
+        // memory, so the two do not overlap. The render server can write to the source during the copy. Then `target` gets a mix
+        // of old and new pixels, which only show in that window: no byte is looked at here, and any byte is a valid `u8`.
         unsafe { source.copy_to_nonoverlapping(target.as_mut_ptr(), target.len()) };
         true
     }

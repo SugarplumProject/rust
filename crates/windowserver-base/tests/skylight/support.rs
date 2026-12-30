@@ -10,8 +10,8 @@ use sugarplum_skylight_protocol::connection::event_stream::{NotificationRecord, 
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::session::SessionUser;
-use sugarplum_skylight_protocol::window::{OrderWindow, TerminateWindow};
-use sugarplum_windowserver_base::{Config, Outgoing, WindowServer};
+use sugarplum_skylight_protocol::window::{OrderWindow, SetWindowLayerContext, TerminateWindow};
+use sugarplum_windowserver_base::{Config, Outgoing, Peer, WindowServer};
 
 use crate::client::new_connection;
 pub(crate) use crate::client::{ask, fetch, reply, retcode, send, woken, word};
@@ -92,11 +92,27 @@ pub(crate) fn client_window(
     WindowId(word(&created, 8))
 }
 
-/// A socket that presents for `pid`, and what the server did with its hello.
-pub(crate) fn presenter(server: &mut WindowServer<SharedMemory>, pid: u32) -> ConnectionId {
-    let socket = server.connect(Some(Pid(pid))).unwrap();
-    let _ = server.handle(socket, ClientMessage::Present { pid: Pid(pid) });
+/// The render server, attached.
+pub(crate) fn render_server(server: &mut WindowServer<SharedMemory>) -> ConnectionId {
+    let socket = server.connect(Peer::RenderServer(Pid(900))).unwrap();
+    let _ = server.handle(socket, ClientMessage::PresentLayerContexts);
     socket
+}
+
+/// Say which layer context fills a window. The message has no reply.
+pub(crate) fn set_context(
+    server: &mut WindowServer<SharedMemory>,
+    client: ConnectionId,
+    pid: u32,
+    wid: WindowId,
+    context: u32,
+) -> Outgoing {
+    let request = SetWindowLayerContext {
+        window: wid,
+        context: LayerContextId(context),
+    };
+    let request = request.encode();
+    send(server, client, pid, 0, PortKind::Connection, &request)
 }
 
 /// Present a transparent frame.

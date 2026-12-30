@@ -52,7 +52,7 @@ newtype! {
     BufferId(u64)
 }
 newtype! {
-    /// The number of a window's frame, which the library in the app that draws the windows counts.
+    /// The number of a window's frame, which the render server counts for each window.
     FrameNumber(u32)
 }
 newtype! {

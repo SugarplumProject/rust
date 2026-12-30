@@ -1,13 +1,14 @@
-//! What the server knows of a window's surfaces. It only keeps them: the app's readback library draws them into the
-//! window's frame.
+//! What the server knows of a window's surfaces. It only keeps them: the render server draws those that show a layer context
+//! into the window's frame, and nothing draws the others.
 
 use euclid::Rect;
 use sugarplum_models::{
-    DisplayId, LayerContextId, OrderPlace, PixelScale, SurfaceId, WindowId, WindowLocal,
+    ContextArea, DisplayId, LayerContextId, OrderPlace, PixelScale, ShownContext, SurfaceId,
+    WindowId, WindowLocal,
 };
 
-use crate::WindowKey;
 use crate::scene::Scene;
+use crate::{Window, WindowKey};
 
 /// One surface of a window.
 pub type Surface = sugarplum_models::Surface<SurfaceState>;
@@ -18,9 +19,9 @@ pub(crate) type Surfaces = sugarplum_models::Surfaces<SurfaceState>;
 /// What the server knows of a surface besides its place.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SurfaceState {
-    /// Whether it has no alpha channel.
+    /// Whether it has no alpha channel. Nothing goes by it: its layers are drawn with the alpha they have.
     pub opaque: bool,
-    /// How many of its pixels make a point. Nothing goes by it: the readback library draws at the window's resolution.
+    /// How many of its pixels make a point. Nothing goes by it: its layers are drawn at the window's resolution.
     pub resolution: PixelScale,
     /// What it shows.
     pub content: SurfaceContent,
@@ -53,6 +54,40 @@ pub enum SurfaceContent {
     Display(DisplayId),
     /// The layers of a CoreAnimation context.
     LayerContext(LayerContextId),
+}
+
+impl Window {
+    /// The layer contexts that it shows, the lowest first: its own, then those of the surfaces that are ordered in.
+    pub(crate) fn shown_contexts(&self) -> impl Iterator<Item = ShownContext> {
+        let own = ShownContext {
+            context: self.layer_context,
+            area: ContextArea::Window,
+        };
+        let surfaces = self
+            .surfaces
+            .as_slice()
+            .iter()
+            .rev()
+            .filter(|surface| surface.is_ordered_in())
+            .filter_map(|surface| match surface.state.content {
+                SurfaceContent::LayerContext(context) => Some(ShownContext {
+                    context,
+                    area: ContextArea::Surface(surface.bounds),
+                }),
+                SurfaceContent::None | SurfaceContent::Window(_) | SurfaceContent::Display(_) => {
+                    None
+                }
+            });
+
+        std::iter::once(own)
+            .chain(surfaces)
+            .filter(|shown| shown.context != LayerContextId::NONE)
+    }
+
+    /// Whether it shows a layer context, so that the render server draws it.
+    pub(crate) fn shows_layers(&self) -> bool {
+        self.shown_contexts().next().is_some()
+    }
 }
 
 impl Scene {

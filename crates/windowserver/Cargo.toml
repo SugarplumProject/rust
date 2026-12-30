@@ -19,6 +19,7 @@ sugarplum-windowserver-base.workspace = true
 anyhow.workspace = true
 calloop.workspace = true
 clap.workspace = true
+derive_more.workspace = true
 directories.workspace = true
 euclid.workspace = true
 memmap2.workspace = true

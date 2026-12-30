@@ -1,9 +1,9 @@
-//! The shared buffers that apps draw their windows into: which pair a window has, and how much memory the contents of each
+//! The shared buffers that the render server draws windows into: which pair a window has, and how much memory the contents of each
 //! process's windows take. Making and dropping the memory is the caller's part ([`Backings`](crate::Backings)).
 
 use rustc_hash::FxHashMap;
 use sugarplum_ipc::BUFFERS_PER_WINDOW;
-use sugarplum_models::{BufferId, Pid, PixelSize, RowBytes, Rows};
+use sugarplum_models::{BufferId, PixelSize, RowBytes, Rows};
 
 use crate::WindowKey;
 use crate::limits::MAX_CONTENT_BYTES_PER_PROCESS;
@@ -39,9 +39,10 @@ pub(crate) struct SharedBuffers {
 }
 
 impl SharedBuffers {
-    /// Choose the ids for a new pair of a window, for frames of `size` pixels. `None` if the contents of its process's windows
-    /// would take more than [`MAX_CONTENT_BYTES_PER_PROCESS`] with it. `others` are the other windows of the process, with the
-    /// size of the copy that the server has of each. The window's own pair and copy do not count: the new ones replace them.
+    /// Choose the ids for a new pair of a window, for frames of `size` pixels. `None` if the contents of
+    /// the windows of the window's process would take more than [`MAX_CONTENT_BYTES_PER_PROCESS`] with it. `others` are the
+    /// other windows of the process, with the size of the copy that the server has of each. The window's own pair and copy do
+    /// not count: the new ones replace them.
     pub(crate) fn plan(
         &mut self,
         size: PixelSize,
@@ -72,25 +73,17 @@ impl SharedBuffers {
 
     /// The size of a frame in one of the window's own buffers. `None` if it has no such buffer (any more).
     pub(crate) fn frame_size(&self, key: WindowKey, buffer: BufferId) -> Option<PixelSize> {
-        let pair = self.pairs.get(&key)?;
+        let pair = self.pair(key)?;
         pair.ids.contains(&buffer).then_some(pair.size)
     }
 
-    /// The size of a frame in the window's pair, if it has one.
-    pub(crate) fn pair_size(&self, key: WindowKey) -> Option<PixelSize> {
-        self.pairs.get(&key).map(|pair| pair.size)
+    /// The window's pair, if it has one.
+    pub(crate) fn pair(&self, key: WindowKey) -> Option<BufferPair> {
+        self.pairs.get(&key).copied()
     }
 
     /// Forget a window. Returns its pair, whose memory the caller drops.
     pub(crate) fn forget_window(&mut self, key: WindowKey) -> Option<BufferPair> {
         self.pairs.remove(&key)
-    }
-
-    /// Forget the windows of a process. Returns their pairs, whose memory the caller drops.
-    pub(crate) fn forget_process(&mut self, pid: Pid) -> Vec<BufferPair> {
-        self.pairs
-            .extract_if(|&(owner, _), _| owner == pid)
-            .map(|(_, pair)| pair)
-            .collect()
     }
 }

@@ -16,7 +16,7 @@ set -Eeuo pipefail
 usage() { sed -n '3s/^# //p' "$0" >&2; exit 2; }
 die() { echo "build-docs: $*" >&2; exit 1; }
 
-mac_only=(sugarplum-layer-readback sugarplum-mach-relay sugarplum-sys)
+mac_only=(sugarplum-mach-relay sugarplum-presenter sugarplum-render-server sugarplum-sys)
 
 # Empties DIR, or makes it. The mark tells its earlier output from a directory given by mistake.
 fresh() { # DIR
@@ -30,6 +30,14 @@ fresh() { # DIR
 crates() { # CARGO-TREE-ARGUMENTS...
     cargo tree --locked --quiet --target "$triple" --edges normal --prefix none --format '{p}' "$@" |
         awk '/ \(\// { print $1 }' | sort -u
+}
+
+# The folder with a crate's pages. A program has the name of its binary.
+pages() { # CRATE
+    case $1 in
+        sugarplum-installer-cli) echo sugarplum ;;
+        *) echo "${1//-/_}" ;;
+    esac
 }
 
 section() { # NAME [OUT]; `is_unplaced` says the rest
@@ -57,9 +65,9 @@ section() { # NAME [OUT]; `is_unplaced` says the rest
     # Again, one after another: rustdoc links to another crate only if that one's pages are there. Cargo removes a crate's
     # pages just before rustdoc writes them anew, and does that only for a crate whose start page is gone. All crates are
     # named again because Cargo turns on the features that any of them wants.
-    for name in $names; do rm "$doc/${name//-/_}/index.html"; done
+    for name in $names; do rm "$doc/$(pages "$name")/index.html"; done
     "${document[@]}" --jobs 1 "${packages[@]}"
-    for name in $names; do [[ -s $doc/${name//-/_}/index.html ]] || die "rustdoc wrote no page for $name"; done
+    for name in $names; do [[ -s $doc/$(pages "$name")/index.html ]] || die "rustdoc wrote no page for $name"; done
     if grep -rlE --include='*.html' 'href="(sugarplum_[a-z_]+::|[A-Z][A-Za-z]*")' "$doc"; then die 'the pages above have links that lead nowhere'; fi
     fresh "$2"
     cp -R "$doc/." "$2/"

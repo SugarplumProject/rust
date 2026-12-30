@@ -87,7 +87,7 @@ build-windowserver *args:
 test-linux:
     bash scripts/build-windowserver.sh --test
 
-# Build and check the layer readback library and the Mach relay on macOS
+# Build and check the Mach relay and the render server on macOS
 build-mach-o out="dist/mach-o":
     bash scripts/build-mach-o.sh "$1"
 

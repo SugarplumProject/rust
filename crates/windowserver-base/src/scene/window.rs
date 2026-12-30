@@ -9,7 +9,7 @@ use sugarplum_models::display::BYTES_PER_PIXEL;
 use sugarplum_models::display::backing_size;
 use sugarplum_models::{
     Bitmap, ConnectionId, Desktop, DesktopBox, DesktopOffset, DesktopRect, DesktopSize, HostTime,
-    Pid, PixelMap, PixelOffset, PixelScale, PixelSize, PortHandle, RowBytes, Rows,
+    LayerContextId, Pid, PixelMap, PixelOffset, PixelScale, PixelSize, PortHandle, RowBytes, Rows,
     TransformPlacement, WindowId, WindowLevel, WindowLocal, WindowTags,
 };
 
@@ -67,6 +67,8 @@ pub struct Window {
     pub(crate) state_page: Option<PortHandle>,
     /// The memory its client draws it into, if it asked for any.
     pub(crate) client_backing: ClientBacking,
+    /// The layer context that fills it, which the render server draws below those of its surfaces.
+    pub(crate) layer_context: LayerContextId,
     pub(crate) attributes: WindowAttributes,
 }
 
@@ -131,6 +133,7 @@ impl Window {
             alpha: 1.0,
             state_page: None,
             client_backing: ClientBacking::default(),
+            layer_context: LayerContextId::NONE,
             attributes: WindowAttributes::default(),
         }
     }

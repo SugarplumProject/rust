@@ -84,6 +84,7 @@ pub(super) fn window_call<B: Backings>(
         WindowSetActiveShadowLegacy,
         SetWindowHasKeyAppearance,
         SetWindowHasMainAppearance,
+        SetWindowLayerContext,
         WindowSetTrustedForObscuring,
         PackagesSetWindowConstraints,
         GetOnScreenWindowCount,

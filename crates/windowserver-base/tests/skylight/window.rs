@@ -24,8 +24,8 @@ use sugarplum_windowserver_base::WindowServer;
 use crate::replay::{KnownDifference, Replies};
 use crate::support::{
     SharedMemory, ask, client_window, client_with_window, connect, flush, not_utf_8, order,
-    presenter, recorded, region_of_bands, release, reply, retcode, send, server, shaped_client,
-    status, window_region, word, words_reply,
+    recorded, region_of_bands, release, render_server, reply, retcode, send, server, set_context,
+    shaped_client, status, window_region, word, words_reply,
 };
 
 /// Where a routine's body keeps the window id: after the NDR record, except for `SetWindowListTags` (the number of
@@ -230,9 +230,10 @@ fn calculators_recorded_window_setup_builds_its_windows() {
         "{main}"
     );
     assert_eq!(main["owner_pid"], pid);
-    // The readback library's presenter attaches and commits a buffer of the shaped size; the renderer imports it.
+    // The render server attaches and commits a buffer of the shaped size; the renderer imports it.
     let main_id = WindowId(main["number"].as_u64().unwrap() as u32);
-    let presenting = presenter(&mut server, pid);
+    let _ = set_context(&mut server, client, pid, main_id, 7);
+    let presenting = render_server(&mut server);
     flush(&mut server, presenting, main_id, 232, 321);
     assert!(
         server.dirty_windows().any(|win| win.wid() == main_id),
@@ -906,7 +907,8 @@ fn ordered_state_and_property_deletion_answer_as_the_recordings_show() {
         ask(server, client, 2300, 80, &RequestMessage::encode(&request))[36]
     };
     // A frame arrives before the app orders the window in: stored, not ordered in.
-    let presenting = presenter(&mut server, 2300);
+    let _ = set_context(&mut server, client, 2300, window, 7);
+    let presenting = render_server(&mut server);
     flush(&mut server, presenting, window, 100, 100);
     assert_eq!(ordered(&mut server), 0);
     let order = OrderFrontConditionally {

@@ -870,7 +870,7 @@ mod tests {
     struct Screen {
         harness: Harness,
         app: Pipe,
-        presenter: Pipe,
+        render_server: Pipe,
         window: WindowKey,
         gpu: FakeGpu,
         scene: SceneRenderer<FakeTexture>,
@@ -883,7 +883,7 @@ mod tests {
             let (_, app) = harness.app(10);
             let window = create_window(&mut harness, &app, 10);
             let mut screen = Self {
-                presenter: harness.presenter(10),
+                render_server: harness.render_server(),
                 harness,
                 app,
                 window,
@@ -897,7 +897,7 @@ mod tests {
         }
 
         fn buffers(&mut self, size: PixelSize) -> Drawing {
-            self.harness.buffers(&self.presenter, self.window, size)
+            self.harness.buffers(&self.render_server, self.window, size)
         }
 
         fn resize(&mut self, size: PixelSize) {
@@ -923,7 +923,7 @@ mod tests {
         /// Write a byte to rows of a buffer, and present them.
         fn present(&mut self, drawing: &Drawing, buffer: usize, rows: Rows, byte: u8) {
             drawing.fill(buffer, rows, byte);
-            self.presenter.write_in(&drawing.flush(buffer, 1, rows));
+            self.render_server.write_in(&drawing.flush(buffer, 1, rows));
             assert!(self.harness.poll());
         }
 
@@ -977,7 +977,7 @@ mod tests {
         let (mut screen, _) = Screen::new();
         screen.resize(PixelSize::new(50, 50));
         screen.resize(FRAME);
-        // The new buffers are empty but for a row, and the app says so little.
+        // The new buffers are empty but for a row, and the render server says so little.
         let drawing = screen.buffers(FRAME);
         screen.present(&drawing, 0, rows(1, 1), 2);
         assert_eq!(screen.uploaded(), [None]);

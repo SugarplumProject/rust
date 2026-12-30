@@ -1,4 +1,4 @@
-//! Late-bound symbols, so a library loads before the frameworks it calls.
+//! Late-bound symbols, so a program starts before the frameworks it calls are loaded.
 
 use std::ffi::{CStr, c_void};
 use std::ptr::NonNull;

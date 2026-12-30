@@ -5,7 +5,7 @@
 //! first word is a generation, mapped read-only, and the pixels, mapped read-write. The client compares the generation on
 //! every lock of the backing and asks for the pixels again when it changed, which is how a resize reaches it. A flush is
 //! answered by reading the flushed rows out of the pixel object; they are kept in the window's [`Backings`] and published
-//! as a frame, as one that a presenter sends is.
+//! as a frame, as one that the render server sends is.
 
 mod helpers;
 
@@ -144,8 +144,8 @@ impl Handler for GetWindowBackingPort {
     }
 }
 
-/// Read the rows the client drew. A window that is not the sender's, or has no pixels, or whose frames the readback
-/// library publishes, is left alone. There is no reply port in any of the 58 recorded requests.
+/// Read the rows the client drew. A window that is not the sender's, or has no pixels, or whose frames the render
+/// server publishes, is left alone. There is no reply port in any of the 58 recorded requests.
 impl Handler for FlushRegion {
     const OUTCOME: Outcome = Outcome::Answered;
 
@@ -164,7 +164,7 @@ impl Handler for FlushRegion {
             tracing::debug!(
                 pid = cx.pid.0,
                 wid = self.window.0,
-                "flush ignored: the readback library presents this window"
+                "flush ignored: the render server presents this window"
             );
             return Ok(NoReply);
         }

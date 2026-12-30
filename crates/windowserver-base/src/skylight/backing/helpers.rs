@@ -1,11 +1,11 @@
 //! What the backing routines use to answer, and what happens to a backing when no routine is being answered: the relay sends
-//! the pixels it read, the window gets a new size, or the readback library presents it.
+//! the pixels it read, the window gets a new size, or the render server presents it.
 
 use std::ops::Range;
 
 use sugarplum_models::display::BYTES_PER_PIXEL;
 use sugarplum_models::{
-    ConnectionId, Pid, PixelScale, PixelSize, PortHandle, RowBytes, Seq, WindowLocal,
+    ConnectionId, PixelScale, PixelSize, PortHandle, RowBytes, Seq, WindowLocal,
 };
 use sugarplum_skylight_protocol::formats::region::Region;
 
@@ -189,7 +189,7 @@ impl<B: Backings> WindowServer<B> {
         let _ = self.memory.take_deferred(owner, key);
     }
 
-    /// The readback library published a frame of a window: what its client flushes no longer counts.
+    /// The render server published a frame of a window: what its client flushes no longer counts.
     pub(crate) fn client_backing_presented(&mut self, key: WindowKey) {
         let Some(win) = self.scene.get_mut(key) else {
             return;
@@ -197,13 +197,6 @@ impl<B: Backings> WindowServer<B> {
         win.client_backing.presented = true;
         let owner = win.owner();
         let _ = self.memory.take_deferred(owner, key);
-    }
-
-    /// The process's readback library is gone: its windows' flushes count again.
-    pub(crate) fn client_backing_presenter_left(&mut self, pid: Pid) {
-        for win in self.scene.iter_mut().filter(|win| win.pid() == pid) {
-            win.client_backing.presented = false;
-        }
     }
 }
 

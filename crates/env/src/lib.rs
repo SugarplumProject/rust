@@ -88,18 +88,6 @@ pub mod harness {
     }
 }
 
-/// The layer readback library's variables (`sugarplum-layer-readback`, inserted into apps that run on Apple's SkyLight).
-pub mod layer_readback {
-    use super::{OsString, PathBuf, path};
-
-    variables! {
-        /// The compositor socket the library presents frames on.
-        SOCKET = "SUGARPLUM_LAYER_READBACK_SOCKET" => fn socket -> Option<PathBuf> = path;
-        /// The library's log file.
-        LOG_FILE = "SUGARPLUM_LAYER_READBACK_LOG_FILE" => fn log_file -> Option<PathBuf> = path;
-    }
-}
-
 /// The Mach relay's variables.
 pub mod mach_relay {
     use super::{OsString, PathBuf, path};
@@ -112,6 +100,30 @@ pub mod mach_relay {
     }
 }
 
+/// The render server's variables.
+pub mod render_server {
+    use super::{OsString, PathBuf, path};
+
+    variables! {
+        /// The compositor socket the render server presents frames on.
+        SOCKET = "SUGARPLUM_RENDER_SERVER_SOCKET" => fn socket -> Option<PathBuf> = path;
+        /// The render server's log file.
+        LOG_FILE = "SUGARPLUM_RENDER_SERVER_LOG_FILE" => fn log_file -> Option<PathBuf> = path;
+    }
+}
+
+/// The variables of `sugarplum setup`.
+pub mod setup {
+    use super::OsString;
+
+    variables! {
+        /// The key for macOS's encrypted apps, for a setup that can't ask for it. It is a secret, so never print it. An empty value counts
+        /// as unset, and what is not UTF-8 is not the key.
+        DSMOS_KEY = "SUGARPLUM_SETUP_DSMOS_KEY" => fn dsmos_key -> Option<String> =
+            |value| value.filter(|value| !value.is_empty()).map(|value| value.to_string_lossy().into_owned());
+    }
+}
+
 /// WindowServer's variables.
 pub mod windowserver {
     use super::{OsString, PathBuf, path};
@@ -119,6 +131,10 @@ pub mod windowserver {
     /// The backing pixel scale (1 or 2) WindowServer exposes. Clap reads it, so
     /// it has no function here.
     pub const SCALE: &str = "SUGARPLUM_WINDOWSERVER_SCALE";
+
+    /// The program that WindowServer trusts to be the render server, as the kernel names it. Unset, it takes none. Clap reads it
+    /// too.
+    pub const RENDER_SERVER: &str = "SUGARPLUM_WINDOWSERVER_RENDER_SERVER";
 
     variables! {
         /// WindowServer's log file.
@@ -135,7 +151,7 @@ mod tests {
     #[test]
     fn unset_variables_give_defaults() {
         with_vars(&[], || {
-            assert_eq!(layer_readback::socket(), None);
+            assert_eq!(render_server::socket(), None);
             assert_eq!(log_filter(), None);
         });
     }
@@ -144,11 +160,11 @@ mod tests {
     fn empty_paths_count_as_unset() {
         with_vars(
             &[
-                (layer_readback::LOG_FILE, ""),
+                (render_server::LOG_FILE, ""),
                 (windowserver::LOG_FILE, "/x/y"),
             ],
             || {
-                assert_eq!(layer_readback::log_file(), None);
+                assert_eq!(render_server::log_file(), None);
                 assert_eq!(windowserver::log_file().as_deref(), Some(Path::new("/x/y")));
             },
         );

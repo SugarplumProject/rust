@@ -1,0 +1,24 @@
+[package]
+name = "sugarplum-installer-apple-media"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+apple-aar.workspace = true
+blowfish.workspace = true
+derive_more.workspace = true
+hfsplus.workspace = true
+plist.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+zerocopy.workspace = true
+zeroize.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+pbzx.workspace = true

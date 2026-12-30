@@ -35,7 +35,7 @@ struct Pixels {
     bytes: Vec<u8>,
 }
 
-/// The windows' pixels, and the shared buffers that apps draw them into.
+/// The windows' pixels, and the shared buffers that the render server draws them into.
 #[derive(Default)]
 pub struct Mappings {
     windows: FxHashMap<WindowKey, Pixels>,
@@ -164,15 +164,15 @@ impl Compositor {
         self.ipc.resume_accepting();
     }
 
-    /// Serve the clients. Returns whether the screen changed.
-    pub fn poll(&mut self) -> bool {
+    /// Serve the clients. Of the returned effects, only that the screen changed and that the session is over are left to do.
+    pub fn poll(&mut self) -> Outgoing {
         self.advance();
-        let effects = self.ipc.poll(&mut self.server);
-        self.screenshots.extend(effects.screenshots);
-        for request in &effects.window_lists {
-            self.write_window_list(request);
+        let mut effects = self.ipc.poll(&mut self.server);
+        self.screenshots.append(&mut effects.screenshots);
+        for request in effects.window_lists.drain(..) {
+            self.write_window_list(&request);
         }
-        effects.redraw
+        effects
     }
 
     /// Write a window list (atomically, like a screenshot) and answer the requester.
@@ -274,7 +274,7 @@ mod tests {
         };
         draw(1);
         mappings.copy_rows(key, size, buffer, Rows::all(size));
-        // The app draws on, and only the rows that are asked for are copied.
+        // The render server draws on, and only the rows that are asked for are copied.
         draw(2);
         assert_eq!(mappings.pixels(key), Some(&[1; 12][..]));
         mappings.copy_rows(key, size, buffer, Rows { first: 1, count: 1 });

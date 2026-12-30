@@ -1,62 +1,9 @@
-//! Darwin ABI types, dispatch queues and sockets.
+//! What several frameworks share: the untyped pointer, the option of a socket and the autorelease pool.
 
-pub use objc2_core_foundation::{CGPoint as Point, CGRect as Rect, CGSize as Size};
 use std::ffi::c_void;
-use std::time::Duration;
 
 /// An untyped pointer in a Darwin C ABI.
 pub type Raw = *mut c_void;
-
-/// Run `operation` on the main queue after `delay`.
-pub fn main_after(operation: impl FnOnce() + Send + 'static, delay: Duration) {
-    if let Ok(when) = dispatch2::DispatchTime::try_from(delay) {
-        let _ = dispatch2::DispatchQueue::main().after(when, operation);
-    }
-}
-
-/// Call `handler` on the main thread every time the main run loop is about to sleep in one of the common modes, after the
-/// observers of a lower `order`. Returns whether the observer was installed. It stays until the process ends.
-pub fn observe_before_waiting(order: isize, handler: impl Fn() + Send + Sync + 'static) -> bool {
-    use objc2_core_foundation::{
-        CFRunLoop, CFRunLoopActivity, CFRunLoopObserver, kCFRunLoopCommonModes,
-    };
-    let Some(run_loop) = CFRunLoop::main() else {
-        return false;
-    };
-    // SAFETY: the linked CoreFoundation framework initializes this constant.
-    let Some(mode) = (unsafe { kCFRunLoopCommonModes }) else {
-        return false;
-    };
-    let block =
-        block2::RcBlock::new(move |_: *mut CFRunLoopObserver, _: CFRunLoopActivity| handler());
-    // SAFETY: CoreFoundation copies the block. Its captures can run on the
-    // main thread and outlive this call.
-    let observer = unsafe {
-        CFRunLoopObserver::with_handler(
-            None,
-            CFRunLoopActivity::BeforeWaiting.bits(),
-            true,
-            order,
-            Some(&block),
-        )
-    };
-    let Some(observer) = observer else {
-        return false;
-    };
-    // The run loop retains the observer.
-    run_loop.add_observer(Some(&observer), Some(mode));
-    true
-}
-
-/// Run `operation` once on a background dispatch queue, so that it never runs on the calling thread (and not on the
-/// main queue either). A library that must not block the app's main thread uses it to start its own threads.
-pub fn background(operation: impl FnOnce() + Send + 'static) {
-    use dispatch2::{DispatchQueue, DispatchQueueGlobalPriority, GlobalQueueIdentifier};
-    DispatchQueue::global_queue(GlobalQueueIdentifier::Priority(
-        DispatchQueueGlobalPriority::Default,
-    ))
-    .exec_async(operation);
-}
 
 /// Make a write to the socket `fd` whose peer is gone fail with `EPIPE`, rather than raise `SIGPIPE` in the process.
 ///

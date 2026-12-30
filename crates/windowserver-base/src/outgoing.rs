@@ -50,6 +50,9 @@ pub struct Outgoing {
     pub moved: bool,
     /// A compositor shortcut was pressed.
     pub hotkey: Option<Hotkey>,
+    /// The render server is gone, and the session ends with it: an app never connects to another one, so nothing would draw
+    /// its windows any more. The caller ends the program.
+    pub render_server_gone: bool,
 }
 
 impl Outgoing {

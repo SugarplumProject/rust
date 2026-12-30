@@ -4,14 +4,14 @@ Rules and conventions for all Rust crates under `crates/`.
 
 ## Lints
 
-Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inherited by every crate. `just check` runs Clippy and `cargo doc` (private items included) with `-D warnings`; `just build-windowserver --check` does the same for the compositor on Linux. CI runs both, and the push hook runs Clippy on macOS. Inherit the lints with `[lints]` and `workspace = true` in every member manifest.
+Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inherited by every crate. `just check` runs Clippy and `cargo doc` (private items included) with `-D warnings`; `just build-windowserver --check` does the same for the compositor on Linux. On Linux, [`scripts/check-linux.sh`](../scripts/check-linux.sh) runs Clippy and the tests for the compositor with its crates and for `sugarplum-installer-apple-media`, `sugarplum-installer-setup` and `sugarplum-installer-cli`. CI runs both, and the push hook runs Clippy on macOS. Inherit the lints with `[lints]` and `workspace = true` in every member manifest.
 
 ## Cargo Manifests
 
 [`scripts/check-cargo-manifests.py`](../scripts/check-cargo-manifests.py) enforces everything in this section and runs in `just check` and the commit hook. It also checks the inherited lints, the `sugarplum-` prefix and that no crate directory is called `core`. It only reports, so fix the manifest by hand.
 
 - **Package fields:** every member uses `version.workspace = true`, `edition.workspace = true` and `license.workspace = true`.
-- **Root:** name every crate in `members`, sorted and without a glob: the crates of `crates/skylight-protocol/` are one level deeper than the others, and Cargo takes a folder without a manifest that a glob matches as an error. Declare all dependencies in the root [`Cargo.toml`](../Cargo.toml) under `[workspace.dependencies]`, with their versions, paths and features. This includes every workspace crate (`sugarplum-*`) and any build, dev and target-specific dependencies.
+- **Root:** name every crate in `members`, sorted and without a glob: the crates of `crates/skylight-protocol/` and `crates/installer/` are one level deeper than the others, and Cargo takes a folder without a manifest that a glob matches as an error. Declare all dependencies in the root [`Cargo.toml`](../Cargo.toml) under `[workspace.dependencies]`, with their versions, paths and features. This includes every workspace crate (`sugarplum-*`) and any build, dev and target-specific dependencies.
 - **Members:** inherit each dependency with `name.workspace = true` in the appropriate dependency table. Only two settings may be added:
   - `optional = true`, which Cargo doesn't allow in the root: `objc2 = { workspace = true, optional = true }`.
   - `features` on a workspace crate, to select features only that member needs: `sugarplum-sys = { workspace = true, features = ["frameworks"] }`. Members can't remove a feature set in the root, and `sugarplum-mach-relay` must not get `frameworks`.
@@ -19,7 +19,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 
 ## Naming
 
-- **New or restructured crates use `sugarplum-`:** `sugarplum-models`, `sugarplum-env`, `sugarplum-paths`, `sugarplum-keyboard`, `sugarplum-ipc`, `sugarplum-skylight-protocol` with the crates of its parts (`sugarplum-skylight-protocol-<folder>`), and `sugarplum-windowserver-base`. New runtime paths, log file names, and thread names use `sugarplum`.
+- **New or restructured crates use `sugarplum-`:** `sugarplum-models`, `sugarplum-env`, `sugarplum-paths`, `sugarplum-keyboard`, `sugarplum-ipc`, `sugarplum-skylight-protocol` with the crates of its parts (`sugarplum-skylight-protocol-<folder>`), `sugarplum-windowserver-base`, `sugarplum-installer-apple-media`, `sugarplum-installer-setup` and `sugarplum-installer-cli`. New runtime paths, log file names, and thread names use `sugarplum`.
 - **Existing crates keep `sugarplum-`** until the project-wide rename: `sugarplum-sys`, `sugarplum-logging`, and `sugarplum-windowserver`.
 - **Environment variables keep their names:** existing `SUGARPLUM_*` and `DARLING_*` variables are unchanged (see [ENVIRONMENT_VARIABLES.md](https://github.com/SugarplumProject/sugarplum/blob/main/docs/ENVIRONMENT_VARIABLES.md)).
 - **Preserved C ABI names:** the exported `aqua_appkit_*` C symbols stay as they are.
@@ -29,7 +29,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 
 - **No `tokio` in any process:**
   - `sugarplum-windowserver` runs on `calloop` (Smithay is built on `calloop` and its GLES renderer is `!Send`). Use `calloop`'s own executor if `async fn` is ever needed.
-  - `sugarplum-layer-readback` keeps one writer and one reader thread rather than running a multi-threaded async runtime inside every Darling app process.
+  - `sugarplum-presenter` keeps one writer and one reader thread rather than running a multi-threaded async runtime.
 - **No actor model in WindowServer:** its state is tightly coupled (for example, hit-testing needs windows, stacking order, and Dock pixels), so WindowServer is one sans-IO `WindowServer` state machine that owns its state [in parts](#rules) (rule 14).
 
 ## Rules
@@ -131,7 +131,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 5. **Crate boundaries:**
    - `sugarplum-models`: pure shared data, IDs and geometry. It depends on no other workspace crate.
    - `sugarplum-env`: every environment variable the Rust crates read, as a typed value. It has no dependencies.
-   - `sugarplum-paths`: every runtime path, as Linux and as Darling name it, and the creation of the runtime directories. It depends on `sugarplum-models` for the IDs in file names and on `sugarplum-env` for the overrides.
+   - `sugarplum-paths`: every runtime path, as Linux and as Darling name it, and the creation of the runtime directories. It depends on `sugarplum-env` for the overrides.
    - `sugarplum-keyboard`: which Mac key a Linux key is, which modifier it holds and what it types: the evdev key map, `uchr` keyboard layouts and the characters of key events (no I/O; builds and tests on macOS and Linux). It depends on `sugarplum-models` only.
    - `sugarplum-ipc`: the messages on WindowServer's socket as plain enums, and their encoding: `encode` and the sans-IO `MessageDecoder`. The only I/O in it passes file descriptors beside the messages (`send_with_descriptors` and `ServerStream`), so that both ends follow one rule. Declare a payload of bytes with `serde_bytes`, and add no field that a message doesn't use.
    - `sugarplum-skylight-protocol`, in `crates/skylight-protocol/meta`: Big Sur WindowServer's Mach (MIG) wire format (no I/O; builds and tests on macOS and Linux). It adds request validation to the crates it brings together, and has each group under the name of a module and the modules of `-base` directly: `sugarplum_skylight_protocol::window` is `sugarplum-skylight-protocol-window`, and `sugarplum_skylight_protocol::message` is the `message` of `sugarplum-skylight-protocol-base`.
@@ -140,19 +140,24 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
      - `sugarplum-skylight-protocol-generator`: the build scripts and `just show-generated` generate the declarations and the documentation with it. It depends on no other workspace crate. As a build dependency it is the one exception to what `sugarplum-models` and `-base` may depend on.
      - What needs more than one group, such as the state machine, depends on `sugarplum-skylight-protocol`. What needs few of them, such as the Mach relay, names them.
    - `sugarplum-mach-relay`: forwards Mach messages between Darling and the compositor's socket; decodes nothing beyond descriptors. It also tells LaunchServices which app is in front, for WindowServer.
+   - `sugarplum-presenter`: how a process inside Darling presents frames of windows: the connection to WindowServer, its threads and the shared buffers. It does not draw.
+   - `sugarplum-render-server`: hosts Apple's render server and draws the windows that show a layer context, on one thread. QuartzCore's calls are in `sugarplum-sys`; when a window is drawn is decided without them.
    - `sugarplum-windowserver-base`: all of WindowServer that needs no I/O (no Smithay, no sockets; builds and tests on macOS): the `WindowServer` state machine, which takes what clients send and the user's input, and returns what the clients are sent (`Outgoing`). It takes the modifier of each key and what keys type from `sugarplum-keyboard`.
-6. **Global state:** no new global state outside `sugarplum-layer-readback` (one `static LIBRARY` in `readback.rs`, because its interposed C functions carry no context pointer; the window table, pacing, queue and presenter are plain values it holds). The only exceptions are thread-local reentrancy guards.
-7. **Unsafe isolation:** `unsafe` lives only in `sugarplum-sys`, `sugarplum-layer-readback` (its C-ABI entry points and the pointer reads and writes in them; `SO_NOSIGPIPE`, the shared buffers' memory and the dispatch call it needs live in `sugarplum-sys`), and the small Smithay and `mmap` calls in `sugarplum-windowserver`.
+   - `sugarplum-installer-apple-media`: Apple's files, unpacked from the user's macOS installer and compared with pinned hashes, and the check of the key for encrypted programs (files are its only I/O; builds and tests on macOS and Linux). It depends on no other workspace crate. The crates that read Apple's formats, such as `hfsplus` and `apple-aar`, stay behind its own types, and it limits every size that they take from the installer.
+   - `sugarplum-installer-setup`: what the commands of `sugarplum` do. The user's side checks, asks and explains, all through the trait `Face`, so it can be tested without a terminal. Root's side runs in several processes: the systemd service and its unit files, the sandbox that reads the installer, the call of `install.sh`, and the format of the progress ([SETUP_PROGRESS.md](SETUP_PROGRESS.md)). It never prints the key or has it in an error, a `Debug` output, an argument or an environment. Every program that it runs gets an environment made anew (`Machine::command`). Its tests have stand-ins for `sudo`, `systemctl` and `systemd-run`, and look for the key in everything that is written.
+   - `sugarplum-installer-cli`: the `sugarplum` program that a user runs on Linux. It has the arguments, and how everything looks: colours, bars and prompts on a terminal, plain lines elsewhere. What is said and done is in libraries. Only `extract`, a tool without questions, words its own messages here. Its hidden `internal` subcommands are the processes of `sugarplum-installer-setup`.
+6. **Global state:** no new global state. The exceptions are a late-bound symbol cached in a `OnceLock` (rule 8) and the `thread_local!` `OVERRIDES` in `sugarplum-env`, with which a test sets the variables that its thread sees.
+7. **Unsafe isolation:** `unsafe` lives only in `sugarplum-sys` and the small Smithay and `mmap` calls in `sugarplum-windowserver`.
    - Every `unsafe` block performs a single unsafe operation and carries a `// SAFETY:` comment explaining why the invariants hold (`clippy::undocumented_unsafe_blocks`, `clippy::multiple_unsafe_ops_per_block`, `clippy::missing_safety_doc`, `unsafe_op_in_unsafe_fn`).
    - Every other crate uses `#![forbid(unsafe_code)]`.
-   - `sugarplum-sys` uses crate-level `#![allow(unsafe_code)]`, and `sugarplum-layer-readback` allows it per item. Both keep granular blocks, enforced by the safety lints above.
+   - `sugarplum-sys` uses crate-level `#![allow(unsafe_code)]`. It keeps granular blocks, enforced by the safety lints above.
    - `unsafe` is for undefined behavior in our own process. A safe function whose misuse breaks another process or an outside contract, such as a raw write to a page that apps map, is not marked `unsafe`. Name it `_unvalidated`, list it under `disallowed-methods` in [`clippy.toml`](../clippy.toml) (`clippy::disallowed_methods`), and wrap it in functions that take typed values. Each use has an `#[expect(clippy::disallowed_methods, reason = "CORRECTNESS: …")]` that says why this call is right.
    - Every `#[allow]` and `#[expect]` has a specific `reason` (`clippy::allow_attributes_without_reason`).
-8. **Darwin bindings:** all Darwin FFI lives in `sugarplum-sys` (one module per framework) behind safe typed functions. Late-bound symbols (HIToolbox and private symbols) remain cached in `OnceLock` behind typed functions returning `Result`. Use generated bindings for public CoreGraphics calls. QuartzCore methods may use generated bindings on objects the app hands over. Keep AppKit and QuartzCore out of the readback library's load commands (the generated bindings look classes up at run time, so they need no load command; check the library with `otool -L`, because Cargo's test binaries link separately). In C ABI signatures, preserve Apple's integer widths and convert to Rust types just inside the boundary.
+8. **Darwin bindings:** all Darwin FFI lives in `sugarplum-sys` (one module per framework) behind safe typed functions. Late-bound symbols (HIToolbox and private symbols) remain cached in `OnceLock` behind typed functions returning `Result`. Use generated bindings for public calls, where they have them. A test may use `msg_send!` for a class that the module loads at run time. In C ABI signatures, preserve Apple's integer widths and convert to Rust types just inside the boundary.
 9. **Documentation:** document public items as if for outside developers (`missing_docs`, `clippy::missing_errors_doc`, `clippy::missing_panics_doc`, `rustdoc::broken_intra_doc_links`). Requests and replies of the `sugarplum-skylight-protocol` crates have [a shape of their own](#documentation-of-requests-and-replies).
 10. **Single-use helpers:** place a helper used by only one function inside that function (as a nested `fn` or closure), unless it has its own unit test. In `skylight/` of `sugarplum-windowserver-base`, a helper of one handler goes to the group's `helpers.rs` instead, unless it is a few lines nested in the handler (rule 1).
 11. **`const fn` and `#[inline]`:** mark functions `const fn` where possible (`clippy::missing_const_for_fn`). Use `#[inline]` only on small, non-generic `pub` functions called from other crates.
-12. **Logging and runtime paths:** use `tracing-appender` (`rolling::never`: blocking in the readback library, non-blocking in the compositor and the Mach relay) and resolve runtime paths exclusively through `sugarplum-paths` (`HostPath` and `DarlingPath`; only the `sugarplum-windowserver` binary calls `directories`).
+12. **Logging and runtime paths:** use `tracing-appender` (`rolling::never`, non-blocking) and resolve runtime paths exclusively through `sugarplum-paths` (`HostPath` and `DarlingPath`; only the binaries `sugarplum-windowserver` and `sugarplum-installer-cli` call `directories`). The setup service has no log file (see [Logging](#logging)).
 13. **Test layout:** unit tests go in an inline `#[cfg(test)] mod tests { … }` at the bottom of the file they test. Tests that only need a crate's public API may go in the crate's `tests/` directory instead. A unit test sends a request with `ask` or `send` of `skylight/request.rs`, and only a malformed one or one on another port with `call` or `effects`. Never give a test module its own file under `src/`, except in the crates of the message groups (rule 1). A test of a message that needs `request::decode`, or a group its crate does not depend on, goes in `crates/skylight-protocol/meta/tests/`, in the file of its group.
    - **Test sockets go in `/tmp`,** not `std::env::temp_dir()`: a socket's path is limited to about 100 bytes, and `TMPDIR` can be long, as in `nix develop` on macOS.
 14. **State in parts:** each field of `WindowServer` is a part: a struct in a file named after its subject that owns everything about it, such as `Scene` (the windows and their order) or `Focus` (the front app and who gets the keys). Don't add a loose map, set, `Option`, counter or next id to `WindowServer`. Put new state in the part whose subject it is, or make a new part if there is none. `config`, `backings` and `clock` are the exceptions.
@@ -244,8 +249,9 @@ A test that reads a stream decodes it with `event_stream::shapes::decode_stream`
 
 ## Logging
 
-- Use `tracing` with structured fields for Rust runtime diagnostics. Initialize `tracing-subscriber` through [`sugarplum-logging`](../crates/logging/src/lib.rs) at executable entry points. Embedded libraries such as the layer readback use a scoped dispatch so they preserve the host application's subscriber.
+- Use `tracing` with structured fields for Rust runtime diagnostics. Initialize `tracing-subscriber` through [`sugarplum-logging`](../crates/logging/src/lib.rs) at executable entry points.
 - Send the same events to stderr and an append-only file, both filtered by `SUGARPLUM_LOG`.
+- The setup service of `sugarplum-installer-setup` is the exception: it writes its few diagnostics only to stderr, without `tracing`. It runs as root under systemd, which puts them in the journal, so it needs no file of its own. The key may be in none of them.
 - Put routine lifecycle events at `info` and per-request, input, and frame diagnostics at `debug`.
 
 ## Environment Variables
@@ -256,9 +262,8 @@ Read every variable through [`sugarplum-env`](../crates/env/src/lib.rs). A build
 
 The lint levels come from the workspace. Each crate root only states whether it may use `unsafe`, because the workspace default is `deny`:
 
-- `#![forbid(unsafe_code)]`: `sugarplum-models`, `sugarplum-env`, `sugarplum-paths`, `sugarplum-keyboard`, `sugarplum-ipc`, `sugarplum-windowserver-base`, `sugarplum-logging`, every `sugarplum-skylight-protocol` crate and `sugarplum-mach-relay`.
+- `#![forbid(unsafe_code)]`: `sugarplum-models`, `sugarplum-env`, `sugarplum-paths`, `sugarplum-keyboard`, `sugarplum-ipc`, `sugarplum-windowserver-base`, `sugarplum-logging`, `sugarplum-installer-apple-media`, `sugarplum-installer-setup`, `sugarplum-installer-cli`, every `sugarplum-skylight-protocol` crate, `sugarplum-mach-relay`, `sugarplum-presenter` and `sugarplum-render-server`.
 - `#![allow(unsafe_code)]`: `sugarplum-sys` and `sugarplum-windowserver`.
-- `sugarplum-layer-readback` allows it on the items that need it.
 
 ## Darwin ABI Boundaries
 
@@ -268,6 +273,6 @@ These stay explicit in `sugarplum-sys`.
 | --- | --- |
 | HIToolbox | The installed generated bindings omit the TIS and `UCKeyTranslate` entry points, which only the key layout tests call. Resolve functions and exported pointer constants separately and cache only successes. |
 | LaunchServices | No public API reports the front app. The private `_LSSetFrontApplicationLong` is loaded on first use, so the Mach relay starts without the framework. |
-| Objective-C messages | The `msg_send!` calls read the private `CAContext`'s layer and `CALayer` properties. |
-| CoreFoundation and CoreGraphics | The private `CGContextSetBaseCTM`, borrowed objects and bitmap release callbacks need explicit validity and ownership checks. |
+| QuartzCore's render server | None of its calls is in the SDK. They are found once the library is loaded, all or none. |
+| CoreFoundation | Borrowed and created objects need explicit validity and ownership checks. |
 | Darwin and shared memory | Mach messages, ports, libc calls and mapped pixels still cross raw pointer or synchronization boundaries. The safe wrappers own those checks. |

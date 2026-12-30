@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Cross-build the compositor for x86_64 Debian 13 in Docker, as OUT/sugarplum-windowserver.
-# Usage: build-windowserver.sh [--rebuild-image | --check | --test | --docs] [OUT]
+# Usage: build-windowserver.sh [--rebuild-image | --check | --test | --docs | --command] [OUT]
 #   OUT      is dist/windowserver in this repository by default.
 #   --check  runs Clippy and rustdoc with warnings as errors on the compositor and
 #            its crates for Linux, and writes their test binaries to OUT/tests/
@@ -9,6 +9,8 @@
 #            `sugarplum/windowserver-test:debian13` from crates/windowserver/Dockerfile.test, built once and cached), prints
 #            each binary's result line and exits nonzero if any binary fails. The recordings test runs too when
 #            SUGARPLUM_HARNESS_MIG_RECORDINGS names the directory of recorded scenarios. `just test-linux` runs it.
+#   --command  builds the `sugarplum` command instead, as OUT/sugarplum. In a run of its own, because Cargo would build the crates that
+#            both use with the features that either of them needs.
 #   --docs   writes the Linux section of the API documentation to OUT (build-docs.sh). `just docs` runs it.
 # Each checkout has a Docker volume of its own for what Cargo builds, sugarplum-ws-target-HASH. Cargo compares only mtimes, so
 # in a shared one it would take what another checkout built for its own. A run removes the volumes of checkouts that are gone.
@@ -28,7 +30,7 @@ LABEL=org.sugarplum.checkout  # Of a volume: the checkout that it belongs to.
 
 mode=
 case "${1:-}" in
-    --rebuild-image | --check | --test | --docs) mode=$1; shift ;;
+    --rebuild-image | --check | --test | --docs | --command) mode=$1; shift ;;
     -*) usage ;;
 esac
 [[ $# -le 1 ]] || usage
@@ -116,16 +118,18 @@ docker run --rm --network=host \
                 done
             exit
         fi
+        package=sugarplum-windowserver program=sugarplum-windowserver
+        if [[ $1 == --command ]]; then package=sugarplum-installer-cli program=sugarplum; fi
         # Cargo decides by mtime, so a source put back with an old mtime would leave the previous code in the binary.
         cargo clean --workspace --release --target x86_64-unknown-linux-gnu
-        cargo build --locked --package sugarplum-windowserver --release --target x86_64-unknown-linux-gnu
-        binary=/target/x86_64-unknown-linux-gnu/release/sugarplum-windowserver
+        cargo build --locked --package "$package" --release --target x86_64-unknown-linux-gnu
+        binary=/target/x86_64-unknown-linux-gnu/release/$program
         file "$binary"
         x86_64-linux-gnu-readelf -d "$binary" | grep NEEDED || true
-        staged=$(mktemp /out/.sugarplum-windowserver.XXXXXX)
+        staged=$(mktemp "/out/.$program.XXXXXX")
         trap "rm -f -- \"\$staged\"" EXIT
         install -m 0755 "$binary" "$staged"
-        mv -f "$staged" /out/sugarplum-windowserver
+        mv -f "$staged" "/out/$program"
     ' bash "$mode"
 
 if [[ $mode == --test ]]; then
@@ -158,6 +162,8 @@ elif [[ $mode == --docs ]]; then
     du -sh "$OUT_DIR"
 elif [[ $mode == --check ]]; then
     ls -lh "$OUT_DIR/tests"
+elif [[ $mode == --command ]]; then
+    ls -lh "$OUT_DIR/sugarplum"
 else
     ls -lh "$OUT_DIR/sugarplum-windowserver"
 fi

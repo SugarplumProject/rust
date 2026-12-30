@@ -207,16 +207,20 @@ fn any_other_refusal_is_logged_at_debug() {
 }
 
 #[test]
-fn a_refused_presenter_is_logged_with_the_process_it_named_and_its_own() {
-    let lines = logged("presenter refused", || {
+fn a_refused_render_server_is_logged_with_its_process_and_the_reason() {
+    let lines = logged("render server refused", || {
         let mut server = server();
         let _ = connect(&mut server, 2500, "com.apple.calculator");
         for peer in [Some(Pid(2501)), None] {
             let socket = server.connect(peer).unwrap();
-            let _ = server.handle(socket, ClientMessage::Present { pid: Pid(2500) });
+            let _ = server.handle(socket, ClientMessage::PresentLayerContexts);
         }
     });
-    let line = |cid, peer| format!("presenter refused cid={cid} pid=2500 peer={peer}");
+    let line = |cid, peer| {
+        format!(
+            "render server refused cid={cid} peer={peer} reason=it is not this session's render server"
+        )
+    };
     let expected = [
         (Level::WARN, line(FIRST.0 + 1, "Some(2501)")),
         (Level::WARN, line(FIRST.0 + 2, "None")),

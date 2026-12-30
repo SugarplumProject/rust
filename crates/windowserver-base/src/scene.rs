@@ -123,11 +123,6 @@ impl Scene {
         self.windows.iter()
     }
 
-    /// Every window, as [`Self::get_mut`] gives it.
-    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut Window> {
-        self.windows.iter_mut()
-    }
-
     /// Move a window. Returns its frame, or `None` if there is no such window.
     pub fn move_to(&mut self, key: WindowKey, origin: DesktopPoint) -> Option<DesktopRect> {
         let win = self.windows.get_mut(key)?;

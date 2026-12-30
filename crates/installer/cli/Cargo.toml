@@ -1,0 +1,27 @@
+[package]
+name = "sugarplum-installer-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "sugarplum"
+path = "src/main.rs"
+
+[dependencies]
+sugarplum-installer-apple-media.workspace = true
+sugarplum-installer-setup.workspace = true
+
+anstream.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+directories.workspace = true
+indicatif.workspace = true
+inquire.workspace = true
+owo-colors.workspace = true
+rustix.workspace = true
+signal-hook.workspace = true
+zeroize.workspace = true

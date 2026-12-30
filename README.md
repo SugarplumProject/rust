@@ -7,8 +7,9 @@ The WindowServer replacement of [Sugarplum](https://github.com/SugarplumProject/
 | [`crates/windowserver`](crates/windowserver/), [`crates/windowserver-base`](crates/windowserver-base/) | `sugarplum-windowserver`, a Wayland compositor on [Smithay](https://github.com/Smithay/smithay) that answers the messages of Apple's SkyLight. The base crate has the state and the decisions, without I/O. |
 | [`crates/skylight-protocol`](crates/skylight-protocol/) | Those messages as Rust types. What they mean is described in [`skylight-protocol`](https://github.com/SugarplumProject/skylight-protocol). |
 | [`crates/mach-relay`](crates/mach-relay/) | `sugarplum-mach-relay`, which runs inside Darling and passes Mach messages to the compositor over a socket |
-| [`crates/layer-readback`](crates/layer-readback/) | A library that is inserted into each app and copies its windows' pixels into shared memory |
-| The other crates | What these share: types, paths, the socket protocol, keyboard layouts, logging, bindings to macOS |
+| [`crates/render-server`](crates/render-server/) | `sugarplum-render-server`, which runs Apple's CoreAnimation render server inside Darling and draws the windows of all apps with it, into shared memory |
+| [`crates/installer/cli`](crates/installer/cli/), [`crates/installer/setup`](crates/installer/setup/), [`crates/installer/apple-media`](crates/installer/apple-media/) | `sugarplum`, the program that sets Sugarplum up. It has the commands `setup`, `update`, `rollback`, `doctor` and `uninstall`, and `extract` for the test harness. A service does the work of a setup as root ([its progress](docs/SETUP_PROGRESS.md)). `apple-media` reads the installer and compares the files with pinned hashes. |
+| The other crates | What these share: types, paths, the socket protocol, how frames are presented, keyboard layouts, logging, bindings to macOS |
 
 The [API documentation](https://sugarplumproject.github.io/rust/) of all crates, private items included, is built from `main`. [`docs/IPC_CONTRACT.md`](docs/IPC_CONTRACT.md) says how the parts talk to each other, and [`docs/RUST_STYLE.md`](docs/RUST_STYLE.md) how the code is written.
 
@@ -17,7 +18,7 @@ The [API documentation](https://sugarplumproject.github.io/rust/) of all crates,
 ```sh
 nix develop                        # or direnv: Rust and the other tools
 just build-windowserver            # the compositor for Linux x86_64, in Docker
-just build-mach-o OUT              # the relay and the readback library, on macOS with the Command Line Tools
+just build-mach-o OUT              # the relay and the render server, on macOS with the Command Line Tools
 just check                         # formatting, Clippy, tests, rustdoc and the other checks, on macOS
 just test-linux                    # the compositor's Clippy, rustdoc and tests, in Docker
 just install-git-hooks             # once per clone: the fast checks before a commit, Clippy before a push

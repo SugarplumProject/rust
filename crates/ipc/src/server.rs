@@ -2,23 +2,22 @@
 
 use serde::{Deserialize, Serialize};
 use sugarplum_models::{
-    BufferId, DisplayConfig, FrameNumber, MemoryAccess, PixelSize, PortHandle, ProcessSerialNumber,
-    RowBytes, ScreenshotError, Seq, WindowId,
+    BufferId, FrameNumber, MemoryAccess, PixelSize, PortHandle, ProcessSerialNumber, RowBytes,
+    ScreenshotError, Seq, WindowId, WindowLayers,
 };
 
-/// How many shared buffers a window has: the app draws the next frame into one while the server may still read the other.
+/// How many shared buffers a window has: the render server draws the next frame into one while the server may still read the
+/// other.
 pub const BUFFERS_PER_WINDOW: usize = 2;
 
 /// A message from WindowServer to a client.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ServerMessage {
-    /// The sender of a [`ClientMessage::Present`](crate::ClientMessage::Present) is now its process's presenter.
-    PresenterAttached {
-        /// The session's display, whose scale decides the size a frame must have.
-        display: DisplayConfig,
-    },
-    /// The sender of a [`ClientMessage::Present`](crate::ClientMessage::Present) is not its process's presenter: the process
-    /// has no Mach connection, it still has another presenter, or it is not known to be the one that opened the socket.
+    /// The sender of a [`ClientMessage::PresentLayerContexts`](crate::ClientMessage::PresentLayerContexts) is now the presenter,
+    /// which draws the windows that show layer contexts.
+    PresenterAttached,
+    /// The sender of a [`ClientMessage::PresentLayerContexts`](crate::ClientMessage::PresentLayerContexts) is not the presenter:
+    /// it is not the program that WindowServer trusts, or there is one already.
     PresenterRefused,
     /// The answer to a [`ClientMessage::MachRequest`](crate::ClientMessage::MachRequest).
     MachReply {
@@ -102,8 +101,8 @@ pub enum ServerMessage {
     /// The pair takes the place of the one the window had. The server has dropped that one already, so the presenter does too,
     /// also what it has presented in it and was not told of: the server does not have those frames for sure.
     ///
-    /// The server drops a pair when it drops the window's contents ([`BuffersDropped`](Self::BuffersDropped) says so), when the
-    /// window goes ([`WindowGone`](Self::WindowGone)), and when the presenter's connection closes.
+    /// The server drops a pair when it drops the window's contents or the window shows no layer context any more
+    /// ([`BuffersDropped`](Self::BuffersDropped) says so), and when the window goes ([`WindowGone`](Self::WindowGone)).
     WindowBuffers {
         /// The window.
         wid: WindowId,
@@ -145,9 +144,9 @@ pub enum ServerMessage {
         /// The pair. If the presenter has another one by now, there is nothing to do.
         buffers: [BufferId; BUFFERS_PER_WINDOW],
     },
-    /// A window of a presenter's process does not exist in the server: it was released, or the Mach connection that owned
-    /// it went away, or the presenter named a window the server never had. The presenter, which cannot see the window
-    /// go (that happens over Mach, inside Apple's SkyLight), drops everything it keeps for `wid` and stops sending it.
+    /// A window shows no layer context (any more), or does not exist in the server: it was released, or the Mach connection that
+    /// owned it went away, or the presenter named a window the server never had. The presenter, which cannot see that (it
+    /// happens over Mach, inside Apple's SkyLight), drops everything it keeps for `wid` and stops sending it.
     WindowGone {
         /// The window.
         wid: WindowId,
@@ -157,6 +156,11 @@ pub enum ServerMessage {
     /// Answers [`ClientMessage::WindowList`](crate::ClientMessage::WindowList): how many windows are in the list that was
     /// written.
     WindowList(Result<u32, ScreenshotError>),
+    /// Which layer contexts a window shows, and how to draw them. The render server is sent this for every window that shows one
+    /// when it attaches, and again when anything in it changes.
+    ///
+    /// A context may be one that the render server does not have yet: its app tells the two servers of it separately.
+    WindowLayers(WindowLayers),
 }
 
 impl ServerMessage {

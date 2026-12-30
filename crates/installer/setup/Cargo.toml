@@ -1,0 +1,20 @@
+[package]
+name = "sugarplum-installer-setup"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sugarplum-env.workspace = true
+sugarplum-installer-apple-media.workspace = true
+sugarplum-paths.workspace = true
+
+derive_more.workspace = true
+rustix.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true

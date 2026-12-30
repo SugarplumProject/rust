@@ -21,15 +21,6 @@ pub enum Pixel {}
 #[derive(Clone, Copy, Debug)]
 pub enum WindowLocal {}
 
-/// The unit of a layer's own coordinates (`CALayer.bounds`): points with the origin of the layer's coordinate space. For a
-/// window's root layer that space is the window's own, and a size in it is the window's size in desktop points (convert with
-/// [`euclid::Size2D::cast_unit`] where that is meant).
-#[derive(Clone, Copy, Debug)]
-pub enum LayerLocal {}
-
-/// A rectangle in a layer's own coordinates, in fractional points.
-pub type LayerRect = euclid::Rect<f64, LayerLocal>;
-
 /// A point in a window's own coordinates.
 pub type WindowPoint = euclid::Point2D<i32, WindowLocal>;
 
@@ -55,6 +46,9 @@ pub type PixelScale = euclid::Scale<f64, Desktop, Pixel>;
 
 /// A size in backing pixels.
 pub type PixelSize = euclid::Size2D<u32, Pixel>;
+
+/// A part of a window bitmap, in backing pixels from its top left.
+pub type PixelBox = euclid::Box2D<u32, Pixel>;
 
 /// A length in desktop points.
 pub type DesktopLength = euclid::Length<i32, Desktop>;
