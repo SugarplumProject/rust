@@ -19,7 +19,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 
 ## Naming
 
-- **New or restructured crates use `sugarplum-`:** `sugarplum-models`, `sugarplum-env`, `sugarplum-paths`, `sugarplum-keyboard`, `sugarplum-ipc`, `sugarplum-skylight-protocol` with the crates of its parts (`sugarplum-skylight-protocol-<folder>`), `sugarplum-windowserver-base`, `sugarplum-installer-apple-media`, `sugarplum-installer-setup` and `sugarplum-installer-cli`. New runtime paths, log file names, and thread names use `sugarplum`.
+- **New or restructured crates use `sugarplum-`:** `sugarplum-models`, `sugarplum-env`, `sugarplum-paths`, `sugarplum-keyboard`, `sugarplum-ipc`, `sugarplum-skylight-protocol` with the crates of its parts (`sugarplum-skylight-protocol-<folder>`), `sugarplum-presenter`, `sugarplum-render-server`, `sugarplum-windowserver-base`, `sugarplum-installer-apple-media`, `sugarplum-installer-setup` and `sugarplum-installer-cli`. New runtime paths, log file names, and thread names use `sugarplum`.
 - **Existing crates keep `sugarplum-`** until the project-wide rename: `sugarplum-sys`, `sugarplum-logging`, and `sugarplum-windowserver`.
 - **Environment variables keep their names:** existing `SUGARPLUM_*` and `DARLING_*` variables are unchanged (see [ENVIRONMENT_VARIABLES.md](https://github.com/SugarplumProject/sugarplum/blob/main/docs/ENVIRONMENT_VARIABLES.md)).
 - **Preserved C ABI names:** the exported `aqua_appkit_*` C symbols stay as they are.

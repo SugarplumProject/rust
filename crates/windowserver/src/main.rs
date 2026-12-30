@@ -115,7 +115,7 @@ fn main() -> anyhow::Result<ExitCode> {
     let screenshot_dir = args
         .screenshot_dir
         .unwrap_or_else(|| default_screenshot_dir(&log_file));
-    // Apps create their window buffers here, possibly as another user.
+    // By default the socket is in here, and the logs of the Mach relay and the render server, which may run as another user.
     if let Err(error) = paths::create_runtime_dirs(paths::runtime_dir()) {
         tracing::warn!(%error, "could not create the runtime directory");
     }

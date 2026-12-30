@@ -52,15 +52,6 @@ impl WindowHandler for SetWindowResolution {
     }
 }
 
-impl WindowHandler for SetWindowLayerContext {
-    on_window!(Change, Answered);
-
-    fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        cx.server.set_layer_context(key, self.context);
-        Ok(())
-    }
-}
-
 impl WindowHandler for GetWindowResolution {
     on_window!(Read, Answered);
 
@@ -109,6 +100,15 @@ impl WindowHandler for GetWindowColorProfile {
         let win = cx.server.window(key);
         let color_space = win.map_or(DEFAULT_COLOR_SPACE, |win| win.attributes.color_space);
         Ok(GetWindowColorProfileReply { color_space })
+    }
+}
+
+impl WindowHandler for SetWindowLayerContext {
+    on_window!(Change, Answered);
+
+    fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        cx.server.set_layer_context(key, self.context);
+        Ok(())
     }
 }
 
