@@ -20,7 +20,7 @@
 //! | --- | --- | --- |
 //! | [`Plain`] | [`Words`] | its words |
 //! | [`NoneIs`] | [`Option`] of [`Words`] | its words, or the number that means that there is none |
-//! | [`Nanoseconds`](crate::fields::Nanoseconds) | [`Duration`](std::time::Duration) | a `u32` of nanoseconds |
+//! | [`Nanoseconds`](crate::fields::Nanoseconds) | [`Duration`](std::time::Duration) | a `u64` of nanoseconds |
 //! | [`InlineText`] | [`Text`] and types made from it, such as [`DisplayIdentifier`](crate::fields::DisplayIdentifier) | an inline string |
 //! | [`List`] | [`Vec`] of [`Words`] | a count, then the values |
 //! | [`InlineBytes`] | [`Vec<u8>`] | counted bytes, padded to four |

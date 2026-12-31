@@ -1,8 +1,9 @@
-//! The scoreboard, which the server keeps the position of the pointer in.
+//! The scoreboard, which the server keeps the position of the pointer in, and the page with the display's refresh timing.
 
-use sugarplum_models::{ConnectionId, PortHandle};
-use sugarplum_skylight_protocol::shmem::{CursorLocation, Page};
+use sugarplum_models::{ConnectionId, Pid, PortHandle};
+use sugarplum_skylight_protocol::shmem::{CursorLocation, Page, RefreshTiming};
 
+use crate::skylight::displays::REFRESH_TIMING;
 use crate::{Backings, Outgoing, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
@@ -20,6 +21,23 @@ impl<B: Backings> WindowServer<B> {
         let page = self.new_memory(client, kind.size(), kind.access(), fx)?;
         self.write_cursor(client, page, cursor, fx);
         self.memory.add_scoreboard(client, page, cursor);
+        Some(page)
+    }
+
+    /// The process's page of realtime display data, with the refresh timing written to it.
+    pub(super) fn realtime_display_data(
+        &mut self,
+        client: ConnectionId,
+        pid: Pid,
+        fx: &mut Outgoing,
+    ) -> Option<PortHandle> {
+        let page = self.page(client, pid, Page::RealtimeDisplayData, fx)?;
+        let bytes = REFRESH_TIMING.encode();
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "CORRECTNESS: `RefreshTiming` gives both the offset in the page of realtime display data and the bytes Apple's SkyLight reads there, and `page` was made as one"
+        )]
+        self.memory_write_unvalidated(client, page, RefreshTiming::OFFSET, &bytes, fx);
         Some(page)
     }
 
@@ -57,9 +75,9 @@ impl<B: Backings> WindowServer<B> {
 #[cfg(test)]
 mod tests {
     use sugarplum_ipc::ServerMessage;
-    use sugarplum_models::{DesktopPoint, EvdevCode, HostTime};
+    use sugarplum_models::{DesktopPoint, DisplayId, EvdevCode, HostTime};
     use sugarplum_skylight_protocol::message::Message;
-    use sugarplum_skylight_protocol::shmem::GetEventShmem;
+    use sugarplum_skylight_protocol::shmem::{GetEventShmem, GetRealtimeDisplayDataShmemPort};
 
     use super::*;
     use crate::Input;
@@ -120,6 +138,38 @@ mod tests {
         let _ = server.disconnect(relays[0]);
         let fx = server.input(at(100, 12), HostTime::default());
         assert_eq!(writes(&fx), [(relays[1], page, 0, &MOVED[..])]);
+    }
+
+    #[test]
+    fn the_page_of_display_data_has_the_refresh_timing_before_the_app_gets_it() {
+        let mut server = server();
+        let app = server.connect(None).unwrap();
+        let hello = new_connection("com.apple.calculator");
+        assert_eq!(retcode(&ask(&mut server, app, sender(300, 1), &hello)), 0);
+        let get_page = GetRealtimeDisplayDataShmemPort {
+            display: DisplayId::MAIN,
+        };
+        let fx = send(&mut server, app, sender(300, 2), &get_page);
+        let page = PortHandle::memory(0).unwrap();
+        let bytes = REFRESH_TIMING.encode();
+        assert_eq!(writes(&fx), [(app, page, 0x8, &bytes[..])]);
+        assert_eq!(bytes[0x34], 1, "the page is valid");
+        let [create, _, reply] = &fx.deliveries[..] else {
+            panic!(
+                "expected a create, a write and a reply, got {:?}",
+                fx.deliveries
+            );
+        };
+        assert!(matches!(
+            create.message,
+            ServerMessage::MachMemoryCreate { handle, .. } if handle == page
+        ));
+        let reply = Message::parse(reply_payload(reply)).unwrap();
+        assert_eq!(reply.port(0), Some(page));
+        // Asking again gives the same page.
+        let fx = send(&mut server, app, sender(300, 3), &get_page);
+        let reply = Message::parse(reply_payload(fx.deliveries.last().unwrap())).unwrap();
+        assert_eq!((fx.deliveries.len(), reply.port(0)), (2, Some(page)));
     }
 
     #[test]

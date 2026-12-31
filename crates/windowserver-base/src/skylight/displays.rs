@@ -4,8 +4,6 @@
 mod display_state;
 mod helpers;
 
-use std::time::Duration;
-
 use sugarplum_models::{PortHandle, ReturnCode};
 use sugarplum_skylight_protocol::displays::{
     AcceleratorForDisplayNumber, AcceleratorForDisplayNumberReply, AcceleratorId,
@@ -15,6 +13,7 @@ use sugarplum_skylight_protocol::displays::{
     GetDisplaySystemState, GetDisplaySystemStateReply, ServiceForDisplayNumber,
     ServiceForDisplayNumberReply, display_info_dictionary,
 };
+use sugarplum_skylight_protocol::shmem::RefreshTiming;
 
 use crate::Backings;
 use crate::skylight::displays::helpers::UNKNOWN_DISPLAY;
@@ -22,6 +21,7 @@ use crate::skylight::handler::{Answer, Cx, Handler, Outcome, dispatch};
 use crate::skylight::refusal::{Reason, Refusal};
 
 pub(crate) use display_state::system_state;
+pub(super) use helpers::REFRESH_TIMING;
 
 pub(super) fn display_call<B: Backings>(
     call: DisplayCall,
@@ -108,17 +108,19 @@ impl Handler for DisplayChangedSeedCheckValidity {
     }
 }
 
-/// Recorded constant, 56 of 56.
+/// SkyLight asks only if it can't use the page of `GetRealtimeDisplayDataShmemPort`, which has the same timing.
 impl Handler for DisplayGetRefreshTiming {
     const OUTCOME: Outcome = Outcome::Provisional;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.app()?;
+        let RefreshTiming {
+            last_refresh,
+            interval,
+        } = REFRESH_TIMING;
         Ok(DisplayGetRefreshTimingReply {
-            unknown_36: 0,
-            unknown_40: 0,
-            interval: Duration::from_nanos(33_333_333),
-            unknown_48: 0,
+            last_refresh,
+            interval,
         })
     }
 }
