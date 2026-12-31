@@ -247,6 +247,7 @@ transaction = [
 "window/ordering" = [
     "DoDeferredOrdering",
     "OrderWindow",
+    "OrderWindowList",
     "BlockWindowOrdering",
     "SetWindowLevel",
     "GetWindowLevel",
@@ -629,6 +630,9 @@ display = { type = "DisplayIdentifier" }
 
 [routines.NewConnectionPort]
 doc = "It is the one request that the relay treats specially. If it arrives on the session port, the relay opens a new socket and forwards the request there, and not on its control socket. The reply decides whether the socket stays: if it has [`PortHandle::CONNECTION`](sugarplum_models::PortHandle::CONNECTION), the relay makes the connection port for that socket, and otherwise it closes the socket."
+
+[routines.OrderWindowList]
+converted = "its three lists are one list of what each window is ordered to, and none or lists of different lengths get a status that the codecs don't give"
 
 [routines.PlaceTap.request]
 tap = { doc = "It is the relay's handle, which is only valid until the request is answered." }

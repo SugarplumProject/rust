@@ -55,6 +55,7 @@ pub const EXCEPTIONS: &[Exception] = &[
             "EnableEventTap",
             "EventTapIsEnabled",
             "GetNextToFrontProcess",
+            "OrderWindowList",
             "PlaceTap",
             "ReleaseEventTap",
             "RemoveAllSurfaces",

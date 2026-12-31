@@ -1,6 +1,8 @@
 //! Which window is in front, by its level, its place in the stack and its ordering group, and which app has the keyboard as a
 //! result.
 
+use std::collections::BTreeSet;
+
 use sugarplum_models::{FrontOptions, GroupOrdering, OrderPlace, Pid, WindowId, WindowLevel};
 
 use crate::{Backings, Event, Outgoing, WindowKey, WindowServer};
@@ -73,15 +75,33 @@ impl<B: Backings> WindowServer<B> {
         relative_to: WindowId,
         fx: &mut Outgoing,
     ) {
-        let front = place == OrderPlace::Out && self.is_active_front(key);
-        if !self.scene.order(key, place, relative_to) {
-            return;
+        self.order_windows([(key, place, relative_to)], fx);
+    }
+
+    /// Order windows one after another, each as [`Self::order_window`] does, but look at the focus only once all are in their
+    /// places. So a window that takes the place of the front window, in either order, leaves the app in front.
+    pub(crate) fn order_windows(
+        &mut self,
+        orders: impl IntoIterator<Item = (WindowKey, OrderPlace, WindowId)>,
+        fx: &mut Outgoing,
+    ) {
+        let front = self.front_window().filter(|key| self.is_active_front(*key));
+        let mut left = BTreeSet::new();
+        for (key, place, relative_to) in orders {
+            if !self.scene.order(key, place, relative_to) {
+                continue;
+            }
+            fx.redraw = true;
+            if place == OrderPlace::Out {
+                left.insert(key);
+            } else {
+                left.remove(&key);
+            }
         }
-        fx.redraw = true;
-        if place == OrderPlace::Out {
-            self.focus.forget_window(key);
+        for key in &left {
+            self.focus.forget_window(*key);
         }
-        self.pass_focus_on(front, fx);
+        self.pass_focus_on(front.is_some_and(|key| left.contains(&key)), fx);
     }
 
     /// Order a window with the windows attached under it. Out orders them all out. Any other place
