@@ -3,25 +3,30 @@
 use euclid::{point2, size2};
 use sugarplum_ipc::ServerMessage;
 use sugarplum_models::{
-    ConnectionId, HotKeyId, LayerContextId, Pid, PortHandle, PortKind, ShowHideOperation,
+    ConnectionId, DesktopPoint, DesktopVector, EventType, FrontOptions, HostTime, HotKeyId,
+    LayerContextId, OrderPlace, Pid, PortHandle, PortKind, ProcessSerialNumber, ShowHideOperation,
     StructuralRegionId, StructuralRegionType, UpdateSeed, WindowBox, WindowId,
 };
 use sugarplum_skylight_protocol::body::Text;
+use sugarplum_skylight_protocol::connection::event_stream::StreamRecord;
 use sugarplum_skylight_protocol::connection::{
     AddStructuralRegionOfType, CursorImage, DisableUpdateForConnection, GetConnectionProperty,
-    IsCursorRegistered, ReenableUpdateForConnectionSync, RegisterCursorImages,
-    SetConnectionProperty, SetRegisteredCursor,
+    IsCursorRegistered, ObscureCursor, ReenableUpdateForConnectionSync, RegisterCursorImages,
+    SetConnectionProperty, SetRegisteredCursor, ShowCursor,
 };
 use sugarplum_skylight_protocol::fields::Seconds;
 use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::routine::RequestMessage;
+use sugarplum_skylight_protocol::session::{
+    NotificationKind, SetConnectionNotifyInterests, SetFrontProcess,
+};
 use sugarplum_skylight_protocol::window::TerminateWindow;
-use sugarplum_windowserver_base::{Outgoing, WindowServer, limits};
+use sugarplum_windowserver_base::{Input, Outgoing, WindowServer, limits};
 
 use crate::support::{
-    SharedMemory, ask, client_with_window, connect, not_utf_8, region, region_of_bands,
-    register_application, reply, reserve, retcode, send, server, status, window_region, word,
-    words_reply,
+    SharedMemory, ask, client_with_window, connect, fetch, flush, not_utf_8, notifications, order,
+    region, region_of_bands, register_application, render_server, reply, reserve, retcode, send,
+    server, set_context, shaped_client, status, window_region, woken, word, words_reply,
 };
 
 /// Send a request that has no reply port, as the relay forwards it (token 0): nothing comes back.
@@ -914,4 +919,152 @@ fn a_show_or_hide_request_is_refused_for_a_full_queue_but_not_for_an_unknown_pro
         assert_eq!(dequeue(&mut server), id);
     }
     assert_eq!(waiting(&server), 0);
+}
+
+/// A front app with a window under the pointer, and an app behind it. Nothing waits for either.
+fn front_and_behind(server: &mut WindowServer<SharedMemory>) -> [(ConnectionId, u32); 2] {
+    let (front, wid) = shaped_client(server, 60, 100, 100);
+    let behind = connect(server, 61, "com.apple.finder");
+    let presenting = render_server(server);
+    let _ = set_context(server, front, 60, wid, 7);
+    order(server, front, 60, wid, OrderPlace::Above);
+    flush(server, presenting, wid, 100, 100);
+    server.mark_presented((Pid(60), wid));
+    let to_front = SetFrontProcess {
+        process: ProcessSerialNumber::CURRENT_PROCESS,
+        options: FrontOptions::empty(),
+        window: WindowId::NONE,
+    };
+    assert_eq!(status(server, front, 60, &to_front), 0);
+    let origin = server.find_window(wid).unwrap().rect().origin;
+    server.place_pointer(DesktopPoint::new(origin.x + 10, origin.y + 10));
+    let apps = [(front, 60), (behind, 61)];
+    for (client, pid) in apps {
+        let _ = fetch(server, client, pid);
+    }
+    apps
+}
+
+/// The kind and the number of each notification that waits for a connection, none of which may have a payload.
+fn told(
+    server: &mut WindowServer<SharedMemory>,
+    (client, pid): (ConnectionId, u32),
+) -> Vec<(NotificationKind, u32)> {
+    let told = notifications(server, client, pid).into_iter();
+    told.map(|told| {
+        assert!(told.rest.is_empty(), "{told:?}");
+        (told.kind, told.sequence)
+    })
+    .collect()
+}
+
+#[test]
+fn every_connection_is_told_each_time_the_front_app_shows_the_cursor() {
+    let mut server = server();
+    let apps @ [(front, _), (behind, _)] = front_and_behind(&mut server);
+    // It is told too, and not woken: it wants another kind.
+    let interests = SetConnectionNotifyInterests {
+        kinds: vec![NotificationKind::DOCK_RECT],
+    };
+    assert_eq!(status(&mut server, behind, 61, &interests), 0);
+    let show = |server: &mut _, (client, pid), connection, reset| {
+        let request = ShowCursor { connection, reset }.encode();
+        let fx = send(server, client, pid, 5, PortKind::Session, &request);
+        assert_eq!(retcode(&reply(&fx)), 0);
+        fx
+    };
+    // For an app behind, no connection and one that does not exist nothing happens. Nor does it without `reset`, as no app
+    // can have hidden the cursor.
+    for (connection, reset) in [
+        (behind, true),
+        (ConnectionId(0), true),
+        (ConnectionId(9999), true),
+        (front, false),
+    ] {
+        for sender in apps {
+            let fx = show(&mut server, sender, connection, reset);
+            assert!(woken(&fx).is_empty());
+        }
+    }
+    for app in apps {
+        assert_eq!(told(&mut server, app), []);
+    }
+
+    // The connection in the message counts, not the sender's. The cursor was not hidden, so the screen stays as it is.
+    for (sender, wakes) in [(apps[0], vec![front]), (apps[1], vec![])] {
+        let fx = show(&mut server, sender, front, true);
+        assert_eq!((woken(&fx), fx.redraw), (wakes, false));
+    }
+    let shown = NotificationKind::CURSOR_SHOWN;
+    for app in apps {
+        assert_eq!(told(&mut server, app), [(shown, 1), (shown, 2)]);
+    }
+
+    // It also ends the hiding of an obscured cursor, which the next move then does not do again.
+    let obscure = ObscureCursor { connection: front };
+    assert_eq!(status_on_session(&mut server, apps[0], &obscure), 0);
+    assert_eq!(server.cursor_position(), None);
+    assert!(show(&mut server, apps[0], front, true).redraw);
+    assert_eq!(server.cursor_position(), Some(server.pointer_position()));
+    let away = Input::MotionBy(DesktopVector::new(5.0, 0.0));
+    let _ = server.input(away, HostTime::default());
+    let hidden = NotificationKind::CURSOR_HIDDEN;
+    for app in apps {
+        assert_eq!(told(&mut server, app), [(hidden, 3), (shown, 4)]);
+    }
+}
+
+#[test]
+fn an_obscured_cursor_is_announced_once_and_so_is_the_move_that_shows_it() {
+    let mut server = server();
+    let apps @ [front, behind] = front_and_behind(&mut server);
+    let step = || Input::MotionBy(DesktopVector::new(1.0, 0.0));
+    let _ = server.input(step(), HostTime::default());
+    // The app behind hides nothing, and a key press while the cursor is hidden already changes nothing.
+    for app in [behind, front, front] {
+        let obscure = ObscureCursor { connection: app.0 };
+        assert_eq!(status_on_session(&mut server, app, &obscure), 0);
+    }
+    let hidden = NotificationKind::CURSOR_HIDDEN;
+    for app in apps {
+        assert_eq!(told(&mut server, app), [(hidden, 1)]);
+    }
+
+    // Motion that leads nowhere shows nothing.
+    let here = server.pointer_position();
+    let _ = server.input(Input::Motion(here), HostTime::default());
+    assert_eq!(told(&mut server, front), []);
+    let there = DesktopPoint::new(here.x + 1, here.y);
+    for input in [Input::Motion(there), step(), step()] {
+        let _ = server.input(input, HostTime::default());
+    }
+    // The front app finds all of it in one fetch, and the other only what is for all.
+    let records = fetch(&mut server, front.0, front.1);
+    let moves = records.iter().filter_map(StreamRecord::as_event);
+    let moves = moves.filter(|event| event.event_type() == Some(EventType::MOUSE_MOVED));
+    assert_eq!(moves.count(), 3);
+    let shown = (NotificationKind::CURSOR_SHOWN, 2);
+    let notified = records.iter().filter_map(|record| match record {
+        StreamRecord::Notification(told) => Some((told.kind, told.sequence)),
+        StreamRecord::Event(_) => None,
+    });
+    assert_eq!(notified.collect::<Vec<_>>(), [shown]);
+    assert_eq!(told(&mut server, behind), [shown]);
+}
+
+/// The status of a request on the session port.
+fn status_on_session(
+    server: &mut WindowServer<SharedMemory>,
+    (client, pid): (ConnectionId, u32),
+    request: &impl RequestMessage,
+) -> i32 {
+    let port = PortKind::Session;
+    retcode(&reply(&send(
+        server,
+        client,
+        pid,
+        5,
+        port,
+        &request.encode(),
+    )))
 }

@@ -31,7 +31,7 @@ pub(crate) struct Pointer {
     counts: [u32; MouseButton::COUNT],
     last_click: Option<Click>,
     pub timestamp: HostTime,
-    /// Whether the cursor is hidden until the pointer moves.
+    /// Whether the cursor is hidden until the pointer moves or an app shows it.
     obscured: bool,
 }
 
@@ -41,9 +41,14 @@ impl Pointer {
         self.position
     }
 
-    /// Hide the cursor until the pointer is somewhere else. Returns whether it was shown.
+    /// Hide the cursor until the pointer is somewhere else or an app [shows](Self::reveal) it. Returns whether it was shown.
     pub const fn obscure(&mut self) -> bool {
         !std::mem::replace(&mut self.obscured, true)
+    }
+
+    /// Show the cursor where the pointer is. Returns whether it was hidden.
+    pub const fn reveal(&mut self) -> bool {
+        std::mem::replace(&mut self.obscured, false)
     }
 
     /// Where the cursor is drawn, or `None` while it is hidden.
@@ -205,6 +210,11 @@ mod tests {
         assert_eq!(pointer.cursor(), Some(there));
         // It is shown until it is obscured again.
         pointer.move_to(here);
+        assert_eq!(pointer.cursor(), Some(here));
+        // An app can show it where it is.
+        assert!(pointer.obscure());
+        assert!(pointer.reveal());
+        assert!(!pointer.reveal(), "shown already");
         assert_eq!(pointer.cursor(), Some(here));
     }
 

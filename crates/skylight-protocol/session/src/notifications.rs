@@ -18,6 +18,10 @@ impl NotificationKind {
     pub const STATUS_ITEM_SHOWN: Self = Self(1310);
     /// The menu bar has no more room for a status item, with the same payload. Read from the server's binary.
     pub const STATUS_ITEM_HIDDEN: Self = Self(1311);
+    /// The cursor is hidden now. Every connection gets it, without a payload.
+    pub const CURSOR_HIDDEN: Self = Self(1507);
+    /// The cursor is shown, whether it was hidden before or not. Every connection gets it, without a payload.
+    pub const CURSOR_SHOWN: Self = Self(1508);
 
     /// The kinds a client may post itself ([`PostBroadcastNotification`]). Only the first three are in the recording.
     pub const BROADCASTS: [Self; 7] = [
