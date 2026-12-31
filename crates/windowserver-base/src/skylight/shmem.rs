@@ -1,5 +1,6 @@
 //! Apple's routines that return the pages a client shares with the server. The relay makes the pages (see
-//! [`crate::memory`]) zeroed, and of their fields the server writes only the pointer's position in the scoreboard.
+//! [`crate::memory`]) zeroed, and of their fields the server writes only the pointer's position in the scoreboard and
+//! the display's refresh timing.
 
 mod helpers;
 
@@ -58,7 +59,8 @@ impl Handler for GetRealtimeDisplayInfoShmem {
     }
 }
 
-/// The process's page of realtime display data.
+/// The process's page of realtime display data, with the refresh timing. SkyLight asks once and keeps the page, because it is
+/// valid.
 impl Handler for GetRealtimeDisplayDataShmemPort {
     const OUTCOME: Outcome = Outcome::Provisional;
 
@@ -66,7 +68,7 @@ impl Handler for GetRealtimeDisplayDataShmemPort {
         cx.app()?;
         let page = cx
             .server
-            .page(cx.client, cx.pid, Page::RealtimeDisplayData, cx.fx)
+            .realtime_display_data(cx.client, cx.pid, cx.fx)
             .ok_or(MEMORY_LIMIT.with(MigError::BadArguments))?;
         Ok(GetRealtimeDisplayDataShmemPortReply { page })
     }

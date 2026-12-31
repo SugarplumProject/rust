@@ -45,9 +45,9 @@ use sugarplum_skylight_protocol::transaction::{Operation, OperationList, Transac
 use sugarplum_skylight_protocol::window::{
     BlockWindowOrdering, CreateWindow, FindWindow, GetWindowLevel, GetWindowOwner,
     GetWindowRightHolder, GetWindowSnappingRects2, GetWindowTags, GetWindowTransform,
-    MoveWindowOnMatchingDisplayChangedSeed, OrderWindow, SetMouseFocusWindow,
+    MoveWindowOnMatchingDisplayChangedSeed, OrderWindow, OrderWindowList, SetMouseFocusWindow,
     SetWindowLayerContext, SetWindowLevel, SetWindowListAlpha, SetWindowListTags,
-    SetWindowTransform, ShapeWindow, TerminateWindow, WindowRight,
+    SetWindowTransform, ShapeWindow, TerminateWindow, WindowOrder, WindowRight,
     WindowRoutingRecordsForScreenLocation,
 };
 use sugarplum_windowserver_base::limits::MAX_OPERATIONS;
@@ -283,6 +283,19 @@ fn order(
 fn commit(server: &mut Server, client: Client, list: Vec<u8>) {
     let answered = call(server, client, &TransactionCommitAsync { list });
     assert_eq!(status(&answered), 0);
+}
+
+/// Order several windows at once, each to a mode and against no other. The answer has one status.
+fn order_list(server: &mut Server, client: Client, windows: &[(WindowId, i32)]) -> Outgoing {
+    let windows = windows.iter().map(|&(window, mode)| WindowOrder {
+        window,
+        mode: mode.into(),
+        against: WindowId::NONE,
+    });
+    let request = OrderWindowList {
+        windows: windows.collect(),
+    };
+    send(server, client, PortKind::Connection, 9, &request.encode())
 }
 
 /// `FindWindow`: the point in the window, the window and its owner, after a status that is always 0.
@@ -591,6 +604,108 @@ fn only_a_windows_owner_orders_it_and_only_in_a_mode_that_exists() {
     assert_eq!(on_screen(&server), [c, b, a]);
     assert_eq!(order(&mut server, app, c, 2, WindowId::NONE), 0);
     assert_eq!(on_screen(&server), [b, a, c]);
+}
+
+#[test]
+fn a_list_swaps_two_menus_in_one_step_and_the_app_stays_in_front() {
+    let mut server = server();
+    let app = connect(&mut server, 100);
+    let other = connect(&mut server, 200);
+    let presenting = render_server(&mut server);
+    let behind = window(&mut server, other, presenting, (500, 100), (100, 100));
+    let main = window(&mut server, app, presenting, (200, 100), (232, 321));
+    for (client, wid) in [(other, behind), (app, main)] {
+        assert_eq!(order(&mut server, client, wid, 1, WindowId::NONE), 0);
+    }
+    activate(&mut server, app);
+    let menus @ [file, edit] = [210, 260].map(|x| {
+        let menu = window(&mut server, app, presenting, (x, 24), (150, 100));
+        let level = SetWindowLevel {
+            window: menu,
+            level: WindowLevel::POP_UP_MENU,
+        };
+        assert_eq!(status(&call(&mut server, app, &level)), 0);
+        menu
+    });
+    assert_eq!(order(&mut server, app, file, 1, WindowId::NONE), 0);
+
+    // From one menu to the other and back. Which one is named first makes no difference.
+    for (list, open) in [
+        ([(file, 0), (edit, 1)], edit),
+        ([(file, 1), (edit, 0)], file),
+    ] {
+        let fx = order_list(&mut server, app, &list);
+        assert_eq!(words(&reply(&fx)), [0]);
+        assert!(fx.redraw);
+        assert_eq!(on_screen(&server), [behind, main, open]);
+        // Only the reply is sent: nobody hears that an app came to the front or left it.
+        assert_eq!(fx.deliveries.len(), 1, "{:?}", fx.deliveries);
+        assert_eq!(server.active_pid(), Some(app.pid));
+        assert_eq!(server.front_window(), Some((app.pid, main)));
+    }
+    // The last of the windows that go to the top is on top.
+    let both = order_list(&mut server, app, &menus.map(|menu| (menu, 1)));
+    assert_eq!(words(&reply(&both)), [0]);
+    assert_eq!(on_screen(&server), [behind, main, file, edit]);
+}
+
+#[test]
+fn a_list_that_replaces_the_front_window_leaves_the_app_in_front() {
+    let mut server = server();
+    let app = connect(&mut server, 100);
+    let other = connect(&mut server, 200);
+    let presenting = render_server(&mut server);
+    let behind = window(&mut server, other, presenting, (500, 100), (100, 100));
+    let [first, second] =
+        [(200, 100), (300, 100)].map(|at| window(&mut server, app, presenting, at, (100, 100)));
+    for (client, wid) in [(other, behind), (app, first)] {
+        assert_eq!(order(&mut server, client, wid, 1, WindowId::NONE), 0);
+    }
+    activate(&mut server, app);
+
+    // The other app's window is the next one while neither is on screen, but nobody sees that.
+    for (list, front) in [
+        ([(first, 0), (second, 1)], second),
+        ([(first, 1), (second, 0)], first),
+        ([(first, 0), (first, 1)], first),
+    ] {
+        let fx = order_list(&mut server, app, &list);
+        assert_eq!(words(&reply(&fx)), [0]);
+        assert_eq!(on_screen(&server), [behind, front]);
+        assert_eq!(server.active_pid(), Some(app.pid), "{list:?}");
+        assert_eq!(server.front_window(), Some((app.pid, front)));
+    }
+    // With nothing in its place, the next app comes to the front.
+    let fx = order_list(&mut server, app, &[(second, 0), (first, 0)]);
+    assert_eq!(words(&reply(&fx)), [0]);
+    assert_eq!(server.active_pid(), Some(other.pid));
+}
+
+#[test]
+fn a_list_with_a_window_or_a_mode_that_is_refused_orders_nothing() {
+    let mut server = server();
+    let app = connect(&mut server, 100);
+    let other = connect(&mut server, 200);
+    let presenting = render_server(&mut server);
+    let [shown, hidden, theirs] =
+        [app, app, other].map(|client| window(&mut server, client, presenting, (0, 100), (10, 10)));
+    assert_eq!(order(&mut server, app, shown, 1, WindowId::NONE), 0);
+    let missing = WindowId(9999);
+    let lists: [(&[_], u32); 6] = [
+        (&[(shown, 0), (hidden, 1), (theirs, 1)], 1000),
+        (&[(shown, 0), (hidden, 1), (missing, 1)], 1000),
+        (&[(theirs, 1), (shown, 0)], 1000),
+        (&[(shown, 0), (hidden, 3)], 1001),
+        // The windows are looked at before the modes.
+        (&[(shown, 3), (missing, 1)], 1000),
+        (&[], 1000),
+    ];
+    for (list, refused) in lists {
+        let fx = order_list(&mut server, app, list);
+        assert_eq!(words(&reply(&fx)), [refused], "{list:?}");
+        assert!(!fx.redraw);
+        assert_eq!(on_screen(&server), [shown]);
+    }
 }
 
 #[test]

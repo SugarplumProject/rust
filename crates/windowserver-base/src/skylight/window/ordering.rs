@@ -5,7 +5,7 @@ use sugarplum_skylight_protocol::fields::WideBool;
 use sugarplum_skylight_protocol::window::{
     AddWindowToWindowOrderingGroup, BlockWindowOrdering, BlockWindowOrderingReply,
     DoDeferredOrdering, GetWindowLevel, GetWindowLevelReply, GetWindowOrderingGroup,
-    GetWindowOrderingGroupReply, OrderFrontConditionally, OrderWindow,
+    GetWindowOrderingGroupReply, OrderFrontConditionally, OrderWindow, OrderWindowList,
     RemoveWindowFromWindowOrderingGroup, ReorderWindows, SetWindowLevel, WindowIsOrderedIn,
 };
 
@@ -41,6 +41,43 @@ impl Handler for OrderWindow {
             relative = relative.0,
             status = status(&ordered).0,
             "OrderWindow"
+        );
+        ordered
+    }
+}
+
+/// Every window is ordered or none is, and the clients are told once: one menu takes the place of another in one step. The
+/// sender has to have each window, as for [`OrderWindow`].
+impl Handler for OrderWindowList {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let Self { windows } = self;
+        let foreign = windows
+            .iter()
+            .find(|order| !cx.server.may_change_window(cx.client, cx.pid, order.window));
+        let places = if let Some(order) = foreign {
+            Err(Reason::OtherWindow(order.window).with(ReturnCode::CG_FAILURE))
+        } else {
+            // What Apple's server does with a mode that does not exist is not known for a list. This is its status for one
+            // window, and nothing is ordered.
+            let places = windows.iter().map(|order| {
+                let place = OrderPlace::of(order.mode);
+                place
+                    .map(|place| ((cx.pid, order.window), place, order.against))
+                    .ok_or(Reason::NoOrderMode(order.mode).with(ReturnCode::CG_ILLEGAL_ARGUMENT))
+            });
+            places.collect::<Result<Vec<_>, _>>()
+        };
+        let ordered = places.map(|places| {
+            cx.server.order_windows(places, cx.fx);
+            cx.server.tell_clients(cx.fx);
+        });
+        tracing::debug!(
+            pid = cx.pid.0,
+            windows = windows.len(),
+            status = status(&ordered).0,
+            "OrderWindowList"
         );
         ordered
     }

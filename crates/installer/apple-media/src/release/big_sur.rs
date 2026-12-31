@@ -63,6 +63,9 @@ const DAEMONS: Tree<'_> = Tree {
         Rule::Item("System/Library/CoreServices/iconservicesagent"),
         // LaunchDaemons has a second job with this name, which runs the agent as root.
         Rule::Item("System/Library/LaunchAgents/com.apple.iconservices.iconservicesagent.plist"),
+        // The daemons themselves are in UI, with the rest of their folder.
+        Rule::Item("System/Library/LaunchAgents/com.apple.fontd.useragent.plist"),
+        Rule::Item("System/Library/LaunchAgents/com.apple.FontWorker.plist"),
         Rule::Item("System/Library/Sandbox/Profiles/system.sb"),
         Rule::Item("System/Library/Sandbox/Profiles/com.apple.iconservicesd.sb"),
         Rule::Item("System/Library/Sandbox/Profiles/com.apple.iconservicesagent.sb"),
@@ -103,6 +106,14 @@ const DAEMONS: Tree<'_> = Tree {
         Pin::File(
             "com.apple.iconservices.iconservicesagent.plist",
             hash("d428ea0a01c0ccfd388686f4df4ceb35449d842d3aec37657eaa1c0404fe2d0e"),
+        ),
+        Pin::File(
+            "com.apple.fontd.useragent.plist",
+            hash("d100dbe8698f8beb224d400f8f4d4fe8bf509395ccdbb02843d317b406290a6f"),
+        ),
+        Pin::File(
+            "com.apple.FontWorker.plist",
+            hash("f0edff5ba7ca93acfcb462d61f1f40e75d92e6caaf8fa99393bc470885066da8"),
         ),
         Pin::File(
             "system.sb",

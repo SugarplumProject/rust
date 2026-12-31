@@ -32,11 +32,13 @@
 //! - `SetWindowListTags`, `SetProcessNotifyInterests` and `SetConnectionNotifyInterests`: the count is at most `0x400` and
 //!   the message is exactly as long as it says, else `MIG_BAD_ARGUMENTS`. No windows, or no kinds, is a valid request.
 //!   `GetSymbolicHotKeyValuesAndStates` is the same with at most `0x100` hot keys.
+//! - `OrderWindowList`: each of the three counts is at most `0x400` and the message is exactly as long as they say, else
+//!   `MIG_BAD_ARGUMENTS`. After that, no windows or three counts that are not the same are status 1000.
 
 use euclid::{point2, size2};
 use sugarplum_models::{
-    BackingType, Desktop, MessageId, PortHandle, PortKind, SpaceId, WindowId, WindowLocal,
-    WindowTags,
+    BackingType, Desktop, MessageId, OrderMode, PortHandle, PortKind, SpaceId, WindowId,
+    WindowLocal, WindowTags,
 };
 use sugarplum_skylight_protocol::backing::FlushRegion;
 use sugarplum_skylight_protocol::connection::{
@@ -64,9 +66,9 @@ use sugarplum_skylight_protocol::spaces::{
 };
 use sugarplum_skylight_protocol::transaction::TransactionCommitAsync;
 use sugarplum_skylight_protocol::window::{
-    CreateWindow, DeleteWindowProperty, DeleteWindowRegion, SetWindowCornerMask,
+    CreateWindow, DeleteWindowProperty, DeleteWindowRegion, OrderWindowList, SetWindowCornerMask,
     SetWindowEventShape, SetWindowListTags, SetWindowOpaqueShape, SetWindowProperty,
-    SetWindowRegionInline, ShapeWindow, WindowCall, WindowSetShadowProperties,
+    SetWindowRegionInline, ShapeWindow, WindowCall, WindowOrder, WindowSetShadowProperties,
 };
 
 fn create(shape: Region<Desktop>) -> Vec<u8> {
@@ -615,6 +617,54 @@ fn a_list_may_be_empty_and_fills_its_message() {
         decode(PortKind::Connection, SetWindowListTags::ID, &empty.encode()),
         Ok(Call::Window(WindowCall::SetWindowListTags(empty)))
     );
+}
+
+#[test]
+fn an_ordering_has_a_window_and_as_many_modes_and_anchors() {
+    let request = |counts: [u32; 3], lengths: [usize; 3]| {
+        let [windows, modes, against] = [0, 1, 2].map(|list| {
+            // Each list has its own words: 0x10 and on are windows, 0 and on are modes, and 0x20 and on are anchors.
+            let first = [0x10, 0, 0x20][list];
+            let items = (first..).take(lengths[list]);
+            [counts[list]].into_iter().chain(items).collect::<Vec<_>>()
+        });
+        MessageBuilder::request(OrderWindowList::ID)
+            .body(&body(&[&words(&[windows, modes, against].concat())]))
+            .build()
+    };
+    let order = |window, mode, against| WindowOrder {
+        window: WindowId(window),
+        mode: OrderMode(mode),
+        against: WindowId(against),
+    };
+    let two = OrderWindowList {
+        windows: vec![order(0x10, 0, 0x20), order(0x11, 1, 0x21)],
+    };
+    assert_eq!(two.encode(), request([2; 3], [2; 3]));
+    let decoded = |payload: &[u8]| decode(PortKind::Connection, OrderWindowList::ID, payload);
+    assert_eq!(
+        decoded(&two.encode()),
+        Ok(Call::Window(WindowCall::OrderWindowList(two)))
+    );
+    assert!(decoded(&request([0x400; 3], [0x400; 3])).is_ok());
+
+    for lengths in [[0; 3], [2, 1, 2], [2, 2, 1], [1, 2, 2], [0, 1, 1]] {
+        let request = request(lengths.map(|length| length as u32), lengths);
+        assert_eq!(refused(&request), MigError::CgFailure, "{lengths:?}");
+    }
+    for (counts, lengths) in [
+        ([0x401, 1, 1], [0x401, 1, 1]),
+        ([1, 1, 0x401], [1, 1, 0x401]),
+        ([2, 2, 3], [2; 3]),
+        ([2, 2, 1], [2; 3]),
+        ([u32::MAX, 1, 1], [1; 3]),
+    ] {
+        assert_eq!(
+            refused(&request(counts, lengths)),
+            MigError::BadArguments,
+            "{counts:?} with {lengths:?}"
+        );
+    }
 }
 
 /// A request with descriptors: its fields, written as words so that a request can be malformed.

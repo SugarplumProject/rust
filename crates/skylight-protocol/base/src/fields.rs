@@ -75,17 +75,16 @@ impl Field for Seconds {
     }
 }
 
-/// [`Codec`] of a length of time as a `u32` of nanoseconds. One that is too long for that is written as the longest.
+/// [`Codec`] of a length of time as a `u64` of nanoseconds. One that is too long for that is written as the longest.
 pub enum Nanoseconds {}
 
 impl Codec<Duration> for Nanoseconds {
-    const SHAPE: Shape = Shape::Fixed(u32::RUNS);
+    const SHAPE: Shape = Shape::Fixed(u64::RUNS);
     fn read(body: &mut BodyReader<'_>) -> Result<Duration, MigError> {
-        let nanoseconds: u32 = body.value()?;
-        Ok(Duration::from_nanos(nanoseconds.into()))
+        Ok(Duration::from_nanos(body.value()?))
     }
     fn write(value: &Duration, message: MessageBuilder) -> MessageBuilder {
-        message.value(u32::try_from(value.as_nanos()).unwrap_or(u32::MAX))
+        message.value(u64::try_from(value.as_nanos()).unwrap_or(u64::MAX))
     }
 }
 
@@ -206,16 +205,16 @@ mod tests {
     }
 
     #[test]
-    fn nanoseconds_are_a_word() {
+    fn nanoseconds_are_two_words() {
         let written = |time: Duration| {
             let message = MessageBuilder::request(MessageId(1)).ndr();
             let message = Nanoseconds::write(&time, message).build();
-            let bytes = message.last_chunk().copied().expect("a word");
+            let bytes = message.last_chunk().copied().expect("two words");
             let message = Message::parse(&message).expect("a message");
             let mut body = BodyReader::new(&message).expect("a body");
-            (u32::from_le_bytes(bytes), Nanoseconds::read(&mut body))
+            (u64::from_le_bytes(bytes), Nanoseconds::read(&mut body))
         };
-        let longest = Duration::from_nanos(u32::MAX.into());
+        let longest = Duration::from_nanos(u64::MAX);
         for (time, word, read) in [
             (Duration::ZERO, 0, Duration::ZERO),
             (
@@ -223,8 +222,8 @@ mod tests {
                 33_333_333,
                 Duration::from_nanos(33_333_333),
             ),
-            (longest, u32::MAX, longest),
-            (Duration::from_secs(5), u32::MAX, longest),
+            (longest, u64::MAX, longest),
+            (Duration::MAX, u64::MAX, longest),
         ] {
             assert_eq!(written(time), (word, Ok(read)));
         }

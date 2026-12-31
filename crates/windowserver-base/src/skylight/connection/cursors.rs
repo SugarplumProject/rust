@@ -13,16 +13,24 @@ use crate::skylight::connection::helpers::stored_on_connection;
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
 use crate::skylight::refusal::Reason;
 
-/// No connection can hide the cursor, so there is no hide to undo.
+/// With `reset`, every connection is told that the cursor is shown, also if it was not hidden. HIToolbox asks for that at each
+/// menu. Without `reset` there is nothing to undo, because `HideCursor` has no handler. The status is always 0.
 impl Handler for ShowCursor {
-    const OUTCOME: Outcome = Outcome::Provisional;
+    const OUTCOME: Outcome = Outcome::Answered;
 
-    fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let pid = cx.server.pid_of(self.connection).filter(|_| self.reset);
+        let shown = pid.and_then(|pid| cx.server.show_cursor(pid));
         tracing::debug!(
             cid = self.connection.0,
             reset = self.reset,
-            "ShowCursor: not acted on"
+            acted_on = shown.is_some(),
+            "ShowCursor"
         );
+        if let Some(changed) = shown {
+            cx.fx.redraw |= changed;
+            cx.server.tell_of_cursor(true, cx.fx);
+        }
         Ok(())
     }
 }
@@ -36,7 +44,10 @@ impl Handler for ObscureCursor {
             pid.ok_or(Reason::NoConnection(self.connection).with(ReturnCode::CG_ILLEGAL_ARGUMENT))?;
         let hidden = cx.server.obscure_cursor(pid);
         tracing::debug!(pid = pid.0, hidden, "ObscureCursor");
-        cx.fx.redraw |= hidden;
+        if hidden {
+            cx.fx.redraw = true;
+            cx.server.tell_of_cursor(false, cx.fx);
+        }
         Ok(())
     }
 }

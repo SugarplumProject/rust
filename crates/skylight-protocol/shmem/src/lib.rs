@@ -7,8 +7,8 @@
 //!
 //! Sizes come from the stubs' `mach_make_memory_entry_64` calls, in SkyLight (`_XGetEventShmem`) and CoreDisplay
 //! (`_CGXGetDisplayShmem`, `CoreDisplay_CopyRealtimeDisplayInfoShmem`), both 20G1443. Of what the pages contain, only the
-//! [`CursorLocation`] in the scoreboard has a type here. The rest is handed out zeroed, which is a documented gap and not a
-//! layout: the formats in `skylight-protocol/definitions/formats/` list the other fields that are known.
+//! [`CursorLocation`] in the scoreboard and the [`RefreshTiming`] have a type here. The rest is handed out zeroed, which is a
+//! documented gap and not a layout: the formats in `skylight-protocol/definitions/formats/` list the other fields that are known.
 
 #![forbid(unsafe_code)]
 
@@ -18,7 +18,9 @@ mod _generated {
     include!(concat!(env!("OUT_DIR"), "/_generated.rs"));
 }
 
-use sugarplum_models::{DesktopPoint, MemoryAccess};
+use std::time::Duration;
+
+use sugarplum_models::{DesktopPoint, HostTime, MemoryAccess};
 
 // A reply has one port descriptor per page, with the disposition of the recorded one, and nothing else: no NDR record and no status.
 pub use _generated::{replies::*, requests::*};
@@ -101,6 +103,37 @@ impl CursorLocation {
         let (x, y) = bytes.split_at_mut(4);
         x.copy_from_slice(&(self.0.x as f32).to_le_bytes());
         y.copy_from_slice(&(self.0.y as f32).to_le_bytes());
+        bytes
+    }
+}
+
+/// When the display refreshes, as [`Page::RealtimeDisplayData`] holds it. SkyLight answers an app's questions about it from the
+/// page, without asking the server, but only while the page says that it is valid. This always does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RefreshTiming {
+    /// When the display last refreshed.
+    pub last_refresh: HostTime,
+    /// The time from one refresh to the next.
+    pub interval: Duration,
+}
+
+impl RefreshTiming {
+    /// Where in the page it is.
+    pub const OFFSET: u32 = 0x8;
+
+    /// Its bytes in the page, up to the end of what the client maps: both times in nanoseconds and again in the units of
+    /// `mach_absolute_time`, which are nanoseconds on Intel, then a gap and the three headrooms, all zero, and the valid byte.
+    #[must_use]
+    pub fn encode(self) -> [u8; 0x38] {
+        const VALID: usize = 0x3c - RefreshTiming::OFFSET as usize;
+        let interval = u64::try_from(self.interval.as_nanos()).unwrap_or(u64::MAX);
+        let times = [interval, self.last_refresh.as_nanos()].map(u64::to_le_bytes);
+        let mut bytes = [0; 0x38];
+        let (fields, _) = bytes.as_chunks_mut();
+        for (field, time) in fields.iter_mut().zip(times.iter().chain(&times)) {
+            *field = *time;
+        }
+        bytes[VALID] = 1;
         bytes
     }
 }
@@ -192,6 +225,23 @@ mod tests {
             realtime.encode(),
             payload([complex, 40, 0, 0, 0, 29907, 1, 4, 0, move_send])
         );
+    }
+
+    #[test]
+    fn the_refresh_timing_is_where_skylight_reads_it() {
+        let timing = RefreshTiming {
+            last_refresh: HostTime::from_nanos(0x0102_0304_0506_0708),
+            interval: Duration::from_nanos(33_333_333),
+        };
+        let mut page = [0; 0x40];
+        page[RefreshTiming::OFFSET as usize..].copy_from_slice(&timing.encode());
+        let time = |at: usize| u64::from_le_bytes(page[at..at + 8].try_into().unwrap());
+        assert_eq!([0x8, 0x18].map(time), [33_333_333; 2]);
+        assert_eq!([0x10, 0x20].map(time), [0x0102_0304_0506_0708; 2]);
+        assert_eq!(page[0x3c], 1, "valid");
+        assert_eq!(page[..0x8], [0; 0x8]);
+        assert_eq!(page[0x28..0x3c], [0; 0x14], "a gap and the headrooms");
+        assert_eq!(page[0x3d..], [0; 3]);
     }
 
     #[test]

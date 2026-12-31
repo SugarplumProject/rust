@@ -250,7 +250,12 @@ impl<B: Backings> WindowServer<B> {
 
     /// Route input that happened at `timestamp`.
     pub fn input(&mut self, input: Input, timestamp: HostTime) -> Outgoing {
+        let was_hidden = self.cursor_position().is_none();
         let mut fx = self.route_input(input, timestamp);
+        // Only the first move after the cursor was hidden gets here. An app finds this and the move in one fetch.
+        if was_hidden && self.cursor_position().is_some() {
+            self.tell_of_cursor(true, &mut fx);
+        }
         self.tell_clients(&mut fx);
         self.write_cursor_location(&mut fx);
         fx
@@ -352,7 +357,18 @@ impl<B: Backings> WindowServer<B> {
     /// Hide the cursor for the app `pid` until the pointer next moves to another place, as an app asks while the user types.
     /// Only the front app may: nothing happens for another. Returns whether the screen changed.
     pub(crate) fn obscure_cursor(&mut self, pid: Pid) -> bool {
-        self.focus.active() == Some(pid) && self.pointer.obscure()
+        self.may_set_cursor(pid) && self.pointer.obscure()
+    }
+
+    /// Show the cursor for the app `pid`, also if it was shown. Returns whether the screen changed, or `None` for an app that
+    /// may not, for which nothing happens.
+    pub(crate) fn show_cursor(&mut self, pid: Pid) -> Option<bool> {
+        self.may_set_cursor(pid).then(|| self.pointer.reveal())
+    }
+
+    /// Whether the app `pid` may hide and show the cursor: only the front app.
+    fn may_set_cursor(&self, pid: Pid) -> bool {
+        self.focus.active() == Some(pid)
     }
 
     /// The app that has the menu bar and keyboard.

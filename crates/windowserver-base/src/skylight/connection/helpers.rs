@@ -1,12 +1,16 @@
-//! What the connection-level routines use to answer, and what tells those concerned of a change of the key focus.
+//! What the connection-level routines use to answer, and what tells those concerned of a change of the key focus or
+//! the cursor.
 
 use sugarplum_models::{
     ConnectionId, HotKeyId, LayerContextId, Pid, ProcessSerialNumber, ReturnCode,
     StructuralRegionId, WindowId,
 };
 use sugarplum_skylight_protocol::body::Text;
-use sugarplum_skylight_protocol::connection::event_stream::ProcessNotification;
+use sugarplum_skylight_protocol::connection::event_stream::{
+    NotificationRecord, ProcessNotification,
+};
 use sugarplum_skylight_protocol::connection::{AddStructuralRegionOfType, HotKeyRepresentation};
+use sugarplum_skylight_protocol::session::NotificationKind;
 
 use crate::hot_keys::default_hot_key;
 use crate::skylight::refusal::{Reason, Refusal};
@@ -61,6 +65,26 @@ impl<B: Backings> WindowServer<B> {
     pub(super) fn knows_cursor(&self, client: ConnectionId, name: &Text) -> bool {
         let own = self.connections.app(client).map(|app| &app.cursors);
         own.is_some_and(|own| own.contains(name)) || self.cursors.knows(name)
+    }
+
+    /// Tell every connection that the cursor is shown, or that it is hidden now.
+    ///
+    /// SkyLight in an app also needs a first notification, whatever it says, to stop asking for the display state each time
+    /// that it uses it ([`GetDisplaySystemState`](sugarplum_skylight_protocol::displays::GetDisplaySystemState)). From then on
+    /// it trusts its copy, so a change of the displays will have to be announced with a notification. No session changes them
+    /// yet.
+    pub(crate) fn tell_of_cursor(&mut self, shown: bool, fx: &mut Outgoing) {
+        let kind = if shown {
+            NotificationKind::CURSOR_SHOWN
+        } else {
+            NotificationKind::CURSOR_HIDDEN
+        };
+        let notification = NotificationRecord {
+            kind,
+            sequence: self.session.next_notification(),
+            rest: Vec::new(),
+        };
+        self.queue_notification(&notification, &mut fx.deliveries);
     }
 
     /// How a symbolic hot key is pressed, or why a request for it is refused: 1007 for an id past the last

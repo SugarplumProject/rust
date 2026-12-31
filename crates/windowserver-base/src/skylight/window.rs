@@ -31,6 +31,7 @@ pub(super) fn window_call<B: Backings>(
         SetWindowListTags,
         TerminateWindow,
         OrderWindow,
+        OrderWindowList,
         TransactionCommitAsync,
         FindWindow,
         WindowRoutingRecordsForScreenLocation,

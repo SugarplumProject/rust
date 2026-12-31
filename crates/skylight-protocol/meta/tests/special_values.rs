@@ -7,9 +7,9 @@ use std::time::Duration;
 
 use euclid::{Length, Transform2D, point2, rect, size2};
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopRect, DisplayId, EventFlags, HotKeyId, LayerContextId,
-    PixelScale, PortHandle, ReturnCode, SpaceId, SurfaceId, VirtualKeycode, WindowId, WindowPoint,
-    WindowTags,
+    BackingType, ConnectionId, DesktopRect, DisplayId, EventFlags, HostTime, HotKeyId,
+    LayerContextId, PixelScale, PortHandle, ReturnCode, SpaceId, SurfaceId, VirtualKeycode,
+    WindowId, WindowPoint, WindowTags,
 };
 use sugarplum_skylight_protocol::backing::FlushRegion;
 use sugarplum_skylight_protocol::connection::*;
@@ -329,10 +329,8 @@ fn the_replies_of_a_few_numbers() {
     let presets = DisplayGetPresetCountReply { count: 5 };
     assert_eq!(presets.encode(), answer(29809, &[5]));
     let timing = DisplayGetRefreshTimingReply {
-        unknown_36: 1,
-        unknown_40: 2,
-        interval: Duration::from_nanos(3),
-        unknown_48: 4,
+        last_refresh: HostTime::from_nanos(1 | 2 << 32),
+        interval: Duration::from_nanos(3 | 4 << 32),
     };
     assert_eq!(timing.encode(), answer(30123, &[1, 2, 3, 4]));
     let windows = GetWindowListWithTagsReply::from(vec![WindowId(7), WindowId(8)]);
