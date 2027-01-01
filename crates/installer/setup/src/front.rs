@@ -448,6 +448,18 @@ impl Front<'_> {
             );
             return Ok(gigabytes(needed));
         }
+        // With an installer, its files need their place before install.sh runs.
+        if free < needed && !has_installer && computer::has_spare_versions(self.machine) {
+            self.face.say(
+                Tone::Warning,
+                &format!(
+                    "There may not be enough space: Sugarplum needs {} in /opt, and {} are free. But there are older versions that are neither in use nor the one before. This removes them if it has to, and stops if it is still too little.",
+                    gigabytes(needed),
+                    gigabytes(free)
+                ),
+            );
+            return Ok(gigabytes(needed));
+        }
         if free < needed {
             return self.fail(&Problem::new(
                 format!(
@@ -1602,6 +1614,7 @@ mod tests {
     fn leftovers_are_no_reason_to_refuse_for_lack_of_space() {
         for path in [
             "setup/apple.partial/dyld/file",
+            "versions/0123456789ab.new-abcdef/file",
             "payload.new-abcdef/file",
             "apple/20G1443.new-abcdef/file",
             "images/0123456789abcdef.new-abcdef/file",

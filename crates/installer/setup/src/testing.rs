@@ -80,8 +80,13 @@ while (($#)); do
     esac
     shift
 done
-if [[ -d $opt/payload ]]; then rm -rf "$opt/payload.previous"; mv "$opt/payload" "$opt/payload.previous"; ln -sfn images/0123456789abcdef "$opt/previous"; fi
-cp -R "$payload" "$opt/payload"
+mkdir -p "$opt/versions"
+if [[ -L $opt/payload ]]; then rm -rf "$opt/payload.previous"; mv "$opt/payload" "$opt/payload.previous"; ln -sfn images/0123456789abcdef "$opt/previous"; fi
+# Each one gets the next number.
+id=$(ls "$opt/versions" | wc -l)
+id=$(printf %012d $((id + 1)))
+cp -R "$payload" "$opt/versions/$id"
+ln -s "versions/$id" "$opt/payload"
 rm -f "$opt/payload/development"
 if [[ -n $development ]]; then echo "$payload" > "$opt/payload/development"; fi
 echo 0123456789abcdef > "$opt/payload/image-id"

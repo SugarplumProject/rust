@@ -25,11 +25,11 @@ const NAMED: usize = 5;
 
 /// Which system image it is: a hash of what it is made of, by `image.py`.
 #[derive(Clone, Debug, Display, PartialEq, Eq)]
-struct ImageId(String);
+pub(crate) struct ImageId(String);
 
 impl ImageId {
     /// The one in a text that has nothing else but white space.
-    fn new(text: &str) -> Self {
+    pub(crate) fn new(text: &str) -> Self {
         Self(text.trim().to_owned())
     }
 }
@@ -139,10 +139,12 @@ pub(crate) fn key(machine: &Machine) -> Finding {
 /// Our files, which are right if they are those of `source`.
 pub(crate) fn files(machine: &Machine, source: &Source) -> Finding {
     let given = machine.at(&source.payload());
-    let installed = machine.at(&paths::installed_payload());
-    if fs::symlink_metadata(&installed).is_err() {
-        return Finding::Missing;
-    }
+    let link = machine.at(&paths::installed_payload());
+    // What is compared has no links but this one.
+    let installed = match fs::canonicalize(&link) {
+        Ok(installed) => installed,
+        Err(error) => return Finding::of_error(&link, &error),
+    };
     let mut wrong = Vec::new();
     match compare(machine, &given, &installed, "", &mut wrong) {
         Ok(()) => differences(wrong.into_iter()),
@@ -423,7 +425,11 @@ fn compare(
             .collect::<io::Result<Vec<_>>>()?;
         if is_payload {
             let payload = HostPath::new(folder);
-            let added = [paths::image_id(&payload), paths::development(&payload)];
+            let added = [
+                paths::image_id(&payload),
+                paths::development(&payload),
+                paths::version_name(&payload),
+            ];
             names.retain(|name| added.iter().all(|path| folder.join(name) != path.as_ref()));
         }
         names.sort_unstable();

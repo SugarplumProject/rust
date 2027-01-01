@@ -181,16 +181,34 @@ pub fn shared_cache(apple: &HostPath) -> HostPath {
     apple.join("dyld/dyld_shared_cache_x86_64")
 }
 
-/// Our installed files.
+/// The folder of the installed versions, each a payload in a folder that is called after its ID.
+#[must_use]
+pub fn installed_versions() -> HostPath {
+    installed_dir().join("versions")
+}
+
+/// The installed version with an ID.
+#[must_use]
+pub fn installed_version(id: &str) -> HostPath {
+    installed_versions().join(id)
+}
+
+/// Our installed files: a link to the version in use. It is a folder in an installation from before there were versions.
 #[must_use]
 pub fn installed_payload() -> HostPath {
     installed_dir().join("payload")
 }
 
-/// Our files of the version before, if there is one.
+/// The same for the version before, if there is one.
 #[must_use]
 pub fn previous_payload() -> HostPath {
     installed_dir().join("payload.previous")
+}
+
+/// The link to the version that is in use again after a temporary one. It is only there while a temporary one is in use.
+#[must_use]
+pub fn chosen_payload() -> HostPath {
+    installed_dir().join("chosen")
 }
 
 /// The script that installs a payload, in that payload.
@@ -237,6 +255,12 @@ pub fn image_id(payload: &HostPath) -> HostPath {
 #[must_use]
 pub fn development(payload: &HostPath) -> HostPath {
     payload.join("development")
+}
+
+/// What an installed version is called: a line with the name. Most have none, and neither has that of the package.
+#[must_use]
+pub fn version_name(payload: &HostPath) -> HostPath {
+    payload.join("name")
 }
 
 /// What a system image says about itself, in that image.

@@ -35,6 +35,7 @@ mod service;
 mod source;
 mod start;
 mod unpack;
+mod versions;
 
 #[cfg(test)]
 mod testing;
