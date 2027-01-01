@@ -30,6 +30,14 @@ pub(crate) struct FrontReports {
     relay: Option<ConnectionId>,
     last_token: Seq,
     held: Option<Held>,
+    refused: Option<Refused>,
+}
+
+/// The last app that could not come to the front because it is a background-only one, as far as is known.
+struct Refused {
+    pid: Pid,
+    /// The front app then.
+    front: Option<Pid>,
 }
 
 /// The front app while its report is not answered, and its records from the activation on.
@@ -44,9 +52,32 @@ struct Held {
 
 impl FrontReports {
     /// Take `client` for the relay's control socket, unless there is one: the requests that belong to no connection come on
-    /// it, and each app makes some before its first connection.
-    pub(crate) fn note_relay(&mut self, client: ConnectionId) {
+    /// it, and each app makes some before its first connection. Returns whether it is the new relay.
+    pub(crate) fn note_relay(&mut self, client: ConnectionId) -> bool {
+        let is_new = self.relay.is_none();
         self.relay.get_or_insert(client);
+        is_new
+    }
+
+    /// The relay's control socket, if it is known.
+    pub(crate) const fn relay(&self) -> Option<ConnectionId> {
+        self.relay
+    }
+
+    /// Whether the relay has not answered yet that process `pid` is in front.
+    pub(crate) fn awaits(&self, pid: Pid) -> bool {
+        self.held.as_ref().is_some_and(|held| held.pid == pid)
+    }
+
+    /// Note that process `pid` could not come to the front while `front` is there.
+    pub(crate) const fn note_refused(&mut self, pid: Pid, front: Option<Pid>) {
+        self.refused = Some(Refused { pid, front });
+    }
+
+    /// Whether process `pid` was the last that could not come to the front, and `front` is still there. That is said once.
+    pub(crate) fn take_refused(&mut self, pid: Pid, front: Option<Pid>) -> bool {
+        let refused = self.refused.take_if(|refused| refused.pid == pid);
+        refused.is_some_and(|refused| refused.front == front)
     }
 
     /// Note that `client` is an app's connection and so not the control socket.

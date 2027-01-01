@@ -95,6 +95,11 @@ impl Pid {
 }
 
 newtype! {
+    /// A number that LaunchServices changes whenever something changes that it knows of an app. Two that are equal mean that
+    /// nothing did.
+    ApplicationInformationSeed(u32)
+}
+newtype! {
     /// A Mach message id (`msgh_id`): the routine a MIG request calls, or its reply's.
     MessageId(i32)
 }
@@ -214,6 +219,8 @@ impl ReturnCode {
     pub const CG_NONE_AVAILABLE: Self = Self(1011);
     /// `procNotFound`: the Carbon status for a process serial number nobody registered.
     pub const PROC_NOT_FOUND: Self = Self(-600);
+    /// `appIsDaemon`: `SetFrontProcess`'s answer for a background-only app.
+    pub const APP_IS_DAEMON: Self = Self(-606);
     /// `paramErr`.
     pub const PARAM_ERR: Self = Self(-50);
     /// `memFullErr`: `CreateApplication`'s answer to the process serial number 0:0.

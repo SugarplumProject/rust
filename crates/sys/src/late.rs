@@ -42,16 +42,15 @@ pub(crate) use late_bound;
 
 /// Resolve an exported pointer constant once, retrying after missing or nil values.
 /// The declaring module must only name process-lifetime pointer constants.
-#[cfg(feature = "frameworks")]
 macro_rules! late_constant {
     ($($name:ident = $symbol:literal;)*) => {
         $(
-            fn $name() -> Result<$crate::darwin::Raw, $crate::Unavailable> {
+            fn $name() -> Result<*mut std::ffi::c_void, $crate::Unavailable> {
                 static CACHE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
                 if let Some(address) = CACHE.get() {
                     return Ok(std::ptr::with_exposed_provenance_mut(*address));
                 }
-                let slot = $crate::late::symbol($symbol)?.cast::<$crate::darwin::Raw>();
+                let slot = $crate::late::symbol($symbol)?.cast::<*mut std::ffi::c_void>();
                 // SAFETY: each declaration names an exported pointer-sized constant.
                 let value = unsafe { slot.as_ptr().read() };
                 if value.is_null() {
@@ -64,7 +63,6 @@ macro_rules! late_constant {
     };
 }
 
-#[cfg(feature = "frameworks")]
 pub(crate) use late_constant;
 
 #[cfg(all(test, feature = "frameworks"))]

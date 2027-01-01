@@ -10,68 +10,96 @@ use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
 use crate::skylight::refusal::Reason;
 use crate::{Backings, ServiceRequest};
 
-/// Dequeueing took the request off the queue already: completing is the client's acknowledgement.
+/// The app has ordered its windows out or in. Only now it counts as hidden or shown, and when the front app is hidden, another
+/// one comes to the front. The number says which of the two it was, as on Big Sur.
 impl Handler for CompleteServiceReq {
-    const OUTCOME: Outcome = Outcome::Stored;
+    const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        cx.app()?;
-        Ok(())
-    }
-}
-
-/// Queue a show or hide request for the process it names; the target finds it with `DequeueHideOrShowServiceReq`. Nothing
-/// wakes the target yet: that needs the event path.
-///
-/// Big Sur has no queue: one request waits for each process, and a newer one replaces it. The limit is ours, with Big Sur's
-/// status for a request that it can't deliver.
-impl Handler for AppShowHideOp {
-    const OUTCOME: Outcome = Outcome::Stored;
-
-    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        cx.app()?;
-        let psn = self.process;
-        // Asked for: 2 to hide, 3 and 7 to show, 4 to hide the others and 6 to show all, as 3 does for psn 0:0. The target
-        // gets 2 to hide and 3 to show. Ours passes the others on to the named process as they are, which Big Sur doesn't: it
-        // carries 4 and 6 out for every process concerned, and answers 5 and any other number with 0 and does nothing.
-        let op = match self.operation {
-            ShowHideOperation(7) => ShowHideOperation::SHOW,
-            ShowHideOperation::HIDE => ShowHideOperation::HIDE,
-            unrecorded => {
-                tracing::debug!(op = unrecorded.0, psn = %psn, "show or hide operation in no recording passed on as it is");
-                unrecorded
-            }
-        };
-        let target = cx.server.connections.application(psn);
-        let Some((target, _)) = target else {
-            // Not a refusal: Big Sur answers 0 too for a process that does not exist.
-            peer_warn!(cx.server, cx.client, "show or hide request for an unknown process", op = self.operation.0, psn = %psn, "AppShowHideOp for an unknown process");
-            return Ok(());
-        };
-        let connections = &mut cx.server.connections;
-        if !connections.queue_service_request(target, op, psn) {
-            let reason = Reason::ShowHideLimit {
-                op: self.operation,
-                psn,
-            };
-            return Err(reason.with(ReturnCode::PROC_NOT_FOUND));
+        let app = cx.app()?;
+        if self.result != 0 || app.application.is_none() {
+            tracing::debug!(
+                id = self.id.0,
+                result = self.result,
+                "show or hide request not done"
+            );
+        } else if self.id.hides() {
+            cx.server.app_hidden(cx.client, cx.pid, cx.fx);
+            cx.server.tell_clients(cx.fx);
+        } else {
+            app.hidden = false;
         }
         Ok(())
     }
 }
 
-/// Take the oldest show or hide request. Empty queue: the recordings only show a request being there, so the answer for none is
-/// zeros.
-impl Handler for DequeueHideOrShowServiceReq {
-    const OUTCOME: Outcome = Outcome::Stored;
+/// Ask the app that the request names to show or to hide itself, and tell it, so that it takes the request with
+/// `DequeueHideOrShowServiceReq`. The app orders its windows out or in itself.
+impl Handler for AppShowHideOp {
+    const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let next = cx.app()?.service_requests.pop_front();
-        let ServiceRequest { id, op, psn } = next.unwrap_or_default();
+        cx.app()?;
+        let psn = self.process;
+        // Asked for: 2 to hide, 3 and 7 to show, 4 to hide the others and 6 to show all, as 3 does for psn 0:0. The target
+        // gets 2 to hide and 3 to show. Big Sur answers 5 and any other number with 0 and does nothing. Ours does that for 4
+        // and 6 too, which it can't carry out yet.
+        let op = match self.operation {
+            ShowHideOperation::HIDE => ShowHideOperation::HIDE,
+            ShowHideOperation::SHOW | ShowHideOperation(7) => ShowHideOperation::SHOW,
+            other => {
+                tracing::debug!(op = other.0, psn = %psn, "show or hide operation ignored");
+                return Ok(());
+            }
+        };
+        let Some(target) = cx.server.connections.application(psn) else {
+            // Not a refusal: Big Sur answers 0 too for a process that does not exist.
+            peer_warn!(cx.server, cx.client, "show or hide request for an unknown process", op = self.operation.0, psn = %psn, "AppShowHideOp for an unknown process");
+            return Ok(());
+        };
+        let connections = &mut cx.server.connections;
+        let asked = Some(ServiceRequest { op, waits: true });
+        let latest = connections
+            .app(target.0)
+            .and_then(|app| app.service_request);
+        if latest == asked {
+            return Ok(());
+        }
+        if !connections.is_regular(target.1) {
+            let op = self.operation;
+            return Err(Reason::ShowHideType { op, psn }.with(ReturnCode::PROC_NOT_FOUND));
+        }
+        if op == ShowHideOperation::HIDE && !connections.another_is_visible(target.1) {
+            return Err(Reason::LastVisibleApp(psn).with(ReturnCode::PROC_NOT_FOUND));
+        }
+        if let Some(app) = connections.app_mut(target.0) {
+            app.service_request = asked;
+        }
+        cx.server
+            .queue_show_or_hide(target, op, psn, &mut cx.fx.deliveries);
+        Ok(())
+    }
+}
+
+/// Take the latest show or hide request. If it was taken already it comes again, with a new number.
+impl Handler for DequeueHideOrShowServiceReq {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let app = cx.app()?;
+        let Some(process) = app.application.as_ref().map(|registered| registered.psn) else {
+            return Err(Reason::NoApplication.with(ReturnCode::PROC_NOT_FOUND));
+        };
+        // Big Sur answers 0 before the first request.
+        let mut operation = ShowHideOperation(0);
+        if let Some(latest) = &mut app.service_request {
+            latest.waits = false;
+            operation = latest.op;
+        }
         Ok(DequeueHideOrShowServiceReqReply {
-            operation: op,
-            id,
-            process: psn,
+            operation,
+            id: cx.server.connections.number_service_request(operation),
+            process,
         })
     }
 }

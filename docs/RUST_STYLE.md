@@ -139,7 +139,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
      - One crate for each group of typed routines, in the folder of its name. A group depends on `-base`, and on another group only where its messages carry the other's types: `connection` on `session`, and `window` on `transaction`. Dev-dependencies are no exception.
      - `sugarplum-skylight-protocol-generator`: the build scripts and `just show-generated` generate the declarations and the documentation with it. It depends on no other workspace crate. As a build dependency it is the one exception to what `sugarplum-models` and `-base` may depend on.
      - What needs more than one group, such as the state machine, depends on `sugarplum-skylight-protocol`. What needs few of them, such as the Mach relay, names them.
-   - `sugarplum-mach-relay`: forwards Mach messages between Darling and the compositor's socket; decodes nothing beyond descriptors. It also tells LaunchServices which app is in front, for WindowServer.
+   - `sugarplum-mach-relay`: forwards Mach messages between Darling and the compositor's socket; decodes nothing beyond descriptors. For WindowServer it also tells LaunchServices which app is in front, and asks it what kind of app each one is.
    - `sugarplum-presenter`: how a process inside Darling presents frames of windows: the connection to WindowServer, its threads and the shared buffers. It does not draw.
    - `sugarplum-render-server`: hosts Apple's render server and draws the windows that show a layer context, on one thread. QuartzCore's calls are in `sugarplum-sys`; when a window is drawn is decided without them.
    - `sugarplum-windowserver-base`: all of WindowServer that needs no I/O (no Smithay, no sockets; builds and tests on macOS): the `WindowServer` state machine, which takes what clients send and the user's input, and returns what the clients are sent (`Outgoing`). It takes the modifier of each key and what keys type from `sugarplum-keyboard`.
@@ -272,7 +272,7 @@ These stay explicit in `sugarplum-sys`.
 | Boundary | Why it stays explicit |
 | --- | --- |
 | HIToolbox | The installed generated bindings omit the TIS and `UCKeyTranslate` entry points, which only the key layout tests call. Resolve functions and exported pointer constants separately and cache only successes. |
-| LaunchServices | No public API reports the front app. The private `_LSSetFrontApplicationLong` is loaded on first use, so the Mach relay starts without the framework. |
+| LaunchServices | No public API reports the front app or gives the type of an app by its serial number. The private calls, and the few of CoreFoundation for what they return, are loaded on first use, so the Mach relay starts without the frameworks. |
 | QuartzCore's render server | None of its calls is in the SDK. They are found once the library is loaded, all or none. |
 | CoreFoundation | Borrowed and created objects need explicit validity and ownership checks. |
 | Darwin and shared memory | Mach messages, ports, libc calls and mapped pixels still cross raw pointer or synchronization boundaries. The safe wrappers own those checks. |

@@ -133,6 +133,7 @@ menu-bar = [
 "session/applications" = [
     "CreateApplication",
     "SetFrontProcess",
+    "SetLastDeactivated",
     "GetNextToFrontProcess",
     "EventAppUnresponsiveStatus",
     "SetUniversalOwner",

@@ -347,9 +347,8 @@ fn a_refused_structural_region_warns_once_and_says_which_check_it_failed() {
 }
 
 #[test]
-fn an_unknown_process_and_a_full_queue_are_two_warnings_of_show_or_hide_requests() {
+fn an_unknown_process_and_the_last_visible_app_are_two_warnings_of_hide_requests() {
     use sugarplum_skylight_protocol::connection::AppShowHideOp;
-    use sugarplum_windowserver_base::limits::MAX_SERVICE_REQUESTS_PER_TARGET;
     let scenario = || {
         let mut server = server();
         let client = connect(&mut server, 2500, "com.apple.calculator");
@@ -358,25 +357,22 @@ fn an_unknown_process_and_a_full_queue_are_two_warnings_of_show_or_hide_requests
         let mut ask = |low| {
             let psn = process(low);
             let payload = AppShowHideOp {
-                operation: ShowHideOperation(7),
+                operation: ShowHideOperation::HIDE,
                 process: psn,
             }
             .encode();
             let _ = send(&mut server, client, 2500, 5, PortKind::Connection, &payload);
         };
-        for low in [0x5001, 0x6001] {
+        for low in [0x5001, 0x6001, 0x2f02f, 0x2f02f] {
             ask(low);
         }
-        for _ in 0..MAX_SERVICE_REQUESTS_PER_TARGET + 2 {
-            ask(0x2f02f);
-        }
     };
-    let full = format!(
-        "Mach request refused routine=\"AppShowHideOp\" id=29343 cid={FIRST} pid=2500 code=-600 reason=over the limit of show and hide requests that wait for process 0x0:0x2f02f: operation 7"
+    let last = format!(
+        "Mach request refused routine=\"AppShowHideOp\" id=29343 cid={FIRST} pid=2500 code=-600 reason=no other app than that of process 0x0:0x2f02f is visible, so it can't be hidden"
     );
-    let expected = [(Level::WARN, full.clone()), (Level::DEBUG, full)];
+    let expected = [(Level::WARN, last.clone()), (Level::DEBUG, last)];
     assert_eq!(refusals(scenario), expected);
-    let line = |psn| format!("AppShowHideOp for an unknown process op=7 psn={psn}");
+    let line = |psn| format!("AppShowHideOp for an unknown process op=2 psn={psn}");
     let expected = [
         (Level::WARN, line("0x0:0x5001")),
         (Level::DEBUG, line("0x0:0x6001")),

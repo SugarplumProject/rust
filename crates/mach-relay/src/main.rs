@@ -7,10 +7,10 @@
 fn main() -> std::process::ExitCode {
     use std::process::ExitCode;
 
-    use sugarplum_mach_relay::relay::{Config, Relay, SERVICE_NAMES};
+    use sugarplum_mach_relay::relay::{Config, Relay, SERVICE_NAMES, SystemLaunchServices};
     use sugarplum_models::Pid;
     use sugarplum_paths as paths;
-    use sugarplum_sys::{launch_services, mach};
+    use sugarplum_sys::mach;
 
     let log = paths::relay_log();
     let _guard = match sugarplum_logging::init(log.as_ref()) {
@@ -36,11 +36,7 @@ fn main() -> std::process::ExitCode {
     }
     let config = Config::new(paths::relay_socket());
     tracing::info!(socket = %AsRef::<std::path::Path>::as_ref(&config.socket).display(), pid = Pid::current().0, "relay starting");
-    let relay = match Relay::new(
-        config,
-        services,
-        Box::new(launch_services::set_front_application),
-    ) {
+    let relay = match Relay::new(config, services, Box::new(SystemLaunchServices)) {
         Ok(relay) => relay,
         Err(error) => {
             tracing::error!(%error, "relay could not start");

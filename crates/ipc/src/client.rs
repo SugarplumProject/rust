@@ -2,8 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 use sugarplum_models::{
-    BufferId, FrameNumber, MessageId, Pid, PixelSize, PortKind, Rows, ScreenshotFlags, Seq,
-    WindowId,
+    AppType, BufferId, FrameNumber, MessageId, Pid, PixelSize, PortKind, ProcessSerialNumber, Rows,
+    ScreenshotFlags, Seq, WindowId,
 };
 
 use crate::mach::FrontAppOutcome;
@@ -82,6 +82,14 @@ pub enum ClientMessage {
         token: Seq,
         /// What became of it.
         outcome: FrontAppOutcome,
+    },
+    /// What kind of app a process is, from the relay: the answer to
+    /// [`ServerMessage::MachAppType`](crate::ServerMessage::MachAppType), and again when the relay finds that it changed.
+    MachAppTypeReported {
+        /// The app.
+        psn: ProcessSerialNumber,
+        /// Its type now.
+        app_type: AppType,
     },
     /// Save the desktop to a PNG file. Answered with [`ServerMessage::Screenshot`](crate::ServerMessage::Screenshot). A tool
     /// sends one request on a connection.

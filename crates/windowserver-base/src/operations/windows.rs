@@ -200,7 +200,7 @@ impl<B: Backings> WindowServer<B> {
     pub(crate) fn release_window(&mut self, key: WindowKey, fx: &mut Outgoing) {
         let (pid, wid) = key;
         let status = self.status_items.contains(key);
-        let front = self.is_active_front(key);
+        let front = self.active_front_window() == Some(key);
         if let Some(win) = self.scene.remove(key) {
             self.forget_window(win, fx);
         }

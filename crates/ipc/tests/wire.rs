@@ -10,8 +10,8 @@ use sugarplum_ipc::{
     ClientMessage, DecodeError, MAX_MESSAGE_LEN, MessageDecoder, ServerMessage, encode,
 };
 use sugarplum_models::{
-    BufferId, ContextArea, FrameNumber, LayerContextId, MemoryAccess, MessageId, Pid, PixelScale,
-    PixelSize, PortHandle, PortKind, ProcessSerialNumber, ReturnCode, RowBytes, Rows,
+    AppType, BufferId, ContextArea, FrameNumber, LayerContextId, MemoryAccess, MessageId, Pid,
+    PixelScale, PixelSize, PortHandle, PortKind, ProcessSerialNumber, ReturnCode, RowBytes, Rows,
     ScreenshotError, ScreenshotFlags, Seq, ShownContext, WindowId, WindowLayers,
 };
 
@@ -58,6 +58,16 @@ const fn request(token: Option<Seq>, payload: Vec<u8>) -> ClientMessage {
     }
 }
 
+const fn app_type_reported(app_type: AppType) -> ClientMessage {
+    ClientMessage::MachAppTypeReported {
+        psn: ProcessSerialNumber {
+            high: 0,
+            low: LARGEST,
+        },
+        app_type,
+    }
+}
+
 #[test]
 fn client_messages_round_trip() {
     let bytes: Vec<u8> = (0..=255).collect();
@@ -98,6 +108,9 @@ fn client_messages_round_trip() {
             token: Seq(2),
             outcome: FrontAppOutcome::Unavailable,
         },
+        app_type_reported(AppType::Regular),
+        app_type_reported(AppType::UiElement),
+        app_type_reported(AppType::BackgroundOnly),
         ClientMessage::Screenshot {
             name: "a-window-with-a-long-name.png".into(),
             flags: ScreenshotFlags::CURSOR | ScreenshotFlags::from_bits_retain(1 << 31),
@@ -148,6 +161,12 @@ fn server_messages_round_trip() {
                 low: 0x2002,
             },
             token: Seq(4),
+        },
+        ServerMessage::MachAppType {
+            psn: ProcessSerialNumber {
+                high: LARGEST,
+                low: 0x2002,
+            },
         },
         ServerMessage::WindowBuffers {
             wid: WindowId(100),
@@ -237,7 +256,7 @@ fn a_frame_and_its_answer_have_these_bytes() {
         frame: FrameNumber(3),
         taken: true,
     };
-    let body = [12, 0xac, 2, 5, 3, 1];
+    let body = [13, 0xac, 2, 5, 3, 1];
     assert_eq!(encoded(&released), framed(&body));
 }
 

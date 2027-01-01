@@ -93,6 +93,16 @@ pub enum ServerMessage {
         /// Names the answer.
         token: Seq,
     },
+    /// Ask LaunchServices what kind of app this is, on the relay's control socket. The relay answers each request with
+    /// [`ClientMessage::MachAppTypeReported`](crate::ClientMessage::MachAppTypeReported), also if it has said the same before,
+    /// but not if LaunchServices can't say. It looks again when LaunchServices says that some type changed, and with each
+    /// [`MachFrontApp`](Self::MachFrontApp), and reports the types that changed: with a front app that of the app in front before
+    /// it answers, and those of the others after that. A dormant app in front gets its type back. An app that LaunchServices
+    /// can't tell the type of then is only looked at again when it is in front.
+    MachAppType {
+        /// The app.
+        psn: ProcessSerialNumber,
+    },
     /// The shared buffers for a window, in answer to a [`ClientMessage::RequestBuffers`](crate::ClientMessage::RequestBuffers).
     /// The message comes with one descriptor for each buffer, in the same order
     /// ([`send_with_descriptors`](crate::send_with_descriptors)): memory of `size.height * stride` bytes, all zero, that can be

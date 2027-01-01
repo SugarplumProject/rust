@@ -1230,7 +1230,10 @@ pub(crate) mod tests {
         assert!(harness.server.awaits_front_report());
         harness.clients.flush(|_, _| {});
         let token = match control.received()[..] {
-            [ServerMessage::MachFrontApp { psn: sent, token }] if sent == psn => token,
+            [
+                ServerMessage::MachAppType { psn: asked },
+                ServerMessage::MachFrontApp { psn: sent, token },
+            ] if asked == psn && sent == psn => token,
             ref other => panic!("{other:?}"),
         };
         // The two requests are answered meanwhile.

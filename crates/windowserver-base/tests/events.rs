@@ -13,9 +13,9 @@ use evdev::KeyCode;
 use sugarplum_ipc::mach::FrontAppOutcome;
 use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, EvdevCode, EventMask,
-    EventType, FrontOptions, HostTime, MouseButton, OrderMode, Pid, PortHandle, PortKind,
-    ProcessSerialNumber, ReturnCode, Seq, WindowBox, WindowId, WindowLocal, WindowTags,
+    AppType, BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, EvdevCode,
+    EventMask, EventType, FrontOptions, HostTime, MouseButton, OrderMode, Pid, PortHandle,
+    PortKind, ProcessSerialNumber, ReturnCode, Seq, WindowBox, WindowId, WindowLocal, WindowTags,
 };
 use sugarplum_skylight_protocol::connection::event_stream::{
     EventRecord, FieldId, FieldValue, StreamRecord, shapes,
@@ -129,6 +129,11 @@ impl Rig {
 
     /// A client that has connected and registered an application.
     fn app(&mut self, pid: u32, low: u32) -> App {
+        self.new_app(pid, low).0
+    }
+
+    /// The same, and what registering the application did.
+    fn new_app(&mut self, pid: u32, low: u32) -> (App, Outgoing) {
         let client = self.server.connect(None).unwrap();
         let new = NewConnectionPort {
             event_port: EVENT_PORT,
@@ -154,17 +159,18 @@ impl Rig {
             connection: ConnectionId(0),
             notifications: ProcessNotificationMask::from_bits_retain(0x10),
         };
-        let _ = self.send(
+        let fx = self.send(
             client,
             pid,
             PortKind::Connection,
             &RequestMessage::encode(&app),
         );
-        App {
+        let app = App {
             client,
             pid,
             window: None,
-        }
+        };
+        (app, fx)
     }
 
     /// Give the app a window of `size` at `origin`, ordered in.
@@ -1786,17 +1792,25 @@ fn a_relay_or_an_app_that_leaves_ends_the_wait_for_launch_services() {
     assert_eq!(wakes(&fx, b.client), 1);
     let _ = rig.fetch(&b);
     let _ = rig.fetch(&a);
-    // The relay is back on another socket. The app it reports leaves before the answer, and what was held goes with it.
+    // The relay is back on another socket. The app it reports leaves before the answer, and what was held goes with it. The app
+    // that was in front before follows, with a report of its own.
     let second = relay(&mut rig);
     let fx = set_front(&mut rig, &a, 0x33033);
     let [(to, _, token)] = reports(&fx)[..] else {
         panic!("{:?}", fx.deliveries)
     };
     assert_eq!(to, second);
+    let _ = rig.fetch(&b);
     let fx = rig.server.disconnect(a.client);
     assert!(fx.deliveries.iter().all(|d| d.to != a.client));
-    assert!(!rig.server.awaits_front_report());
+    let [(_, psn, next)] = reports(&fx)[..] else {
+        panic!("{:?}", fx.deliveries)
+    };
+    assert_eq!(psn, 0x34034);
     assert!(answer(&mut rig, second, token, TOLD).deliveries.is_empty());
+    let fx = answer(&mut rig, second, next, TOLD);
+    assert_eq!(wakes(&fx, b.client), 1);
+    assert!(!rig.server.awaits_front_report());
 }
 
 #[test]
@@ -1837,4 +1851,167 @@ fn two_quick_switches_leave_only_the_newest_app_waiting() {
     assert_eq!((wakes(&fx, a.client), wakes(&fx, b.client)), (1, 0));
     assert_eq!(types(&rig.fetch(&a).0), [EventType::KIT_DEFINED]);
     assert!(rig.fetch(&b).0.is_empty());
+}
+
+/// The apps whose type `fx` asks for: who is asked, and the serial number.
+fn type_requests(fx: &Outgoing) -> Vec<(ConnectionId, u32)> {
+    fx.deliveries
+        .iter()
+        .filter_map(|d| match d.message {
+            ServerMessage::MachAppType { psn } => Some((d.to, psn.low)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `from` says what kind of app the one with this serial number is, as the relay does.
+fn report_type(rig: &mut Rig, from: ConnectionId, low: u32, app_type: AppType) -> Outgoing {
+    let psn = ProcessSerialNumber { high: 0, low };
+    let message = ClientMessage::MachAppTypeReported { psn, app_type };
+    rig.server.handle(from, message)
+}
+
+/// Whether a move of the pointer over the menu bar goes to the app. `x` has to be another one each time.
+fn has_menu_bar(rig: &mut Rig, app: &App, x: i32) -> bool {
+    let _ = rig.fetch(app);
+    let _ = rig.input(Input::Motion(DesktopPoint::new(x, 5)), 10 * MS);
+    types(&rig.fetch(app).0).contains(&EventType::MOUSE_MOVED)
+}
+
+/// Make an app the front one, with the relay's answer to the report of it. Returns what the request did.
+fn bring_to_front(rig: &mut Rig, relay: ConnectionId, app: &App, low: u32) -> Outgoing {
+    let fx = set_front(rig, app, low);
+    let [(_, _, token)] = reports(&fx)[..] else {
+        panic!("{:?}", fx.deliveries)
+    };
+    let _ = answer(rig, relay, token, TOLD);
+    assert_eq!(rig.server.active_pid(), Some(Pid(app.pid)));
+    fx
+}
+
+#[test]
+fn an_app_that_was_a_background_only_one_a_moment_ago_comes_to_the_front_once_that_is_known() {
+    for (app_type, other_in_front, comes) in [
+        (AppType::Regular, false, true),
+        (AppType::UiElement, false, true),
+        (AppType::BackgroundOnly, false, false),
+        // The user has gone on to another app since.
+        (AppType::Regular, true, false),
+    ] {
+        let mut rig = Rig::new();
+        let relay = relay(&mut rig);
+        let (front, _) = rig.new_app(980, 0x33033);
+        let (agent, _) = rig.new_app(981, 0x34034);
+        let (other, _) = rig.new_app(982, 0x35035);
+        let _ = report_type(&mut rig, relay, 0x34034, AppType::BackgroundOnly);
+        let _ = bring_to_front(&mut rig, relay, &front, 0x33033);
+        let fx = set_front(&mut rig, &agent, 0x34034);
+        assert_eq!(type_requests(&fx), [(relay, 0x34034)]);
+        assert!(reports(&fx).is_empty());
+        let mut now = 980;
+        if other_in_front {
+            let _ = bring_to_front(&mut rig, relay, &other, 0x35035);
+            now = 982;
+        }
+        let fx = report_type(&mut rig, relay, 0x34034, app_type);
+        assert_eq!(reports(&fx).len(), usize::from(comes));
+        let front = if comes { 981 } else { now };
+        assert_eq!(rig.server.active_pid(), Some(Pid(front)));
+        // It is asked for once: later the type changes nothing.
+        if !other_in_front {
+            let _ = bring_to_front(&mut rig, relay, &other, 0x35035);
+        }
+        let _ = report_type(&mut rig, relay, 0x34034, AppType::Regular);
+        assert_eq!(rig.server.active_pid(), Some(Pid(982)));
+    }
+}
+
+#[test]
+fn a_report_from_before_an_app_came_to_the_front_does_not_send_it_back() {
+    let mut rig = Rig::new();
+    let relay = relay(&mut rig);
+    let (a, _) = rig.new_app(980, 0x33033);
+    let (b, _) = rig.new_app(981, 0x34034);
+    let _ = bring_to_front(&mut rig, relay, &a, 0x33033);
+    let _ = bring_to_front(&mut rig, relay, &b, 0x34034);
+    // The app went dormant, and was in front again before the relay's word of it came.
+    let fx = set_front(&mut rig, &a, 0x33033);
+    let [(_, _, token)] = reports(&fx)[..] else {
+        panic!("{:?}", fx.deliveries)
+    };
+    let _ = report_type(&mut rig, relay, 0x33033, AppType::Dormant);
+    assert_eq!(rig.server.active_pid(), Some(Pid(980)));
+    let _ = answer(&mut rig, relay, token, TOLD);
+    assert!(has_menu_bar(&mut rig, &a, 100));
+    // Once the relay has answered, its word is about the app as it is now.
+    let _ = report_type(&mut rig, relay, 0x33033, AppType::Dormant);
+    assert_eq!(rig.server.active_pid(), Some(Pid(981)));
+}
+
+#[test]
+fn a_relay_is_asked_for_the_type_of_each_app_whichever_comes_first() {
+    let mut rig = Rig::new();
+    let (_, fx) = rig.new_app(980, 0x33033);
+    assert!(type_requests(&fx).is_empty(), "there is no relay yet");
+    let ask = RequestMessage::encode(&GetSessionPort);
+    for restart in 0..2 {
+        let relay = rig.server.connect(None).unwrap();
+        let fx = rig.send(relay, 980, PortKind::Session, &ask);
+        let known: Vec<_> = [0x33033, 0x34034][..=restart]
+            .iter()
+            .map(|&low| (relay, low))
+            .collect();
+        assert_eq!(type_requests(&fx), known);
+        let again = rig.send(relay, 980, PortKind::Session, &ask);
+        assert!(type_requests(&again).is_empty(), "it is asked once");
+        if restart == 0 {
+            let (_, fx) = rig.new_app(981, 0x34034);
+            assert_eq!(type_requests(&fx), [(relay, 0x34034)]);
+        }
+        let _ = rig.server.disconnect(relay);
+    }
+}
+
+#[test]
+fn only_the_relay_says_what_kind_of_app_one_is() {
+    let mut rig = Rig::new();
+    let relay = relay(&mut rig);
+    let regular = rig.app(980, 0x33033);
+    let agent = rig.app(981, 0x34034);
+    let _ = bring_to_front(&mut rig, relay, &regular, 0x33033);
+    let _ = report_type(&mut rig, agent.client, 0x34034, AppType::UiElement);
+    let _ = report_type(&mut rig, relay, 0x99099, AppType::UiElement);
+    let _ = bring_to_front(&mut rig, relay, &agent, 0x34034);
+    // Its type is not known, so it counts as a regular app.
+    assert!(has_menu_bar(&mut rig, &agent, 500));
+}
+
+/// On Big Sur an app that is in front and turns into a regular one with `setActivationPolicy:` sends `SetFrontProcess` for itself
+/// and then has the bar, although no other app comes to the front.
+#[test]
+fn a_ui_element_in_front_that_turns_regular_gets_the_menu_bar_when_it_asks_for_the_front_again() {
+    let mut rig = Rig::new();
+    let relay = relay(&mut rig);
+    let owner = rig.app(980, 0x33033);
+    let agent = rig.app(981, 0x34034);
+    let _ = bring_to_front(&mut rig, relay, &owner, 0x33033);
+    let _ = report_type(&mut rig, relay, 0x34034, AppType::UiElement);
+    let fx = bring_to_front(&mut rig, relay, &agent, 0x34034);
+    assert!(
+        type_requests(&fx).is_empty(),
+        "the relay looks after the report"
+    );
+    assert!(has_menu_bar(&mut rig, &owner, 500));
+
+    let fx = set_front(&mut rig, &agent, 0x34034);
+    assert!(reports(&fx).is_empty(), "it is in front already");
+    assert_eq!(type_requests(&fx), [(relay, 0x34034)]);
+    // The same answer as before changes nothing.
+    let fx = report_type(&mut rig, relay, 0x34034, AppType::UiElement);
+    assert!(!fx.redraw);
+    assert!(has_menu_bar(&mut rig, &owner, 501));
+    let fx = report_type(&mut rig, relay, 0x34034, AppType::Regular);
+    assert!(fx.redraw);
+    assert!(has_menu_bar(&mut rig, &agent, 502));
+    assert_eq!(rig.server.active_pid(), Some(Pid(981)));
 }

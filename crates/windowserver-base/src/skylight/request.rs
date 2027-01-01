@@ -42,10 +42,10 @@ impl<B: Backings> WindowServer<B> {
             return fx;
         }
         // Only `NewConnectionPort` comes on the session port on an app's own socket.
-        if port == PortKind::Service
-            || (port == PortKind::Session && msgh_id != NewConnectionPort::ID)
-        {
-            self.front_reports.note_relay(client);
+        let on_control_socket = port == PortKind::Service
+            || (port == PortKind::Session && msgh_id != NewConnectionPort::ID);
+        if on_control_socket && self.front_reports.note_relay(client) {
+            self.ask_app_types(&mut fx);
         }
         let answer = self.mach_answer(client, pid, port, msgh_id, payload, &mut fx);
         let reply = match answer {
@@ -106,6 +106,7 @@ impl<B: Backings> WindowServer<B> {
             SetNotifications,
             CreateApplication,
             SetFrontProcess,
+            SetLastDeactivated,
             GetNextToFrontProcess,
             GetDockRectWithReason,
             ServerMightHaveAcceleration,

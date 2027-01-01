@@ -65,6 +65,8 @@ pub(super) enum Reason {
     OtherProcess(ProcessSerialNumber),
     #[error("there is no process {0} to bring to the front")]
     NoFrontProcess(ProcessSerialNumber),
+    #[error("process {0} is a background-only app, which can't come to the front")]
+    BackgroundOnly(ProcessSerialNumber),
     #[error("an application {psn} for pid {pid}, which is not the sender's")]
     ApplicationOfOtherPid { pid: Pid, psn: ProcessSerialNumber },
     #[error("an application with the reserved number {0}")]
@@ -103,11 +105,13 @@ pub(super) enum Reason {
     KeyFocusLimit,
     #[error("over the limit of event taps for the process")]
     EventTapLimit,
-    #[error("over the limit of show and hide requests that wait for process {psn}: operation {op}")]
-    ShowHideLimit {
+    #[error("process {psn} is no regular app, which can be shown or hidden: operation {op}")]
+    ShowHideType {
         op: ShowHideOperation,
         psn: ProcessSerialNumber,
     },
+    #[error("no other app than that of process {0} is visible, so it can't be hidden")]
+    LastVisibleApp(ProcessSerialNumber),
     #[error("over the limit of color spaces, with one of {bytes} bytes")]
     ColorSpaceLimit { bytes: usize },
 
@@ -297,6 +301,7 @@ impl Reason {
             Self::NoSenderPid { .. } => Some("NewConnectionPort without a pid"),
             Self::SocketInUse { .. } => Some("NewConnectionPort on a bound socket"),
             Self::NoFrontProcess(_) => Some("SetFrontProcess for an unknown process"),
+            Self::BackgroundOnly(_) => Some("SetFrontProcess for a background-only app"),
             Self::ApplicationOfOtherPid { .. }
             | Self::ReservedProcess(_)
             | Self::TakenProcess(_) => Some("CreateApplication refused"),
@@ -310,7 +315,9 @@ impl Reason {
             Self::KeyFocusLimit => Some("key focus limit"),
             Self::EventTapLimit => Some("event tap limit"),
             Self::ChangingTap | Self::KeyTap => Some("event tap refused"),
-            Self::ShowHideLimit { .. } => Some("show or hide request refused"),
+            Self::ShowHideType { .. } | Self::LastVisibleApp(_) => {
+                Some("show or hide request refused")
+            }
             Self::UnreservedRegion { .. }
             | Self::UsedRegion { .. }
             | Self::RegionType { .. }

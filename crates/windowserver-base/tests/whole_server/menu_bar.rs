@@ -2,8 +2,8 @@
 
 use color::Rgba8;
 use sugarplum_models::{
-    ConnectionId, DesktopLength, DesktopPoint, FrontOptions, MenuBarRecord, Pid,
-    StatusItemPriority, StatusItemRegistration, WindowId, WindowLevel, WindowPoint,
+    AppType, ConnectionId, DesktopLength, DesktopPoint, FrontOptions, MenuBarRecord, OrderPlace,
+    Pid, StatusItemPriority, StatusItemRegistration, WindowId, WindowLevel, WindowPoint,
 };
 use sugarplum_skylight_protocol::transaction::Operation;
 use sugarplum_windowserver_base::{Window, WindowKey};
@@ -11,8 +11,8 @@ use sugarplum_windowserver_base::{Window, WindowKey};
 use crate::support::{
     Client, Event, InputAction, InputEvent, Outcome, Server, TRACKING_MASK, add_window,
     add_window_quietly, at, commit, connect, create, events_to, flush, highlight_x, inputs, left,
-    menu_bars, move_pointer, move_to, rect, register_item, release, request_front, resize, scroll,
-    server, set_background_mask, set_menu_bar, status_item,
+    menu_bars, move_pointer, move_to, order, rect, register_item, release, request_front, resize,
+    scroll, server, set_app_type, set_background_mask, set_menu_bar, status_item,
 };
 
 fn x_of(server: &Server, item: WindowKey) -> i32 {
@@ -157,6 +157,77 @@ fn the_bar_goes_with_its_owner_and_the_next_activated_app_takes_over() {
     assert!(fx.redraw);
     assert_eq!(server.menu_bar().image, None);
     assert_eq!(highlight_x(&server), None);
+}
+
+#[test]
+fn a_bar_whose_owner_goes_behind_a_ui_element_goes_to_the_regular_app_that_was_in_front_last() {
+    let mut server = server();
+    let (_, first_image) = bar_owner(&mut server, 10);
+    let (_, last_image) = bar_owner(&mut server, 20);
+    let (owner, owner_image) = bar_owner(&mut server, 30);
+    let agent = connect(&mut server, 40);
+    let _ = set_app_type(&mut server, agent, AppType::UiElement);
+    let _ = request_front(&mut server, agent, agent.pid, FrontOptions::empty());
+    // The first one's window is the topmost, which does not matter.
+    let _ = order(&mut server, (Pid(10), first_image.1), OrderPlace::Front);
+    assert_eq!(server.menu_bar().image, Some(owner_image));
+    let fx = server.disconnect(owner.id);
+    assert!(fx.redraw);
+    assert_eq!(server.menu_bar().image, Some(last_image));
+    assert_eq!(server.active_pid(), Some(agent.pid));
+}
+
+#[test]
+fn an_owner_that_turns_out_to_be_no_regular_app_loses_the_bar_and_only_a_ui_element_stays_in_front()
+{
+    for app_type in [AppType::UiElement, AppType::BackgroundOnly] {
+        let mut server = server();
+        // Its type comes after it was in front, and there is no other app to have the bar.
+        let (late, late_image) = bar_owner(&mut server, 10);
+        assert_eq!(server.menu_bar().image, Some(late_image));
+        assert!(set_app_type(&mut server, late, app_type).redraw);
+        assert_eq!(server.menu_bar().image, None);
+        assert_eq!(server.active_pid(), Some(late.pid));
+        let _ = move_pointer(&mut server, 500, 10, at(1));
+        assert!(inputs(&server.input(left(true), at(2))).is_empty());
+        let _ = server.input(left(false), at(3));
+
+        let (regular, regular_image) = bar_owner(&mut server, 20);
+        assert_eq!(server.menu_bar().image, Some(regular_image));
+        let (turned, turned_image) = bar_owner(&mut server, 30);
+        assert_eq!(server.menu_bar().image, Some(turned_image));
+        let fx = set_app_type(&mut server, turned, app_type);
+        assert!(fx.redraw);
+        let stays = app_type == AppType::UiElement;
+        assert_eq!(fx.events.is_empty(), stays);
+        let front = if stays { turned.pid } else { regular.pid };
+        assert_eq!(server.active_pid(), Some(front));
+        assert_eq!(server.menu_bar().image, Some(regular_image));
+
+        // An app in the background neither gets nor loses it.
+        assert!(!set_app_type(&mut server, late, AppType::Regular).redraw);
+        assert_eq!(server.menu_bar().image, Some(regular_image));
+        assert!(server.is_connected(regular.pid));
+    }
+}
+
+/// An app that has the bar but has said nothing of it yet shows the one before, but only that of a regular app.
+#[test]
+fn the_bar_of_an_app_that_is_no_regular_one_is_not_shown_until_the_next_owner_has_one() {
+    // Once the app loses the bar to an owner without a record, and once such an owner has it already.
+    for has_bar in [true, false] {
+        let mut server = server();
+        let (next, next_image) = app_with_bar(&mut server, 10);
+        let (turned, turned_image) = bar_owner(&mut server, 20);
+        if !has_bar {
+            let _ = request_front(&mut server, next, next.pid, FrontOptions::empty());
+        }
+        assert_eq!(server.menu_bar().image, Some(turned_image));
+        assert!(set_app_type(&mut server, turned, AppType::UiElement).redraw);
+        assert_eq!(server.menu_bar().image, None);
+        assert!(set_menu_bar(&mut server, next, menu_bars(next_image, None)).redraw);
+        assert_eq!(server.menu_bar().image, Some(next_image));
+    }
 }
 
 #[test]

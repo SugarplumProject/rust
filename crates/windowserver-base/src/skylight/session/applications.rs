@@ -6,8 +6,8 @@ use sugarplum_models::{ProcessSerialNumber, ReturnCode};
 use sugarplum_skylight_protocol::message::MigError;
 use sugarplum_skylight_protocol::session::{
     CreateApplication, EventAppUnresponsiveStatus, EventAppUnresponsiveStatusReply,
-    GetNextToFrontProcess, GetNextToFrontProcessReply, SetFrontProcess, SetUniversalOwner,
-    UnresponsiveFlags,
+    GetNextToFrontProcess, GetNextToFrontProcessReply, SetFrontProcess, SetLastDeactivated,
+    SetUniversalOwner, UnresponsiveFlags,
 };
 
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
@@ -48,6 +48,7 @@ impl Handler for CreateApplication {
             psn: self.process,
             name: self.name.to_string(),
         });
+        cx.server.ask_app_type(self.process, cx.fx);
         Ok(())
     }
 }
@@ -66,6 +67,10 @@ impl Handler for SetFrontProcess {
             };
             target
         };
+        if !cx.server.can_be_front(target) {
+            cx.server.refuse_front(target, cx.fx);
+            return Err(Reason::BackgroundOnly(self.process).with(ReturnCode::APP_IS_DAEMON));
+        }
         cx.server
             .request_activation(cx.pid, target, self.options, cx.fx);
         cx.server.tell_clients(cx.fx);
@@ -73,16 +78,25 @@ impl Handler for SetFrontProcess {
     }
 }
 
-/// The app that was in front last of those that are still connected and registered: one that was never in front, such as Dock or
-/// SystemUIServer, is not in the list. Big Sur goes through LaunchServices' list instead and leaves out hidden apps, but this
-/// server knows neither which apps are hidden nor which are UI elements (SugarplumProject/sugarplum#155,
-/// SugarplumProject/sugarplum#108).
+/// An app gives up being active. Another one comes to the front by messages of its own. Big Sur's server keeps the number, but
+/// nothing was found there that reads it.
+impl Handler for SetLastDeactivated {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        tracing::debug!(pid = cx.pid.0, psn = %self.process, "app deactivated");
+        Ok(())
+    }
+}
+
+/// While an app that is not a regular one is in front, the owner of the menu bar. Otherwise the regular app that was in front last
+/// of those that are still connected and registered: one that never was is not in the list. Big Sur goes through
+/// LaunchServices' list instead (`_XGetNextToFrontProcess`, 0x7fff24da5721). Hidden apps are left out, as there.
 impl Handler for GetNextToFrontProcess {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let mut behind = cx.server.focus.behind_front();
-        let process = behind.find_map(|pid| cx.server.connections.psn_of(pid));
+        let process = cx.server.next_to_front();
         Ok(GetNextToFrontProcessReply {
             process: process.unwrap_or_default(),
         })

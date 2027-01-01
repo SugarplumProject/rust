@@ -24,6 +24,7 @@ sugarplum-paths.workspace = true
 sugarplum-skylight-protocol-base.workspace = true
 sugarplum-skylight-protocol-handshake.workspace = true
 
+ahash.workspace = true
 derive_more.workspace = true
 rustc-hash.workspace = true
 thiserror.workspace = true

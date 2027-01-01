@@ -182,6 +182,7 @@ impl Inner {
             ServerMessage::MachFrontApp { psn, token } => {
                 self.report_front_app(origin, socket, psn, token);
             }
+            ServerMessage::MachAppType { psn } => self.request_app_type(origin, socket, psn),
             other => tracing::debug!(?origin, ?other, "ignoring a message"),
         }
     }

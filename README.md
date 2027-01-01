@@ -33,7 +33,7 @@ On Linux, `nix build` makes the compositor without Docker, and `scripts/check-li
 
 ## Changing a message
 
-The tests in [`meta/tests/definitions/`](crates/skylight-protocol/meta/tests/definitions/main.rs) compare the types in `crates/skylight-protocol` with the definitions in [`skylight-protocol`](https://github.com/SugarplumProject/skylight-protocol): where each field is, what it takes, and the bytes of every recorded message. `nix develop` names the folder with the definitions of the commit in `flake.lock` in `SUGARPLUM_HARNESS_MIG_DEFINITIONS`. To change a definition and its type together:
+The tests in [`meta/tests/definitions/`](crates/skylight-protocol/meta/tests/definitions/main.rs) compare the types in `crates/skylight-protocol` with the definitions in [`skylight-protocol`](https://github.com/SugarplumProject/skylight-protocol): where each field is, what it takes, and the bytes of every recorded message. `nix develop` names the folder with the definitions of the commit in `flake.lock` in `SUGARPLUM_HARNESS_MIG_DEFINITIONS`. Inside the Sugarplum repository, [`.envrc`](.envrc) names its checkout of `skylight-protocol` instead, for your shell and your editor. To change a definition and its type together:
 
 1. Change the definitions in a checkout of `skylight-protocol`, and check them there with `just check`.
 2. Build and test with its folder, which wins over the pinned one. The build [generates](#generated-code) the type from it. A request that has a type of our own is converted from the generated one, so change that conversion too. What the generator can't know, such as the Rust type for a new type of the definitions, it asks for, and that goes in `generate.toml`:

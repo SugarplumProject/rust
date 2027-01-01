@@ -32,10 +32,10 @@ pub use geometry::{
     RowBytes, WindowBox, WindowLocal, WindowPoint, WindowSize, window_to_desktop,
 };
 pub use id::{
-    BufferId, ColorSpaceId, ConnectionId, DisplayChangedSeed, DisplayId, DisplayUuid, EventNumber,
-    FrameNumber, GroupId, HotKeyId, LayerContextId, MessageId, Pid, PortHandle, PortName,
-    ReturnCode, Seq, SessionId, SpaceId, SpaceUuid, StructuralRegionId, SurfaceId,
-    TransformPlacement, UpdateSeed, UserId, WindowId,
+    ApplicationInformationSeed, BufferId, ColorSpaceId, ConnectionId, DisplayChangedSeed,
+    DisplayId, DisplayUuid, EventNumber, FrameNumber, GroupId, HotKeyId, LayerContextId, MessageId,
+    Pid, PortHandle, PortName, ReturnCode, Seq, SessionId, SpaceId, SpaceUuid, StructuralRegionId,
+    SurfaceId, TransformPlacement, UpdateSeed, UserId, WindowId,
 };
 pub use input::{
     EvdevCode, EventFlags, EventMask, EventType, InputSnapshot, KEYBOARD_TYPE, KeyAction,
@@ -45,7 +45,7 @@ pub use input::{
 pub use layers::{ContextArea, ShownContext, WindowLayers};
 pub use mach::{MemoryAccess, PortKind};
 pub use menu_bar::{MENU_BAR_HEIGHT, MenuBarLocal, MenuBarRecord, MenuBarRect, MenuBarTitle};
-pub use process::{ProcessSerialNumber, ShowHideOperation};
+pub use process::{AppType, ProcessSerialNumber, ShowHideOperation};
 pub use space::{SpaceMask, SpaceType};
 pub use status::{CgError, ScreenshotError, ScreenshotFlags};
 pub use status_item::{
