@@ -105,11 +105,13 @@ pub(super) enum Reason {
     KeyFocusLimit,
     #[error("over the limit of event taps for the process")]
     EventTapLimit,
-    #[error("over the limit of show and hide requests that wait for process {psn}: operation {op}")]
-    ShowHideLimit {
+    #[error("process {psn} is no regular app, which can be shown or hidden: operation {op}")]
+    ShowHideType {
         op: ShowHideOperation,
         psn: ProcessSerialNumber,
     },
+    #[error("no other app than that of process {0} is visible, so it can't be hidden")]
+    LastVisibleApp(ProcessSerialNumber),
     #[error("over the limit of color spaces, with one of {bytes} bytes")]
     ColorSpaceLimit { bytes: usize },
 
@@ -313,7 +315,9 @@ impl Reason {
             Self::KeyFocusLimit => Some("key focus limit"),
             Self::EventTapLimit => Some("event tap limit"),
             Self::ChangingTap | Self::KeyTap => Some("event tap refused"),
-            Self::ShowHideLimit { .. } => Some("show or hide request refused"),
+            Self::ShowHideType { .. } | Self::LastVisibleApp(_) => {
+                Some("show or hide request refused")
+            }
             Self::UnreservedRegion { .. }
             | Self::UsedRegion { .. }
             | Self::RegionType { .. }

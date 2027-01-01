@@ -91,8 +91,7 @@ impl Handler for SetLastDeactivated {
 
 /// While an app that is not a regular one is in front, the owner of the menu bar. Otherwise the regular app that was in front last
 /// of those that are still connected and registered: one that never was is not in the list. Big Sur goes through
-/// LaunchServices' list instead (`_XGetNextToFrontProcess`, 0x7fff24da5721), and leaves out hidden apps, which this
-/// server does not know yet.
+/// LaunchServices' list instead (`_XGetNextToFrontProcess`, 0x7fff24da5721). Hidden apps are left out, as there.
 impl Handler for GetNextToFrontProcess {
     const OUTCOME: Outcome = Outcome::Answered;
 

@@ -2,7 +2,10 @@
 
 use sugarplum_models::{
     AppType, ConnectionId, EventNumber, FrontOptions, HostTime, MouseButton, OrderPlace, Pid,
-    PortKind, ProcessSerialNumber, WindowId, WindowLevel, WindowTags,
+    PortKind, ProcessSerialNumber, ShowHideOperation, WindowId, WindowLevel, WindowTags,
+};
+use sugarplum_skylight_protocol::connection::{
+    AppShowHideOp, CompleteServiceReq, DequeueHideOrShowServiceReq, ServiceRequestId,
 };
 use sugarplum_skylight_protocol::fields::WideBool;
 use sugarplum_skylight_protocol::session::SetLastDeactivated;
@@ -695,6 +698,81 @@ fn the_owner_of_the_menu_bar_follows_a_ui_element_whichever_window_is_on_top() {
     }
 }
 
+/// Ask an app to hide, and let it say that it is done. Its windows stay where they are: the app orders them out itself.
+fn hide(server: &mut Server, app: Client) -> Outcome {
+    let request = AppShowHideOp {
+        operation: ShowHideOperation::HIDE,
+        process: psn_of(app.pid),
+    };
+    assert!(succeeded(&send(server, app, &request)));
+    let _ = send(server, app, &DequeueHideOrShowServiceReq);
+    let done = CompleteServiceReq {
+        id: ServiceRequestId(1),
+        result: 0,
+    };
+    send(server, app, &done)
+}
+
+#[test]
+fn a_hidden_front_app_is_always_followed_by_another() {
+    for with_windows in [true, false] {
+        let mut server = server();
+        let open = |server: &mut Server, pid| {
+            if with_windows {
+                regular_app(server, pid).0
+            } else {
+                let app = connect(server, pid);
+                let _ = request_front(server, app, app.pid, FrontOptions::empty());
+                app
+            }
+        };
+        let [first, second, third] = [10, 11, 12].map(|pid| open(&mut server, pid));
+        // One behind the front app leaves it there, whichever window is on top.
+        let fx = hide(&mut server, first);
+        assert_eq!(activations(&fx), []);
+        // The window of the front app is still on top.
+        let fx = hide(&mut server, third);
+        assert_eq!(server.active_pid(), Some(second.pid));
+        assert_eq!(
+            activations(&fx),
+            [(third.id, false), (second.id, true)],
+            "with windows: {with_windows}"
+        );
+        // A hidden app is next only if no other is left.
+        let _ = server.disconnect(second.id);
+        assert!(server.active_pid().is_some_and(|pid| pid != second.pid));
+    }
+}
+
+#[test]
+fn an_app_behind_the_window_of_another_gives_up_the_front_when_it_is_hidden() {
+    let mut server = server();
+    let (other, window) = regular_app(&mut server, 10);
+    let (front, front_window) = regular_app(&mut server, 11);
+    let _ = order(&mut server, window, OrderPlace::Front);
+    assert_eq!(server.active_pid(), Some(front.pid));
+    let _ = order(&mut server, front_window, OrderPlace::Out);
+    assert_eq!(
+        server.active_pid(),
+        Some(front.pid),
+        "nothing says why it went"
+    );
+    let _ = hide(&mut server, front);
+    assert_eq!(server.active_pid(), Some(other.pid));
+}
+
+#[test]
+fn a_ui_element_can_not_be_hidden() {
+    let mut server = server();
+    let _ = regular_app(&mut server, 10);
+    let (agent, _) = ui_element(&mut server, 20);
+    let request = AppShowHideOp {
+        operation: ShowHideOperation::HIDE,
+        process: psn_of(agent.pid),
+    };
+    assert!(!succeeded(&send(&mut server, agent, &request)));
+}
+
 /// The type is the process's, also when the connection that registered its application is not the last to close.
 #[test]
 fn a_ui_element_is_one_until_its_last_connection_closes() {
@@ -754,6 +832,16 @@ fn a_background_only_app_comes_to_the_front_only_if_no_other_app_is_visible() {
 }
 
 #[test]
+fn a_background_only_app_in_front_does_not_give_way_to_a_hidden_one() {
+    let mut server = server();
+    let (hidden, _) = regular_app(&mut server, 10);
+    let (agent, _) = regular_app(&mut server, 20);
+    let _ = hide(&mut server, hidden);
+    let _ = set_app_type(&mut server, agent, AppType::BackgroundOnly);
+    assert_eq!(server.active_pid(), Some(agent.pid));
+}
+
+#[test]
 fn a_dormant_app_is_a_regular_one_again_once_it_comes_to_the_front() {
     let mut server = server();
     let (idle, idle_window) = regular_app(&mut server, 10);
@@ -764,7 +852,7 @@ fn a_dormant_app_is_a_regular_one_again_once_it_comes_to_the_front() {
     let _ = request_front(&mut server, front, front.pid, FrontOptions::empty());
     let _ = set_app_type(&mut server, idle, AppType::Dormant);
     // It was in front later than the other, but is no regular app now.
-    let _ = server.disconnect(front.id);
+    let _ = hide(&mut server, front);
     assert_eq!(server.active_pid(), Some(other.pid));
     let fx = request_front(&mut server, idle, idle.pid, FrontOptions::empty());
     assert!(succeeded(&fx));

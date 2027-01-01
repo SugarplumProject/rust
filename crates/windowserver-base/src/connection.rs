@@ -12,8 +12,6 @@ use sugarplum_skylight_protocol::connection::{EventCaptureOptions, ServiceReques
 use sugarplum_skylight_protocol::session::{InterestOperation, NotificationKind};
 use sugarplum_skylight_protocol::transaction::Opcode;
 
-use crate::limits::MAX_SERVICE_REQUESTS_PER_TARGET;
-
 pub use app::{AppConnection, Application, ServiceRequest};
 
 /// The first connection ID handed out.
@@ -74,7 +72,7 @@ pub(crate) struct Connections {
     by_id: BTreeMap<ConnectionId, Connection>,
     next: ConnectionId,
     /// The next number for a show or hide request: they are counted across the session.
-    next_service_request: ServiceRequestId,
+    next_service_request: u32,
     /// What kind of app each process is, as far as LaunchServices has said, until its last connection closes. The connection
     /// that registered the application can close before that.
     app_types: FxHashMap<Pid, AppType>,
@@ -85,7 +83,7 @@ impl Default for Connections {
         Self {
             by_id: BTreeMap::new(),
             next: FIRST_CONNECTION,
-            next_service_request: ServiceRequestId(1),
+            next_service_request: 1,
             app_types: FxHashMap::default(),
         }
     }
@@ -245,32 +243,30 @@ impl Connections {
             .any(|capture| capture.options.contains(EventCaptureOptions::EXCLUSIVE))
     }
 
-    /// Whether a regular app other than that of process `pid` is there.
-    pub fn another_is_visible(&self, pid: Pid) -> bool {
-        self.apps().any(|(_, other, app)| {
-            other != pid && app.application.is_some() && self.is_regular(other)
-        })
+    /// The id for a request to show or to hide that an app takes now.
+    pub fn number_service_request(&mut self, op: ShowHideOperation) -> ServiceRequestId {
+        let number = self.next_service_request;
+        self.next_service_request = number.wrapping_add(1);
+        ServiceRequestId::new(number, op)
     }
 
-    /// Queue a show or hide request about the application `psn` on its connection `target`, with the next number. `false`,
-    /// which takes no number, if the queue is full or the connection is no app's.
-    pub fn queue_service_request(
-        &mut self,
-        target: ConnectionId,
-        op: ShowHideOperation,
-        psn: ProcessSerialNumber,
-    ) -> bool {
-        let id = self.next_service_request;
-        let Some(app) = self.app_mut(target) else {
-            return false;
-        };
-        if app.service_requests.len() >= MAX_SERVICE_REQUESTS_PER_TARGET {
-            return false;
-        }
-        app.service_requests
-            .push_back(ServiceRequest { id, op, psn });
-        self.next_service_request = ServiceRequestId(id.0.wrapping_add(1));
-        true
+    /// Whether a process has hidden its app.
+    pub fn is_hidden(&self, pid: Pid) -> bool {
+        self.apps().any(|(_, of, app)| of == pid && app.hidden)
+    }
+
+    /// Whether a regular app other than that of process `pid` is visible, and was not asked to hide.
+    pub fn another_is_visible(&self, pid: Pid) -> bool {
+        self.apps().any(|(_, other, app)| {
+            let hides = app
+                .service_request
+                .is_some_and(|asked| asked.waits && asked.op == ShowHideOperation::HIDE);
+            other != pid
+                && app.application.is_some()
+                && self.is_regular(other)
+                && !app.hidden
+                && !hides
+        })
     }
 
     /// Make a connection the render server's. `false` if there is one already, or if the connection does not exist.
@@ -317,8 +313,6 @@ impl Connections {
 
 #[cfg(test)]
 mod tests {
-    use sugarplum_models::PortHandle;
-
     use super::*;
 
     #[test]
@@ -334,33 +328,15 @@ mod tests {
     }
 
     #[test]
-    fn show_and_hide_requests_are_counted_across_the_session() {
+    fn the_number_of_a_request_says_whether_it_is_one_to_hide() {
         let mut connections = Connections::default();
-        let psn = ProcessSerialNumber { high: 0, low: 1 };
-        let apps = [(); 2].map(|()| {
-            let id = connections.connect(Peer::Unknown).unwrap();
-            let app = AppConnection::new("com.apple.finder".into(), PortHandle::NULL);
-            connections.get_mut(id).unwrap().app = Some(app);
-            id
-        });
-        for app in apps {
-            assert!(connections.queue_service_request(app, ShowHideOperation::HIDE, psn));
-        }
-        connections.next_service_request = ServiceRequestId(u32::MAX);
-        for app in apps {
-            assert!(connections.queue_service_request(app, ShowHideOperation::HIDE, psn));
-        }
-        // One that is no app's takes no number.
-        let socket = connections.connect(Peer::Unknown).unwrap();
-        assert!(!connections.queue_service_request(socket, ShowHideOperation::HIDE, psn));
-        assert_eq!(connections.next_service_request, ServiceRequestId(1));
-        let numbers = apps.map(|app| {
-            let requests = &connections.app(app).unwrap().service_requests;
-            requests
-                .iter()
-                .map(|request| request.id.0)
-                .collect::<Vec<_>>()
-        });
-        assert_eq!(numbers, [vec![1, u32::MAX], vec![2, 0]]);
+        let mut number = |op| connections.number_service_request(op).0;
+        assert_eq!(number(ShowHideOperation::HIDE), 5);
+        assert_eq!(number(ShowHideOperation::SHOW), 8);
+        assert_eq!(number(ShowHideOperation::HIDE), 13);
+        connections.next_service_request = u32::MAX;
+        let mut number = |op| connections.number_service_request(op).0;
+        assert_eq!(number(ShowHideOperation::HIDE), 0xffff_fffd);
+        assert_eq!(number(ShowHideOperation::HIDE), 1);
     }
 }

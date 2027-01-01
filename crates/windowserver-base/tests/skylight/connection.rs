@@ -314,129 +314,6 @@ fn connection_state_is_bounded_and_keyed() {
 }
 
 #[test]
-fn show_hide_requests_are_queued_only_for_an_application_and_only_so_many() {
-    use sugarplum_skylight_protocol::connection::AppShowHideOp;
-    use sugarplum_skylight_protocol::session::{
-        AuditSessionId, CreateApplication, ProcessNotificationMask,
-    };
-    use sugarplum_windowserver_base::limits::MAX_SERVICE_REQUESTS_PER_TARGET;
-    let mut server = server();
-    let (client, _) = client_with_window(&mut server, 2100);
-    let create = CreateApplication {
-        process: sugarplum_models::ProcessSerialNumber {
-            high: 0,
-            low: 0x2f02f,
-        },
-        pid: Pid(2100),
-        name: "Calculator".into(),
-        session: AuditSessionId(0),
-        unknown_44: 0,
-        unknown_48: 0,
-        for_other: false,
-        connection: ConnectionId(0),
-        notifications: ProcessNotificationMask::empty(),
-    };
-    assert_eq!(
-        retcode(&ask(
-            &mut server,
-            client,
-            2100,
-            60,
-            &RequestMessage::encode(&create)
-        )),
-        0
-    );
-    let hide = |low| AppShowHideOp {
-        operation: ShowHideOperation(7),
-        process: sugarplum_models::ProcessSerialNumber { high: 0, low },
-    };
-    tell(
-        &mut server,
-        client,
-        2100,
-        &RequestMessage::encode(&hide(0x999)),
-    );
-    assert!(
-        server
-            .app_connection(client)
-            .unwrap()
-            .service_requests
-            .is_empty(),
-        "no application has that psn"
-    );
-    for _ in 0..MAX_SERVICE_REQUESTS_PER_TARGET + 5 {
-        tell(
-            &mut server,
-            client,
-            2100,
-            &RequestMessage::encode(&hide(0x2f02f)),
-        );
-    }
-    assert_eq!(
-        server
-            .app_connection(client)
-            .unwrap()
-            .service_requests
-            .len(),
-        MAX_SERVICE_REQUESTS_PER_TARGET
-    );
-}
-
-#[test]
-fn a_show_or_hide_operation_reaches_the_target_as_big_sur_changes_it() {
-    use sugarplum_skylight_protocol::connection::{AppShowHideOp, DequeueHideOrShowServiceReq};
-    use sugarplum_skylight_protocol::session::{
-        AuditSessionId, CreateApplication, ProcessNotificationMask,
-    };
-    let mut server = server();
-    let (client, _) = client_with_window(&mut server, 2150);
-    let process = sugarplum_models::ProcessSerialNumber {
-        high: 0,
-        low: 0x2f02f,
-    };
-    let create = CreateApplication {
-        process,
-        pid: Pid(2150),
-        name: "TextEdit".into(),
-        session: AuditSessionId(0),
-        unknown_44: 0,
-        unknown_48: 0,
-        for_other: false,
-        connection: ConnectionId(0),
-        notifications: ProcessNotificationMask::empty(),
-    };
-    let mut call = |payload: Vec<u8>| {
-        reply(&send(
-            &mut server,
-            client,
-            2150,
-            61,
-            PortKind::Connection,
-            &payload,
-        ))
-    };
-    assert_eq!(retcode(&call(create.encode())), 0);
-    // 7 and 2 are the operations of the recordings; 5 is in none and passes as it is.
-    for (asked, delivered) in [(7, 3), (2, 2), (5, 5)] {
-        // The request has a reply port in every sample: it is answered, with a status.
-        let answer = call(
-            AppShowHideOp {
-                operation: ShowHideOperation(asked),
-                process,
-            }
-            .encode(),
-        );
-        assert_eq!((answer.len(), retcode(&answer)), (36, 0));
-        let next = call(DequeueHideOrShowServiceReq.encode());
-        assert_eq!(
-            (word(&next, 12), word(&next, 20), word(&next, 24)),
-            (delivered, 0, 0x2f02f),
-            "operation {asked}"
-        );
-    }
-}
-
-#[test]
 fn the_cursors_the_recordings_always_find_are_registered_from_the_start() {
     let mut server = server();
     let (client, _) = client_with_window(&mut server, 2160);
@@ -691,16 +568,20 @@ fn ids_and_show_or_hide_requests_are_answered_with_these_whole_messages() {
         low: 0x2f02f,
     };
     register_application(&mut server, client, 2170, process);
+    // Another app that is visible, without which this one could not be hidden.
+    let other = connect(&mut server, 2171, "com.apple.finder");
+    register_application(&mut server, other, 2171, serial(0x29029));
     let mut ask = |request: Vec<u8>| ask(&mut server, client, 2170, 5, &request);
-    let nothing = words_reply::<DequeueHideOrShowServiceReq>(&[0; 4]);
+    let nothing = words_reply::<DequeueHideOrShowServiceReq>(&[0, 4, 0, 0x2f02f]);
     assert_eq!(ask(DequeueHideOrShowServiceReq.encode()), nothing);
-    for (operation, words) in [(7, [3, 1, 0, 0x2f02f]), (2, [2, 2, 0, 0x2f02f])] {
+    for (operation, words) in [(7, [3, 8, 0, 0x2f02f]), (2, [2, 13, 0, 0x2f02f])] {
         let operation = ShowHideOperation(operation);
         ask(AppShowHideOp { operation, process }.encode());
         let expected = words_reply::<DequeueHideOrShowServiceReq>(&words);
         assert_eq!(ask(DequeueHideOrShowServiceReq.encode()), expected);
     }
-    assert_eq!(ask(DequeueHideOrShowServiceReq.encode()), nothing);
+    let again = words_reply::<DequeueHideOrShowServiceReq>(&[2, 17, 0, 0x2f02f]);
+    assert_eq!(ask(DequeueHideOrShowServiceReq.encode()), again);
 }
 
 /// Add regions with the ids of the connection's one range, and expect a status for each. Requests are changed to have the
@@ -871,54 +752,176 @@ fn an_id_of_a_structural_region_is_used_up_by_the_first_request_with_it() {
     assert_eq!(server.structural_regions().count() as u64, most);
 }
 
+/// The fields of type 21 as Big Sur sends them for a hide, and for a show.
 #[test]
-fn a_show_or_hide_request_is_refused_for_a_full_queue_but_not_for_an_unknown_process() {
+fn an_app_is_told_of_a_request_to_hide_and_to_show() {
     use sugarplum_models::ProcessSerialNumber;
-    use sugarplum_skylight_protocol::connection::{AppShowHideOp, DequeueHideOrShowServiceReq};
-    use sugarplum_windowserver_base::limits::MAX_SERVICE_REQUESTS_PER_TARGET;
+    use sugarplum_skylight_protocol::connection::AppShowHideOp;
+    use sugarplum_skylight_protocol::connection::event_stream::FieldId;
     let mut server = server();
-    let (client, _) = client_with_window(&mut server, 2180);
-    let process = |low| ProcessSerialNumber { high: 0, low };
-    let psn = process(0x2f02f);
-    register_application(&mut server, client, 2180, psn);
-    let waiting = |server: &WindowServer<SharedMemory>| {
-        let app = server.app_connection(client).unwrap();
-        app.service_requests.len()
+    let (asking, _) = client_with_window(&mut server, 2190);
+    let (target, _) = client_with_window(&mut server, 2191);
+    let psn = ProcessSerialNumber {
+        high: 0,
+        low: 0x2a02a,
     };
-    // Big Sur's status for a process that does not exist is 0.
-    let unknown = AppShowHideOp {
-        operation: ShowHideOperation::HIDE,
-        process: process(0x999),
-    };
-    assert_eq!(status(&mut server, client, 2180, &unknown), 0);
-    assert_eq!(waiting(&server), 0);
-    let hide = AppShowHideOp {
-        operation: ShowHideOperation::HIDE,
-        process: psn,
-    };
-    for _ in 0..MAX_SERVICE_REQUESTS_PER_TARGET {
-        assert_eq!(status(&mut server, client, 2180, &hide), 0);
+    register_application(&mut server, target, 2191, psn);
+    let other = serial(0x29029);
+    register_application(&mut server, asking, 2190, other);
+    let _ = fetch(&mut server, asking, 2190);
+    let _ = fetch(&mut server, target, 2191);
+    for (operation, value, reason) in [
+        (ShowHideOperation::HIDE, 2, 100),
+        (ShowHideOperation(7), 3, 101),
+    ] {
+        let request = AppShowHideOp {
+            operation,
+            process: psn,
+        };
+        assert_eq!(status(&mut server, asking, 2190, &request), 0);
+        assert!(fetch(&mut server, asking, 2190).is_empty());
+        let told = fetch(&mut server, target, 2191);
+        let [StreamRecord::Event(event)] = &told[..] else {
+            panic!("{told:?}")
+        };
+        assert_eq!(event.event_type(), Some(EventType::PROCESS_NOTIFICATION));
+        for (field, expected) in [
+            (FieldId::PROCESS_NOTIFICATION, 0x10),
+            (FieldId::UNKNOWN_65, 0),
+            (FieldId::PROCESS_PSN_LOW, 0x2a02a),
+            (FieldId::PROCESS_PSN_HIGH, 0),
+            (FieldId::UNKNOWN_69, value),
+            (FieldId::UNKNOWN_70, reason),
+            (FieldId::PROCESS_PID, 2191),
+            (FieldId::UNKNOWN_75, 3),
+        ] {
+            assert_eq!(event.get_int(field), Some(expected), "{field}");
+        }
     }
-    assert_eq!(status(&mut server, client, 2180, &hide), -600);
-    tell(&mut server, client, 2180, &hide.encode());
-    assert_eq!(waiting(&server), MAX_SERVICE_REQUESTS_PER_TARGET);
-    // The refused ones took no id: the ids of those that were queued follow each other, also past them.
-    let dequeue = |server: &mut _| {
-        let next = ask(
-            server,
-            client,
-            2180,
-            5,
-            &DequeueHideOrShowServiceReq.encode(),
-        );
-        word(&next, 16)
+}
+
+/// The connections of two apps, of pid 2100 and 2101, with those numbers as their processes' serial numbers.
+fn two_registered(server: &mut WindowServer<SharedMemory>) -> [ConnectionId; 2] {
+    [2100, 2101].map(|pid| {
+        let client = connect(server, pid, "com.apple.calculator");
+        register_application(server, client, pid, serial(pid));
+        let _ = fetch(server, client, pid);
+        client
+    })
+}
+
+const fn serial(low: u32) -> sugarplum_models::ProcessSerialNumber {
+    sugarplum_models::ProcessSerialNumber { high: 0, low }
+}
+
+/// The status of an `AppShowHideOp` that app 2100 sends.
+fn show_or_hide(
+    server: &mut WindowServer<SharedMemory>,
+    client: ConnectionId,
+    operation: u32,
+    low: u32,
+) -> i32 {
+    let request = sugarplum_skylight_protocol::connection::AppShowHideOp {
+        operation: ShowHideOperation(operation),
+        process: serial(low),
     };
-    assert_eq!(dequeue(&mut server), 1);
-    assert_eq!(status(&mut server, client, 2180, &hide), 0);
-    for id in 2..=MAX_SERVICE_REQUESTS_PER_TARGET as u32 + 1 {
-        assert_eq!(dequeue(&mut server), id);
+    status(server, client, 2100, &request)
+}
+
+/// The operation, the number and the process of the request that an app takes.
+fn take_request(
+    server: &mut WindowServer<SharedMemory>,
+    client: ConnectionId,
+    pid: u32,
+) -> [u32; 3] {
+    let request = sugarplum_skylight_protocol::connection::DequeueHideOrShowServiceReq;
+    let taken = ask(server, client, pid, 5, &request.encode());
+    assert_eq!(retcode(&taken), 0);
+    [12, 16, 24].map(|at| word(&taken, at))
+}
+
+fn complete_request(
+    server: &mut WindowServer<SharedMemory>,
+    client: ConnectionId,
+    pid: u32,
+    [_, id, _]: [u32; 3],
+) {
+    let request = sugarplum_skylight_protocol::connection::CompleteServiceReq {
+        id: sugarplum_skylight_protocol::connection::ServiceRequestId(id),
+        result: 0,
+    };
+    tell(server, client, pid, &request.encode());
+}
+
+#[test]
+fn an_app_takes_only_the_latest_request_to_show_or_to_hide() {
+    let mut server = server();
+    let [asking, target] = two_registered(&mut server);
+    let events = |server: &mut _| fetch(server, target, 2101).len();
+    // 7 shows too. 5 does nothing, and neither does one for a process that does not exist.
+    for (asked, taken, id) in [(7, 3, 4), (2, 2, 9), (3, 3, 12)] {
+        assert_eq!(show_or_hide(&mut server, asking, asked, 2101), 0);
+        assert_eq!(events(&mut server), 1);
+        for nothing in [(5, 2101), (2, 999)] {
+            assert_eq!(show_or_hide(&mut server, asking, nothing.0, nothing.1), 0);
+        }
+        // The same again is not told again while the first waits.
+        assert_eq!(show_or_hide(&mut server, asking, asked, 2101), 0);
+        assert_eq!(events(&mut server), 0);
+        assert_eq!(take_request(&mut server, target, 2101), [taken, id, 2101]);
     }
-    assert_eq!(waiting(&server), 0);
+    // A newer one replaces the one that waits, and comes again if the app asks once more.
+    assert_eq!(show_or_hide(&mut server, asking, 2, 2101), 0);
+    assert_eq!(show_or_hide(&mut server, asking, 3, 2101), 0);
+    assert_eq!(events(&mut server), 2);
+    assert_eq!(take_request(&mut server, target, 2101), [3, 16, 2101]);
+    assert_eq!(take_request(&mut server, target, 2101), [3, 20, 2101]);
+}
+
+#[test]
+fn an_app_that_takes_no_process_notifications_still_gets_the_latest_request() {
+    use sugarplum_skylight_protocol::session::{ProcessNotificationMask, SetNotifications};
+    let mut server = server();
+    let [asking, target] = two_registered(&mut server);
+    let nothing = SetNotifications {
+        process: serial(2101),
+        set: ProcessNotificationMask::empty(),
+        clear: ProcessNotificationMask::all(),
+    };
+    tell(&mut server, target, 2101, &nothing.encode());
+    assert_eq!(show_or_hide(&mut server, asking, 2, 2101), 0);
+    assert!(fetch(&mut server, target, 2101).is_empty());
+    let all = SetNotifications {
+        process: serial(2101),
+        set: ProcessNotificationMask::all(),
+        clear: ProcessNotificationMask::empty(),
+    };
+    tell(&mut server, target, 2101, &all.encode());
+    assert_eq!(show_or_hide(&mut server, asking, 3, 2101), 0);
+    assert_eq!(fetch(&mut server, target, 2101).len(), 1);
+    assert_eq!(take_request(&mut server, target, 2101)[0], 3);
+}
+
+#[test]
+fn the_last_visible_app_can_not_be_hidden() {
+    let mut server = server();
+    let apps @ [asking, other] = two_registered(&mut server);
+    let hide = |server: &mut _, low| show_or_hide(server, asking, 2, low);
+    // One that was only asked to hide does not count as visible any more.
+    assert_eq!(hide(&mut server, 2101), 0);
+    assert_eq!(hide(&mut server, 2100), -600);
+    let request = take_request(&mut server, other, 2101);
+    // Until it says that it is done, it does.
+    assert_eq!(hide(&mut server, 2100), 0);
+    let _ = take_request(&mut server, asking, 2100);
+    complete_request(&mut server, other, 2101, request);
+    assert_eq!(hide(&mut server, 2100), -600);
+    assert!(apps.map(|app| server.app_connection(app).unwrap().hidden) == [false, true]);
+    assert_eq!(show_or_hide(&mut server, asking, 7, 2101), 0);
+    let request = take_request(&mut server, other, 2101);
+    complete_request(&mut server, other, 2101, request);
+    assert!(!server.app_connection(other).unwrap().hidden);
+    assert_eq!(hide(&mut server, 2100), 0);
 }
 
 /// A front app with a window under the pointer, and an app behind it. Nothing waits for either.

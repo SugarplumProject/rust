@@ -1,15 +1,14 @@
 //! What a client has told the server about itself, kept on its connection.
 //!
-//! The interests decide which notifications a client is woken for. The masks and switches are stored and not used yet: they
-//! will drive which events a client is sent.
+//! The interests decide which notifications a client is woken for, and the process notification mask which process events it
+//! is sent. The other masks and switches are stored and not used yet.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 
 use sugarplum_models::{EventMask, HotKeyId, PortHandle, ProcessSerialNumber, ShowHideOperation};
 use sugarplum_skylight_protocol::body::Text;
 use sugarplum_skylight_protocol::connection::{
-    HotKeyMode, HotKeyNumber, ServiceRequestId, SetEventCapture, SetHotKey,
-    SetSymbolicHotKeyWithOption,
+    HotKeyMode, HotKeyNumber, SetEventCapture, SetHotKey, SetSymbolicHotKeyWithOption,
 };
 use sugarplum_skylight_protocol::formats::plist::PropertyList;
 use sugarplum_skylight_protocol::session::{
@@ -72,23 +71,21 @@ pub struct AppConnection {
     pub spinning: bool,
     /// `SetConnectionProperty`: each value as sent, by key.
     pub properties: BTreeMap<String, PropertyList>,
-    /// Show and hide requests other processes made of this one (`AppShowHideOp`), oldest first, until the client
-    /// dequeues them.
-    pub service_requests: VecDeque<ServiceRequest>,
+    /// The latest request to show or to hide the app (`AppShowHideOp`), if there was one.
+    pub service_request: Option<ServiceRequest>,
+    /// Whether the app is hidden: it said that it is done with a request to hide, and with none to show since.
+    pub hidden: bool,
     /// The records queued for the client's next `GetPortStreamOutofline`, and whether it was woken for them.
     pub(crate) events: crate::event_queue::EventQueue,
 }
 
-/// A show or hide request queued for an application.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// The latest request to show or to hide an application. As on Big Sur there is only one, and a newer one replaces it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ServiceRequest {
-    /// The request number the client completes it by.
-    pub id: ServiceRequestId,
-    /// The operation as the target gets it: [`HIDE`](ShowHideOperation::HIDE) or [`SHOW`](ShowHideOperation::SHOW). Those of
-    /// `AppShowHideOp` that Big Sur never gives to a target are kept as they were sent.
+    /// The operation as the target gets it: [`HIDE`](ShowHideOperation::HIDE) or [`SHOW`](ShowHideOperation::SHOW).
     pub op: ShowHideOperation,
-    /// The process that asked is not recorded; the target is the queue's owner.
-    pub psn: ProcessSerialNumber,
+    /// Whether the app has not taken it yet.
+    pub waits: bool,
 }
 
 impl AppConnection {
@@ -169,7 +166,8 @@ impl AppConnection {
             cursors: BTreeSet::new(),
             spinning: false,
             properties: BTreeMap::new(),
-            service_requests: VecDeque::new(),
+            service_request: None,
+            hidden: false,
             events: crate::event_queue::EventQueue::new(),
         }
     }

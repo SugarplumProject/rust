@@ -25,8 +25,8 @@ use sugarplum_ipc::ServerMessage;
 use sugarplum_keyboard::{Key, KeyCharacters};
 use sugarplum_models::{
     ConnectionId, Desktop, DesktopPoint, DesktopRect, EventFlags, EventNumber, EventType, HostTime,
-    InputSnapshot, KEYBOARD_TYPE, MouseButton, Pid, ProcessSerialNumber, VirtualKeycode, WindowId,
-    WindowPoint,
+    InputSnapshot, KEYBOARD_TYPE, MouseButton, Pid, ProcessSerialNumber, ShowHideOperation,
+    VirtualKeycode, WindowId, WindowPoint,
 };
 use sugarplum_skylight_protocol::connection::event_stream::{
     ActivationReason, EventRecord, FieldId, FieldValue, KitEvent, NotificationRecord,
@@ -35,7 +35,8 @@ use sugarplum_skylight_protocol::connection::event_stream::{
 
 use crate::limits::{MAX_QUEUED_EVENT_BYTES, MAX_QUEUED_EVENTS};
 use crate::{
-    Backings, Delivery, InputAction, InputEvent, Outgoing, Scroll, WindowKey, WindowServer,
+    AppConnection, Backings, Delivery, InputAction, InputEvent, Outgoing, Scroll, WindowKey,
+    WindowServer,
 };
 
 /// Field 53, 3 in all 289 events of `goal27-mig-paired-3`.
@@ -48,8 +49,11 @@ const PRESSURE_HELD: u32 = 255;
 const ACTIVATION_FLAGS: EventFlags = EventFlags::from_bits_retain(64);
 /// Field 65 of a process event, 64 in all 18 samples of types 19 and 20.
 const PROCESS_65: u32 = 64;
-/// Field 75 of a key focus event, 3 in all 24 samples of `goal27-mig-status-items`.
-const KEY_FOCUS_75: u32 = 3;
+/// Field 75 of an event of type 21, 3 in all 24 samples of `goal27-mig-status-items` and in every request to hide or to show.
+const NOTIFICATION_75: u32 = 3;
+/// Field 70 of a request to hide, and of one to show.
+const HIDE_70: u32 = 100;
+const SHOW_70: u32 = 101;
 
 /// What waits for a connection, which becomes one record of its stream.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -269,6 +273,12 @@ enum EventKind {
         value: bool,
         subject: (ProcessSerialNumber, Pid),
     },
+    /// The app is asked to hide or to show itself: an event of type 21 about the app `subject` itself, as Big Sur's
+    /// `sendServiceRequestToProcess` makes it. It has no flags.
+    ShowOrHide {
+        operation: ShowHideOperation,
+        subject: (ProcessSerialNumber, Pid),
+    },
 }
 
 /// Where an event is and the window it is for.
@@ -444,6 +454,7 @@ impl QueuedEvent {
                 unknown_65: PROCESS_65,
                 psn: self.at.psn,
                 value: ActivationReason::NONE.0,
+                unknown_70: 0,
                 pid: Pid::default(),
                 unknown_75: 0,
             }
@@ -460,8 +471,26 @@ impl QueuedEvent {
                 unknown_65: 0,
                 psn,
                 value: value.into(),
+                unknown_70: 0,
                 pid,
-                unknown_75: KEY_FOCUS_75,
+                unknown_75: NOTIFICATION_75,
+            }
+            .add_to(&mut event),
+            EventKind::ShowOrHide {
+                operation,
+                subject: (psn, pid),
+            } => ProcessFields {
+                kind: ProcessNotification::SHOW_OR_HIDE.0,
+                unknown_65: 0,
+                psn,
+                value: operation.0,
+                unknown_70: if operation == ShowHideOperation::HIDE {
+                    HIDE_70
+                } else {
+                    SHOW_70
+                },
+                pid,
+                unknown_75: NOTIFICATION_75,
             }
             .add_to(&mut event),
         }
@@ -511,7 +540,9 @@ impl QueuedEvent {
             EventKind::FlagsChanged { .. } => EventType::FLAGS_CHANGED,
             EventKind::Activated | EventKind::WindowMoved { .. } => EventType::KIT_DEFINED,
             EventKind::Deactivated => EventType::PROCESS_DEACTIVATED,
-            EventKind::KeyFocus { .. } => EventType::PROCESS_NOTIFICATION,
+            EventKind::KeyFocus { .. } | EventKind::ShowOrHide { .. } => {
+                EventType::PROCESS_NOTIFICATION
+            }
         }
     }
 
@@ -541,7 +572,7 @@ impl QueuedEvent {
                 window_height: Length::new(rect.size.height),
                 ..own
             },
-            EventKind::KeyFocus { .. } => own,
+            EventKind::KeyFocus { .. } | EventKind::ShowOrHide { .. } => own,
         }
     }
 
@@ -634,6 +665,7 @@ struct ProcessFields {
     unknown_65: u32,
     psn: ProcessSerialNumber,
     value: u32,
+    unknown_70: u32,
     pid: Pid,
     unknown_75: u32,
 }
@@ -647,7 +679,7 @@ impl ProcessFields {
             (FieldId::PROCESS_PSN_LOW, self.psn.low),
             (FieldId::PROCESS_PSN_HIGH, self.psn.high),
             (FieldId::UNKNOWN_69, self.value),
-            (FieldId::UNKNOWN_70, 0),
+            (FieldId::UNKNOWN_70, self.unknown_70),
             (FieldId::UNKNOWN_71, 0),
             (FieldId::UNKNOWN_72, 0),
             (FieldId::PROCESS_PID, self.pid.0),
@@ -816,6 +848,34 @@ impl<B: Backings> WindowServer<B> {
             change,
             value,
             subject,
+        };
+        self.queue_event((to, pid), self.clock, kind, out);
+    }
+
+    /// Tell the app `psn`, on its connection `to` of process `pid`, that a request to hide or to show itself waits for it. Big
+    /// Sur tells every connection of the app. Only the one that registered it can collect the request here, so only that one is
+    /// told.
+    pub(crate) fn queue_show_or_hide(
+        &mut self,
+        (to, pid): (ConnectionId, Pid),
+        operation: ShowHideOperation,
+        psn: ProcessSerialNumber,
+        out: &mut Vec<Delivery>,
+    ) {
+        let interest = ProcessNotification::SHOW_OR_HIDE.interest();
+        let wants = |app: &AppConnection| app.notifications.intersects(interest);
+        if !self.connections.app(to).is_some_and(wants) {
+            return;
+        }
+        tracing::debug!(
+            cid = to.0,
+            pid = pid.0,
+            op = operation.0,
+            "show or hide event"
+        );
+        let kind = EventKind::ShowOrHide {
+            operation,
+            subject: (psn, pid),
         };
         self.queue_event((to, pid), self.clock, kind, out);
     }

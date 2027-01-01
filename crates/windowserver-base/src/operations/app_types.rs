@@ -153,7 +153,9 @@ impl<B: Backings> WindowServer<B> {
             .and_then(|_| self.connections.psn_of(self.menu_bar_app()?))
             .or_else(|| {
                 let behind = self.focus.behind_front();
-                let mut regular = behind.filter(|&pid| self.connections.is_regular(pid));
+                let mut regular = behind.filter(|&pid| {
+                    self.connections.is_regular(pid) && !self.connections.is_hidden(pid)
+                });
                 regular.find_map(|pid| self.connections.psn_of(pid))
             })
     }
@@ -172,15 +174,38 @@ impl<B: Backings> WindowServer<B> {
             .map(Window::key)
     }
 
-    /// The regular app that was in front last, not counting the one that is now.
+    /// The regular app that was in front last, not counting the one that is now. One that is hidden only if all are.
     fn last_regular_app(&self) -> Option<Pid> {
         self.regular_app_behind(None)
     }
 
     /// The same, but never `except`.
     fn regular_app_behind(&self, except: Option<Pid>) -> Option<Pid> {
-        let mut behind = self.focus.behind_front();
-        behind.find(|&pid| Some(pid) != except && self.connections.is_regular(pid))
+        let behind = || {
+            let behind = self.focus.behind_front();
+            behind.filter(move |&pid| Some(pid) != except && self.connections.is_regular(pid))
+        };
+        let visible = behind().find(|&pid| !self.connections.is_hidden(pid));
+        visible.or_else(|| behind().next())
+    }
+
+    /// An app said that it has hidden itself. If it is the visible regular app that was in front last, another one comes to the
+    /// front, whatever the order of the windows is: the one with the topmost window or, if none has one, the one that was in
+    /// front before (`_XCompleteServiceReq`, 0x7fff24da46d7, and `bringNextProcessToFront`, 0x7fff24b35b4c).
+    pub(crate) fn app_hidden(&mut self, client: ConnectionId, pid: Pid, fx: &mut Outgoing) {
+        if self.connections.is_hidden(pid) {
+            return;
+        }
+        let front = self.focus.active();
+        let front = front.filter(|&pid| self.connections.is_regular(pid));
+        let was_front = front.or_else(|| self.last_regular_app()) == Some(pid);
+        if let Some(app) = self.connections.app_mut(client) {
+            app.hidden = true;
+        }
+        tracing::info!(pid = pid.0, was_front, "app hidden");
+        if was_front {
+            self.bring_another_forward(pid, fx);
+        }
     }
 
     /// Make a regular app other than `pid` the front app: the one with the topmost window or, if none has one, the one that was in
