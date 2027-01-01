@@ -34,11 +34,13 @@ mod imp {
     use std::thread;
     use std::time::{Duration, Instant};
 
+    use rustc_hash::FxHashMap;
     use sugarplum_ipc::mach::{FrontAppOutcome, MAX_PAYLOAD_LEN};
     use sugarplum_ipc::{ClientMessage, MessageDecoder, ServerMessage, encode};
-    use sugarplum_mach_relay::relay::{Config, Relay};
+    use sugarplum_mach_relay::relay::{Config, LaunchServices, Relay};
     use sugarplum_models::{
-        MemoryAccess, MessageId, PortHandle, PortKind, ProcessSerialNumber, ReturnCode, Seq,
+        AppType, ApplicationInformationSeed, MemoryAccess, MessageId, PortHandle, PortKind,
+        ProcessSerialNumber, ReturnCode, Seq,
     };
     use sugarplum_paths::DarlingPath;
     use sugarplum_skylight_protocol_base::message::{
@@ -144,6 +146,90 @@ mod imp {
         Closed(usize),
         /// The relay's answer to a front app report.
         FrontApp(Seq, FrontAppOutcome),
+        /// The relay says what kind of app one is.
+        AppType(ProcessSerialNumber, AppType),
+    }
+
+    /// Stands for LaunchServices. Each front app call says what it was told and waits for its result.
+    struct FakeLaunchServices {
+        calls: Sender<ProcessSerialNumber>,
+        results: Receiver<Result<ReturnCode, launch_services::Error>>,
+        apps: Arc<Mutex<Apps>>,
+    }
+
+    /// The apps that LaunchServices has.
+    #[derive(Default)]
+    struct Apps {
+        known: FxHashMap<ProcessSerialNumber, FakeApp>,
+        /// The apps whose type was looked up, in order.
+        looked_up: Vec<ProcessSerialNumber>,
+        /// What the relay wants to have called when a type changes.
+        changed: Option<Box<dyn Fn() + Send + Sync>>,
+        /// Whether a type can't be given back.
+        keeps_types: bool,
+    }
+
+    /// What LaunchServices knows of an app.
+    struct FakeApp {
+        seed: ApplicationInformationSeed,
+        /// `None` is an unknown type.
+        app_type: Option<AppType>,
+    }
+
+    impl LaunchServices for FakeLaunchServices {
+        fn set_front_application(
+            &mut self,
+            psn: ProcessSerialNumber,
+        ) -> Result<ReturnCode, launch_services::Error> {
+            let _ = self.calls.send(psn);
+            self.results.recv().unwrap_or(Ok(ReturnCode::SUCCESS))
+        }
+
+        fn application_type(
+            &mut self,
+            psn: ProcessSerialNumber,
+        ) -> Result<Option<AppType>, launch_services::Error> {
+            let mut apps = lock(&self.apps);
+            apps.looked_up.push(psn);
+            let unknown = || launch_services::Error::UnknownType("this is a test".into());
+            let found = apps.known.get(&psn);
+            found
+                .map(|app| app.app_type.ok_or_else(unknown))
+                .transpose()
+        }
+
+        fn application_information_seed(
+            &mut self,
+            psn: ProcessSerialNumber,
+        ) -> Result<Option<ApplicationInformationSeed>, launch_services::Error> {
+            Ok(lock(&self.apps).known.get(&psn).map(|app| app.seed))
+        }
+
+        fn restore_application_type(
+            &mut self,
+            psn: ProcessSerialNumber,
+        ) -> Result<bool, launch_services::Error> {
+            let mut apps = lock(&self.apps);
+            if apps.keeps_types {
+                return Err(launch_services::Error::Refused(ReturnCode::PARAM_ERR));
+            }
+            let app = apps.known.get_mut(&psn);
+            let Some(app) = app.filter(|app| app.app_type == Some(AppType::Dormant)) else {
+                return Ok(false);
+            };
+            app.app_type = Some(AppType::Regular);
+            app.seed.0 += 1;
+            Ok(true)
+        }
+
+        fn watch_application_types(
+            &mut self,
+            changed: Box<dyn Fn() + Send + Sync>,
+        ) -> Result<(), launch_services::Error> {
+            let before = lock(&self.apps).changed.replace(changed);
+            assert!(before.is_none(), "it asks once");
+            Ok(())
+        }
     }
 
     /// What the compositor counts for the scenarios.
@@ -233,6 +319,10 @@ mod imp {
                     } => (pid, token, port, msgh_id, payload),
                     ClientMessage::MachFrontAppReported { token, outcome } => {
                         let _ = events.send(Event::FrontApp(token, outcome));
+                        continue;
+                    }
+                    ClientMessage::MachAppTypeReported { psn, app_type } => {
+                        let _ = events.send(Event::AppType(psn, app_type));
                         continue;
                     }
                     _ => continue,
@@ -595,20 +685,23 @@ mod imp {
         kernel::bootstrap_register_service(&name, &service_send).map_err(|e| e.to_string())?;
         let mut config = Config::new(DarlingPath::new(socket.clone()));
         config.reconnect_delay = Duration::from_millis(20);
-        // LaunchServices' part is played by `front_app_reports`: each call says what it was told and waits for its result.
         let (calls_out, calls) = channel();
         let (results, results_in) = channel();
-        let tell = Box::new(move |psn| {
-            let _ = calls_out.send(psn);
-            results_in.recv().unwrap_or(Ok(ReturnCode::SUCCESS))
+        let apps = Arc::new(Mutex::new(Apps::default()));
+        let launch_services = Box::new(FakeLaunchServices {
+            calls: calls_out,
+            results: results_in,
+            apps: apps.clone(),
         });
-        let relay = Relay::new(config, vec![service], tell).map_err(|e| e.to_string())?;
+        let relay =
+            Relay::new(config, vec![service], launch_services).map_err(|e| e.to_string())?;
         let relay = Arc::new(relay);
         let running = relay.clone();
         let relay_thread = thread::spawn(move || running.run());
 
         let result = steps_of_an_app(&name, &compositor)
             .and_then(|()| front_app_reports(&name, &compositor, &calls, &results))
+            .and_then(|()| app_types(&name, &compositor, &calls, &results, &apps))
             .and_then(|()| scenarios(&name, &compositor, &relay_thread));
         relay.stop();
         let ran = relay_thread
@@ -662,7 +755,7 @@ mod imp {
                     pid,
                     token,
                 } => Some((connection, kind, id, pid, token)),
-                Event::Closed(_) | Event::FrontApp(..) => None,
+                Event::Closed(_) | Event::FrontApp(..) | Event::AppType(..) => None,
             })
             .collect();
         let find = |id: MessageId| requests.iter().filter(|r| r.2 == id).collect::<Vec<_>>();
@@ -973,6 +1066,236 @@ mod imp {
         }
         println!("i: front app reports passed on in order, and all answered");
         Ok(())
+    }
+
+    /// The compositor asks for the types of apps: each request is answered, also if it waits between two front app reports, and
+    /// after a report the types that changed come by themselves.
+    fn app_types(
+        name: &str,
+        compositor: &Compositor,
+        calls: &Receiver<ProcessSerialNumber>,
+        results: &Sender<Result<ReturnCode, launch_services::Error>>,
+        apps: &Mutex<Apps>,
+    ) -> Result<(), String> {
+        let psn = |low| ProcessSerialNumber { high: 0, low };
+        let to_relay = |message| send(&mut lock(&compositor.shared.streams)[0], &message);
+        let ask = |low| to_relay(ServerMessage::MachAppType { psn: psn(low) });
+        let report = |low, token| {
+            to_relay(ServerMessage::MachFrontApp {
+                psn: psn(low),
+                token: Seq(token),
+            });
+        };
+        let set = |low, seed, app_type| {
+            let seed = ApplicationInformationSeed(seed);
+            let app = FakeApp { seed, app_type };
+            lock(apps).known.insert(psn(low), app);
+        };
+        // What the relay says until it has said `count` things, in order.
+        let said = |count: usize| -> Result<Vec<Said>, String> {
+            let mut said = Vec::new();
+            while said.len() < count {
+                match compositor.events.recv_timeout(PROMPT) {
+                    Ok(Event::FrontApp(token, outcome)) => said.push(Said::Front(token, outcome)),
+                    Ok(Event::AppType(psn, kind)) => said.push(Said::Type(psn, kind)),
+                    Ok(_) => {}
+                    Err(_) => return Err(format!("only {said:?} of {count} answers came")),
+                }
+            }
+            Ok(said)
+        };
+        let expect = |step: &str, want: &[Said]| {
+            let got = said(want.len())?;
+            if got == want {
+                Ok(())
+            } else {
+                Err(format!("{step}: {got:?}, expected {want:?}"))
+            }
+        };
+        let called = || calls.recv_timeout(PROMPT).map_err(|e| e.to_string());
+        let give = || {
+            let done = Ok(ReturnCode::SUCCESS);
+            results.send(done).map_err(|e| e.to_string())
+        };
+        let told = FrontAppOutcome::Told(ReturnCode::SUCCESS);
+        // A report that changes nothing, whose answer is all that comes. A type sent too many would come before the next answer.
+        let front = |token| {
+            report(0x1001, token);
+            called()?;
+            give()
+        };
+        let answer = |token| Said::Front(Seq(token), told);
+        let is = |low, app_type| Said::Type(psn(low), app_type);
+        let (regular, ui_element) = (AppType::Regular, AppType::UiElement);
+
+        // After an answer the relay still looks at the other apps. This one is answered once it is done with that, so that it does
+        // not find early what is set next.
+        let idle = || {
+            ask(0x1001);
+            expect("the relay is idle", &[is(0x1001, regular)])
+        };
+
+        set(0x1001, 1, Some(regular));
+        set(0x2002, 1, Some(ui_element));
+        set(0x3003, 1, None);
+        ask(0x1001);
+        ask(0x2002);
+        let types = [is(0x1001, regular), is(0x2002, ui_element)];
+        expect("the first answers", &types)?;
+        // Asked again, it says the same again.
+        ask(0x2002);
+        expect("a repeated request", &[is(0x2002, ui_element)])?;
+        // An unknown type and an app that LaunchServices doesn't have get no answer.
+        ask(0x3003);
+        ask(0x4004);
+        ask(0x5005);
+        ask(0x1001);
+        expect("no answers", &[is(0x1001, regular)])?;
+        // The app that wasn't there gets a second look, after the answer to a report, and the unknown type none.
+        set(0x3003, 2, Some(AppType::BackgroundOnly));
+        set(0x5005, 1, Some(regular));
+        front(10)?;
+        let second_look = [answer(10), is(0x5005, regular)];
+        expect("a second look", &second_look)?;
+        front(11)?;
+        expect("nothing changed", &[answer(11)])?;
+
+        // The type of one changes, and of another only something else.
+        idle()?;
+        set(0x1001, 2, Some(regular));
+        set(0x2002, 2, Some(regular));
+        front(12)?;
+        let changed = [answer(12), is(0x2002, regular)];
+        expect("a change", &changed)?;
+        // That of the app in front comes before the answer, after which the app handles its activation.
+        idle()?;
+        set(0x2002, 3, Some(ui_element));
+        set(0x5005, 2, Some(ui_element));
+        report(0x2002, 13);
+        called()?;
+        give()?;
+        let in_front = [is(0x2002, ui_element), answer(13), is(0x5005, ui_element)];
+        expect("a change of the app in front", &in_front)?;
+
+        // One that is gone is forgotten, so nothing is said of it when its number is back, until it is in front. So are the one
+        // that was not there twice, and the one that had an unknown type.
+        idle()?;
+        lock(apps).known.remove(&psn(0x2002));
+        front(14)?;
+        expect("an app that left", &[answer(14)])?;
+        idle()?;
+        set(0x2002, 4, Some(ui_element));
+        set(0x4004, 1, Some(regular));
+        front(15)?;
+        expect("apps that were forgotten", &[answer(15)])?;
+        for (low, token, kind) in [
+            (0x2002, 16, ui_element),
+            (0x3003, 17, AppType::BackgroundOnly),
+            (0x4004, 18, regular),
+        ] {
+            report(low, token);
+            called()?;
+            give()?;
+            let found = [is(low, kind), answer(token)];
+            expect("a forgotten app in front", &found)?;
+        }
+        idle()?;
+        lock(apps).looked_up.clear();
+
+        // Requests that wait among reports are all answered, and the reports are superseded as ever.
+        report(0x1001, 20);
+        called()?;
+        report(0x2002, 21);
+        ask(0x2002);
+        report(0x3003, 22);
+        ask(0x1001);
+        // The requests are in the queue once the relay has answered one that came after them on the same socket.
+        let client = Client::new(name)?;
+        let ping = request(PING).body(&ndr(&1u32.to_le_bytes())).build();
+        client.call(&client.service, &ping, PROMPT)?;
+        give()?;
+        if called()? != psn(0x3003) {
+            return Err("the newest report was not passed on".into());
+        }
+        give()?;
+        let among = [
+            answer(20),
+            Said::Front(Seq(21), FrontAppOutcome::Superseded),
+            answer(22),
+            is(0x2002, ui_element),
+            is(0x1001, regular),
+        ];
+        expect("requests among reports", &among)?;
+        let looked_up = std::mem::take(&mut lock(apps).looked_up);
+        if looked_up != [psn(0x2002), psn(0x1001)] {
+            return Err(format!("types looked up without need: {looked_up:?}"));
+        }
+
+        // LaunchServices says that a type changed, and no front app report comes.
+        let notify = || {
+            let apps = lock(apps);
+            let changed = apps.changed.as_ref().ok_or("it does not watch the types")?;
+            changed();
+            Ok::<_, String>(())
+        };
+        set(0x1001, 3, Some(AppType::Dormant));
+        notify()?;
+        expect("a notification", &[is(0x1001, AppType::Dormant)])?;
+        // A dormant app in front has its type back by the time LaunchServices is told of it.
+        report(0x1001, 23);
+        called()?;
+        let type_now = lock(apps)
+            .known
+            .get(&psn(0x1001))
+            .and_then(|app| app.app_type);
+        if type_now != Some(regular) {
+            return Err(format!("the app in front is {type_now:?}"));
+        }
+        give()?;
+        expect("a dormant app in front", &[is(0x1001, regular), answer(23)])?;
+        // One that went dormant without a word of it too, and nothing is said of it.
+        idle()?;
+        set(0x1001, 5, Some(AppType::Dormant));
+        report(0x1001, 24);
+        called()?;
+        give()?;
+        expect("a dormant app that nobody knew of", &[answer(24)])?;
+        // One that does not get its type back, or whose report is superseded, is said to be dormant still.
+        set(0x1001, 7, Some(AppType::Dormant));
+        notify()?;
+        let dormant = is(0x1001, AppType::Dormant);
+        expect("dormant again", &[dormant])?;
+        lock(apps).keeps_types = true;
+        report(0x1001, 25);
+        called()?;
+        give()?;
+        let dormant = is(0x1001, AppType::Dormant);
+        expect("a type that stays", &[answer(25), dormant])?;
+        lock(apps).keeps_types = false;
+        report(0x3003, 26);
+        called()?;
+        report(0x1001, 27);
+        report(0x3003, 28);
+        client.call(&client.service, &ping, PROMPT)?;
+        give()?;
+        called()?;
+        give()?;
+        let passed_over = [
+            answer(26),
+            Said::Front(Seq(27), FrontAppOutcome::Superseded),
+            answer(28),
+            is(0x1001, AppType::Dormant),
+        ];
+        expect("a dormant app that was passed over", &passed_over)?;
+        println!("j: app types answered, and sent again when they changed");
+        Ok(())
+    }
+
+    /// What the relay said of LaunchServices.
+    #[derive(Debug, PartialEq)]
+    enum Said {
+        Front(Seq, FrontAppOutcome),
+        Type(ProcessSerialNumber, AppType),
     }
 
     // ---------------------------------------------------------------- the failure scenarios

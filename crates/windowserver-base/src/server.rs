@@ -171,6 +171,8 @@ impl<B: Backings> WindowServer<B> {
                 ClientMessage::MachFrontAppReported { token, outcome } => {
                     self.front_app_reported(client, token, outcome)
                 }
+                // Nothing asks for a type yet.
+                ClientMessage::MachAppTypeReported { .. } => Outgoing::default(),
                 ClientMessage::Screenshot { name, flags } => {
                     tools::request_screenshot(client, name, flags)
                 }

@@ -70,6 +70,7 @@ sugarplum-sys = { path = "crates/sys", default-features = false }
 sugarplum-windowserver = { path = "crates/windowserver" }
 sugarplum-windowserver-base = { path = "crates/windowserver-base" }
 
+ahash = "0.8"
 anstream = "1"
 anyhow = "1"
 apple-aar = "0.1"

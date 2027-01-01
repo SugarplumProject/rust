@@ -24,8 +24,9 @@
 //! on. That right is used once: the relay takes it out of the handle table first, and releases it whatever the signal's result.
 //!
 //! The compositor has the relay tell LaunchServices which app is in front
-//! ([`MachFrontApp`](sugarplum_ipc::ServerMessage::MachFrontApp) on the control socket). That call can block, so it has a
-//! thread of its own.
+//! ([`MachFrontApp`](sugarplum_ipc::ServerMessage::MachFrontApp) on the control socket), and asks through it what kind of app
+//! a process is ([`MachAppType`](sugarplum_ipc::ServerMessage::MachAppType)). Those calls can block, so they have a thread of
+//! their own.
 //!
 //! Receiving is one thread on a port set; each socket has a thread that reads replies. A reply is sent without
 //! waiting (a client that does not read its reply port never delays another), and a socket that closes answers every
@@ -64,8 +65,8 @@ mod memory;
 mod pending;
 
 use connection::OpenError;
-use front_app::FrontAppReport;
-pub use front_app::TellFrontApp;
+use front_app::Job;
+pub use front_app::{LaunchServices, SystemLaunchServices};
 
 /// The bootstrap names the relay serves. Big Sur's SkyLight looks up `com.apple.windowserver.active`;
 /// add `com.apple.windowserver` here (and to the launchd job's `MachServices`) if a run shows a client
@@ -225,8 +226,8 @@ struct Inner {
     _services: Vec<ReceiveRight>,
     state: Mutex<State>,
     control: Mutex<Control>,
-    /// The front app reports for the thread that tells LaunchServices.
-    front_app: Sender<FrontAppReport>,
+    /// What the thread that calls LaunchServices has to do.
+    launch_services: Sender<Job>,
     stop: AtomicBool,
     fatal: Mutex<Option<String>>,
 }
@@ -242,15 +243,15 @@ pub struct Relay {
 
 impl Relay {
     /// A relay serving `services`, which are receive rights it owns (from `bootstrap_check_in`), and a
-    /// session port of its own. `tell` is called, one call at a time, when another app comes to the front.
+    /// session port of its own. It calls `launch_services` for the compositor.
     ///
     /// # Errors
     ///
-    /// Returns an error if the ports cannot be allocated or the thread that calls `tell` cannot be started.
+    /// Returns an error if the ports cannot be allocated or the thread that calls `launch_services` cannot be started.
     pub fn new(
         config: Config,
         services: Vec<ReceiveRight>,
-        tell: TellFrontApp,
+        launch_services: Box<dyn LaunchServices>,
     ) -> Result<Self, Error> {
         let set = PortSet::allocate()?;
         let session = ReceiveRight::allocate()?;
@@ -271,7 +272,7 @@ impl Relay {
                 _services: services,
                 state: Mutex::new(state),
                 control: Mutex::new(Control::default()),
-                front_app: front_app::start(tell)?,
+                launch_services: front_app::start(launch_services)?,
                 stop: AtomicBool::new(false),
                 fatal: Mutex::new(None),
             }),

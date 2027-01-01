@@ -13,6 +13,8 @@
 //!
 //! The relay also tells LaunchServices which app is in front, because WindowServer runs outside Darling:
 //! [`ServerMessage::MachFrontApp`](crate::ServerMessage::MachFrontApp), answered with a [`FrontAppOutcome`].
+//! It also asks LaunchServices what kind of app a process is: [`ServerMessage::MachAppType`](crate::ServerMessage::MachAppType),
+//! answered with [`ClientMessage::MachAppTypeReported`](crate::ClientMessage::MachAppTypeReported).
 
 use serde::{Deserialize, Serialize};
 use sugarplum_models::ReturnCode;
