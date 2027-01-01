@@ -58,6 +58,8 @@ const DAEMONS: Tree<'_> = Tree {
         Rule::Item("System/Library/LaunchDaemons/com.apple.lsd.plist"),
         Rule::Item("usr/sbin/filecoordinationd"),
         Rule::Item("System/Library/LaunchDaemons/com.apple.FileCoordination.plist"),
+        Rule::Item("System/Library/CoreServices/appleeventsd"),
+        Rule::Item("System/Library/LaunchDaemons/com.apple.coreservices.appleevents.plist"),
         Rule::Item("System/Library/CoreServices/iconservicesd"),
         Rule::Item("System/Library/LaunchDaemons/com.apple.iconservices.iconservicesd.plist"),
         Rule::Item("System/Library/CoreServices/iconservicesagent"),
@@ -90,6 +92,14 @@ const DAEMONS: Tree<'_> = Tree {
         Pin::File(
             "com.apple.FileCoordination.plist",
             hash("c95e9f6824ab394bc9fd438cdd530a0c8cb68444367aa8059bcff36919defa14"),
+        ),
+        Pin::File(
+            "appleeventsd",
+            hash("dc06619de6ccb542009d8c5caa670fc0a3c1b52cc3f7e6e96548819737196e20"),
+        ),
+        Pin::File(
+            "com.apple.coreservices.appleevents.plist",
+            hash("6e0226cca649935a88d00a87158407b172b2922d2c419dc3b8cba75228599316"),
         ),
         Pin::File(
             "iconservicesd",
