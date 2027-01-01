@@ -275,6 +275,12 @@ pub fn installed_images() -> HostPath {
     installed_dir().join("images")
 }
 
+/// The system image with an ID.
+#[must_use]
+pub fn installed_image(id: &str) -> HostPath {
+    installed_images().join(id)
+}
+
 /// The link to the system image that is in use.
 #[must_use]
 pub fn current_image() -> HostPath {

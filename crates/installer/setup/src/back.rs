@@ -1,16 +1,15 @@
 //! `sugarplum rollback` and `sugarplum uninstall`, as far as they need no root.
 
 use std::fs;
-use std::os::unix::fs::MetadataExt;
-use std::process::Stdio;
 
 use sugarplum_paths::{self as paths, HostPath};
 
+use crate::direct::Change;
 use crate::face::{End, Problem, Tone, Unfinished};
 use crate::follow::as_root;
 use crate::front::{Front, problem_of};
-use crate::machine::Machine;
 use crate::progress::Code;
+use crate::versions;
 
 /// Goes back to the version before. `is_sure` says not to ask.
 ///
@@ -18,21 +17,6 @@ use crate::progress::Code;
 ///
 /// Why it is not done. The user knows it already.
 pub fn rollback(front: Front<'_>, is_sure: bool) -> Result<(), Unfinished> {
-    /// When the version before was installed, for people.
-    fn date_of_previous(machine: &Machine) -> Option<String> {
-        // Written when it was switched to, and never again.
-        let file = machine.at(&paths::image_id(&paths::previous_payload()));
-        let time = fs::metadata(file).ok()?.mtime();
-        let output = machine
-            .command("date")
-            .args([&format!("--date=@{time}"), "+%-d %B %Y at %H:%M"])
-            .stdin(Stdio::null())
-            .output()
-            .ok()?;
-        let date = String::from_utf8(output.stdout).ok()?;
-        output.status.success().then(|| date.trim().to_owned())
-    }
-
     let Front { machine, face, .. } = front;
     face.say(Tone::Title, "Going back to the earlier version");
     front.refuse_setup("rollback")?;
@@ -40,16 +24,30 @@ pub fn rollback(front: Front<'_>, is_sure: bool) -> Result<(), Unfinished> {
     if fs::metadata(machine.at(&paths::previous_payload())).is_err() {
         return front.fail(&Problem::of(Code::NoPrevious, "rollback"));
     }
-    let version = date_of_previous(machine).map_or_else(
-        || "This goes back to the version you had before.".to_owned(),
-        |date| format!("This goes back to the version you had before, installed on {date}."),
+    let all = versions::installed(machine);
+    let previous = all.iter().find(|version| version.is_previous);
+    let name = previous
+        .and_then(|previous| previous.name.as_ref())
+        .map_or_else(String::new, |name| format!(", {name}"));
+    let date = previous
+        .and_then(|previous| previous.date(machine))
+        .map_or_else(String::new, |date| format!(", installed on {date}"));
+    face.say(
+        Tone::Plain,
+        &format!("This goes back to the version you had before{name}{date}."),
     );
-    face.say(Tone::Plain, &version);
+    if let Some(chosen) = all.iter().find(|version| version.is_chosen) {
+        let text = format!(
+            "The version in use is only a temporary one. This ends its use, and goes back from {}.",
+            chosen.title()
+        );
+        face.say(Tone::Plain, &text);
+    }
     face.say(
         Tone::Plain,
         "Your own files stay as they are. If you change your mind, run `sugarplum rollback` again to come back to this version.",
     );
-    front.ask_and_do("Go back to it?", is_sure, "rollback")?;
+    front.ask_and_do("Go back to it?", is_sure, "rollback", &Change::Rollback)?;
     face.say(Tone::Title, "You have the earlier version now");
     face.say(
         Tone::Plain,
@@ -106,7 +104,12 @@ pub fn uninstall(front: Front<'_>, is_sure: bool) -> Result<(), Unfinished> {
         Tone::Item,
         "The Sugarplum package, with this command. You can remove it with apt",
     );
-    front.ask_and_do("Remove Sugarplum?", is_sure, "uninstall")?;
+    front.ask_and_do(
+        "Remove Sugarplum?",
+        is_sure,
+        "uninstall",
+        &Change::Uninstall,
+    )?;
     face.say(Tone::Title, "Sugarplum is removed");
     face.say(
         Tone::Plain,
@@ -116,7 +119,7 @@ pub fn uninstall(front: Front<'_>, is_sure: bool) -> Result<(), Unfinished> {
 }
 
 impl Front<'_> {
-    fn refuse_setup(&self, command: &str) -> Result<(), Unfinished> {
+    pub(crate) fn refuse_setup(&self, command: &str) -> Result<(), Unfinished> {
         if self.is_setup_running()? {
             return self.fail(&Problem::new(
                 "A setup is running right now.",
@@ -126,7 +129,14 @@ impl Front<'_> {
         Ok(())
     }
 
-    fn ask_and_do(&self, question: &str, is_sure: bool, command: &str) -> Result<(), Unfinished> {
+    /// Does it as root, after the user has agreed. `command` is what the user ran.
+    pub(crate) fn ask_and_do(
+        &self,
+        question: &str,
+        is_sure: bool,
+        command: &str,
+        change: &Change,
+    ) -> Result<(), Unfinished> {
         self.check_sudo(command)?;
         if !is_sure {
             if !self.face.can_ask() {
@@ -139,7 +149,7 @@ impl Front<'_> {
                 return self.nothing_changed();
             }
         }
-        let outcome = as_root(self.machine, command, None, &mut |event| {
+        let outcome = as_root(self.machine, &change.arguments(), None, &mut |event| {
             self.show(event);
         });
         let outcome = self.outcome_of(outcome, command)?;
@@ -209,7 +219,7 @@ mod tests {
             rollback(person.front(&sandbox), true),
             Err(Unfinished::Failed)
         );
-        person.heard("The earlier version is damaged, so you still have the one you had.");
+        person.heard("That version is damaged, so you still have the one you had.");
         person.heard("bin/a: has another content");
     }
 

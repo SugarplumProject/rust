@@ -57,7 +57,7 @@ pub enum Step {
     Payload,
     /// Makes the system image.
     Image,
-    /// Checks the version before, for going back to it.
+    /// Checks the version to switch to, which is there already.
     Verify,
     /// Switches to the other version.
     Switch,
@@ -65,7 +65,7 @@ pub enum Step {
     Session,
     /// Removes what is not used any more.
     Clean,
-    /// Removes Sugarplum.
+    /// Removes Sugarplum, or a version of it.
     Remove,
     /// One of a later version.
     #[serde(other)]
@@ -103,8 +103,12 @@ pub enum Code {
     Locked,
     /// There is no version to go back to.
     NoPrevious,
-    /// The version to go back to is damaged.
+    /// The version to switch to, or to go back to, is damaged.
     PreviousDamaged,
+    /// There is no installed version of that name.
+    NoVersion,
+    /// The version can't be removed, because it is in use or will be after the temporary one.
+    VersionNeeded,
     /// It was stopped before it was done.
     Stopped,
     /// `install.sh` did not understand its arguments, which is a bug.
@@ -211,6 +215,8 @@ impl Code {
             Some(7) => Self::NoSpace,
             Some(8) => Self::Key,
             Some(9) => Self::PreviousDamaged,
+            Some(10) => Self::NoVersion,
+            Some(11) => Self::VersionNeeded,
             // Without a code it was ended by a signal that it could not handle.
             Some(130 | 143) | None => Self::Stopped,
             Some(_) => Self::Failed,
@@ -304,6 +310,8 @@ mod tests {
             Code::Locked,
             Code::NoPrevious,
             Code::PreviousDamaged,
+            Code::NoVersion,
+            Code::VersionNeeded,
             Code::Stopped,
             Code::Arguments,
             Code::Failed,

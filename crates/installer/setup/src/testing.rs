@@ -6,6 +6,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, UNIX_EPOCH};
 
 use rustix::process::{Gid, Uid};
 use sugarplum_env::with_vars;
@@ -18,7 +19,7 @@ use zeroize::Zeroizing;
 use crate::face::{End, Face, Problem, Tone, Unfinished};
 use crate::machine::{Machine, Owner, User};
 use crate::progress::{Event, Outcome, Writer};
-use crate::{Front, SetupOptions, Undo, clean_up, run, setup, start, undo};
+use crate::{Change, Front, SetupOptions, change, clean_up, run, setup, start};
 
 /// What the machine takes for the right key. It looks like one, and is easy to find.
 pub(crate) const KEY: &[u8] = b"not-the-key-but-a-stand-in-for-it-with-as-many-characters-as-it-";
@@ -63,12 +64,13 @@ pub(crate) const RUN_SERVICE: &str = r#"echo active > "$here/set/state"
 
 /// What install.sh makes, without its checks.
 pub(crate) const INSTALL: &str = r#"umask 022
-root=$here/root opt=$here/root/opt/sugarplum development=
+root=$here/root opt=$here/root/opt/sugarplum development= name=
 shift
 while (($#)); do
     case $1 in
         --payload) payload=$2; shift ;;
         --development) development=1 ;;
+        --name) name=$2; shift ;;
         --key) mkdir -p "$root/etc/sugarplum"; cp "$2" "$root/etc/sugarplum/dsmos-key"; chmod 644 "$root/etc/sugarplum/dsmos-key"; shift ;;
         # It takes the cache from the old files.
         --apple)
@@ -87,7 +89,8 @@ id=$(ls "$opt/versions" | wc -l)
 id=$(printf %012d $((id + 1)))
 cp -R "$payload" "$opt/versions/$id"
 ln -s "versions/$id" "$opt/payload"
-rm -f "$opt/payload/development"
+rm -f "$opt/payload/development" "$opt/payload/name" "$opt/chosen"
+if [[ -n $name ]]; then echo "$name" > "$opt/payload/name"; fi
 if [[ -n $development ]]; then echo "$payload" > "$opt/payload/development"; fi
 echo 0123456789abcdef > "$opt/payload/image-id"
 mkdir -p "$opt/images/0123456789abcdef"
@@ -141,10 +144,12 @@ esac
         sandbox.script("bin/python3", ". \"$here/set/image-$3\"\n");
         sandbox.set("image-id", "echo 0123456789abcdef");
         sandbox.set("image-verify", "");
+        // That of Debian. Not every system has one with its options.
+        sandbox.script("bin/date", "echo \"day ${1#--date=@}\"\n");
         // This program again, as the part that the arguments name (part_as_root).
         let test = std::env::current_exe().unwrap();
         let part = format!(
-            "mkdir -p \"$here/parts/$2\"\ncd \"$here/parts/$2\"\nexec '{}' --exact --nocapture testing::part_as_root\n",
+            "mkdir -p \"$here/parts/$2\"\ncd \"$here/parts/$2\"\nprintf %s \"${{3:-}}\" > argument\nexec '{}' --exact --nocapture testing::part_as_root\n",
             test.display()
         );
         sandbox.script("bin/sugarplum", &part);
@@ -213,7 +218,9 @@ echo "installed something"
         self.set("unpack", UNPACK);
         self.set("start", RUN_SERVICE);
         self.set("install", INSTALL);
-        self.set("rollback", "echo step switch\n");
+        for command in ["rollback", "switch", "remove"] {
+            self.set(command, "echo step switch\n");
+        }
         self.set(
             "uninstall",
             "echo step remove\nrm -r \"$here/root/opt/sugarplum\"\n",
@@ -456,6 +463,29 @@ pub(crate) fn new_machine(test: &str) -> Sandbox {
     sandbox
 }
 
+/// Adds a complete version whose image is there, which was installed so many seconds after 1970.
+pub(crate) fn add_version(
+    sandbox: &Sandbox,
+    id: &str,
+    image: &str,
+    name: Option<&str>,
+    seconds: u64,
+) {
+    let folder = format!("root/opt/sugarplum/versions/{id}");
+    sandbox.write(&format!("{folder}/image-id"), &format!("{image}\n"));
+    if let Some(name) = name {
+        sandbox.write(&format!("{folder}/name"), &format!("{name}\n"));
+    }
+    sandbox.write(&format!("root/opt/sugarplum/images/{image}/image.json"), "");
+    let image_id = paths::image_id(&paths::installed_version(id));
+    fs::File::options()
+        .write(true)
+        .open(sandbox.machine.at(&image_id))
+        .unwrap()
+        .set_modified(UNIX_EPOCH + Duration::from_secs(seconds))
+        .unwrap();
+}
+
 /// The same with Sugarplum installed, and all that led to it forgotten.
 pub(crate) fn installed_machine(test: &str) -> Sandbox {
     let sandbox = new_machine(test);
@@ -497,6 +527,8 @@ fn part_as_root() {
     }
     let mut machine = machine_in(parts.parent().unwrap());
     machine.is_root = true;
+    // The argument of the part.
+    let version = || fs::read_to_string("argument").unwrap().parse().unwrap();
     // The test framework has begun a line.
     println!();
     match part.to_str().unwrap() {
@@ -511,8 +543,18 @@ fn part_as_root() {
             let _ = run(&machine);
             clean_up(&machine);
         }
-        "rollback" => drop(undo(&machine, Undo::Rollback, std::io::stdout())),
-        "uninstall" => drop(undo(&machine, Undo::Uninstall, std::io::stdout())),
+        "rollback" => drop(change(&machine, &Change::Rollback, std::io::stdout())),
+        "switch" => drop(change(
+            &machine,
+            &Change::Switch(version()),
+            std::io::stdout(),
+        )),
+        "remove" => drop(change(
+            &machine,
+            &Change::Remove(version()),
+            std::io::stdout(),
+        )),
+        "uninstall" => drop(change(&machine, &Change::Uninstall, std::io::stdout())),
         part => panic!("{part}"),
     }
 }

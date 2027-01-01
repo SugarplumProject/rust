@@ -4,25 +4,33 @@ use std::path::Path;
 
 use sugarplum_paths::{self as paths, HostPath};
 
+use crate::versions::VersionName;
+
 /// Which payload it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Source {
     /// That of the package, which apt has put there.
     Package,
     /// A development version in a folder that the user named, with all files that the package's has. Its `install.sh` runs as root.
-    Folder(HostPath),
+    Folder {
+        folder: HostPath,
+        /// What the installed version is called.
+        name: Option<VersionName>,
+    },
 }
 
 impl Source {
-    /// The one that a request names, or the package's.
-    pub(crate) fn new(folder: Option<&Path>) -> Self {
-        folder.map_or(Self::Package, |folder| Self::Folder(HostPath::new(folder)))
+    pub(crate) fn folder(folder: &Path, name: Option<VersionName>) -> Self {
+        Self::Folder {
+            folder: HostPath::new(folder),
+            name,
+        }
     }
 
     pub(crate) fn payload(&self) -> HostPath {
         match self {
             Self::Package => paths::package_payload(),
-            Self::Folder(folder) => folder.clone(),
+            Self::Folder { folder, .. } => folder.clone(),
         }
     }
 
@@ -40,17 +48,26 @@ impl Source {
     pub(crate) fn update_command(&self) -> String {
         match self {
             Self::Package => "update".to_owned(),
-            Self::Folder(folder) => {
-                format!(
-                    "update --from {}",
-                    shell_word(&on_one_line(folder.as_ref()))
-                )
+            Self::Folder { folder, name } => {
+                let folder = shell_word(&on_one_line(folder.as_ref()));
+                let name = name
+                    .as_ref()
+                    .map_or_else(String::new, |name| format!(" --name {name}"));
+                format!("update --from {folder}{name}")
             }
         }
     }
 
+    /// What the version is called that is installed from it. That of the package has no name.
+    pub(crate) const fn name(&self) -> Option<&VersionName> {
+        match self {
+            Self::Package => None,
+            Self::Folder { name, .. } => name.as_ref(),
+        }
+    }
+
     pub(crate) const fn is_development(&self) -> bool {
-        matches!(self, Self::Folder(_))
+        matches!(self, Self::Folder { .. })
     }
 }
 
@@ -91,9 +108,11 @@ mod tests {
             ("/it's $HOME", r"update --from '/it'\''s $HOME'"),
             ("/a\nb\u{1b}[1m", "update --from '/a?b?[1m'"),
         ] {
-            let source = Source::new(Some(folder.as_ref()));
+            let source = Source::folder(folder.as_ref(), None);
             assert_eq!(source.update_command(), expected);
         }
-        assert_eq!(Source::new(None).update_command(), "update");
+        let source = Source::folder("/a".as_ref(), "issue-1".parse().ok());
+        assert_eq!(source.update_command(), "update --from /a --name issue-1");
+        assert_eq!(Source::Package.update_command(), "update");
     }
 }

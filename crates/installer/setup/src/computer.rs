@@ -178,7 +178,7 @@ pub(crate) fn has_leftovers(machine: &Machine) -> bool {
     let images = machine.at(&paths::installed_images());
     let mut used: Vec<OsString> = versions::installed(machine)
         .iter()
-        .map(|version| version.image.to_string().into())
+        .map(|version| version.image.as_ref().into())
         .collect();
     // It stays even if the version with it is damaged.
     let current = fs::read_link(machine.at(&paths::current_image())).ok();

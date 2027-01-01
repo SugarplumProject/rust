@@ -139,8 +139,16 @@ impl Problem {
                 "You don't have to do anything. There will be one after the next update.",
             ),
             Code::PreviousDamaged => Self::new(
-                "The earlier version is damaged, so you still have the one you had.",
+                "That version is damaged, so you still have the one you had.",
                 "Run `sugarplum doctor` to check this one.",
+            ),
+            Code::NoVersion => Self::new(
+                "There is no installed version with that name or ID.",
+                "Run `sugarplum versions` to see which ones there are.",
+            ),
+            Code::VersionNeeded => Self::new(
+                "That version is in use, or it is the one that comes back after the temporary one.",
+                "Switch to another one first, with `sugarplum switch`. Nothing was changed.",
             ),
             Code::Stopped => Self::new(
                 "It was stopped before it was done.",
@@ -168,11 +176,11 @@ pub(crate) const fn label(step: Step) -> &'static str {
         Step::Key => "Putting your key in place",
         Step::Payload => "Installing Sugarplum's own files",
         Step::Image => "Putting the system together",
-        Step::Verify => "Checking the earlier version",
+        Step::Verify => "Checking the other version",
         Step::Switch => "Switching over",
         Step::Session => "Adding Sugarplum to the login screen",
         Step::Clean => "Tidying up",
-        Step::Remove => "Removing Sugarplum",
+        Step::Remove => "Removing the files",
         Step::Unknown => "Working",
     }
 }

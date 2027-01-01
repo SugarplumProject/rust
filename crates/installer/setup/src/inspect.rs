@@ -10,7 +10,7 @@ use std::path::Path;
 use std::process::Stdio;
 use std::sync::atomic::AtomicBool;
 
-use derive_more::Display;
+use derive_more::{AsRef, Display};
 use sugarplum_installer_apple_media::{Difference, Error, Options, Progress, Property, verify};
 use sugarplum_paths::{self as paths, HostPath, LoginFile};
 use zeroize::Zeroizing;
@@ -19,12 +19,14 @@ use crate::face::{Face, Unfinished};
 use crate::installer::for_each_line;
 use crate::machine::Machine;
 use crate::source::{Source, on_one_line};
+use crate::versions;
 
 /// So many things that are wrong are named.
 const NAMED: usize = 5;
 
 /// Which system image it is: a hash of what it is made of, by `image.py`.
-#[derive(Clone, Debug, Display, PartialEq, Eq)]
+#[derive(AsRef, Clone, Debug, Display, PartialEq, Eq)]
+#[as_ref(str)]
 pub(crate) struct ImageId(String);
 
 impl ImageId {
@@ -154,10 +156,15 @@ pub(crate) fn files(machine: &Machine, source: &Source) -> Finding {
 
 /// The folder that the installed files came from, if they are a development version. It is for people, since its characters are made harmless.
 pub(crate) fn development(machine: &Machine) -> Option<String> {
+    development_of(machine, &paths::installed_payload())
+}
+
+/// The same for any installed version.
+pub(crate) fn development_of(machine: &Machine, payload: &HostPath) -> Option<String> {
     /// No path is longer.
     const MAX_PATH: u64 = 4096;
 
-    let path = machine.at(&paths::development(&paths::installed_payload()));
+    let path = machine.at(&paths::development(payload));
     let mut text = Vec::new();
     match File::open(path).and_then(|file| file.take(MAX_PATH).read_to_end(&mut text)) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return None,
@@ -177,13 +184,27 @@ pub(crate) fn development(machine: &Machine) -> Option<String> {
 pub(crate) fn origin(machine: &Machine, source: &Source) -> Finding {
     let wanted = match source {
         Source::Package => None,
-        Source::Folder(folder) => Some(on_one_line(&machine.at(folder))),
+        Source::Folder { folder, .. } => Some(on_one_line(&machine.at(folder))),
     };
     // A slash more or less is no other folder.
     if development(machine).as_deref().map(Path::new) == wanted.as_deref().map(Path::new) {
         Finding::Right
     } else {
         Finding::Wrong("the installed files say that they came from elsewhere".to_owned())
+    }
+}
+
+/// Which version is in use, which is right if it is called as `source` says and is not a temporary one.
+pub(crate) fn version(machine: &Machine, source: &Source) -> Finding {
+    if fs::symlink_metadata(machine.at(&paths::chosen_payload())).is_ok() {
+        return Finding::Wrong("a temporary version is in use".to_owned());
+    }
+    let name = versions::read_name(machine, &paths::installed_payload());
+    if name.as_ref() == source.name() {
+        Finding::Right
+    } else {
+        let name = name.map_or_else(|| "no name".to_owned(), |name| format!("the name {name}"));
+        Finding::Wrong(format!("the installed version has {name}"))
     }
 }
 
@@ -365,6 +386,11 @@ pub(crate) fn login(machine: &Machine, payload: &HostPath) -> Finding {
         }
     }
     differences(wrong.into_iter())
+}
+
+/// Whether the switch to the version in use went to its end: a session can start, with the files for the login screen of that version.
+pub(crate) fn is_switched(machine: &Machine) -> bool {
+    is_complete(machine).is_right() && login(machine, &paths::installed_payload()).is_right()
 }
 
 /// Whether the login screen has to be restarted to know Sugarplum. The `install.sh` of `payload` says so.

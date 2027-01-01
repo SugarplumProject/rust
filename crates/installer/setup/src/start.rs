@@ -17,6 +17,7 @@ use crate::machine::{Machine, remove};
 use crate::progress::{Code, Event, Outcome, Step, Writer};
 use crate::service::is_no_space;
 use crate::source::Source;
+use crate::versions::VersionName;
 
 /// The unit of the setup, whose file is `systemd/sugarplum-setup.service`.
 pub(crate) const SERVICE: &str = "sugarplum-setup.service";
@@ -25,7 +26,7 @@ pub(crate) const SERVICE: &str = "sugarplum-setup.service";
 pub(crate) const MAX_INPUT: usize = 64 << 10;
 
 /// The version of the request. This program writes and reads it, so another one means that it was updated in between.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 /// What the service has to do. The key is not in it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,6 +37,8 @@ pub struct Request {
     installer: Option<PathBuf>,
     /// The folder with the development version to install. Without one, it is the version of the package.
     from: Option<PathBuf>,
+    /// What that development version is called. The version of the package has no name.
+    name: Option<VersionName>,
     /// Whether to read the system image in use, and to make it again if it is damaged.
     repair: bool,
 }
@@ -97,6 +100,7 @@ impl Request {
             version: VERSION,
             installer,
             from: None,
+            name: None,
             repair: false,
         }
     }
@@ -108,10 +112,11 @@ impl Request {
         self
     }
 
-    /// The same, but it installs the development version in a folder. The path has to be absolute.
+    /// The same, but it installs the development version in a folder, under a name if there is one. The path has to be absolute.
     #[must_use]
-    pub fn with_folder(mut self, folder: PathBuf) -> Self {
+    pub fn with_folder(mut self, folder: PathBuf, name: Option<VersionName>) -> Self {
         self.from = Some(folder);
+        self.name = name;
         self
     }
 
@@ -124,7 +129,9 @@ impl Request {
     }
 
     pub(crate) fn source(&self) -> Source {
-        Source::new(self.from.as_deref())
+        self.from.as_deref().map_or(Source::Package, |folder| {
+            Source::folder(folder, self.name.clone())
+        })
     }
 
     /// Writes what [`start()`] reads: the request on a line, then the key if one has to be installed.
@@ -146,7 +153,8 @@ impl Request {
             .into_iter()
             .flatten()
             .all(|path| path.is_absolute());
-        (request.version == VERSION && absolute).then_some(request)
+        let is_named_well = request.name.is_none() || request.from.is_some();
+        (request.version == VERSION && absolute && is_named_well).then_some(request)
     }
 
     /// What the service will do, in order.
@@ -343,7 +351,7 @@ mod tests {
     fn the_service_gets_the_request_and_the_key() {
         let sandbox = Sandbox::new("start");
         let request = Request::new(Some("/home/a b/Installer.iso".into()))
-            .with_folder("/home/a b/payload".into());
+            .with_folder("/home/a b/payload".into(), "issue-1".parse().ok());
         start(&sandbox.machine, &*input(&request, Some(KEY)), &GO_ON).unwrap();
         let read = |path| fs::read(sandbox.machine.at(&path)).unwrap();
         assert_eq!(
@@ -482,11 +490,15 @@ mod tests {
             format!("\"{key}\"\n"),
             format!("{{\"{key}\":1}}\n"),
             good.trim_end().to_owned(),
-            good.replace("\"version\":2", "\"version\":1"),
+            good.replace("\"version\":3", "\"version\":2"),
             good.replace("\"installer\":null", "\"installer\":\"Installer.iso\""),
             good.replace("\"from\":null", "\"from\":\"payload\""),
             good.replace("\"from\":null", "\"from\":\"\""),
             good.replace("\"from\"", "\"source\""),
+            // A name without a folder, and what is no name.
+            good.replace("\"name\":null", "\"name\":\"issue-1\""),
+            good.replace("\"name\":null", "\"name\":\"--root\"")
+                .replace("\"from\":null", "\"from\":\"/a\""),
             format!("{good}{key}\n"),
             format!("{good}{}", key.to_uppercase()),
         ] {
@@ -509,7 +521,7 @@ mod tests {
         let path = || PathBuf::from(std::ffi::OsString::from_vec(b"/a\xff".to_vec()));
         for request in [
             Request::new(Some(path())),
-            Request::new(None).with_folder(path()),
+            Request::new(None).with_folder(path(), None),
         ] {
             let mut bytes = Vec::new();
             request.send(None, &mut bytes).unwrap_err();

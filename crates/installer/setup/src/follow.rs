@@ -20,12 +20,12 @@ const INTERVAL: Duration = Duration::from_millis(100);
 /// After so many looks without a new line it is checked whether the service runs at all.
 const PATIENCE: u32 = 20;
 
-/// Runs a hidden subcommand as root, with `sudo` if this is not root. `input` goes to its standard input, and `show` gets its progress.
+/// Runs a hidden subcommand as root, with its arguments, and with `sudo` if this is not root. `input` goes to its standard input, and `show` gets its progress.
 ///
 /// It returns `None` if the subcommand did not run, for example because the password was wrong. `sudo` says why.
 pub(crate) fn as_root(
     machine: &Machine,
-    subcommand: &str,
+    subcommand: &[&str],
     input: Option<&[u8]>,
     show: &mut dyn FnMut(&Event),
 ) -> io::Result<Option<Outcome>> {
@@ -37,7 +37,8 @@ pub(crate) fn as_root(
         command
     };
     let mut child = command
-        .args(["internal", subcommand])
+        .arg("internal")
+        .args(subcommand)
         .stdin(if input.is_some() {
             Stdio::piped()
         } else {

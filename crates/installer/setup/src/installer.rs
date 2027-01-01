@@ -148,6 +148,9 @@ pub(crate) fn install(
     if source.is_development() {
         arguments.push("--development".as_ref());
     }
+    if let Some(name) = source.name() {
+        arguments.extend(["--name".as_ref(), OsStr::new(name.as_ref())]);
+    }
     if let Some(apple) = apple {
         arguments.extend(["--apple".as_ref(), apple.as_os_str()]);
     }

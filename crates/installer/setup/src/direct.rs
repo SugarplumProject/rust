@@ -1,4 +1,4 @@
-//! Going back to the version before, and removing Sugarplum: what `sudo` runs for that.
+//! Switching to an installed version, and removing versions or all of Sugarplum: what `sudo` runs for that.
 //!
 //! These don't go through the service. They are short, have no secret and read nothing that isn't ours, and `install.sh` puts things back
 //! if it is stopped.
@@ -12,31 +12,41 @@ use crate::machine::Machine;
 use crate::progress::{Event, Outcome, Step, Writer};
 use crate::source::Source;
 use crate::start::lock;
+use crate::versions::VersionKey;
 
 /// This many lines of what `install.sh` said are shown if it failed.
 const DETAILS: usize = 6;
 
-/// What to do with the installed version.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Undo {
+/// What to do with the installed versions.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Change {
     /// Go back to the version before.
     Rollback,
+    /// Switch to an installed version.
+    Switch(VersionKey),
+    /// Remove the versions with a name, or the one with an ID.
+    Remove(VersionKey),
     /// Remove Sugarplum.
     Uninstall,
 }
 
-impl Undo {
-    const fn command(self) -> &'static str {
+impl Change {
+    /// As `install.sh` and the hidden subcommand have it.
+    pub(crate) fn arguments(&self) -> Vec<&str> {
         match self {
-            Self::Rollback => "rollback",
-            Self::Uninstall => "uninstall",
+            Self::Rollback => vec!["rollback"],
+            Self::Switch(version) => vec!["switch", version.as_ref()],
+            Self::Remove(version) => vec!["remove", version.as_ref()],
+            Self::Uninstall => vec!["uninstall"],
         }
     }
 
-    fn steps(self) -> Vec<Step> {
+    fn steps(&self) -> Vec<Step> {
         match self {
-            Self::Rollback => vec![Step::Check, Step::Verify, Step::Switch, Step::Session],
-            Self::Uninstall => vec![Step::Check, Step::Remove],
+            Self::Rollback | Self::Switch(_) => {
+                vec![Step::Check, Step::Verify, Step::Switch, Step::Session]
+            }
+            Self::Remove(_) | Self::Uninstall => vec![Step::Check, Step::Remove],
         }
     }
 }
@@ -48,7 +58,7 @@ impl Undo {
 /// # Errors
 ///
 /// Why it is not done. The last line says the same.
-pub fn undo(machine: &Machine, undo: Undo, output: impl Write + Send) -> Result<(), Outcome> {
+pub fn change(machine: &Machine, what: &Change, output: impl Write + Send) -> Result<(), Outcome> {
     let writer = Mutex::new(Writer::new(output));
     let write = |event| {
         // Without a reader there is nobody to tell, and it is done all the same.
@@ -59,22 +69,17 @@ pub fn undo(machine: &Machine, undo: Undo, output: impl Write + Send) -> Result<
     };
     let said = Mutex::new(Vec::new());
     write(Event::Start {
-        steps: undo.steps(),
+        steps: what.steps(),
     });
+    let arguments: Vec<_> = what.arguments().into_iter().map(OsStr::new).collect();
     let result = lock(machine)
         .map_err(|error| error.outcome())
         .and_then(|_lock| {
-            installer::run(
-                machine,
-                &Source::Package,
-                &[OsStr::new(undo.command())],
-                &write,
-                &|line| {
-                    said.lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .push(line.to_owned());
-                },
-            )
+            installer::run(machine, &Source::Package, &arguments, &write, &|line| {
+                said.lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(line.to_owned());
+            })
         });
     write(Event::Result(match &result {
         Ok(()) => Outcome::ok(),
