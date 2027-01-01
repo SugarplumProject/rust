@@ -30,10 +30,11 @@ pub struct MenuBarView {
 pub(crate) struct MenuBars {
     /// The latest record of every connection that sent one, whoever owns the bar.
     records: BTreeMap<ConnectionId, MenuBarRecord>,
-    /// The connection of the last regular app that was activated. A message never changes it.
+    /// The connection of a regular app: the last one that was in front, unless that is gone or is no regular app any more. Not
+    /// changed by a record.
     owner: Option<ConnectionId>,
     /// The connection whose record is on screen: the owner's once it has one, until then the
-    /// owner before it, so the bar is never blanked on purpose.
+    /// owner before it, so the bar is not blank while a regular app starts. `None` without an owner.
     shown: Option<ConnectionId>,
 }
 
@@ -47,16 +48,21 @@ impl MenuBars {
         changed && self.shown == Some(client)
     }
 
-    /// Make a connection the owner. Returns whether it was not already.
-    pub fn set_owner(&mut self, client: ConnectionId) -> bool {
-        if self.owner == Some(client) {
-            return false;
-        }
-        self.owner = Some(client);
-        if self.records.contains_key(&client) {
-            self.shown = Some(client);
-        }
-        true
+    /// Make a connection the owner, or none, and then nothing is shown. Returns whether that is a change.
+    pub fn set_owner(&mut self, owner: Option<ConnectionId>) -> bool {
+        let shown = match owner {
+            Some(client) if self.records.contains_key(&client) => owner,
+            Some(_) => self.shown,
+            None => None,
+        };
+        let changed = (self.owner, self.shown) != (owner, shown);
+        (self.owner, self.shown) = (owner, shown);
+        changed
+    }
+
+    /// Show a connection's record no longer, until it is the owner again.
+    pub fn hide(&mut self, client: ConnectionId) {
+        self.shown.take_if(|shown| *shown == client);
     }
 
     /// Drop a connection's record and ownership. Returns whether the screen changes.

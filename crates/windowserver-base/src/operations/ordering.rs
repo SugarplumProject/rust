@@ -3,7 +3,9 @@
 
 use std::collections::BTreeSet;
 
-use sugarplum_models::{FrontOptions, GroupOrdering, OrderPlace, Pid, WindowId, WindowLevel};
+use sugarplum_models::{
+    AppType, FrontOptions, GroupOrdering, OrderPlace, Pid, WindowId, WindowLevel,
+};
 
 use crate::{Backings, Event, Outgoing, WindowKey, WindowServer};
 
@@ -36,6 +38,11 @@ impl<B: Backings> WindowServer<B> {
             0
         };
         let activated = self.activate(target, fx);
+        // An app that turned into a regular one while it is in front asks for the front once more, and gets the menu bar. Big Sur
+        // looks up the type at each request. One that changes the front app leads to a report of it, with which the relay looks.
+        if !activated && let Some(psn) = self.connections.psn_of(target) {
+            self.ask_app_type(psn, fx);
+        }
         tracing::info!(
             requester = pid.0,
             target = target.0,
@@ -67,7 +74,7 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// Order a window alone: in, at a place among the others of its level, or out. Ordering the front app's front window out
-    /// makes the owner of the next one the front app.
+    /// can make another app the front one ([`Self::pass_focus_on`]).
     pub(crate) fn order_window(
         &mut self,
         key: WindowKey,
@@ -85,7 +92,7 @@ impl<B: Backings> WindowServer<B> {
         orders: impl IntoIterator<Item = (WindowKey, OrderPlace, WindowId)>,
         fx: &mut Outgoing,
     ) {
-        let front = self.front_window().filter(|key| self.is_active_front(*key));
+        let front = self.active_front_window();
         let mut left = BTreeSet::new();
         for (key, place, relative_to) in orders {
             if !self.scene.order(key, place, relative_to) {
@@ -201,25 +208,33 @@ impl<B: Backings> WindowServer<B> {
         tracing::debug!(pid = pid.0, wid = wid.0, "ordering group remove");
     }
 
-    /// Whether `key` is the front window of the active app, the one that receives the next key.
-    pub(crate) fn is_active_front(&self, key: WindowKey) -> bool {
-        self.focus.active() == Some(key.0) && self.front_window() == Some(key)
+    /// The active app's topmost window that can take the keyboard, if no window of another regular app is above it. One of an app
+    /// that is not a regular one can be, because it does not bring that app to the front.
+    pub(crate) fn active_front_window(&self) -> Option<WindowKey> {
+        let active = self.focus.active()?;
+        self.front_window_of(|pid| pid == active || self.connections.is_regular(pid))
+            .filter(|key| key.0 == active)
     }
 
-    /// Give an app the menu bar and keyboard. `false` if it already had them.
+    /// Make an app the front app, which has the keyboard and, if it is a regular one, the menu bar. `false` if it was already, or
+    /// if it [can't be](Self::can_be_front).
     pub(crate) fn activate(&mut self, pid: Pid, fx: &mut Outgoing) -> bool {
+        if !self.can_be_front(pid) {
+            self.refuse_front(pid, fx);
+            return false;
+        }
         let Some(previous) = self.focus.activate(pid) else {
             return false;
         };
+        // The relay gives it the type back. If it can't, or another app is in front by then, it says so.
+        if self.connections.app_type(pid) == Some(AppType::Dormant) {
+            self.connections.set_app_type(pid, AppType::Regular);
+        }
         tracing::info!(pid = pid.0, ?previous, "app activated");
         self.key_focus_front_changed(fx);
-        // The bar follows the front app.
-        if let Some(client) = self.connections.client_for(pid)
-            && self.menu_bars.set_owner(client)
-        {
-            tracing::debug!(pid = pid.0, cid = client.0, "menu bar owner");
-            // The owner's record decides how much of the bar the status items get.
-            self.layout_status(None, fx);
+        // The bar follows the front app, but stays with its owner while a UI element is in front.
+        if self.connections.is_regular(pid) {
+            self.give_menu_bar(Some(pid), fx);
         }
         let told = previous.map(|previous| (previous, false));
         for (pid, active) in told.into_iter().chain([(pid, true)]) {
@@ -230,12 +245,20 @@ impl<B: Backings> WindowServer<B> {
         true
     }
 
-    /// After the active app's front window (see [`Self::is_active_front`]) left the screen, by being
-    /// ordered out or released: activate the owner of the window that now receives the next key.
+    /// After the active app's front window (see [`Self::active_front_window`]) left the screen, by being
+    /// ordered out or released: activate the [next app](Self::next_front_app), unless another window of the active app is the
+    /// front window now. If there is no next app, the active one stays.
     /// AppKit can close its last document without disconnecting. Whichever of the order-out and the
     /// release comes first does it, and the other finds the window no longer front.
     pub(crate) fn pass_focus_on(&mut self, was_front: bool, fx: &mut Outgoing) {
-        if was_front && let Some((next, _)) = self.front_window() {
+        let Some(active) = self.focus.active().filter(|_| was_front) else {
+            return;
+        };
+        if self.active_front_window().is_some() {
+            return;
+        }
+        let was_regular = self.connections.is_regular(active);
+        if let Some(next) = self.next_front_app(was_regular, false) {
             self.activate(next, fx);
         }
     }

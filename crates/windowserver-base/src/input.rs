@@ -576,8 +576,8 @@ impl<B: Backings> WindowServer<B> {
     /// or no window at all still gets them. A window that took the keyboard without activating its
     /// app (see [`Self::complete_click`]) takes them from the active app while it is on screen, and a
     /// connection that took them ([`Self::take_key_focus`]) from both.
-    /// With no active app the owner of the front window gets them, and the press activates it. A
-    /// release goes to the app that got the press.
+    /// With no active app the regular app with the topmost window gets them, and the press activates it.
+    /// A release goes to the app that got the press.
     fn send_key(&mut self, code: XkbKeycode, pressed: bool, fx: &mut Outgoing) {
         let held = self.keyboard.held.get(&Press::Key(code)).copied();
         let app = |pid| Target::Window((pid, WindowId::NONE));
@@ -588,8 +588,7 @@ impl<B: Backings> WindowServer<B> {
         let target = if let Some(target) = held.filter(|_| !pressed).or(focus) {
             target
         } else {
-            let front = self.front_window().map(|key| key.0);
-            let Some(pid) = self.focus.active().or(front) else {
+            let Some(pid) = self.focus.active().or_else(|| self.front_regular_app()) else {
                 return;
             };
             // Only a key for the front app, and so none for `focus`, changes which that is.

@@ -8,9 +8,13 @@ impl<B: Backings> WindowServer<B> {
     /// Remove a connection and, if it has a process, its windows, its menu bar and its hold on the keys. What else goes
     /// with it is in [`WindowServer::disconnect`].
     pub(crate) fn remove_connection(&mut self, client: ConnectionId, fx: &mut Outgoing) {
+        // The type goes with the last connection of the process.
+        let left = self.connections.pid_of(client);
+        let was_regular = left.is_none_or(|pid| self.connections.is_regular(pid));
         let Some(pid) = self.connections.disconnect(client) else {
             return;
         };
+        let owned_bar = self.menu_bars.owner() == Some(client);
         self.key_focus_disconnected(client, fx);
         let bar_changed = self.menu_bars.disconnect(client);
         if bar_changed {
@@ -36,13 +40,17 @@ impl<B: Backings> WindowServer<B> {
         if !self.connections.is_connected(pid) {
             fx.events.push(Event::ProcessLeft(pid));
             if self.focus.forget_process(pid) {
-                if let Some((next, _)) = self.front_window() {
+                if let Some(next) = self.next_front_app(was_regular, true) {
                     self.activate(next, fx);
                 } else {
                     self.key_focus_front_changed(fx);
                 }
                 fx.redraw = true;
             }
+        }
+        // The bar's owner was not in front, or its process has another connection.
+        if owned_bar && self.menu_bars.owner().is_none() {
+            self.give_menu_bar(self.next_menu_bar_app(), fx);
         }
     }
 }

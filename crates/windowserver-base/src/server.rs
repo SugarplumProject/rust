@@ -171,8 +171,9 @@ impl<B: Backings> WindowServer<B> {
                 ClientMessage::MachFrontAppReported { token, outcome } => {
                     self.front_app_reported(client, token, outcome)
                 }
-                // Nothing asks for a type yet.
-                ClientMessage::MachAppTypeReported { .. } => Outgoing::default(),
+                ClientMessage::MachAppTypeReported { psn, app_type } => {
+                    self.app_type_reported(client, psn, app_type)
+                }
                 ClientMessage::Screenshot { name, flags } => {
                     tools::request_screenshot(client, name, flags)
                 }
@@ -373,7 +374,7 @@ impl<B: Backings> WindowServer<B> {
         self.focus.active() == Some(pid)
     }
 
-    /// The app that has the menu bar and keyboard.
+    /// The front app, which has the keyboard and, if it is a regular one, the menu bar.
     pub const fn active_pid(&self) -> Option<Pid> {
         self.focus.active()
     }
@@ -511,7 +512,8 @@ impl<B: Backings> WindowServer<B> {
         self.menu_bars.names_image(win.owner(), win.wid())
     }
 
-    /// The connection that owns the menu bar and gets its events: the front app's, if it is connected.
+    /// The connection that owns the menu bar and gets its events, if it is connected: the front app's, or while that is no regular
+    /// app, the one of the last that was.
     pub(crate) fn menu_bar_owner(&self) -> Option<ConnectionId> {
         self.target_owner(Target::Bar(self.menu_bars.owner()))
     }

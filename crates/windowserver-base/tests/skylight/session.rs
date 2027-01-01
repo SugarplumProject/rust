@@ -203,9 +203,61 @@ fn the_next_app_is_the_one_that_was_in_front_last_and_is_still_there() {
     assert_eq!(next(&mut server), 62 * 0x1001);
     let _ = server.disconnect(calculator);
     assert_eq!(next(&mut server), 0, "Dock was never in front");
-    // Without a front app the last one counts, if it is still there.
+    // With no other app that has been in front, none is.
+    let _ = server.disconnect(unregistered);
     let _ = server.disconnect(finder);
     assert_eq!(server.active_pid(), None);
+    assert_eq!(next(&mut server), 0);
+}
+
+#[test]
+fn the_next_app_is_a_regular_one_and_behind_a_ui_element_the_menu_bars_owner() {
+    use sugarplum_ipc::ClientMessage;
+    use sugarplum_models::AppType;
+    use sugarplum_skylight_protocol::handshake::GetSessionPort;
+    use sugarplum_skylight_protocol::session::{GetNextToFrontProcess, SetFrontProcess};
+    let mut server = server();
+    let relay = server.connect(None).unwrap();
+    let port = PortKind::Session;
+    let _ = send(&mut server, relay, 60, 1, port, &GetSessionPort.encode());
+    let [finder, calculator, agent, dock] = [61, 62, 63, 64].map(|pid| {
+        let client = connect(&mut server, pid, "com.apple.app");
+        application(&mut server, client, pid, pid * 0x1001);
+        (client, pid)
+    });
+    let report = |server: &mut WindowServer<_>, (_, pid): (_, u32), app_type| {
+        let psn = psn(pid * 0x1001);
+        let _ = server.handle(relay, ClientMessage::MachAppTypeReported { psn, app_type });
+    };
+    report(&mut server, agent, AppType::UiElement);
+    report(&mut server, dock, AppType::UiElement);
+    let front = |server: &mut _, (client, pid)| {
+        let request = SetFrontProcess {
+            process: ProcessSerialNumber::CURRENT_PROCESS,
+            options: FrontOptions::empty(),
+            window: WindowId::NONE,
+        };
+        let _ = ask(server, client, pid, 72, &request.encode());
+    };
+    let next = |server: &mut _| {
+        let answer = ask(server, dock.0, dock.1, 71, &GetNextToFrontProcess.encode());
+        word(&answer, 16) / 0x1001
+    };
+    for app in [finder, calculator, agent, finder] {
+        front(&mut server, app);
+    }
+    assert_eq!(next(&mut server), 62, "not the UI element that is next");
+    front(&mut server, agent);
+    front(&mut server, dock);
+    assert_eq!(next(&mut server), 61);
+    // One that turns into a regular app in the background was in front later than Finder, but does not have the bar.
+    report(&mut server, agent, AppType::Regular);
+    assert_eq!(next(&mut server), 61);
+    report(&mut server, agent, AppType::UiElement);
+    // Finder has the bar, and Calculator gets it.
+    let _ = server.disconnect(finder.0);
+    assert_eq!(next(&mut server), 62);
+    let _ = server.disconnect(calculator.0);
     assert_eq!(next(&mut server), 0);
 }
 

@@ -7,9 +7,9 @@ use color::{AlphaColor, Rgba8};
 use euclid::Box2D;
 use sugarplum_ipc::{BUFFERS_PER_WINDOW, ClientMessage, ServerMessage};
 use sugarplum_models::{
-    BackingType, BufferId, ConnectionId, DesktopLength, DesktopPoint, DesktopRect, DesktopSize,
-    DisplayChangedSeed, DisplayId, DisplayScale, EvdevCode, EventFlags, EventMask, EventType,
-    FrontOptions, GroupOrdering, HostTime, LayerContextId, MenuBarRecord, MenuBarRect,
+    AppType, BackingType, BufferId, ConnectionId, DesktopLength, DesktopPoint, DesktopRect,
+    DesktopSize, DisplayChangedSeed, DisplayId, DisplayScale, EvdevCode, EventFlags, EventMask,
+    EventType, FrontOptions, GroupOrdering, HostTime, LayerContextId, MenuBarRecord, MenuBarRect,
     MenuBarTitle, Modifiers, MouseButton, MouseButtons, OrderPlace, Pid, PixelScale, PixelSize,
     PortKind, ProcessSerialNumber, SpaceId, StatusItemRegistration, WindowId, WindowLevel,
     WindowPoint, WindowTags, XkbKeycode,
@@ -19,6 +19,7 @@ use sugarplum_skylight_protocol::connection::event_stream::{
     EventRecord, FieldId, FieldValue, KitEvent, ProcessNotification, StreamRecord,
 };
 use sugarplum_skylight_protocol::formats::region::Region;
+use sugarplum_skylight_protocol::handshake::GetSessionPort;
 use sugarplum_skylight_protocol::menu_bar::{MenuBar, MenuBarAttributes, SetMenuBars};
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::session::SessionUser;
@@ -432,8 +433,21 @@ pub(crate) fn connect(server: &mut Server, pid: u32) -> Client {
     client
 }
 
+/// Have a relay say what kind of app `client` is. It leaves again, so that no activation waits for its answer.
+pub(crate) fn set_app_type(server: &mut Server, client: Client, app_type: AppType) -> Outcome {
+    let relay = server.connect(None).unwrap();
+    let (pid, port) = (client.pid.0, PortKind::Session);
+    let ask = GetSessionPort.encode();
+    let _ = client::send(&mut server.inner, relay, pid, 1, port, &ask);
+    let psn = psn_of(client.pid);
+    let report = ClientMessage::MachAppTypeReported { psn, app_type };
+    let fx = server.inner.handle(relay, report);
+    let _ = server.inner.disconnect(relay);
+    server.outcome(fx)
+}
+
 /// The serial number that a test's process has. The lowest ones are reserved.
-const fn psn_of(pid: Pid) -> ProcessSerialNumber {
+pub(crate) const fn psn_of(pid: Pid) -> ProcessSerialNumber {
     ProcessSerialNumber {
         high: 0,
         low: 0x1000 + pid.0,

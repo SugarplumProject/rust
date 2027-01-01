@@ -60,6 +60,7 @@ pub const EXCEPTIONS: &[Exception] = &[
             "ReleaseEventTap",
             "RemoveAllSurfaces",
             "RemoveSurface",
+            "SetLastDeactivated",
             "SetSurfaceResolution",
             "SetWindowListAlpha",
             "SetWindowOriginRelativeToWindow",

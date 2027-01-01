@@ -5,6 +5,7 @@
 //! Not everything is here: handlers call [`Scene`](crate::scene::Scene) directly for some changes of a window that no app is told
 //! of, such as of its surfaces, opacity or transforms.
 
+mod app_types;
 mod background;
 mod connections;
 mod frames;

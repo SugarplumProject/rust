@@ -65,6 +65,8 @@ pub(super) enum Reason {
     OtherProcess(ProcessSerialNumber),
     #[error("there is no process {0} to bring to the front")]
     NoFrontProcess(ProcessSerialNumber),
+    #[error("process {0} is a background-only app, which can't come to the front")]
+    BackgroundOnly(ProcessSerialNumber),
     #[error("an application {psn} for pid {pid}, which is not the sender's")]
     ApplicationOfOtherPid { pid: Pid, psn: ProcessSerialNumber },
     #[error("an application with the reserved number {0}")]
@@ -297,6 +299,7 @@ impl Reason {
             Self::NoSenderPid { .. } => Some("NewConnectionPort without a pid"),
             Self::SocketInUse { .. } => Some("NewConnectionPort on a bound socket"),
             Self::NoFrontProcess(_) => Some("SetFrontProcess for an unknown process"),
+            Self::BackgroundOnly(_) => Some("SetFrontProcess for a background-only app"),
             Self::ApplicationOfOtherPid { .. }
             | Self::ReservedProcess(_)
             | Self::TakenProcess(_) => Some("CreateApplication refused"),

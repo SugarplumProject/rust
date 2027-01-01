@@ -4,8 +4,10 @@ mod app;
 
 use std::collections::BTreeMap;
 
-use rustc_hash::FxHashSet;
-use sugarplum_models::{ConnectionId, MessageId, Pid, ProcessSerialNumber, ShowHideOperation};
+use rustc_hash::{FxHashMap, FxHashSet};
+use sugarplum_models::{
+    AppType, ConnectionId, MessageId, Pid, ProcessSerialNumber, ShowHideOperation,
+};
 use sugarplum_skylight_protocol::connection::{EventCaptureOptions, ServiceRequestId};
 use sugarplum_skylight_protocol::session::{InterestOperation, NotificationKind};
 use sugarplum_skylight_protocol::transaction::Opcode;
@@ -73,6 +75,9 @@ pub(crate) struct Connections {
     next: ConnectionId,
     /// The next number for a show or hide request: they are counted across the session.
     next_service_request: ServiceRequestId,
+    /// What kind of app each process is, as far as LaunchServices has said, until its last connection closes. The connection
+    /// that registered the application can close before that.
+    app_types: FxHashMap<Pid, AppType>,
 }
 
 impl Default for Connections {
@@ -81,6 +86,7 @@ impl Default for Connections {
             by_id: BTreeMap::new(),
             next: FIRST_CONNECTION,
             next_service_request: ServiceRequestId(1),
+            app_types: FxHashMap::default(),
         }
     }
 }
@@ -99,7 +105,27 @@ impl Connections {
 
     /// Remove a client and return its process, if it has one.
     pub fn disconnect(&mut self, id: ConnectionId) -> Option<Pid> {
-        self.by_id.remove(&id)?.pid
+        let pid = self.by_id.remove(&id)?.pid?;
+        if !self.is_connected(pid) {
+            self.app_types.remove(&pid);
+        }
+        Some(pid)
+    }
+
+    /// Note what kind of app a process is. Returns whether that was not known, or was another kind.
+    pub fn set_app_type(&mut self, pid: Pid, app_type: AppType) -> bool {
+        self.app_types.insert(pid, app_type) != Some(app_type)
+    }
+
+    /// What kind of app a process is, if that is known.
+    pub fn app_type(&self, pid: Pid) -> Option<AppType> {
+        self.app_types.get(&pid).copied()
+    }
+
+    /// Whether a process is a regular app, which can own the menu bar. One whose type is not known counts as one, as on Big Sur.
+    pub fn is_regular(&self, pid: Pid) -> bool {
+        self.app_type(pid)
+            .is_none_or(|app_type| app_type == AppType::Regular)
     }
 
     /// Whether a connection is open.
@@ -217,6 +243,13 @@ impl Connections {
             .filter(|&(id, _, _)| id != client)
             .filter_map(|(_, _, app)| app.event_capture)
             .any(|capture| capture.options.contains(EventCaptureOptions::EXCLUSIVE))
+    }
+
+    /// Whether a regular app other than that of process `pid` is there.
+    pub fn another_is_visible(&self, pid: Pid) -> bool {
+        self.apps().any(|(_, other, app)| {
+            other != pid && app.application.is_some() && self.is_regular(other)
+        })
     }
 
     /// Queue a show or hide request about the application `psn` on its connection `target`, with the next number. `false`,

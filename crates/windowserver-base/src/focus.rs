@@ -10,7 +10,7 @@ use crate::{KeyFocusNotice, WindowKey};
 /// It does not know which connections are open or which windows are on screen: that is up to the caller.
 #[derive(Default)]
 pub(crate) struct Focus {
-    /// The front app: it has the menu bar and, unless [`Self::key_window`] or [`Self::taken`] says otherwise, the keyboard.
+    /// The front app: it has the keyboard, unless [`Self::key_window`] or [`Self::taken`] says otherwise.
     active: Option<Pid>,
     /// The apps that have been in front, the latest first, until their last connection closes.
     recent: Vec<Pid>,
@@ -43,8 +43,8 @@ impl Focus {
     }
 
     /// The last connection of an app closed. Returns whether it was the front one, in which case there is none now. The key
-    /// window stays: a panel at or above the Dock's level keeps the keys when no window is left that brings another app to the
-    /// front.
+    /// window stays: a panel keeps the keys if no other app follows. One that does, with a window or without, clears it
+    /// ([`Self::activate`]).
     pub fn forget_process(&mut self, pid: Pid) -> bool {
         self.recent.retain(|&other| other != pid);
         self.active.take_if(|front| *front == pid).is_some()
