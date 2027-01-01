@@ -2,10 +2,10 @@
 
 use sugarplum_models::PixelScale;
 use sugarplum_skylight_protocol::window::{
-    GetWindowColorProfile, GetWindowColorProfileReply, GetWindowDepth, GetWindowDepthReply,
-    GetWindowHasAlpha, GetWindowResolution, GetWindowResolutionReply, SetWindowColorProfile,
-    SetWindowHasAlpha, SetWindowHasKeyAppearance, SetWindowHasMainAppearance,
-    SetWindowLayerContext, SetWindowListAlpha, SetWindowResolution,
+    GetWindowAlpha, GetWindowAlphaReply, GetWindowColorProfile, GetWindowColorProfileReply,
+    GetWindowDepth, GetWindowDepthReply, GetWindowHasAlpha, GetWindowResolution,
+    GetWindowResolutionReply, SetWindowColorProfile, SetWindowHasAlpha, SetWindowHasKeyAppearance,
+    SetWindowHasMainAppearance, SetWindowLayerContext, SetWindowListAlpha, SetWindowResolution,
     SetWindowShadowParametersWithStretch, WindowSetActiveShadowLegacy, WindowSetShadowProperties,
 };
 
@@ -39,6 +39,21 @@ impl WindowHandler for SetWindowListAlpha {
             ),
         }
         Ok(())
+    }
+}
+
+/// The opacity that it is drawn with now, also while it fades. Whether Big Sur gives the one that the fade goes to is not known.
+impl WindowHandler for GetWindowAlpha {
+    on_window!(Read, Answered);
+
+    /// Big Sur's stub answers status 0 and does not write the opacity.
+    fn for_missing_window(&self) -> Option<Answer<Self>> {
+        Some(Ok(GetWindowAlphaReply { alpha: 0.0 }))
+    }
+
+    fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let alpha = cx.server.window(key).map_or(0.0, Window::alpha);
+        Ok(GetWindowAlphaReply { alpha })
     }
 }
 

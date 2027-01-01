@@ -41,7 +41,9 @@ use sugarplum_skylight_protocol::spaces::{
     ManagedDisplayGetCurrentSpace, ManagedDisplaySetRoleWindow, SpaceCopyManagedShape,
     SpaceCopyName, SpaceGetType, WindowListOptions,
 };
-use sugarplum_skylight_protocol::transaction::{Operation, OperationList, TransactionCommitAsync};
+use sugarplum_skylight_protocol::transaction::{
+    Operation, OperationList, TransactionCommitAsync, TransactionCommitSync,
+};
 use sugarplum_skylight_protocol::window::{
     BlockWindowOrdering, CreateWindow, FindWindow, GetWindowLevel, GetWindowOwner,
     GetWindowRightHolder, GetWindowSnappingRects2, GetWindowTags, GetWindowTransform,
@@ -771,6 +773,31 @@ fn a_transaction_skips_what_it_may_not_do_and_stops_at_what_it_cannot_read() {
             WindowLevel::NORMAL
         ]
     );
+}
+
+#[test]
+fn a_transaction_that_the_app_waits_for_orders_its_window_out_and_no_others() {
+    let mut server = server();
+    let app = connect(&mut server, 100);
+    let other = connect(&mut server, 200);
+    let presenting = render_server(&mut server);
+    let [mine, theirs] = [app, other].map(|client| {
+        let window = window(&mut server, client, presenting, (0, 100), (10, 10));
+        assert_eq!(order(&mut server, client, window, 1, WindowId::NONE), 0);
+        window
+    });
+    assert_eq!(on_screen(&server), [mine, theirs]);
+    let out = |window| Operation::Order {
+        window,
+        mode: OrderMode::OUT,
+        against: WindowId::NONE,
+    };
+    let list = OperationList::write(&[out(theirs), out(mine)]);
+    let request = TransactionCommitSync { list }.encode();
+    let fx = send(&mut server, app, PortKind::Connection, 9, &request);
+    assert_eq!(words(&reply(&fx)), [0]);
+    assert!(fx.redraw);
+    assert_eq!(on_screen(&server), [theirs]);
 }
 
 #[test]

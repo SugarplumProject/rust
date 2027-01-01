@@ -31,7 +31,7 @@
 //!   and notifications as typed records).
 //! - [`spaces`]: the typed routines about Spaces and managed displays, and the list of a Space's windows.
 //! - [`status_bar`]: the typed questions about the status items in the menu bar.
-//! - [`transaction`]: `TransactionCommitAsync` and the packed list of operations in it.
+//! - [`transaction`]: `TransactionCommitAsync`, `TransactionCommitSync` and the packed list of operations in it.
 //! - [`surface`]: the routines of a window's surfaces, the layers of a window that show something of their own.
 //! - [`backing`]: the routines of a window's backing (the memory a client draws into, and what it flushes).
 //! - [`formats`]: the data formats that messages of several of these groups carry:

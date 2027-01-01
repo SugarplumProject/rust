@@ -8,6 +8,7 @@ mod connection;
 mod displays;
 mod dock;
 mod key_focus;
+mod other_windows;
 mod presenter;
 mod render_server;
 mod replay;

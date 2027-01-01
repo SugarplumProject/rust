@@ -3,11 +3,12 @@
 use sugarplum_models::{DesktopPoint, DesktopRect, DisplayUuid, ReturnCode, window_to_desktop};
 use sugarplum_skylight_protocol::window::{
     AddWindowToWindowMovementGroup, ClearWindowMovementGroup, CopyManagedDisplayForWindow,
-    CopyManagedDisplayForWindowReply, GetWindowMovementGroup, GetWindowMovementGroupReply,
-    GetWindowSnappingRects2, GetWindowSnappingRects2Reply, GetWindowTransform,
-    MoveWindowOnMatchingDisplayChangedSeed, PackagesSetWindowConstraints,
+    CopyManagedDisplayForWindowReply, GetScreenRectForWindow, GetScreenRectForWindowReply,
+    GetWindowMovementGroup, GetWindowMovementGroupReply, GetWindowSnappingRects2,
+    GetWindowSnappingRects2Reply, GetWindowTransform, MoveWindowOnMatchingDisplayChangedSeed,
+    PackagesGetWindowConstraints, PackagesGetWindowConstraintsReply, PackagesSetWindowConstraints,
     RemoveWindowFromWindowMovementGroup, SetWindowOriginRelativeToWindow, SetWindowTransform,
-    SnapEdges, SnappingRect,
+    SetWindowWarp, SnapEdges, SnappingRect,
 };
 
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
@@ -78,6 +79,48 @@ impl WindowHandler for SetWindowTransform {
                 %error,
                 "window transform refused"
             ),
+        }
+        Ok(())
+    }
+}
+
+/// Where the window is drawn, with its transforms. One that is turned or sheared is at its frame, where this server draws it too
+/// ([`Window::picture`]).
+impl WindowHandler for GetScreenRectForWindow {
+    on_window!(Read, Answered);
+
+    fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let picture = cx.server.window(key).map(Window::picture);
+        Ok(GetScreenRectForWindowReply {
+            rect: picture.unwrap_or_default().to_f32(),
+        })
+    }
+}
+
+/// Provisional: Big Sur's checks are made, and the window is drawn as it is (SugarplumProject/sugarplum#290). A grid without points,
+/// or with a dimension under 2, takes the warp away.
+///
+/// As on Big Sur, the status is 0 for a window that does not exist or that the sender may not change. #290 has to check that.
+impl Handler for SetWindowWarp {
+    const OUTCOME: Outcome = Outcome::Provisional;
+
+    fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
+        /// The most points in a row or a column of a warp, as on Big Sur.
+        const MAX_WARP_DIMENSION: u32 = 2048;
+
+        let Self { columns, rows, .. } = self;
+        let small = columns.max(rows) <= MAX_WARP_DIMENSION;
+        let numbers = 4 * u64::from(columns) * u64::from(rows);
+        // No NaN passes either.
+        let in_range = |number: &f32| number.abs() < 2f32.powi(31);
+        if !small || self.points.len() as u64 != numbers || !self.points.iter().all(in_range) {
+            let reason = Reason::Warp {
+                wid: self.window,
+                columns,
+                rows,
+                numbers: self.points.len(),
+            };
+            return Err(reason.with(ReturnCode::CG_FAILURE));
         }
         Ok(())
     }
@@ -179,6 +222,24 @@ impl WindowHandler for SetWindowOriginRelativeToWindow {
         }
         cx.server.tell_clients(cx.fx);
         Ok(())
+    }
+}
+
+/// The status is always 0. All numbers are 0 for a window that was given no constraints, that the sender may not change, or that
+/// does not exist.
+impl Handler for PackagesGetWindowConstraints {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let window = cx
+            .server
+            .may_change_window(cx.client, cx.pid, self.window)
+            .then(|| cx.server.window((cx.pid, self.window)))
+            .flatten();
+        let SizeConstraints { min, max, size } = window
+            .map(|win| win.attributes.constraints)
+            .unwrap_or_default();
+        Ok(PackagesGetWindowConstraintsReply { min, max, size })
     }
 }
 

@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use sugarplum_models::{ReturnCode, WindowId};
 use sugarplum_skylight_protocol::window::{
-    DeleteWindowProperty, GetWindowTags, GetWindowTagsReply, PropertyValue, SetWindowListTags,
-    SetWindowProperty,
+    DeleteWindowProperty, GetWindowProperty, GetWindowPropertyReply, GetWindowTags,
+    GetWindowTagsReply, PropertyValue, SetWindowListTags, SetWindowProperty,
 };
 
 use crate::limits::{MAX_PROPERTIES_PER_CONNECTION, MAX_PROPERTIES_PER_WINDOW, MAX_PROPERTY_BYTES};
@@ -106,6 +106,23 @@ impl WindowHandler for SetWindowProperty {
             attributes.properties.insert(name.to_owned(), self.value);
         });
         Ok(())
+    }
+}
+
+/// What was set, and nothing for a property that is not. Unlike on Big Sur, every app gets the title of every window: there is no
+/// right to record the screen here.
+impl WindowHandler for GetWindowProperty {
+    on_window!(Read, Answered);
+
+    fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let Some(name) = self.key.as_str() else {
+            return Err(Reason::PropertyKey(self.key).with(ReturnCode::CG_FAILURE));
+        };
+        let set = cx.server.window(key).map(|win| &win.attributes.properties);
+        let value = set.and_then(|set| set.get(name));
+        Ok(GetWindowPropertyReply {
+            value: value.map(PropertyValue::to_plist).unwrap_or_default(),
+        })
     }
 }
 

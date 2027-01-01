@@ -356,14 +356,8 @@ impl Maxima {
                     .or_default()
                     .insert(r.plist.as_ref().to_vec());
             }
-            Call::Window(WindowCall::TransactionCommitAsync(r)) => {
-                // Every recorded list has only operations this crate reads, and is written back as it was.
-                let list = OperationList::read(&r.list);
-                assert_eq!(list.unread_opcode, None, "{:02x?}", r.list);
-                assert_eq!(OperationList::write(&list.operations), r.list);
-                self.transaction_operations =
-                    self.transaction_operations.max(list.operations.len());
-            }
+            Call::Window(WindowCall::TransactionCommitAsync(r)) => self.transaction(&r.list),
+            Call::Window(WindowCall::TransactionCommitSync(r)) => self.transaction(&r.list),
             Call::Connection(ConnectionCall::SetHotKey(r)) => {
                 self.own_hot_keys
                     .entry(connection)
@@ -383,6 +377,15 @@ impl Maxima {
             }
             _ => {}
         }
+    }
+
+    /// Every list in the recordings that this test reads has only operations this crate reads, and is written back as it was.
+    /// Others, such as `minimize-tile`, have more.
+    fn transaction(&mut self, packed: &[u8]) {
+        let list = OperationList::read(packed);
+        assert_eq!(list.unread_opcode, None, "{packed:02x?}");
+        assert_eq!(OperationList::write(&list.operations), packed);
+        self.transaction_operations = self.transaction_operations.max(list.operations.len());
     }
 
     fn print(&self) {

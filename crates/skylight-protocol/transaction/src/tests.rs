@@ -347,27 +347,26 @@ fn a_list_keeps_what_comes_before_its_end() {
     }
 }
 
-#[test]
-fn a_list_too_long_for_the_message_goes_out_of_line() {
-    for len in [
-        1,
-        TransactionCommitAsync::MAX_LIST,
-        TransactionCommitAsync::MAX_LIST + 1,
-    ] {
-        let request = TransactionCommitAsync {
-            list: vec![Opcode::END.0; len],
-        };
+/// A list of up to `max` bytes is in the request, and a longer one is out of line.
+fn puts_a_longer_list_out_of_line<R>(max: usize, request: fn(Vec<u8>) -> R)
+where
+    R: RequestMessage + std::fmt::Debug + PartialEq,
+{
+    for (len, outside) in [(1, 0), (max, 0), (max + 1, max + 1)] {
+        let request = request(vec![Opcode::END.0; len]);
         let payload = request.encode();
         let message = Message::parse(&payload).unwrap();
-        let out_of_line = message.region(0).unwrap().len();
-        assert_eq!(
-            out_of_line,
-            if len > TransactionCommitAsync::MAX_LIST {
-                len
-            } else {
-                0
-            }
-        );
-        assert_eq!(TransactionCommitAsync::decode(&message), Ok(request));
+        assert_eq!(message.region(0).unwrap().len(), outside);
+        assert_eq!(R::decode(&message), Ok(request));
     }
+}
+
+#[test]
+fn a_list_too_long_for_the_message_goes_out_of_line() {
+    puts_a_longer_list_out_of_line(TransactionCommitAsync::MAX_LIST, |list| {
+        TransactionCommitAsync { list }
+    });
+    puts_a_longer_list_out_of_line(TransactionCommitSync::MAX_LIST, |list| {
+        TransactionCommitSync { list }
+    });
 }

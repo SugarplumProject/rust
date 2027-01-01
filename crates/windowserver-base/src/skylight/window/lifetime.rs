@@ -2,8 +2,10 @@
 
 use sugarplum_models::{DesktopRect, MemoryAccess, ReturnCode, WindowTags};
 use sugarplum_skylight_protocol::message::MigError;
+use sugarplum_skylight_protocol::shmem::Page;
 use sugarplum_skylight_protocol::window::{
-    CreateWindow, CreateWindowReply, SetWindowIsOneShot, TerminateWindow, WINDOW_STATE_PAGE_SIZE,
+    CreateWindow, CreateWindowReply, GetWindowShmemReference, GetWindowShmemReferenceReply,
+    SetWindowIsOneShot, TerminateWindow, WINDOW_STATE_PAGE_SIZE,
 };
 
 use crate::limits::MAX_WINDOWS_PER_CONNECTION;
@@ -82,6 +84,23 @@ impl Handler for CreateWindow {
             unknown_60: 1,
             color_space: DEFAULT_COLOR_SPACE,
         })
+    }
+}
+
+/// Provisional: a page of zeros, and not the window's own. This server writes nothing to a state page after it was made, so they
+/// all hold the same, and one stands for every window.
+///
+/// It is made when a client first asks, and goes with its process or socket. Big Sur makes an entry for each request. Here that
+/// would use up the connection's handles, because Dock asks each time that it minimizes or restores a window.
+impl WindowHandler for GetWindowShmemReference {
+    on_window!(Read, Provisional);
+
+    fn handle<B: Backings>(self, _: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let state = cx
+            .server
+            .page(cx.client, cx.pid, Page::WindowState, cx.fx)
+            .ok_or(MEMORY_LIMIT.with(ReturnCode::CG_FAILURE))?;
+        Ok(GetWindowShmemReferenceReply { state })
     }
 }
 
