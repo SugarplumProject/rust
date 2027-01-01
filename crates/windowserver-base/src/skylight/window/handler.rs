@@ -13,8 +13,10 @@ use crate::{Backings, Window, WindowKey};
 pub(super) enum Access {
     /// Any process's: SkyLight's getters answer for every window.
     Read,
-    /// One the sender may change.
+    /// One the sender may change: its own, or any for the universal owner.
     Change,
+    /// One of the sender's own. The universal owner has no more rights here than others, as on Big Sur.
+    Own,
 }
 
 /// Answers a routine that names one window, once the checks that such routines share have passed.
@@ -63,11 +65,12 @@ macro_rules! on_window {
 }
 pub(super) use on_window;
 
-/// Implements [`WindowHandler`] for the routines that only store what was sent, up to a limit if one is named.
+/// Implements [`WindowHandler`] for the routines that only store what was sent, up to a limit if one is named. The table starts
+/// with the windows that they may name, by the name of an [`Access`].
 macro_rules! stored {
-    ($($request:ty => |$held:ident, $sent:ident| $store:expr $(, limit $limit:expr)?;)*) => {
+    ($access:ident: $($request:ty => |$held:ident, $sent:ident| $store:expr $(, limit $limit:expr)?;)*) => {
         $(impl WindowHandler for $request {
-            on_window!(Change, Stored);
+            on_window!($access, Stored);
 
             $(fn over_limit<B: Backings>(&self, _: WindowKey, _: &Cx<'_, B>) -> Option<&'static str> {
                 let $sent = self;
@@ -104,14 +107,11 @@ impl<R: WindowHandler> Handler for R {
         };
         let key = match R::ACCESS {
             // It is read by its number, whoever owns it.
-            Access::Read => existing,
-            Access::Change if cx.server.may_change_window(cx.client, cx.pid, window) => {
-                (cx.pid, window)
-            }
-            Access::Change => {
-                return Err(Reason::OtherWindow(window).with(MigError::BadArguments));
-            }
+            Access::Read => Some(existing),
+            Access::Change => cx.server.changeable_window(cx.client, window),
+            Access::Own => cx.server.own_window(cx.client, window),
         };
+        let key = key.ok_or(Reason::OtherWindow(window).with(MigError::BadArguments))?;
         if let Some(limit) = self.over_limit(key, cx) {
             let reason = Reason::WindowLimit { wid: window, limit };
             return Err(reason.with(ReturnCode::CG_FAILURE));

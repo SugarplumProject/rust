@@ -128,6 +128,7 @@ impl WindowHandler for SetWindowLayerContext {
 }
 
 stored! {
+    Change:
     WindowSetShadowProperties => |held, sent| held.shadow_properties = sent.properties,
         limit (sent.properties.len() > MAX_BLOB_BYTES).then_some("shadow properties bytes");
     SetWindowColorProfile => |held, sent| held.color_space = sent.color_space;
@@ -136,6 +137,10 @@ stored! {
         held.shadow_parameters = [a, b, c, d, e, f, sent.unknown_60];
     };
     WindowSetActiveShadowLegacy => |held, sent| held.active_shadow = sent.active;
+}
+
+stored! {
+    Own:
     SetWindowHasKeyAppearance => |held, sent| held.key_appearance = sent.key;
     SetWindowHasMainAppearance => |held, sent| held.main_appearance = sent.main;
 }

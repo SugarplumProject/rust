@@ -23,8 +23,7 @@ pub(super) fn commit<B: Backings>(packed: &[u8], cx: &mut Cx<'_, B>) {
     }
     for operation in list.operations.into_iter().take(MAX_OPERATIONS) {
         let wid = operation.window();
-        let key = (cx.pid, wid);
-        if !cx.server.may_change_window(cx.client, cx.pid, wid) {
+        let Some(key) = cx.server.changeable_window(cx.client, wid) else {
             tracing::debug!(
                 pid = cx.pid.0,
                 wid = wid.0,
@@ -32,7 +31,7 @@ pub(super) fn commit<B: Backings>(packed: &[u8], cx: &mut Cx<'_, B>) {
                 "transaction operation skipped"
             );
             continue;
-        }
+        };
         match operation {
             // Nothing for an order mode that does not exist.
             Operation::Order { mode, against, .. } => {

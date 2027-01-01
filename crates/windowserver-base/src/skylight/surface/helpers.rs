@@ -6,12 +6,10 @@ use crate::skylight::handler::Cx;
 use crate::skylight::refusal::{Reason, Refusal};
 use crate::{Backings, WindowKey};
 
-/// The window `wid` of the sender, whose surfaces only a client that may change the window may change.
+/// The window `wid`, whose surfaces only a client that may change the window may change.
 pub(super) fn changeable<B: Backings>(wid: WindowId, cx: &Cx<'_, B>) -> Result<WindowKey, Refusal> {
-    if !cx.server.may_change_window(cx.client, cx.pid, wid) {
-        return Err(Reason::SurfaceOfOtherWindow(wid).with(ReturnCode::CG_FAILURE));
-    }
-    Ok((cx.pid, wid))
+    let key = cx.server.changeable_window(cx.client, wid);
+    key.ok_or(Reason::SurfaceOfOtherWindow(wid).with(ReturnCode::CG_FAILURE))
 }
 
 /// The same for a routine that is answered 0 whatever happens. It is not refused, so the warning is given here.

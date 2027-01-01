@@ -103,8 +103,8 @@ impl Handler for GetNextToFrontProcess {
     }
 }
 
-/// Apple's server also wants an entitlement, which this one cannot see. Being the universal owner lets a connection
-/// broadcast; on Big Sur it lets it change every window too.
+/// Being the universal owner lets a connection broadcast and change the windows of every app. Apple's server also wants an
+/// entitlement, which this one cannot see: the first connection that asks is the universal owner.
 impl Handler for SetUniversalOwner {
     const OUTCOME: Outcome = Outcome::Stored;
 

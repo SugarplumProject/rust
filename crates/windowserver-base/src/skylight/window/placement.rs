@@ -147,7 +147,7 @@ impl Handler for AddWindowToWindowMovementGroup {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.server
-            .add_to_movement_group(cx.client, cx.pid, self.parent, self.window);
+            .add_to_movement_group(cx.client, self.parent, self.window);
         Ok(())
     }
 }
@@ -158,7 +158,7 @@ impl Handler for RemoveWindowFromWindowMovementGroup {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.server
-            .remove_from_movement_group(cx.client, cx.pid, self.parent, self.window);
+            .remove_from_movement_group(cx.client, self.parent, self.window);
         Ok(())
     }
 }
@@ -168,8 +168,7 @@ impl Handler for ClearWindowMovementGroup {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        cx.server
-            .clear_movement_group(cx.client, cx.pid, self.window);
+        cx.server.clear_movement_group(cx.client, self.window);
         Ok(())
     }
 }
@@ -218,7 +217,7 @@ impl WindowHandler for SetWindowOriginRelativeToWindow {
         cx.server.move_window(key, origin, cx.fx);
         if self.attach.0 {
             cx.server
-                .add_to_movement_group(cx.client, cx.pid, self.reference, self.window);
+                .add_to_movement_group(cx.client, self.reference, self.window);
         }
         cx.server.tell_clients(cx.fx);
         Ok(())
@@ -231,11 +230,8 @@ impl Handler for PackagesGetWindowConstraints {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let window = cx
-            .server
-            .may_change_window(cx.client, cx.pid, self.window)
-            .then(|| cx.server.window((cx.pid, self.window)))
-            .flatten();
+        let key = cx.server.changeable_window(cx.client, self.window);
+        let window = key.and_then(|key| cx.server.window(key));
         let SizeConstraints { min, max, size } = window
             .map(|win| win.attributes.constraints)
             .unwrap_or_default();
@@ -244,6 +240,7 @@ impl Handler for PackagesGetWindowConstraints {
 }
 
 stored! {
+    Change:
     PackagesSetWindowConstraints => |held, sent| held.constraints = SizeConstraints {
         min: sent.min,
         max: sent.max,

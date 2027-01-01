@@ -66,6 +66,7 @@ impl WindowHandler for PackagesEnableWindowOcclusionNotifications {
 }
 
 stored! {
+    Change:
     SetWindowEventMask => |held, sent| held.event_mask = sent.mask;
     WindowSetTrustedForObscuring => |held, sent| held.trusted_for_obscuring = sent.trusted;
 }

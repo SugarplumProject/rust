@@ -760,7 +760,7 @@ fn a_transaction_skips_what_it_may_not_do_and_stops_at_what_it_cannot_read() {
     list.extend(OperationList::write(&[show(mine, 0)]));
     commit(&mut server, app, list);
     assert_eq!(on_screen(&server), [mine]);
-    // The universal owner may change the windows of its process's other connections.
+    // The universal owner may change every window.
     assert_eq!(status(&call(&mut server, app, &SetUniversalOwner)), 0);
     let list = OperationList::write(&[level(siblings), show(siblings, 1), level(theirs)]);
     commit(&mut server, app, list);
@@ -770,7 +770,7 @@ fn a_transaction_skips_what_it_may_not_do_and_stops_at_what_it_cannot_read() {
         [
             WindowLevel::FLOATING,
             WindowLevel::FLOATING,
-            WindowLevel::NORMAL
+            WindowLevel::FLOATING
         ]
     );
 }

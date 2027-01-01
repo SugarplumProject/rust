@@ -16,13 +16,14 @@ use crate::skylight::window::handler::{WindowHandler, on_window, stored};
 use crate::skylight::window::helpers::CREATE_FLAGS_WITH_ALPHA;
 use crate::{Backings, WindowKey};
 
-/// It succeeds and does nothing for a window that is not the sender's or does not exist.
+/// It succeeds and does nothing for a window that is not the sender's or does not exist. Whether the universal owner may release
+/// the windows of others on Big Sur is not known. Here it may not.
 impl Handler for TerminateWindow {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        if cx.server.may_change_window(cx.client, cx.pid, self.window) {
-            cx.server.release_window((cx.pid, self.window), cx.fx);
+        if let Some(key) = cx.server.own_window(cx.client, self.window) {
+            cx.server.release_window(key, cx.fx);
             cx.server.tell_clients(cx.fx);
         } else {
             tracing::debug!(
@@ -105,5 +106,6 @@ impl WindowHandler for GetWindowShmemReference {
 }
 
 stored! {
+    Change:
     SetWindowIsOneShot => |held, sent| held.one_shot = sent.one_shot;
 }
