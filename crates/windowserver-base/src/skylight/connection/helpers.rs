@@ -134,7 +134,7 @@ impl<B: Backings> WindowServer<B> {
             let reason = Reason::RegionOfNoWindow { id, wid };
             return Err(reason.with(ReturnCode::CG_INVALID_OPERATION));
         }
-        if !self.owns_window(client, pid, wid) {
+        if self.own_window(client, wid).is_none() {
             let reason = Reason::RegionOfOtherWindow { id, wid };
             return Err(reason.with(ReturnCode::CG_ILLEGAL_ARGUMENT));
         }

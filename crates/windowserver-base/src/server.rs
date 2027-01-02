@@ -389,20 +389,26 @@ impl<B: Backings> WindowServer<B> {
         self.scene.find(wid)
     }
 
-    /// Whether `client` owns the window `wid` of process `pid`.
-    pub(crate) fn owns_window(&self, client: ConnectionId, pid: Pid, wid: WindowId) -> bool {
-        self.scene
-            .get((pid, wid))
-            .is_some_and(|win| win.owner() == client)
+    /// The window `wid`, if `client` owns it.
+    pub(crate) fn own_window(&self, client: ConnectionId, wid: WindowId) -> Option<WindowKey> {
+        let window = self.find_window(wid);
+        window.filter(|win| win.owner() == client).map(Window::key)
     }
 
-    /// Whether `client` may change the window `wid` of process `pid`: its owner, or the universal owner
-    /// ([`Self::is_universal_owner`]) if the window is of another connection of its own process.
+    /// The window `wid`, if `client` may change it: its owner, or the universal owner ([`Self::is_universal_owner`]), which may
+    /// change the windows of every app. Dock minimizes them so.
     ///
-    /// On Big Sur the universal owner may change every window. The one that we know, Dock, only does so to its own.
-    pub(crate) fn may_change_window(&self, client: ConnectionId, pid: Pid, wid: WindowId) -> bool {
-        self.owns_window(client, pid, wid)
-            || (self.is_universal_owner(client) && self.scene.contains((pid, wid)))
+    /// The key names the process that the window is of, which need not be the client's. So a change has to be made with this key.
+    pub(crate) fn changeable_window(
+        &self,
+        client: ConnectionId,
+        wid: WindowId,
+    ) -> Option<WindowKey> {
+        if self.is_universal_owner(client) {
+            self.find_window(wid).map(Window::key)
+        } else {
+            self.own_window(client, wid)
+        }
     }
 
     /// Make `client` the session's universal owner, until it disconnects. Returns whether it is: there is only one.

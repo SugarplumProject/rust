@@ -115,7 +115,7 @@ pub(super) enum Reason {
     #[error("over the limit of color spaces, with one of {bytes} bytes")]
     ColorSpaceLimit { bytes: usize },
 
-    #[error("the key {0:?} of a connection property is not UTF-8")]
+    #[error("the key {0:?} of a property is not UTF-8")]
     PropertyKey(Text),
 
     // Windows and surfaces.
@@ -133,6 +133,15 @@ pub(super) enum Reason {
     ShapeOffDesktop(WindowId),
     #[error("the new origin of window {0} does not fit in desktop points")]
     OriginOffDesktop(WindowId),
+    #[error(
+        "a warp of window {wid} with {columns} x {rows} points and {numbers} numbers: too many points, not four numbers for each, or a number that is too large"
+    )]
+    Warp {
+        wid: WindowId,
+        columns: u32,
+        rows: u32,
+        numbers: usize,
+    },
     #[error("there is no window at {0:?}")]
     NoWindowAt(DesktopPoint),
     #[error("there is no order mode {}", i32::from(*.0))]

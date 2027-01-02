@@ -211,6 +211,7 @@ surface = [
 ]
 transaction = [
     "TransactionCommitAsync",
+    "TransactionCommitSync",
 ]
 "window/appearance" = [
     "SetWindowResolution",
@@ -219,6 +220,7 @@ transaction = [
     "GetWindowHasAlpha",
     "GetWindowDepth",
     "SetWindowListAlpha",
+    "GetWindowAlpha",
     "SetWindowColorProfile",
     "GetWindowColorProfile",
     "SetWindowShadowParametersWithStretch",
@@ -240,6 +242,7 @@ transaction = [
     "TerminateWindow",
     "SetWindowIsOneShot",
     "CreateWindow",
+    "GetWindowShmemReference",
 ]
 "window/lists" = [
     "GetOnScreenWindowCount",
@@ -262,10 +265,13 @@ transaction = [
 "window/ownership" = [
     "GetWindowRightHolder",
     "GetWindowOwner",
+    "WindowIDArrayIsDefaultScreenCapturable",
 ]
 "window/placement" = [
     "GetWindowTransform",
     "SetWindowTransform",
+    "GetScreenRectForWindow",
+    "SetWindowWarp",
     "GetWindowSnappingRects2",
     "GetWindowMovementGroup",
     "AddWindowToWindowMovementGroup",
@@ -275,11 +281,13 @@ transaction = [
     "MoveWindowOnMatchingDisplayChangedSeed",
     "SetWindowOriginRelativeToWindow",
     "PackagesSetWindowConstraints",
+    "PackagesGetWindowConstraints",
 ]
 "window/properties" = [
     "SetWindowListTags",
     "GetWindowTags",
     "SetWindowProperty",
+    "GetWindowProperty",
     "DeleteWindowProperty",
 ]
 "window/shape" = [
@@ -699,6 +707,9 @@ attributes = { doc = "[`Self::new_space`] reads it." }
 configuration = { type = "PressureConfiguration" }
 
 [routines.TransactionCommitAsync]
+converted = "the list of operations is in the message or in memory of its own, depending on its length"
+
+[routines.TransactionCommitSync]
 converted = "the list of operations is in the message or in memory of its own, depending on its length"
 
 [routines.WindowRoutingRecordsForScreenLocation]

@@ -2,11 +2,11 @@
 
 use sugarplum_models::MessageId;
 use sugarplum_skylight_protocol::routine::RequestMessage;
-use sugarplum_skylight_protocol::transaction::TransactionCommitAsync;
+use sugarplum_skylight_protocol::transaction::{TransactionCommitAsync, TransactionCommitSync};
 
 /// The request with zeros after the list of a transaction, where the client does not clear its padding and we do.
 pub fn with_clear_padding(id: MessageId, mut request: Vec<u8>) -> Vec<u8> {
-    if id == TransactionCommitAsync::ID {
+    if [TransactionCommitAsync::ID, TransactionCommitSync::ID].contains(&id) {
         // The list follows its size.
         let (sizes, list) = request.split_at_mut(56);
         let size = u32::from_le_bytes(sizes[52..].try_into().unwrap()) as usize;

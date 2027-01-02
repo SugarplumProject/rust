@@ -901,14 +901,12 @@ mod tests {
 
     #[test]
     fn a_valid_routine_that_is_not_decoded_yet_is_unhandled() {
-        // `GetWindowShmemReference` (29282): a valid 36-byte simple request on a connection port that nothing types.
-        let request = MessageBuilder::request(MessageId(29282))
-            .body(&[0; 12])
-            .build();
-        let Ok(Call::Unhandled(routine)) = decode(PortKind::Connection, MessageId(29282), &request)
+        // `TakeCinematicBootWindows` (29508): a valid 24-byte simple request on a connection port that nothing types.
+        let request = MessageBuilder::request(MessageId(29508)).build();
+        let Ok(Call::Unhandled(routine)) = decode(PortKind::Connection, MessageId(29508), &request)
         else {
             panic!("expected an unhandled routine");
         };
-        assert_eq!(routine.name, "GetWindowShmemReference");
+        assert_eq!(routine.name, "TakeCinematicBootWindows");
     }
 }

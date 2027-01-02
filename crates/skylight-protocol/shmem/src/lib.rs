@@ -44,6 +44,9 @@ pub enum Page {
     RealtimeDisplayInfo,
     /// `GetRealtimeDisplayDataShmemPort`'s page. Its size is not known: one page, provisional.
     RealtimeDisplayData,
+    /// `GetWindowShmemReference`'s page: the state of a window, for a client that may not own it. 0x28 bytes, as the page that
+    /// `CreateWindow` gives the owner.
+    WindowState,
 }
 
 impl Page {
@@ -53,7 +56,7 @@ impl Page {
         match self {
             Self::EventScoreboard => 0x400,
             Self::EventSource => 0x3c8,
-            Self::DisplayState => 0x28,
+            Self::DisplayState | Self::WindowState => 0x28,
             Self::DisplayReadOnlyInfo => 0x1_7800,
             Self::DisplayCallbacks => 0x1_781c,
             Self::RealtimeDisplayInfo => 0x1408,
@@ -74,6 +77,7 @@ impl Page {
     /// - [`Page::RealtimeDisplayData`]: read-only, `WS::RealtimeDisplayDataMapping::shmem` (0x40, 1).
     /// - [`Page::RealtimeDisplayInfo`]: read-write, the protection the client maps it with is not established: it is
     ///   mapped by CoreDisplay's `CoreDisplay_CopyRealtimeDisplayInfoShmem`, not by anything in SkyLight.
+    /// - [`Page::WindowState`]: read-only, as the entry that Big Sur makes for this routine.
     #[must_use]
     pub const fn access(self) -> MemoryAccess {
         match self {
@@ -82,7 +86,8 @@ impl Page {
             | Self::EventSource
             | Self::DisplayReadOnlyInfo
             | Self::DisplayCallbacks
-            | Self::RealtimeDisplayData => MemoryAccess::ReadOnly,
+            | Self::RealtimeDisplayData
+            | Self::WindowState => MemoryAccess::ReadOnly,
         }
     }
 }
@@ -186,6 +191,7 @@ mod tests {
         assert_eq!(Page::DisplayReadOnlyInfo.size(), 96_256);
         assert_eq!(Page::DisplayCallbacks.size(), 96_284);
         assert_eq!(Page::RealtimeDisplayInfo.size(), 5128);
+        assert_eq!(Page::WindowState.size(), 40);
     }
 
     #[test]
