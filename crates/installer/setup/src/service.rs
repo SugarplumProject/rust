@@ -405,7 +405,7 @@ mod tests {
         for (installer, before) in [(None, &[][..]), (Some(installer), &["in-use", "tidy"])] {
             let mut input = Vec::new();
             Request::new(installer)
-                .with_folder(folder.clone())
+                .with_folder(folder.clone(), "issue-1".parse().ok())
                 .send(None, &mut input)
                 .unwrap();
             start(&sandbox.machine, &*input, &GO_ON).unwrap();
@@ -419,7 +419,10 @@ mod tests {
                 .iter()
                 .map(|command| format!("{command} --progress"))
                 .collect();
-            expected.push("install --payload /home/a build --development --progress".to_owned());
+            expected.push(
+                "install --payload /home/a build --development --name issue-1 --progress"
+                    .to_owned(),
+            );
             assert_eq!(scripts, expected);
             sandbox.forget_calls();
         }

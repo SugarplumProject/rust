@@ -6,7 +6,9 @@ use crate::computer;
 use crate::face::{End, Problem, Tone, Unfinished};
 use crate::front::Front;
 use crate::inspect::{self, Finding};
+use crate::machine::Machine;
 use crate::source::Source;
+use crate::versions::{self, VersionKey};
 
 /// Checks the installation. It changes nothing and needs no root.
 ///
@@ -77,11 +79,17 @@ pub fn doctor(front: Front<'_>) -> Result<(), Unfinished> {
         &inspect::key(machine),
     );
     let complete = inspect::is_complete(machine);
+    // A setup would put the version of the package in the place of one with a name.
+    let to_finish = unfinished(machine).map(|key| {
+        format!("Run `sugarplum switch {key}`. It finishes the switch to that version, which was cut short.")
+    });
     report(
         "The installation",
         "The installation is complete.",
         "The installation isn't complete, so nobody can log in to Sugarplum.",
-        "Run `sugarplum setup`. It finishes what is missing.",
+        to_finish
+            .as_deref()
+            .unwrap_or("Run `sugarplum setup`. It finishes what is missing."),
         &complete,
     );
     let files = inspect::files(machine, &Source::Package);
@@ -94,6 +102,20 @@ pub fn doctor(front: Front<'_>) -> Result<(), Unfinished> {
         paths::package_payload()
     };
     if complete.is_right() {
+        let all = versions::installed(machine);
+        let named = all.iter().find(|version| version.is_in_use);
+        if let Some(name) = named.and_then(|version| version.name.as_ref()) {
+            face.say(Tone::Plain, &format!("The version in use is {name}."));
+        }
+        if let Some(chosen) = all.iter().find(|version| version.is_chosen)
+            && let Some(key) = versions::key(&all, chosen)
+        {
+            let text = format!(
+                "The version in use is only a temporary one. The chosen one is {}. Run `sugarplum switch {key}` to go back to it.",
+                chosen.title()
+            );
+            face.say(Tone::Plain, &text);
+        }
         // The files can be right and still not be those of the package that apt has just installed.
         match (&files, &development) {
             (_, Some(folder)) => {
@@ -142,7 +164,7 @@ pub fn doctor(front: Front<'_>) -> Result<(), Unfinished> {
         "The login screen",
         "Sugarplum's files for the login screen are in place.",
         "Sugarplum's files for the login screen are missing or damaged.",
-        "Run `sugarplum setup`.",
+        to_finish.as_deref().unwrap_or("Run `sugarplum setup`."),
         &inspect::login(machine, &payload),
     );
     if inspect::needs_restart(machine, &payload) {
@@ -188,6 +210,24 @@ pub fn doctor(front: Front<'_>) -> Result<(), Unfinished> {
     }
 }
 
+/// What to switch to if only the end of a switch is missing: the version in use, or the chosen one instead of a temporary one. It is `None`
+/// if that version has no name or can't be used.
+fn unfinished(machine: &Machine) -> Option<VersionKey> {
+    if inspect::is_switched(machine) {
+        return None;
+    }
+    let all = versions::installed(machine);
+    let version = all
+        .iter()
+        .find(|version| version.is_chosen)
+        .or_else(|| all.iter().find(|version| version.is_in_use))?;
+    if version.name.is_some() && version.has_image {
+        versions::key(&all, version)
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -197,7 +237,7 @@ mod tests {
     use sugarplum_paths::HostPath;
 
     use super::*;
-    use crate::testing::{Person, Sandbox, installed_machine};
+    use crate::testing::{Person, Sandbox, add_version, installed_machine};
 
     #[test]
     fn a_healthy_installation_has_no_problem() {
@@ -334,6 +374,74 @@ mod tests {
         let person = Person::default();
         assert_eq!(doctor(person.front(&sandbox)), Err(Unfinished::Failed));
         person.heard("Problem: Sugarplum's files for the login screen are");
+    }
+
+    #[test]
+    fn the_version_in_use_has_a_name() {
+        let sandbox = installed_machine("doctor-name");
+        sandbox.write("root/opt/sugarplum/payload/name", "issue-1\n");
+        for (id, name) in [("00000000000a", Some("issue-2")), ("00000000000b", None)] {
+            add_version(&sandbox, id, "aaaaaaaaaaaaaaaa", name, 0);
+        }
+        let person = Person::default();
+        assert_eq!(doctor(person.front(&sandbox)), Ok(()), "{}", person.text());
+        person.heard("Plain: The version in use is issue-1.");
+        person.did_not_hear("temporary");
+        for (id, title, key) in [
+            ("00000000000a", "issue-2 (00000000000a)", "issue-2"),
+            ("00000000000b", "no name (00000000000b)", "00000000000b"),
+        ] {
+            let link = sandbox.machine.at(&paths::chosen_payload());
+            symlink(format!("versions/{id}"), &link).unwrap();
+            let person = Person::default();
+            assert_eq!(doctor(person.front(&sandbox)), Ok(()), "{}", person.text());
+            person.heard(&format!("The version in use is only a temporary one. The chosen one is {title}. Run `sugarplum switch {key}` to go back to it."));
+            fs::remove_file(link).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_switch_that_was_cut_short_can_be_finished() {
+        let cut = |name: &str, change: &dyn Fn(&Sandbox), expected: &str| {
+            let sandbox = installed_machine(&format!("doctor-{name}"));
+            let image = sandbox.machine.at(&paths::current_image());
+            add_version(&sandbox, "00000000000a", "aaaaaaaaaaaaaaaa", Some("two"), 0);
+            fs::remove_file(&image).unwrap();
+            symlink("images/aaaaaaaaaaaaaaaa", &image).unwrap();
+            sandbox.write(
+                "root/opt/sugarplum/images/aaaaaaaaaaaaaaaa/image.json",
+                r#"{"format": 1, "id": "aaaaaaaaaaaaaaaa"}"#,
+            );
+            change(&sandbox);
+            let person = Person::default();
+            let result = doctor(person.front(&sandbox));
+            assert_eq!(result, Err(Unfinished::Failed), "{name}");
+            person.heard("The installation isn't complete");
+            person.heard(expected);
+        };
+        let name = |sandbox: &Sandbox| {
+            sandbox.write("root/opt/sugarplum/payload/name", "one\n");
+        };
+        cut("cut", &name, "Run `sugarplum switch one`. It finishes");
+        cut(
+            "cut-temporary",
+            &|sandbox| {
+                name(sandbox);
+                let link = sandbox.machine.at(&paths::chosen_payload());
+                symlink("versions/00000000000a", link).unwrap();
+            },
+            "Run `sugarplum switch two`. It finishes",
+        );
+        // These need a setup.
+        cut("cut-package", &|_| {}, "Run `sugarplum setup`. It finishes");
+        cut(
+            "cut-image",
+            &|sandbox| {
+                name(sandbox);
+                sandbox.write("root/opt/sugarplum/payload/image-id", "fedcba9876543210\n");
+            },
+            "Run `sugarplum setup`. It finishes",
+        );
     }
 
     #[test]

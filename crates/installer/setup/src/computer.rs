@@ -1,6 +1,6 @@
 //! Whether Sugarplum can run on this computer, and has the space for it.
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::os::unix::fs::MetadataExt;
@@ -12,6 +12,7 @@ use crate::face::Problem;
 use crate::machine::Machine;
 use crate::source::Source;
 use crate::start::systemctl;
+use crate::versions;
 
 /// What Apple's files take on a disk with blocks of 4 KB: the files that `extract` writes from Big Sur 11.7.11, measured.
 const APPLE_BYTES: u64 = 3_299_033_088;
@@ -163,7 +164,7 @@ pub(crate) fn free_space(machine: &Machine) -> io::Result<u64> {
 
 /// Whether a run that was cut short has left files that the next one removes. Not all of them can be measured without root.
 ///
-/// They are what a setup has unpacked, what is beside its place, and images that no link leads to.
+/// They are what a setup has unpacked, what is beside its place, and images that no version has.
 pub(crate) fn has_leftovers(machine: &Machine) -> bool {
     let names = |folder: &Path| -> Vec<OsString> {
         let entries = fs::read_dir(folder).into_iter().flatten().flatten();
@@ -175,23 +176,32 @@ pub(crate) fn has_leftovers(machine: &Machine) -> bool {
             .any(|part| part == b".new-")
     };
     let images = machine.at(&paths::installed_images());
-    let used = [paths::current_image(), paths::previous_image()].map(|link| {
-        fs::read_link(machine.at(&link))
-            .ok()?
-            .file_name()
-            .map(OsStr::to_owned)
-    });
+    let mut used: Vec<OsString> = versions::installed(machine)
+        .iter()
+        .map(|version| version.image.as_ref().into())
+        .collect();
+    // It stays even if the version with it is damaged.
+    let current = fs::read_link(machine.at(&paths::current_image())).ok();
+    used.extend(current.as_deref().and_then(Path::file_name).map(Into::into));
     machine.at(&paths::setup_staging()).exists()
         || names(&machine.at(&paths::installed_dir()))
+            .iter()
+            .any(is_beside)
+        || names(&machine.at(&paths::installed_versions()))
             .iter()
             .any(is_beside)
         || machine
             .at(&paths::installed_apple())
             .parent()
             .is_some_and(|folder| names(folder).iter().any(is_beside))
-        || names(&images)
-            .into_iter()
-            .any(|name| !used.contains(&Some(name)))
+        || names(&images).into_iter().any(|name| !used.contains(&name))
+}
+
+/// Whether there are versions that only stay while there is space for them. The part for root removes as many as it has to.
+pub(crate) fn has_spare_versions(machine: &Machine) -> bool {
+    versions::installed(machine)
+        .iter()
+        .any(versions::Version::is_spare)
 }
 
 /// As people read it. What is needed has to be rounded up.

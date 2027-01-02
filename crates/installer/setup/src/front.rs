@@ -20,6 +20,7 @@ use crate::machine::Machine;
 use crate::progress::{Code, Event, Outcome};
 use crate::source::{Source, on_one_line, shell_word};
 use crate::start::{MAX_INPUT, Request, is_running};
+use crate::versions::VersionName;
 
 /// A file with a key is not longer, whatever is around the key.
 const MAX_KEY_FILE: u64 = 4096;
@@ -93,7 +94,7 @@ struct Installed {
     /// Whether nothing is wrong but what the files say about where they came from. That is one line.
     has_only_other_origin: bool,
     /// Everything else, by what it is.
-    others: [(&'static str, Finding); 4],
+    others: [(&'static str, Finding); 5],
 }
 
 /// Installs Sugarplum, or repairs what is not as it should be.
@@ -106,22 +107,34 @@ pub fn setup(front: Front<'_>, options: SetupOptions) -> Result<(), Unfinished> 
     front.install(&Mode::Setup, options)
 }
 
-/// Installs the files of a new package, or the development version in the folder `from`. It never asks for the installer or the key.
-///
-/// The folder has to have all files that the package has in `/usr/lib/sugarplum/payload`. A script in it runs as root.
+/// A development version to install.
+#[derive(Clone, Debug)]
+pub struct Development {
+    /// It has to have all files that the package has in `/usr/lib/sugarplum/payload`. A script in it runs as root.
+    pub folder: PathBuf,
+    /// What the installed version is called. Another name is always another version.
+    pub name: Option<VersionName>,
+}
+
+/// Installs the files of a new package, or a development version. It never asks for the installer or the key.
 ///
 /// # Errors
 ///
 /// Why it is not done. The user knows it already.
-pub fn update(front: Front<'_>, from: Option<&Path>) -> Result<(), Unfinished> {
+pub fn update(front: Front<'_>, development: Option<Development>) -> Result<(), Unfinished> {
     front.face.say(Tone::Title, "Updating Sugarplum");
-    if from.is_some_and(Path::is_relative) {
+    let source = development.map_or(Source::Package, |Development { folder, name }| {
+        Source::folder(&folder, name)
+    });
+    if let Source::Folder { folder, .. } = &source
+        && folder.as_ref().is_relative()
+    {
         return front.fail(&Problem::new(
             "The folder after `--from` has to be a full path, which begins with a slash.",
             "Give the full path, for example `sugarplum update --from /home/me/payload`.",
         ));
     }
-    front.install(&Mode::Update(Source::new(from)), SetupOptions::default())
+    front.install(&Mode::Update(source), SetupOptions::default())
 }
 
 impl Front<'_> {
@@ -253,8 +266,8 @@ impl Front<'_> {
         if *mode == Mode::Setup {
             request = request.with_repair();
         }
-        if let Source::Folder(folder) = source {
-            request = request.with_folder(folder.clone().into_path_buf());
+        if let Source::Folder { folder, name } = source {
+            request = request.with_folder(folder.clone().into_path_buf(), name.clone());
         }
         if let Err(error) = request.send(key, &mut *input) {
             let problem = if source.is_development() {
@@ -266,7 +279,7 @@ impl Front<'_> {
             };
             return self.fail(&problem.because(error.to_string()));
         }
-        let started = as_root(self.machine, START, Some(&input), &mut |event| {
+        let started = as_root(self.machine, &[START], Some(&input), &mut |event| {
             self.show(event);
         });
         drop(input);
@@ -317,13 +330,13 @@ impl Front<'_> {
                 "Parts of the Sugarplum package are missing.",
                 "Install the package again with apt, then try once more.",
             ),
-            Source::Folder(folder) if !self.machine.at(folder).is_dir() => {
+            Source::Folder { folder, .. } if !self.machine.at(folder).is_dir() => {
                 return self.fail(&Problem::new(
                     format!("There is no folder at {}.", on_one_line(folder.as_ref())),
                     "Check the path after `--from`.",
                 ));
             }
-            Source::Folder(folder) => Problem::new(
+            Source::Folder { folder, .. } => Problem::new(
                 format!(
                     "{} doesn't have all of Sugarplum's files.",
                     on_one_line(folder.as_ref())
@@ -345,6 +358,7 @@ impl Front<'_> {
         let source = mode.source();
         let files = inspect::files(self.machine, source);
         let origin = inspect::origin(self.machine, source);
+        let version = inspect::version(self.machine, source);
         // Without these it is clear that they have to be installed.
         let image = if apple.is_right() && files.is_right() {
             match inspect::is_complete(self.machine) {
@@ -380,7 +394,7 @@ impl Front<'_> {
             return self.nothing_changed();
         }
         let has_only_other_origin = !origin.is_right()
-            && [&apple, &key, &files, &image, &login]
+            && [&apple, &key, &files, &version, &image, &login]
                 .iter()
                 .all(|finding| finding.is_right());
         Ok(Installed {
@@ -392,6 +406,7 @@ impl Front<'_> {
             others: [
                 ("Sugarplum's own files", files),
                 ("The notes about these files", origin),
+                ("The version", version),
                 ("The system files", image),
                 ("The login screen's files", login),
             ],
@@ -442,6 +457,18 @@ impl Front<'_> {
                 Tone::Warning,
                 &format!(
                     "There may not be enough space: Sugarplum needs {} in /opt, and {} are free. But a setup that was cut short has left files there. This removes them first, and stops if it is still too little.",
+                    gigabytes(needed),
+                    gigabytes(free)
+                ),
+            );
+            return Ok(gigabytes(needed));
+        }
+        // With an installer, its files need their place before install.sh runs.
+        if free < needed && !has_installer && computer::has_spare_versions(self.machine) {
+            self.face.say(
+                Tone::Warning,
+                &format!(
+                    "There may not be enough space: Sugarplum needs {} in /opt, and {} are free. But there are older versions that are neither in use nor the one before. This removes them if it has to, and stops if it is still too little.",
                     gigabytes(needed),
                     gigabytes(free)
                 ),
@@ -648,9 +675,13 @@ impl Front<'_> {
         }
         if is_damaged {
             say(Tone::Item, "Repair the system files in /opt/sugarplum");
-        } else if let Source::Folder(folder) = source {
+        } else if let Source::Folder { folder, name } = source {
             let folder = on_one_line(folder.as_ref());
-            let text = format!("Install the development version from {folder} in /opt/sugarplum");
+            let name = name
+                .as_ref()
+                .map_or_else(String::new, |name| format!(" {name}"));
+            let text =
+                format!("Install the development version{name} from {folder} in /opt/sugarplum");
             say(Tone::Item, &text);
         } else {
             say(Tone::Item, "Install Sugarplum in /opt/sugarplum");
@@ -736,7 +767,9 @@ impl Front<'_> {
                     match mode {
                         Mode::Setup => "Sugarplum is ready",
                         Mode::Update(Source::Package) => "Sugarplum is up to date",
-                        Mode::Update(Source::Folder(_)) => "The development version is installed",
+                        Mode::Update(Source::Folder { .. }) => {
+                            "The development version is installed"
+                        }
                     },
                 );
                 self.say_what_is_next(mode.source());
@@ -765,8 +798,12 @@ impl Front<'_> {
         self.face.begin("Checking what was installed");
         let files = inspect::files(self.machine, source);
         let origin = inspect::origin(self.machine, source);
+        let version = inspect::version(self.machine, source);
         self.face.end(End::Left);
-        let Some(wrong) = [files, origin].into_iter().find(|found| !found.is_right()) else {
+        let Some(wrong) = [files, origin, version]
+            .into_iter()
+            .find(|found| !found.is_right())
+        else {
             return Ok(());
         };
         let next = format!(
@@ -829,10 +866,17 @@ mod tests {
 
     use super::*;
     use crate::testing::{
-        INSTALL, Person, RUN_SERVICE, Sandbox, UNPACK, installed_machine, key, new_machine,
-        no_sudo, set_up,
+        INSTALL, Person, RUN_SERVICE, Sandbox, UNPACK, add_version, installed_machine, key,
+        new_machine, no_sudo, set_up,
     };
     use crate::{doctor, rollback, uninstall};
+
+    fn development(folder: &str) -> Development {
+        Development {
+            folder: folder.into(),
+            name: None,
+        }
+    }
 
     #[test]
     fn a_first_setup_asks_for_what_it_needs() {
@@ -1036,7 +1080,7 @@ mod tests {
     /// `sugarplum update --from FOLDER`, and what was said.
     fn update_from(sandbox: &Sandbox, folder: &str) -> (Result<(), Unfinished>, Person) {
         let person = Person::default();
-        let result = update(person.front(sandbox), Some(Path::new(folder)));
+        let result = update(person.front(sandbox), Some(development(folder)));
         (result, person)
     }
 
@@ -1072,6 +1116,71 @@ mod tests {
         person.heard("Sugarplum is up to date");
         assert_eq!(sandbox.read(&installed), "the compositor");
         assert_eq!(inspect::development(&sandbox.machine), None);
+    }
+
+    #[test]
+    fn a_name_is_a_part_of_what_is_installed() {
+        let sandbox = installed_machine("name");
+        sandbox.copy_package("/home/build");
+        let update = |name: Option<&str>| {
+            let person = Person::default();
+            let what = Development {
+                folder: "/home/build".into(),
+                name: name.map(|name| name.parse().unwrap()),
+            };
+            let result = update(person.front(&sandbox), Some(what));
+            assert_eq!(result, Ok(()), "{}", person.text());
+            person
+        };
+        let name = || {
+            let file = paths::version_name(&paths::installed_payload());
+            fs::read_to_string(sandbox.machine.at(&file)).ok()
+        };
+        for (given, named, arguments) in [
+            (Some("issue-1"), " issue-1", "--name issue-1 "),
+            (Some("issue-2"), " issue-2", "--name issue-2 "),
+            (None, "", ""),
+        ] {
+            let person = update(given);
+            person.heard(&format!(
+                "Install the development version{named} from /home/build in"
+            ));
+            assert_eq!(name(), given.map(|name| format!("{name}\n")));
+            let calls = sandbox.calls();
+            let install = format!(
+                "install.sh install --payload /home/build --development {arguments}--progress"
+            );
+            assert!(calls.contains(&install), "{calls:?}");
+            update(given).heard("There is nothing to do.");
+            sandbox.forget_calls();
+        }
+        // The same files, but only for now.
+        let target = fs::read_link(sandbox.machine.at(&paths::installed_payload())).unwrap();
+        symlink(target, sandbox.machine.at(&paths::chosen_payload())).unwrap();
+        update(None).heard("Title: The development version is installed");
+        update(None).heard("There is nothing to do.");
+    }
+
+    #[test]
+    fn older_versions_make_room() {
+        let sandbox = installed_machine("space-versions");
+        // It has no contents, and says that it has.
+        let archive = "usr/lib/sugarplum/payload/darling/darling.tar.zst";
+        fs::File::create(sandbox.machine.root.join(archive))
+            .unwrap()
+            .set_len(4 << 40)
+            .unwrap();
+        let person = Person::default();
+        let result = update(person.front(&sandbox), None);
+        assert_eq!(result, Err(Unfinished::Failed));
+        person.heard("There isn't enough space");
+        add_version(&sandbox, "00000000000a", "aaaaaaaaaaaaaaaa", Some("one"), 0);
+        sandbox.set("install", "echo 'install.sh: too little' >&2; exit 7");
+        let person = Person::default();
+        let result = update(person.front(&sandbox), None);
+        assert_eq!(result, Err(Unfinished::Failed));
+        person.heard("But there are older versions");
+        person.heard("Problem: The disk is full.");
     }
 
     #[test]
@@ -1211,7 +1320,7 @@ mod tests {
             sandbox.set("install", &format!("{wait}{INSTALL}"));
             let mut first = Person::default();
             first.interrupts_at = Some("Checking that nobody is using Sugarplum");
-            let result = update(first.front(&sandbox), Some(Path::new("/home/build")));
+            let result = update(first.front(&sandbox), Some(development("/home/build")));
             assert_eq!(result, Err(Unfinished::Interrupted), "{}", first.text());
 
             let person = Person::default();
@@ -1308,7 +1417,7 @@ mod tests {
         sandbox.set("install", "while [[ ! -e $here/go ]]; do sleep 0.1; done");
         let mut person = Person::default();
         person.interrupts_at = Some("Checking that nobody is using Sugarplum");
-        let result = update(person.front(&sandbox), Some(Path::new("/home/build")));
+        let result = update(person.front(&sandbox), Some(development("/home/build")));
         assert_eq!(result, Err(Unfinished::Interrupted));
         person.heard("The update goes on in the background. Run `sugarplum doctor`");
         person.did_not_hear("sugarplum setup");
@@ -1602,6 +1711,7 @@ mod tests {
     fn leftovers_are_no_reason_to_refuse_for_lack_of_space() {
         for path in [
             "setup/apple.partial/dyld/file",
+            "versions/0123456789ab.new-abcdef/file",
             "payload.new-abcdef/file",
             "apple/20G1443.new-abcdef/file",
             "images/0123456789abcdef.new-abcdef/file",

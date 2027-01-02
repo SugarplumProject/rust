@@ -10,7 +10,9 @@ use anyhow::{Context, bail};
 use clap::Subcommand;
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use sugarplum_installer_setup::progress::{Event, Outcome, Writer};
-use sugarplum_installer_setup::{Machine, Undo, clean_up, run, start, undo, unpack};
+use sugarplum_installer_setup::{
+    Change, Machine, VersionKey, change, clean_up, run, start, unpack,
+};
 
 /// Not for people.
 #[derive(Subcommand)]
@@ -28,14 +30,24 @@ pub(crate) enum Command {
     },
     /// Goes back to the version before, as root
     Rollback,
+    /// Switches to an installed version, as root
+    Switch {
+        /// Its name or its ID
+        version: VersionKey,
+    },
+    /// Removes the installed versions of a name, as root
+    Remove {
+        /// Their name, or the ID of one
+        version: VersionKey,
+    },
     /// Removes Sugarplum, as root
     Uninstall,
 }
 
 /// All but `run` and `clean-up` print progress lines, of which the last has the outcome.
-pub(crate) fn run_command(command: &Command) -> anyhow::Result<ExitCode> {
+pub(crate) fn run_command(command: Command) -> anyhow::Result<ExitCode> {
     let is_root = rustix::process::geteuid().is_root();
-    if let Command::Unpack { folder } = command {
+    if let Command::Unpack { folder } = &command {
         if is_root {
             bail!("the installer is not to be read as root");
         }
@@ -64,21 +76,21 @@ pub(crate) fn run_command(command: &Command) -> anyhow::Result<ExitCode> {
             }
             code(&result)
         }
-        Command::Rollback | Command::Uninstall => {
-            // install.sh gets the signal too, and puts things back. This has to wait for that and say how it ended.
-            handle_signals(&Arc::default())?;
-            let what = if matches!(command, Command::Rollback) {
-                Undo::Rollback
-            } else {
-                Undo::Uninstall
-            };
-            code(&undo(&machine, what, io::stdout()))
-        }
+        Command::Rollback => change_to(&machine, &Change::Rollback)?,
+        Command::Switch { version } => change_to(&machine, &Change::Switch(version))?,
+        Command::Remove { version } => change_to(&machine, &Change::Remove(version))?,
+        Command::Uninstall => change_to(&machine, &Change::Uninstall)?,
         Command::CleanUp | Command::Unpack { .. } => {
             clean_up(&machine);
             ExitCode::SUCCESS
         }
     })
+}
+
+fn change_to(machine: &Machine, what: &Change) -> anyhow::Result<ExitCode> {
+    // install.sh gets the signal too, and puts things back. This has to wait for that and say how it ended.
+    handle_signals(&Arc::default())?;
+    Ok(code(&change(machine, what, io::stdout())))
 }
 
 /// The signals that ask this program to end set `flag` instead.

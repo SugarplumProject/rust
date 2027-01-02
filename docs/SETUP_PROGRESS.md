@@ -2,7 +2,7 @@
 
 `sugarplum setup` leaves its work to `sugarplum-setup.service`. The service writes how far it is to `/run/sugarplum/setup/progress.jsonl`, which every user can read. The command shows that file, and a graphical program can do the same. The types are in [`crates/installer/setup/src/progress.rs`](../crates/installer/setup/src/progress.rs).
 
-`sugarplum rollback` and `sugarplum uninstall` don't need the service. The part of them that runs as root writes the same lines to its standard output, with the steps `check`, `verify`, `switch` and `session`, or `check` and `remove`.
+`sugarplum rollback` and `sugarplum uninstall` don't need the service, and neither do `sugarplum switch` and `sugarplum versions remove`, which are for developers. The part of them that runs as root writes the same lines to its standard output. `rollback` and `switch` have the steps `check`, `verify`, `switch` and `session`, and the others have `check` and `remove`.
 
 Each line is a JSON object:
 
@@ -38,11 +38,11 @@ Each line is a JSON object:
 | `key` | The key is installed. |
 | `payload` | Our files are installed. |
 | `image` | The system image is made. |
-| `verify` | The version before is checked, for going back to it. |
+| `verify` | The version to switch to is checked, which is there already. |
 | `switch` | The new version takes the place of the old one. |
 | `session` | The login screen gets its entry. |
 | `clean` | Versions that are not needed any more are removed. |
-| `remove` | Sugarplum is removed. |
+| `remove` | Sugarplum is removed, or a version of it. |
 
 ## Results
 
@@ -57,9 +57,11 @@ Each line is a JSON object:
 | `darling` | A Darling that uses the installed files runs. |
 | `locked` | Another installation runs, or somebody has locked its file. `text` says who. |
 | `no-previous` | There is no version to go back to. |
-| `previous-damaged` | The version to go back to is damaged. |
+| `previous-damaged` | The version to go back to, or to switch to, is damaged. |
+| `no-version` | There is no installed version of that name. |
+| `version-needed` | The version can't be removed: it is in use, or comes back after the temporary one that is in use. |
 | `stopped` | It was stopped before it was done. |
 | `arguments` | `install.sh` did not understand its arguments, which is a bug. |
 | `failed` | Anything else. |
 
-`no-previous` and `previous-damaged` can't happen in a setup. They are here because `sugarplum rollback` has the same codes.
+`no-previous`, `previous-damaged`, `no-version` and `version-needed` can't happen in a setup. They are here because the commands without the service have the same codes.
