@@ -41,7 +41,6 @@ pub use dsmos::{DsmosKey, KeyError};
 pub use error::{Difference, Error, Mismatch, Property, Result};
 pub use extract::{Extracted, Options, Phase, Progress, extract};
 pub use installer::Installer;
-pub use macho::DependencyChange;
 pub use release::{BIG_SUR, Layout, MacOsVersion, Pin, Release, Rule, Tree};
 pub use source::ReadAt;
 pub use tree::{Hash, TreeSignature};
