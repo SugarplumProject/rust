@@ -11,14 +11,21 @@
 
 #![forbid(unsafe_code)]
 
-/// Log a warning a peer can trigger: the first of each kind on a connection at `warn`, the repeats at `debug`.
-macro_rules! peer_warn {
-    ($server:expr, $client:expr, $kind:literal, $($rest:tt)+) => {
-        if $server.connections.first_warning($client, $kind) {
+/// Log something at `warn` if it is the first of its kind, or else at `debug`.
+macro_rules! warn_if_first {
+    ($first:expr, $($rest:tt)+) => {
+        if $first {
             tracing::warn!($($rest)+);
         } else {
             tracing::debug!($($rest)+);
         }
+    };
+}
+
+/// Log a warning a peer can trigger: the first of each kind on a connection at `warn`, the repeats at `debug`.
+macro_rules! peer_warn {
+    ($server:expr, $client:expr, $kind:literal, $($rest:tt)+) => {
+        warn_if_first!($server.connections.first_warning($client, $kind), $($rest)+)
     };
 }
 
@@ -39,10 +46,12 @@ mod key_focus;
 pub mod limits;
 mod memory;
 mod menu_bar;
+mod message;
 mod operations;
 mod outgoing;
 mod pointer;
 mod presenter;
+mod roles;
 mod scene;
 mod scroll;
 mod scroll_gesture;
@@ -63,6 +72,7 @@ pub use event_taps::EventTap;
 pub use front_report::FRONT_REPORT_TIMEOUT;
 pub use input::{Hotkey, Input, is_modifier};
 pub use menu_bar::MenuBarView;
+pub use message::{FromClient, ToClient};
 pub use operations::DockPlace;
 pub use outgoing::{Delivery, Outgoing};
 pub use scene::{

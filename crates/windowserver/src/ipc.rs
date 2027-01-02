@@ -12,11 +12,16 @@ use std::path::{Path, PathBuf};
 
 use rustix::event::epoll::{self, CreateFlags, EventData, EventFlags};
 use rustix::event::{EventfdFlags, eventfd};
-use sugarplum_ipc::{ClientMessage, MessageDecoder, ServerMessage, encode, send_with_descriptors};
+use sugarplum_ipc::relay::ToRelay;
+use sugarplum_ipc::render_server::{FromRenderServer, ToRenderServer};
+use sugarplum_ipc::tool::ToTool;
+use sugarplum_ipc::{DecodeError, Hello, MessageDecoder, encode, send_with_descriptors};
 use sugarplum_models::{ConnectionId, PortHandle, WindowId};
-use sugarplum_windowserver_base::{Backings, Delivery, Outgoing, WindowServer};
+use sugarplum_windowserver_base::{
+    Backings, Delivery, FromClient, Outgoing, ToClient, WindowServer,
+};
 
-use crate::peer;
+use crate::peer::{self, Trusted};
 
 /// The most messages a client may leave unread before it is disconnected.
 const QUEUE_LIMIT: usize = 256;
@@ -71,13 +76,13 @@ struct MemoryPart {
 }
 
 impl MemoryPart {
-    const fn written_by(message: &ServerMessage) -> Option<Self> {
+    const fn written_by(message: &ToClient) -> Option<Self> {
         match message {
-            ServerMessage::MachMemoryWrite {
+            ToClient::Relay(ToRelay::MemoryWrite {
                 handle,
                 offset,
                 bytes,
-            } => Some(Self {
+            }) => Some(Self {
                 handle: *handle,
                 offset: *offset,
                 len: bytes.len(),
@@ -97,8 +102,11 @@ struct Unsent {
 struct Client<T> {
     stream: T,
     decoder: MessageDecoder,
+    /// What the client said that it is. That decides how the rest of its stream is read, also while the server has not accepted
+    /// it yet.
+    claimed: Option<Hello>,
     /// The messages that were read and not handled yet.
-    received: VecDeque<ClientMessage>,
+    received: VecDeque<FromClient>,
     outgoing: VecDeque<Unsent>,
     /// How many messages have left `outgoing`, so that its first one has this number.
     sent: u64,
@@ -110,7 +118,8 @@ struct Client<T> {
     window_layers: BTreeMap<WindowId, u64>,
     /// Whether the event loop also waits for the stream to take more bytes.
     watching_write: bool,
-    /// The client left too much unread. Nothing it sent is handled any more, and the next poll disconnects it.
+    /// The client left too much unread, or the server refused it. Nothing it sent is handled any more, and the next poll
+    /// disconnects it.
     closed: bool,
 }
 
@@ -133,7 +142,7 @@ impl<T: Transport> Client<T> {
                 }
             }
             loop {
-                match self.decoder.next_message() {
+                match self.decode() {
                     Ok(Some(message)) => self.received.push_back(message),
                     Ok(None) => break,
                     Err(error) => {
@@ -146,8 +155,21 @@ impl<T: Transport> Client<T> {
         true
     }
 
+    /// The next message in what was read: the hello, and then messages of the kind of client that it names.
+    fn decode(&mut self) -> Result<Option<FromClient>, DecodeError> {
+        let Some(claimed) = self.claimed else {
+            self.claimed = self.decoder.next_message()?;
+            return Ok(self.claimed.map(FromClient::Hello));
+        };
+        Ok(match claimed {
+            Hello::Relay => self.decoder.next_message()?.map(FromClient::Relay),
+            Hello::RenderServer => self.decoder.next_message()?.map(FromClient::RenderServer),
+            Hello::Tool => self.decoder.next_message()?.map(FromClient::Tool),
+        })
+    }
+
     /// The next message to handle.
-    fn next_message(&mut self) -> Option<ClientMessage> {
+    fn next_message(&mut self) -> Option<FromClient> {
         if self.closed {
             return None;
         }
@@ -156,21 +178,26 @@ impl<T: Transport> Client<T> {
 
     /// The answer to a request for buffers of a client that has not even read the ones it got. Each unsent message keeps the
     /// memory of its buffers, whether the server still needs them or not. An honest client asks again.
-    fn refuse_buffers(&self, message: &ClientMessage) -> Option<ServerMessage> {
-        let &ClientMessage::RequestBuffers { wid, size } = message else {
+    fn refuse_buffers(&self, message: &FromClient) -> Option<ToRenderServer> {
+        let &FromClient::RenderServer(FromRenderServer::RequestBuffers { wid, size }) = message
+        else {
             return None;
         };
         let mut unsent = self.outgoing.iter();
         let waiting = unsent.any(|unsent| !unsent.descriptors.is_empty());
-        waiting.then_some(ServerMessage::BuffersRefused { wid, size })
+        waiting.then_some(ToRenderServer::BuffersRefused { wid, size })
     }
 
-    fn queue(&mut self, message: &ServerMessage, descriptors: Vec<OwnedFd>) {
+    fn queue(&mut self, message: &ToClient, descriptors: Vec<OwnedFd>) {
         if self.closed {
             return;
         }
         let mut bytes = Vec::new();
-        encode(message, &mut bytes);
+        match message {
+            ToClient::Relay(message) => encode(message, &mut bytes),
+            ToClient::RenderServer(message) => encode(message, &mut bytes),
+            ToClient::Tool(message) => encode(message, &mut bytes),
+        }
         if let Some(older) = self.replaced_by(message) {
             older.bytes = bytes;
             return;
@@ -180,21 +207,23 @@ impl<T: Transport> Client<T> {
             let _ = self.flush();
         }
         if self.outgoing.len() >= self.limit {
-            self.closed = true;
-            // The event loop hears of it, and polls.
-            self.stream.close();
+            self.close();
             return;
         }
         match message {
-            ServerMessage::PresenterAttached => self.limit = RENDER_SERVER_QUEUE_LIMIT,
-            ServerMessage::WindowLayers(layers) => {
+            ToClient::RenderServer(ToRenderServer::Attached) => {
+                self.limit = RENDER_SERVER_QUEUE_LIMIT;
+            }
+            ToClient::RenderServer(ToRenderServer::WindowLayers(layers)) => {
                 let number = self.sent + self.outgoing.len() as u64;
                 self.window_layers.insert(layers.wid, number);
             }
             // What the client does with these depends on the layers that it was told of before.
-            ServerMessage::WindowGone { wid }
-            | ServerMessage::BuffersDropped { wid, .. }
-            | ServerMessage::WindowBuffers { wid, .. } => {
+            ToClient::RenderServer(
+                ToRenderServer::WindowGone { wid }
+                | ToRenderServer::BuffersDropped { wid, .. }
+                | ToRenderServer::WindowBuffers { wid, .. },
+            ) => {
                 self.window_layers.remove(wid);
             }
             _ => {}
@@ -206,14 +235,30 @@ impl<T: Transport> Client<T> {
         });
     }
 
+    /// End the connection of a client that the server refused. It can still read what it was sent: an answer to a hello is the first
+    /// message on its stream, which always has room for that.
+    fn refuse(&mut self) {
+        // If this fails the client is gone already.
+        let _ = self.flush();
+        self.close();
+    }
+
+    /// Stop the stream, and handle nothing that came on it any more.
+    fn close(&mut self) {
+        self.closed = true;
+        self.received.clear();
+        // The event loop hears of it, and polls.
+        self.stream.close();
+    }
+
     /// The unsent message that a newer one makes pointless, and whose place that takes. One that is partly written is none.
-    fn replaced_by(&mut self, message: &ServerMessage) -> Option<&mut Unsent> {
+    fn replaced_by(&mut self, message: &ToClient) -> Option<&mut Unsent> {
         let at = match message {
-            ServerMessage::MachMemoryWrite { .. } => {
+            ToClient::Relay(ToRelay::MemoryWrite { .. }) => {
                 let same = self.outgoing.back()?.writes == MemoryPart::written_by(message);
                 same.then(|| self.outgoing.len() - 1)?
             }
-            ServerMessage::WindowLayers(layers) => {
+            ToClient::RenderServer(ToRenderServer::WindowLayers(layers)) => {
                 let number = self.window_layers.get(&layers.wid)?;
                 usize::try_from(number.checked_sub(self.sent)?).ok()?
             }
@@ -276,6 +321,7 @@ impl<T: Transport> Clients<T> {
             Client {
                 stream,
                 decoder: MessageDecoder::default(),
+                claimed: None,
                 received: VecDeque::new(),
                 outgoing: VecDeque::new(),
                 sent: 0,
@@ -297,14 +343,15 @@ impl<T: Transport> Clients<T> {
         };
         let reply = matches!(
             delivery.message,
-            ServerMessage::PresenterAttached
-                | ServerMessage::PresenterRefused
-                | ServerMessage::MachReply { .. }
-                | ServerMessage::Screenshot(_)
-                | ServerMessage::WindowList(_)
-                | ServerMessage::WindowBuffers { .. }
-                | ServerMessage::BuffersRefused { .. }
-                | ServerMessage::BufferReleased { .. }
+            ToClient::Relay(ToRelay::Refused | ToRelay::Reply { .. })
+                | ToClient::RenderServer(
+                    ToRenderServer::Attached
+                        | ToRenderServer::Refused
+                        | ToRenderServer::WindowBuffers { .. }
+                        | ToRenderServer::BuffersRefused { .. }
+                        | ToRenderServer::BufferReleased { .. }
+                )
+                | ToClient::Tool(ToTool::Screenshot(_) | ToTool::WindowList(_))
         );
         client.queue(&delivery.message, delivery.descriptors);
         if reply {
@@ -390,7 +437,7 @@ impl<T: Transport> Clients<T> {
                     let mut effects = Outgoing::default();
                     effects.deliveries.push(Delivery {
                         to: id,
-                        message: refusal,
+                        message: refusal.into(),
                         descriptors: Vec::new(),
                     });
                     effects
@@ -401,10 +448,13 @@ impl<T: Transport> Clients<T> {
         }
     }
 
-    /// Deliver an event's messages and add the rest of its effects to `result`.
+    /// Deliver an event's messages, close the client that it refuses, and add the rest of its effects to `result`.
     fn apply(&mut self, effects: Outgoing, result: &mut Outgoing) {
         for delivery in effects.deliveries {
             self.deliver(delivery);
+        }
+        if let Some(client) = effects.close.and_then(|refused| self.map.get_mut(&refused)) {
+            client.refuse();
         }
         result.screenshots.extend(effects.screenshots);
         result.window_lists.extend(effects.window_lists);
@@ -418,8 +468,8 @@ impl<T: Transport> Clients<T> {
 pub struct IpcServer {
     listener: UnixListener,
     socket_path: PathBuf,
-    /// The program that is trusted to be the render server ([`peer::identify`]).
-    render_server: Option<PathBuf>,
+    /// The programs that are trusted to be the Mach relay and the render server ([`peer::identify`]).
+    trusted: Trusted,
     poller: OwnedFd,
     /// An event count that is not zero while a client sent more than the last poll handled. It ends the wait of the event loop,
     /// which knows only what is left in the sockets.
@@ -436,7 +486,7 @@ fn watch_input(poller: &OwnedFd, source: impl AsFd) -> io::Result<()> {
 }
 
 impl IpcServer {
-    pub fn bind(socket_path: &Path, render_server: Option<PathBuf>) -> io::Result<Self> {
+    pub fn bind(socket_path: &Path, trusted: Trusted) -> io::Result<Self> {
         if socket_path.exists() {
             let _ = fs::remove_file(socket_path);
         }
@@ -454,7 +504,7 @@ impl IpcServer {
         Ok(Self {
             listener,
             socket_path: socket_path.to_path_buf(),
-            render_server,
+            trusted,
             poller,
             unhandled,
             accepting: true,
@@ -478,7 +528,7 @@ impl IpcServer {
                         .and_then(|()| watch_input(&self.poller, &stream));
                     match ready {
                         Ok(()) => {
-                            let peer = peer::identify(&stream, self.render_server.as_deref());
+                            let peer = peer::identify(&stream, &self.trusted);
                             if let Some(id) = server.connect(peer) {
                                 self.clients.add(id, stream);
                             }
@@ -539,7 +589,10 @@ pub(crate) mod tests {
     use std::rc::Rc;
 
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
-    use sugarplum_ipc::{BUFFERS_PER_WINDOW, ServerStream};
+    use sugarplum_ipc::ServerStream;
+    use sugarplum_ipc::relay::FromRelay;
+    use sugarplum_ipc::render_server::BUFFERS_PER_WINDOW;
+    use sugarplum_ipc::tool::FromTool;
     use sugarplum_models::{
         BackingType, BufferId, DesktopPoint, DesktopSize, DisplayScale, FrameNumber, HostTime,
         LayerContextId, OrderMode, Pid, PixelScale, PixelSize, PortKind, RowBytes, Rows,
@@ -560,22 +613,32 @@ pub(crate) mod tests {
     use crate::compositor::Mappings;
 
     /// A message as a client writes it.
-    fn encoded(message: &ClientMessage) -> Vec<u8> {
+    fn encoded(message: impl Into<FromClient>) -> Vec<u8> {
         let mut bytes = Vec::new();
-        encode(message, &mut bytes);
+        match message.into() {
+            FromClient::Hello(message) => encode(&message, &mut bytes),
+            FromClient::Relay(message) => encode(&message, &mut bytes),
+            FromClient::RenderServer(message) => encode(&message, &mut bytes),
+            FromClient::Tool(message) => encode(&message, &mut bytes),
+        }
         bytes
     }
 
-    /// The messages in what the server wrote.
-    fn decoded(bytes: &[u8]) -> Vec<ServerMessage> {
+    /// The messages in what the server wrote to a client that says it is this.
+    fn decoded(hello: Hello, bytes: &[u8]) -> Vec<ToClient> {
         let mut decoder = MessageDecoder::default();
         decoder.push(bytes);
-        std::iter::from_fn(|| decoder.next_message().unwrap()).collect()
+        std::iter::from_fn(|| match hello {
+            Hello::Relay => decoder.next_message().unwrap().map(ToClient::Relay),
+            Hello::RenderServer => decoder.next_message().unwrap().map(ToClient::RenderServer),
+            Hello::Tool => decoder.next_message().unwrap().map(ToClient::Tool),
+        })
+        .collect()
     }
 
     /// A Mach request as the relay forwards it. A token of 0 stands for none.
     fn mach_request(pid: u32, token: u32, port: PortKind, request: &[u8]) -> Vec<u8> {
-        encoded(&ClientMessage::MachRequest {
+        encoded(FromRelay::Request {
             pid: Pid(pid),
             token: (token != 0).then_some(Seq(token)),
             port,
@@ -584,7 +647,7 @@ pub(crate) mod tests {
         })
     }
 
-    /// A request that is answered on any connection.
+    /// A request that is answered on any connection of the relay.
     fn get_session_port(pid: u32, token: u32) -> Vec<u8> {
         let request = RequestMessage::encode(&GetSessionPort);
         mach_request(pid, token, PortKind::Service, &request)
@@ -601,9 +664,9 @@ pub(crate) mod tests {
         mach_request(pid, token, PortKind::Session, &request.encode())
     }
 
-    /// A request that is refused at once, on any connection.
+    /// A request of a tool that is refused at once.
     fn bad_screenshot() -> Vec<u8> {
-        encoded(&ClientMessage::Screenshot {
+        encoded(FromTool::Screenshot {
             name: "../a.png".into(),
             flags: ScreenshotFlags::empty(),
         })
@@ -611,6 +674,8 @@ pub(crate) mod tests {
 
     #[derive(Default)]
     struct Buffers {
+        /// What the client has said that it is.
+        hello: Option<Hello>,
         incoming: VecDeque<u8>,
         outgoing: Vec<u8>,
         /// How many more bytes writes accept.
@@ -673,6 +738,12 @@ pub(crate) mod tests {
             self.0.borrow_mut().incoming.extend(bytes);
         }
 
+        /// Say what the client is.
+        fn greet(&self, hello: Hello) {
+            self.0.borrow_mut().hello = Some(hello);
+            self.write_in(&encoded(hello));
+        }
+
         fn set_room(&self, room: usize) {
             self.0.borrow_mut().room = room;
         }
@@ -682,8 +753,10 @@ pub(crate) mod tests {
         }
 
         /// What has been written so far, taking it off the pipe.
-        fn received(&self) -> Vec<ServerMessage> {
-            decoded(&std::mem::take(&mut self.0.borrow_mut().outgoing))
+        fn received(&self) -> Vec<ToClient> {
+            let mut pipe = self.0.borrow_mut();
+            let bytes = std::mem::take(&mut pipe.outgoing);
+            decoded(pipe.hello.expect("a client says hello first"), &bytes)
         }
 
         /// The Mach replies among what has been written, by token.
@@ -691,7 +764,7 @@ pub(crate) mod tests {
             self.received()
                 .into_iter()
                 .filter_map(|message| match message {
-                    ServerMessage::MachReply { token, payload } => Some((token, payload)),
+                    ToClient::Relay(ToRelay::Reply { token, payload }) => Some((token, payload)),
                     _ => None,
                 })
                 .collect()
@@ -702,9 +775,9 @@ pub(crate) mod tests {
             self.received()
                 .into_iter()
                 .filter_map(|message| match message {
-                    ServerMessage::MachMemoryWrite {
+                    ToClient::Relay(ToRelay::MemoryWrite {
                         offset: 0, bytes, ..
-                    } => {
+                    }) => {
                         let (x, y) = bytes.split_first_chunk().unwrap();
                         Some([*x, y.try_into().unwrap()].map(f32::from_le_bytes))
                     }
@@ -733,12 +806,25 @@ pub(crate) mod tests {
             }
         }
 
-        /// A connection that reads everything it is sent.
+        /// A connection of the relay, which reads everything it is sent.
         fn connect(&mut self) -> (ConnectionId, Pipe) {
-            self.connect_from(Peer::Unknown)
+            self.greet_from(Peer::Relay(Pid(5)), Hello::Relay)
         }
 
-        /// The same from a process that the transport found out about.
+        /// A connection of a tool.
+        fn tool(&mut self) -> Pipe {
+            self.greet_from(Peer::Unknown, Hello::Tool).1
+        }
+
+        /// A connection of a process that says what it is, which the server has handled.
+        fn greet_from(&mut self, peer: Peer, hello: Hello) -> (ConnectionId, Pipe) {
+            let (id, pipe) = self.connect_from(peer);
+            pipe.greet(hello);
+            self.poll();
+            (id, pipe)
+        }
+
+        /// A connection of a process that the transport found out about, which has said nothing yet.
         fn connect_from(&mut self, peer: impl Into<Peer>) -> (ConnectionId, Pipe) {
             let id = self.server.connect(peer).unwrap();
             let pipe = Pipe::default();
@@ -788,9 +874,7 @@ pub(crate) mod tests {
 
         /// The render server's connection, attached.
         pub(crate) fn render_server(&mut self) -> Pipe {
-            let (id, pipe) = self.connect_from(Peer::RenderServer(Pid(6)));
-            pipe.write_in(&encoded(&ClientMessage::PresentLayerContexts));
-            self.poll();
+            let (id, pipe) = self.greet_from(Peer::RenderServer(Pid(6)), Hello::RenderServer);
             assert!(self.server.is_render_server(id));
             // What the windows show goes out on the next poll.
             self.poll();
@@ -805,10 +889,12 @@ pub(crate) mod tests {
             window: WindowKey,
             size: PixelSize,
         ) -> Drawing {
-            render_server.write_in(&encoded(&request(window, size)));
+            render_server.write_in(&encoded(request(window, size)));
             self.poll();
             let received = render_server.received();
-            let Some(&ServerMessage::WindowBuffers { buffers, .. }) = received.last() else {
+            let Some(&ToClient::RenderServer(ToRenderServer::WindowBuffers { buffers, .. })) =
+                received.last()
+            else {
                 panic!("no buffers: {received:?}");
             };
             let (_, files) = render_server.0.borrow_mut().passed.pop().unwrap();
@@ -865,7 +951,7 @@ pub(crate) mod tests {
 
         /// The message that presents rows of a buffer.
         pub(crate) fn flush(&self, buffer: usize, frame: u32, rows: Rows) -> Vec<u8> {
-            encoded(&ClientMessage::Flush {
+            encoded(FromRenderServer::Flush {
                 wid: self.window.1,
                 buffer: self.buffers[buffer],
                 frame: FrameNumber(frame),
@@ -874,8 +960,8 @@ pub(crate) mod tests {
         }
     }
 
-    const fn request((_, wid): WindowKey, size: PixelSize) -> ClientMessage {
-        ClientMessage::RequestBuffers { wid, size }
+    const fn request((_, wid): WindowKey, size: PixelSize) -> FromRenderServer {
+        FromRenderServer::RequestBuffers { wid, size }
     }
 
     /// The size of the frames of a window that [`create_window`] made.
@@ -1000,9 +1086,11 @@ pub(crate) mod tests {
         let received = presenter.received().into_iter();
         received
             .map(|message| match message {
-                ServerMessage::BufferReleased {
-                    frame, taken: true, ..
-                } => frame.0,
+                ToClient::RenderServer(ToRenderServer::BufferReleased {
+                    frame,
+                    taken: true,
+                    ..
+                }) => frame.0,
                 other => panic!("{other:?}"),
             })
             .collect()
@@ -1011,7 +1099,7 @@ pub(crate) mod tests {
     #[test]
     fn a_client_that_sends_much_has_its_turn_and_then_the_others_have_theirs() {
         let (mut harness, presenter, drawing) = drawing_app();
-        let (_, other) = harness.connect();
+        let other = harness.tool();
         let all: Vec<u32> = (1..=2000).collect();
         for &frame in &all {
             presenter.write_in(&drawing.flush(0, frame, Rows::all(FRAME)));
@@ -1049,7 +1137,7 @@ pub(crate) mod tests {
             windows.push(harness.buffers(&renderer, window, size));
             apps.push(app);
         }
-        let (_, other) = harness.connect();
+        let other = harness.tool();
         let all: Vec<u32> = (1..=30).collect();
         for (&frame, window) in all.iter().zip(windows.iter().cycle()) {
             renderer.write_in(&window.flush(0, frame, Rows::all(size)));
@@ -1123,17 +1211,20 @@ pub(crate) mod tests {
         let (mut harness, presenter, Drawing { window, .. }) = drawing_app();
         presenter.set_room(0);
         for _ in 0..3 {
-            presenter.write_in(&encoded(&request(window, FRAME)));
+            presenter.write_in(&encoded(request(window, FRAME)));
         }
         harness.poll();
         presenter.set_room(usize::MAX);
         harness.poll();
         let received = presenter.received();
-        let refused = ServerMessage::BuffersRefused {
+        let refused = ToClient::RenderServer(ToRenderServer::BuffersRefused {
             wid: window.1,
             size: FRAME,
-        };
-        assert!(matches!(received[0], ServerMessage::WindowBuffers { .. }));
+        });
+        assert!(matches!(
+            received[0],
+            ToClient::RenderServer(ToRenderServer::WindowBuffers { .. })
+        ));
         assert_eq!(received[1..], [refused.clone(), refused]);
         // They are taken now.
         let _ = harness.buffers(&presenter, window, FRAME);
@@ -1190,7 +1281,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_front_app_report_goes_to_the_control_socket_and_its_answer_comes_back() {
-        use sugarplum_ipc::mach::FrontAppOutcome;
+        use sugarplum_ipc::relay::FrontAppOutcome;
         use sugarplum_models::{FrontOptions, ProcessSerialNumber, ReturnCode};
         use sugarplum_skylight_protocol::session::{
             AuditSessionId, CreateApplication, ProcessNotificationMask, SetFrontProcess,
@@ -1231,25 +1322,22 @@ pub(crate) mod tests {
         harness.clients.flush(|_, _| {});
         let token = match control.received()[..] {
             [
-                ServerMessage::MachAppType { psn: asked },
-                ServerMessage::MachFrontApp { psn: sent, token },
+                ToClient::Relay(ToRelay::AppType { psn: asked }),
+                ToClient::Relay(ToRelay::FrontApp { psn: sent, token }),
             ] if asked == psn && sent == psn => token,
             ref other => panic!("{other:?}"),
         };
         // The two requests are answered meanwhile.
         assert_eq!(app.mach_replies().len(), 2);
         let outcome = FrontAppOutcome::Told(ReturnCode::SUCCESS);
-        control.write_in(&encoded(&ClientMessage::MachFrontAppReported {
-            token,
-            outcome,
-        }));
+        control.write_in(&encoded(FromRelay::FrontAppReported { token, outcome }));
         harness.poll();
         assert!(!harness.server.awaits_front_report());
         harness.clients.flush(|_, _| {});
         let got = app.received();
         assert!(
             got.iter()
-                .any(|message| matches!(message, ServerMessage::MachWake { .. })),
+                .any(|message| matches!(message, ToClient::Relay(ToRelay::Wake { .. }))),
             "{got:?}"
         );
     }
@@ -1270,13 +1358,13 @@ pub(crate) mod tests {
     }
 
     /// The layers of a window, told apart by its width.
-    fn layers(wid: u32, width: u32) -> ServerMessage {
-        ServerMessage::WindowLayers(WindowLayers {
+    fn layers(wid: u32, width: u32) -> ToClient {
+        ToClient::RenderServer(ToRenderServer::WindowLayers(WindowLayers {
             wid: WindowId(wid),
             size: PixelSize::new(width, 2),
             scale: PixelScale::new(1.0),
             contexts: Vec::new(),
-        })
+        }))
     }
 
     #[test]
@@ -1284,7 +1372,11 @@ pub(crate) mod tests {
         let mut harness = Harness::new();
         let (id, pipe) = harness.connect();
         let told: Vec<_> = (0..=2 * QUEUE_LIMIT as u32)
-            .map(|wid| layers(wid, 1))
+            .map(|port| {
+                ToClient::Relay(ToRelay::Wake {
+                    port: PortHandle(port),
+                })
+            })
             .collect();
         for message in &told {
             harness.clients.deliver(Delivery {
@@ -1324,8 +1416,12 @@ pub(crate) mod tests {
             presenter.set_room(usize::MAX);
             harness.poll();
             assert_eq!(harness.clients.map.len(), clients - going.len());
-            let gone =
-                |message: &ServerMessage| matches!(message, ServerMessage::WindowGone { .. });
+            let gone = |message: &ToClient| {
+                matches!(
+                    message,
+                    ToClient::RenderServer(ToRenderServer::WindowGone { .. })
+                )
+            };
             let received = presenter.received();
             assert!(received.iter().all(gone));
             assert_eq!(received.len(), 64 * going.len());
@@ -1359,7 +1455,9 @@ pub(crate) mod tests {
         let received = presenter.received().into_iter();
         let contexts: Vec<_> = received
             .map(|message| match message {
-                ServerMessage::WindowLayers(layers) => layers.contexts[0].context.0,
+                ToClient::RenderServer(ToRenderServer::WindowLayers(layers)) => {
+                    layers.contexts[0].context.0
+                }
                 other => panic!("{other:?}"),
             })
             .collect();
@@ -1371,18 +1469,19 @@ pub(crate) mod tests {
         let (wid, size) = (WindowId(5), PixelSize::new(1, 2));
         let buffers = [BufferId(1), BufferId(2)];
         let stays = [
-            ServerMessage::WindowGone { wid },
-            ServerMessage::BuffersDropped { wid, buffers },
-            ServerMessage::WindowBuffers {
+            ToClient::RenderServer(ToRenderServer::WindowGone { wid }),
+            ToClient::RenderServer(ToRenderServer::BuffersDropped { wid, buffers }),
+            ToClient::RenderServer(ToRenderServer::WindowBuffers {
                 wid,
                 size,
                 stride: RowBytes::packed(size.width),
                 buffers,
-            },
+            }),
         ];
         for between in stays {
             let mut harness = Harness::new();
-            let (to, pipe) = harness.connect();
+            let (to, pipe) = harness.greet_from(Peer::RenderServer(Pid(6)), Hello::RenderServer);
+            pipe.received();
             pipe.set_room(0);
             let told = [
                 layers(5, 1),
@@ -1421,14 +1520,20 @@ pub(crate) mod tests {
         let mut harness = Harness::new();
         let claim = |harness: &mut Harness, peer| {
             let (_, pipe) = harness.connect_from(peer);
-            pipe.write_in(&encoded(&ClientMessage::PresentLayerContexts));
+            pipe.greet(Hello::RenderServer);
             assert!(!harness.clients.poll(&mut harness.server).render_server_gone);
             pipe
         };
         let impostor = claim(&mut harness, Peer::Process(Pid(60)));
-        assert_eq!(impostor.received(), [ServerMessage::PresenterRefused]);
+        assert_eq!(
+            impostor.received(),
+            [ToClient::RenderServer(ToRenderServer::Refused)]
+        );
         let real = claim(&mut harness, Peer::RenderServer(Pid(61)));
-        assert_eq!(real.received(), [ServerMessage::PresenterAttached]);
+        assert_eq!(
+            real.received(),
+            [ToClient::RenderServer(ToRenderServer::Attached)]
+        );
         impostor.hang_up();
         assert!(!harness.clients.poll(&mut harness.server).render_server_gone);
         real.hang_up();
@@ -1437,27 +1542,84 @@ pub(crate) mod tests {
 
     #[test]
     fn a_client_that_sends_what_is_no_message_is_disconnected_and_no_other() {
-        // A length over the limit, and one byte that is no message.
+        // A length over the limit, and one byte that is no message. As the first message and after the hello.
         for bad in [&u32::MAX.to_le_bytes()[..], &[1, 0, 0, 0, 0xff]] {
+            for greets in [false, true] {
+                let mut harness = Harness::new();
+                let (id, pipe) = harness.connect_from(Peer::Unknown);
+                let fine = harness.tool();
+                if greets {
+                    pipe.greet(Hello::Tool);
+                }
+                pipe.write_in(bad);
+                pipe.write_in(&bad_screenshot());
+                fine.write_in(&bad_screenshot());
+                harness.poll();
+                assert!(!harness.clients.map.contains_key(&id));
+                assert!(pipe.0.borrow().outgoing.is_empty());
+                assert_eq!(harness.clients.map.len(), 1);
+                let refused = ToClient::Tool(ToTool::Screenshot(Err(ScreenshotError::Name)));
+                assert_eq!(fine.received(), [refused]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_message_of_another_kind_of_client_or_a_second_hello_ends_the_connection() {
+        let relay = (Peer::Relay(Pid(5)), Hello::Relay);
+        let render_server = (Peer::RenderServer(Pid(6)), Hello::RenderServer);
+        let tool = (Peer::Unknown, Hello::Tool);
+        for ((peer, hello), message) in [
+            (relay, bad_screenshot()),
+            (relay, encoded(Hello::Relay)),
+            (render_server, new_connection_port(10, 1)),
+            (render_server, encoded(Hello::RenderServer)),
+            (tool, new_connection_port(10, 1)),
+            (tool, encoded(Hello::Relay)),
+        ] {
             let mut harness = Harness::new();
-            let (id, pipe) = harness.connect();
-            let (other, fine) = harness.connect();
-            pipe.write_in(bad);
-            pipe.write_in(&bad_screenshot());
-            fine.write_in(&bad_screenshot());
+            let (id, pipe) = harness.greet_from(peer, hello);
+            pipe.received();
+            pipe.write_in(&message);
+            harness.poll();
+            assert!(!harness.clients.map.contains_key(&id), "{hello:?}");
+            assert!(pipe.received().is_empty());
+            assert!(!harness.server.is_connected(Pid(10)));
+        }
+    }
+
+    #[test]
+    fn a_client_that_is_not_what_it_says_is_told_so_and_closed_with_the_rest_unhandled() {
+        for (hello, refusal, rest) in [
+            (
+                Hello::Relay,
+                ToClient::Relay(ToRelay::Refused),
+                new_connection_port(10, 1),
+            ),
+            (
+                Hello::RenderServer,
+                ToClient::RenderServer(ToRenderServer::Refused),
+                encoded(request((Pid(10), WindowId(1)), FRAME)),
+            ),
+        ] {
+            let mut harness = Harness::new();
+            let (id, pipe) = harness.connect_from(Peer::Process(Pid(60)));
+            pipe.greet(hello);
+            pipe.write_in(&rest);
+            harness.poll();
+            assert_eq!(pipe.received(), [refusal]);
+            assert!(pipe.0.borrow().closed);
+            assert!(!harness.clients.has_unhandled());
+            assert!(!harness.server.is_connected(Pid(10)));
             harness.poll();
             assert!(!harness.clients.map.contains_key(&id));
-            assert!(pipe.received().is_empty());
-            assert!(harness.clients.map.contains_key(&other));
-            let refused = ServerMessage::Screenshot(Err(ScreenshotError::Name));
-            assert_eq!(fine.received(), [refused]);
         }
     }
 
     #[test]
     fn the_socket_accepts_and_answers() {
         let path = socket_path("answers");
-        let mut ipc = IpcServer::bind(&path, None).expect("bind");
+        let mut ipc = IpcServer::bind(&path, Trusted::default()).expect("bind");
         let mut harness = Harness::new();
         let poller = ipc.readiness_fd().unwrap();
         let ready = || {
@@ -1467,22 +1629,43 @@ pub(crate) mod tests {
         assert!(!ready());
         let mut client = UnixStream::connect(&path).unwrap();
         assert!(ready());
-        client.write_all(&get_session_port(10, 9)).unwrap();
+        client.write_all(&encoded(Hello::Tool)).unwrap();
+        client.write_all(&bad_screenshot()).unwrap();
         let _ = ipc.poll(&mut harness.server);
         assert!(!ready());
         let mut answer = [0; 4096];
         let len = client.read(&mut answer).unwrap();
-        assert!(matches!(
-            decoded(&answer[..len])[..],
-            [ServerMessage::MachReply { token: Seq(9), .. }]
-        ));
+        let refused = ToClient::Tool(ToTool::Screenshot(Err(ScreenshotError::Name)));
+        assert_eq!(decoded(Hello::Tool, &answer[..len]), [refused]);
 
-        // Its process is the one that opened the socket, which is this one and not the render server.
-        let hello = encoded(&ClientMessage::PresentLayerContexts);
-        client.write_all(&hello).unwrap();
-        let _ = ipc.poll(&mut harness.server);
-        let len = client.read(&mut answer).unwrap();
-        assert_eq!(decoded(&answer[..len]), [ServerMessage::PresenterRefused]);
+        // The process of a client is the one that opened the socket, which is this one and neither the relay nor the render server.
+        // It can read why it is refused, and then the end of the stream.
+        for (hello, refusal, rest) in [
+            (
+                Hello::Relay,
+                ToClient::Relay(ToRelay::Refused),
+                new_connection_port(10, 1),
+            ),
+            (
+                Hello::RenderServer,
+                ToClient::RenderServer(ToRenderServer::Refused),
+                encoded(request((Pid(10), WindowId(1)), FRAME)),
+            ),
+        ] {
+            let mut client = UnixStream::connect(&path).unwrap();
+            let sent = [encoded(hello), rest].concat();
+            client.write_all(&sent).unwrap();
+            let _ = ipc.poll(&mut harness.server);
+            // The event loop comes again for the end of the connection.
+            assert!(ready());
+            let _ = ipc.poll(&mut harness.server);
+            assert!(!ready());
+            assert_eq!(ipc.clients.map.len(), 1);
+            let mut answer = Vec::new();
+            client.read_to_end(&mut answer).unwrap();
+            assert_eq!(decoded(hello, &answer), [refusal]);
+        }
+        assert!(!harness.server.is_connected(Pid(10)));
         drop(ipc);
         assert!(!path.exists());
     }
@@ -1495,9 +1678,14 @@ pub(crate) mod tests {
             let mut fds = [PollFd::new(&poller, PollFlags::IN)];
             poll(&mut fds, Some(&Timespec::default())).unwrap() == 1
         };
-        // One message more than there are in a turn, and only the last has an answer.
-        let mut messages = get_session_port(10, 0).repeat(TURN_BUDGET / MESSAGE_COST);
-        messages.extend(get_session_port(10, 9));
+        // One message more than there are in a turn, with the hello, and only the last has an answer at once.
+        let screenshot = encoded(FromTool::Screenshot {
+            name: "a.png".into(),
+            flags: ScreenshotFlags::empty(),
+        });
+        let mut messages = encoded(Hello::Tool);
+        messages.extend(screenshot.repeat(TURN_BUDGET / MESSAGE_COST - 1));
+        messages.extend(bad_screenshot());
         client.write_all(&messages).unwrap();
         client.set_nonblocking(true).unwrap();
         let mut answer = [0; 4096];
@@ -1510,18 +1698,19 @@ pub(crate) mod tests {
         assert!(!ready());
     }
 
+    const BUFFERS: ToRenderServer = ToRenderServer::WindowBuffers {
+        wid: WindowId(100),
+        size: PixelSize::new(1, 1),
+        stride: RowBytes(4),
+        buffers: [BufferId(1), BufferId(2)],
+    };
+
     /// A message with descriptors, and the other ends of them: they read their end once every copy is closed.
     fn with_descriptors() -> (Delivery, [io::PipeReader; 2]) {
         let [(first, a), (second, b)] = [(); 2].map(|()| io::pipe().unwrap());
-        let message = ServerMessage::WindowBuffers {
-            wid: WindowId(100),
-            size: PixelSize::new(1, 1),
-            stride: RowBytes(4),
-            buffers: [BufferId(1), BufferId(2)],
-        };
         let delivery = Delivery {
             to: ConnectionId(0),
-            message,
+            message: BUFFERS.into(),
             descriptors: vec![a.into(), b.into()],
         };
         (delivery, [first, second])
@@ -1531,22 +1720,22 @@ pub(crate) mod tests {
     fn descriptors_go_once_with_the_first_byte_of_their_message_and_are_closed_then() {
         let whole = {
             let mut bytes = Vec::new();
-            encode(&with_descriptors().0.message, &mut bytes);
+            encode(&BUFFERS, &mut bytes);
             bytes.len()
         };
         // However much the stream takes at first, and also if it is nothing.
         for room in 0..=whole {
             let mut harness = Harness::new();
-            let (id, pipe) = harness.connect();
-            pipe.write_in(&get_session_port(10, 1));
-            harness.poll();
+            let (id, pipe) = harness.greet_from(Peer::RenderServer(Pid(6)), Hello::RenderServer);
             let before = pipe.0.borrow().outgoing.len();
             pipe.set_room(room);
             let (delivery, ends) = with_descriptors();
             harness.clients.deliver(Delivery { to: id, ..delivery });
             assert_eq!(pipe.0.borrow().passed.len(), usize::from(room > 0));
             pipe.set_room(usize::MAX);
-            pipe.write_in(&get_session_port(10, 2));
+            // The answer to this, that there is no such window, goes out on the next poll.
+            pipe.write_in(&encoded(request((Pid(10), WindowId(1)), FRAME)));
+            harness.poll();
             harness.poll();
 
             let passed = std::mem::take(&mut pipe.0.borrow_mut().passed);
@@ -1555,7 +1744,7 @@ pub(crate) mod tests {
             };
             assert_eq!((*at, descriptors.len()), (before, 2));
             let received = pipe.received();
-            let buffers = |message: &ServerMessage| message.descriptors() == 2;
+            let buffers = |message: &ToClient| message.descriptors() == 2;
             assert_eq!(received.iter().filter(|one| buffers(one)).count(), 1);
             assert_eq!(received.len(), 3);
             // Only the client's are left.
@@ -1575,7 +1764,7 @@ pub(crate) mod tests {
     /// The server on a socket of its own, and a client of this process, connected but not accepted yet.
     fn on_a_socket(name: &str) -> (Harness, IpcServer, UnixStream) {
         let path = socket_path(name);
-        let ipc = IpcServer::bind(&path, None).expect("bind");
+        let ipc = IpcServer::bind(&path, Trusted::default()).expect("bind");
         let client = UnixStream::connect(&path).unwrap();
         (Harness::new(), ipc, client)
     }
@@ -1584,17 +1773,15 @@ pub(crate) mod tests {
     fn the_server_takes_no_descriptors_from_a_client() {
         let (mut harness, mut ipc, client) = on_a_socket("takes-none");
         let (Delivery { descriptors, .. }, ends) = with_descriptors();
-        let sent = send_with_descriptors(&client, &get_session_port(10, 9), &descriptors).unwrap();
-        assert_eq!(sent, get_session_port(10, 9).len());
+        let messages = [encoded(Hello::Tool), bad_screenshot()].concat();
+        let sent = send_with_descriptors(&client, &messages, &descriptors).unwrap();
+        assert_eq!(sent, messages.len());
         drop(descriptors);
         let _ = ipc.poll(&mut harness.server);
-        // The message counts, and the descriptors that came with it are closed.
+        // The messages count, and the descriptors that came with them are closed.
         let mut answer = [0; 4096];
         let len = (&client).read(&mut answer).unwrap();
-        assert!(matches!(
-            decoded(&answer[..len])[..],
-            [ServerMessage::MachReply { token: Seq(9), .. }]
-        ));
+        assert_eq!(decoded(Hello::Tool, &answer[..len]).len(), 1);
         for mut end in ends {
             assert_eq!(end.read(&mut [0]).unwrap(), 0, "the server has it open");
         }
@@ -1616,9 +1803,7 @@ pub(crate) mod tests {
         let key = create_window(&mut harness, &app, 10);
         let size = PixelSize::new(100, 100);
         let mut stream = ServerStream::default();
-        client
-            .write_all(&encoded(&ClientMessage::PresentLayerContexts))
-            .unwrap();
+        client.write_all(&encoded(Hello::RenderServer)).unwrap();
         let _ = clients.poll(&mut harness.server);
         clients.flush(|_, _| ());
         stream.receive(&client).unwrap();
@@ -1626,7 +1811,7 @@ pub(crate) mod tests {
         for _ in 0..2 {
             assert!(stream.next_message().unwrap().is_some());
         }
-        let mut ask = |harness: &mut Harness, message: &ClientMessage| {
+        let mut ask = |harness: &mut Harness, message: FromRenderServer| {
             client.write_all(&encoded(message)).unwrap();
             let redraw = clients.poll(&mut harness.server).redraw;
             // The answer is there at once, without another flush.
@@ -1635,22 +1820,22 @@ pub(crate) mod tests {
             assert!(stream.next_message().unwrap().is_none());
             (answer, redraw)
         };
-        let (answer, _) = ask(&mut harness, &request(key, size));
-        let ServerMessage::WindowBuffers { buffers, .. } = answer.message else {
+        let (answer, _) = ask(&mut harness, request(key, size));
+        let ToRenderServer::WindowBuffers { buffers, .. } = answer.message else {
             panic!("{answer:?}");
         };
         let files = answer.buffers.unwrap();
         for (number, (file, buffer)) in (1..).zip(files.iter().zip(buffers)) {
             assert_eq!(rustix::io::pwrite(file, &[number; 40_000], 0), Ok(40_000));
             let frame = FrameNumber(number.into());
-            let flush = ClientMessage::Flush {
+            let flush = FromRenderServer::Flush {
                 wid: key.1,
                 buffer,
                 frame,
                 rows: Rows::all(size),
             };
-            let (answer, redraw) = ask(&mut harness, &flush);
-            let released = ServerMessage::BufferReleased {
+            let (answer, redraw) = ask(&mut harness, flush);
+            let released = ToRenderServer::BufferReleased {
                 wid: key.1,
                 buffer,
                 frame,

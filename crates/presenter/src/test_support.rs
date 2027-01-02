@@ -10,7 +10,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use sugarplum_ipc::{ClientMessage, MessageDecoder, ServerMessage, encode, send_with_descriptors};
+use sugarplum_ipc::render_server::{FromRenderServer, ToRenderServer};
+use sugarplum_ipc::{Hello, MessageDecoder, encode, send_with_descriptors};
 use sugarplum_models::{BufferId, FrameNumber, PixelSize, RowBytes, Rows, WindowId};
 
 /// The tests open sockets and some count them, so they take turns.
@@ -53,8 +54,8 @@ pub fn read(file: &File) -> Vec<u8> {
     bytes
 }
 
-/// The next message, and not a byte more, so that the one after it is still in the stream.
-pub fn read_message(stream: &mut UnixStream) -> io::Result<ClientMessage> {
+/// A decoder with the next message, and not a byte more, so that the one after it is still in the stream.
+fn read_one(stream: &mut UnixStream) -> io::Result<MessageDecoder> {
     let mut decoder = MessageDecoder::default();
     let mut length = [0; 4];
     stream.read_exact(&mut length)?;
@@ -62,16 +63,22 @@ pub fn read_message(stream: &mut UnixStream) -> io::Result<ClientMessage> {
     stream.read_exact(&mut body)?;
     decoder.push(&length);
     decoder.push(&body);
-    Ok(decoder.next_message().unwrap().unwrap())
+    Ok(decoder)
 }
 
-/// The first message of a presenter.
-pub const fn hello() -> ClientMessage {
-    ClientMessage::PresentLayerContexts
+/// The next message after the hello.
+pub fn read_message(stream: &mut UnixStream) -> io::Result<FromRenderServer> {
+    Ok(read_one(stream)?.next_message().unwrap().unwrap())
+}
+
+/// The first message of a presenter has to say that it is the render server.
+pub fn read_hello(stream: &mut UnixStream) {
+    let hello: Hello = read_one(stream).unwrap().next_message().unwrap().unwrap();
+    assert_eq!(hello, Hello::RenderServer);
 }
 
 /// Send a message without descriptors.
-pub fn say(stream: &mut UnixStream, message: &ServerMessage) {
+pub fn say(stream: &mut UnixStream, message: &ToRenderServer) {
     let mut bytes = Vec::new();
     encode(message, &mut bytes);
     stream.write_all(&bytes).unwrap();
@@ -79,7 +86,7 @@ pub fn say(stream: &mut UnixStream, message: &ServerMessage) {
 
 /// Accept the presenter.
 pub fn say_attached(stream: &mut UnixStream) {
-    say(stream, &ServerMessage::PresenterAttached);
+    say(stream, &ToRenderServer::Attached);
 }
 
 /// Where a compositor listens.
@@ -159,7 +166,7 @@ impl Compositor {
     /// Take the next connection's hello and accept it.
     pub fn attach(fake: &Fake, wid: WindowId) -> Self {
         let mut stream = fake.accept();
-        assert_eq!(read_message(&mut stream).unwrap(), hello());
+        read_hello(&mut stream);
         say_attached(&mut stream);
         Self {
             stream,
@@ -174,7 +181,7 @@ impl Compositor {
     /// The next message has to ask for buffers. Returns the size.
     pub fn requested(&mut self) -> PixelSize {
         match read_message(&mut self.stream).unwrap() {
-            ClientMessage::RequestBuffers { wid, size } if wid == self.wid => size,
+            FromRenderServer::RequestBuffers { wid, size } if wid == self.wid => size,
             other => panic!("{other:?}"),
         }
     }
@@ -187,7 +194,7 @@ impl Compositor {
         let buffers = [self.made + 1, self.made + 2].map(BufferId);
         self.made += 2;
         self.size = size;
-        let message = ServerMessage::WindowBuffers {
+        let message = ToRenderServer::WindowBuffers {
             wid: self.wid,
             size,
             stride,
@@ -208,7 +215,7 @@ impl Compositor {
         let wid = self.wid;
         say(
             &mut self.stream,
-            &ServerMessage::BuffersRefused { wid, size },
+            &ToRenderServer::BuffersRefused { wid, size },
         );
     }
 
@@ -216,7 +223,7 @@ impl Compositor {
     pub fn drop_buffers(&mut self) {
         self.screen.clear();
         let ids: Vec<_> = self.buffers.drain(..).map(|(id, _)| id).collect();
-        let message = ServerMessage::BuffersDropped {
+        let message = ToRenderServer::BuffersDropped {
             wid: self.wid,
             buffers: ids.try_into().unwrap(),
         };
@@ -226,13 +233,13 @@ impl Compositor {
     /// Say that the window is gone.
     pub fn drop_window(&mut self) {
         let wid = self.wid;
-        say(&mut self.stream, &ServerMessage::WindowGone { wid });
+        say(&mut self.stream, &ToRenderServer::WindowGone { wid });
     }
 
     /// The next message has to announce a frame.
     pub fn announced(&mut self) -> Announced {
         match read_message(&mut self.stream).unwrap() {
-            ClientMessage::Flush {
+            FromRenderServer::Flush {
                 wid,
                 buffer,
                 frame,
@@ -260,7 +267,7 @@ impl Compositor {
             let range = rows.bytes(RowBytes::packed(self.size.width));
             self.screen[range.clone()].copy_from_slice(&contents[range]);
         }
-        let released = ServerMessage::BufferReleased {
+        let released = ToRenderServer::BufferReleased {
             wid: self.wid,
             buffer,
             frame,

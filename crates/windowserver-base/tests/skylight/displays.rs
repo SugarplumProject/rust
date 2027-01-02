@@ -13,7 +13,7 @@ use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_windowserver_base::WindowServer;
 
 use crate::support::{
-    SharedMemory, ask, client_with_window, reply, retcode, send, server, status, word,
+    SharedMemory, ask, client_with_window, relay_socket, reply, retcode, send, server, status, word,
 };
 
 /// The display every client is told of, and one that there is not.
@@ -120,7 +120,7 @@ fn the_displays_info_agrees_with_what_the_server_says_of_it_elsewhere() {
 #[test]
 fn no_display_has_a_service() {
     let mut server = server();
-    let socket = server.connect(None).unwrap();
+    let socket = relay_socket(&mut server);
     let mut service = |display, unit| {
         let unit = DisplayUnit(unit);
         let request = ServiceForDisplayNumber { display, unit }.encode();

@@ -7,7 +7,7 @@
 //! gets a right to map the object the way the server said when it made it ([`MemoryAccess`]).
 
 use rustc_hash::FxHashMap;
-use sugarplum_ipc::ClientMessage;
+use sugarplum_ipc::relay::FromRelay;
 use sugarplum_models::{MemoryAccess, PortHandle, Seq};
 use sugarplum_sys::mach::{Access, MachError, MemoryObject, SendRight};
 
@@ -122,7 +122,7 @@ impl Inner {
                 None
             }
         };
-        if let Err(error) = socket.send(&ClientMessage::MachMemoryData { token, bytes }) {
+        if let Err(error) = socket.send(&FromRelay::MemoryData { token, bytes }) {
             tracing::warn!(%error, "could not answer a memory read");
         }
     }

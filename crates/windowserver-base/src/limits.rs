@@ -62,7 +62,7 @@ pub const MAX_QUEUED_EVENTS: usize = 256;
 pub const MAX_QUEUED_EVENT_BYTES: usize = 64 * 1024;
 /// The bytes of one window's pixel object (`GetWindowBackingPort`), and so the most one read of it returns: the protocol's
 /// payload limit. Observed: 122880.
-pub const MAX_BACKING_BYTES_PER_WINDOW: usize = sugarplum_ipc::mach::MAX_PAYLOAD_LEN;
+pub const MAX_BACKING_BYTES_PER_WINDOW: usize = sugarplum_ipc::relay::MAX_PAYLOAD_LEN;
 /// The bytes of the contents of one process's windows: the two shared buffers of each, and the server's own copy of its last
 /// frame, which counts as soon as the window has buffers. The largest window there is, 8192x8192 pixels, takes 768 MiB, and one
 /// that fills a 2560x1600 screen 47 MiB.
@@ -84,3 +84,6 @@ pub const MAX_COLOR_SPACES: usize = 64;
 pub const MAX_COLOR_SPACE_BYTES: usize = 1024 * 1024;
 /// The bytes one `GetPortStreamOutofline` reply carries (about 45 records; the largest recorded reply is 1720); what is left stays queued and wakes the client again.
 pub const MAX_STREAM_REPLY_BYTES: usize = 16 * 1024;
+/// Refusals of a hello that the server remembers, so that it warns of each only once. A program that is refused and keeps trying
+/// takes one or two; only one that starts new processes for it takes more.
+pub const MAX_REMEMBERED_REFUSALS: usize = 64;

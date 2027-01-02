@@ -1,9 +1,9 @@
 //! What kind of app a process is, and so which apps can own the menu bar.
 //!
 //! LaunchServices knows the types, and Apple's server asks it whenever it needs one. The relay does that for this one
-//! ([`ServerMessage::MachAppType`]), and says when a type changed.
+//! ([`ToRelay::AppType`]), and says when a type changed.
 
-use sugarplum_ipc::ServerMessage;
+use sugarplum_ipc::relay::ToRelay;
 use sugarplum_models::{AppType, ConnectionId, Pid, ProcessSerialNumber};
 
 use crate::{Backings, Outgoing, Window, WindowKey, WindowServer};
@@ -13,7 +13,7 @@ impl<B: Backings> WindowServer<B> {
     /// ([`Self::ask_app_types`]).
     pub(crate) fn ask_app_type(&self, psn: ProcessSerialNumber, fx: &mut Outgoing) {
         if let Some(relay) = self.front_reports.relay() {
-            fx.send(relay, ServerMessage::MachAppType { psn });
+            fx.send(relay, ToRelay::AppType { psn });
         }
     }
 

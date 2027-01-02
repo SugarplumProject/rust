@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use euclid::{Transform2D, size2};
-use sugarplum_ipc::ServerMessage;
+use sugarplum_ipc::relay::ToRelay;
 use sugarplum_models::{
     ConnectionId, DesktopPoint, DisplayChangedSeed, HostTime, MemoryAccess, OrderPlace, PortHandle,
     PortKind, TransformPlacement, WindowId,
@@ -19,7 +19,7 @@ use sugarplum_skylight_protocol::window::{
     PackagesSetWindowConstraints, PropertyValue, SetWindowListAlpha, SetWindowProperty,
     SetWindowTransform, SetWindowWarp, WindowIDArrayIsDefaultScreenCapturable,
 };
-use sugarplum_windowserver_base::{Outgoing, WindowServer};
+use sugarplum_windowserver_base::{Outgoing, ToClient, WindowServer};
 
 use crate::support::{
     SharedMemory, ask, client_window, connect, not_utf_8, order, reply, retcode, send, server,
@@ -218,15 +218,17 @@ fn one_page_of_zeros_stands_for_every_window_that_a_client_asks_about() {
     /// The page in the reply, and those that the relay is told to make for it.
     fn page(fx: &Outgoing, to: ConnectionId) -> (PortHandle, Vec<(PortHandle, u32, MemoryAccess)>) {
         let made = fx.deliveries.iter().filter_map(|sent| match sent.message {
-            ServerMessage::MachMemoryCreate {
+            ToClient::Relay(ToRelay::MemoryCreate {
                 handle,
                 size,
                 access,
-            } => {
+            }) => {
                 assert_eq!(sent.to, to);
                 Some((handle, size, access))
             }
-            ServerMessage::MachMemoryWrite { .. } => panic!("something is written to the page"),
+            ToClient::Relay(ToRelay::MemoryWrite { .. }) => {
+                panic!("something is written to the page")
+            }
             _ => None,
         });
         let made = made.collect();

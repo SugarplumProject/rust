@@ -1,7 +1,7 @@
 //! What Dock may do to the windows of other apps, as the session's universal owner.
 
 use euclid::{Transform2D, size2};
-use sugarplum_ipc::ServerMessage;
+use sugarplum_ipc::relay::ToRelay;
 use sugarplum_models::{
     ConnectionId, DesktopPoint, DisplayChangedSeed, FrontOptions, GroupOrdering, OrderMode,
     OrderPlace, Pid, PortKind, ProcessSerialNumber, StatusItemRegistration, SurfaceId,
@@ -26,7 +26,7 @@ use sugarplum_skylight_protocol::window::{
 use sugarplum_windowserver_base::limits::{
     MAX_PROPERTIES_PER_CONNECTION, MAX_PROPERTIES_PER_WINDOW,
 };
-use sugarplum_windowserver_base::{Outgoing, Window, WindowServer};
+use sugarplum_windowserver_base::{Outgoing, ToClient, Window, WindowServer};
 
 use crate::support::{
     SharedMemory, ask, client_window, connect, fetch, flush, order, register_application, release,
@@ -96,7 +96,8 @@ fn an_app_hears_the_same_of_its_window_whether_dock_or_the_app_itself_orders_it(
             let fx = send(&mut server, sender, pid, 5, PortKind::Connection, &request);
             assert!(fx.redraw);
             let sent = fx.deliveries.iter();
-            let sent = sent.filter(|sent| !matches!(sent.message, ServerMessage::MachReply { .. }));
+            let sent =
+                sent.filter(|sent| !matches!(sent.message, ToClient::Relay(ToRelay::Reply { .. })));
             let sent = sent.map(|sent| format!("{sent:?}")).collect();
             let events = apps.map(|(client, pid, _)| fetch(&mut server, client, pid));
             let shown = server
@@ -338,14 +339,16 @@ fn the_universal_owner_reads_the_constraints_of_a_window() {
 #[test]
 fn an_app_is_sent_the_new_memory_when_dock_resizes_its_window() {
     /// Who is told what of a memory object.
-    fn memory(fx: &Outgoing) -> Vec<(ConnectionId, &ServerMessage)> {
+    fn memory(fx: &Outgoing) -> Vec<(ConnectionId, &ToClient)> {
         let sent = fx.deliveries.iter().map(|sent| (sent.to, &sent.message));
         sent.filter(|(_, message)| {
             matches!(
                 message,
-                ServerMessage::MachMemoryCreate { .. }
-                    | ServerMessage::MachMemoryWrite { .. }
-                    | ServerMessage::MachMemoryDestroy { .. }
+                ToClient::Relay(
+                    ToRelay::MemoryCreate { .. }
+                        | ToRelay::MemoryWrite { .. }
+                        | ToRelay::MemoryDestroy { .. }
+                )
             )
         })
         .collect()
@@ -380,11 +383,11 @@ fn an_app_is_sent_the_new_memory_when_dock_resizes_its_window() {
     let [
         (
             first,
-            ServerMessage::MachMemoryWrite {
+            ToClient::Relay(ToRelay::MemoryWrite {
                 handle: written, ..
-            },
+            }),
         ),
-        (second, ServerMessage::MachMemoryDestroy { handle: gone }),
+        (second, ToClient::Relay(ToRelay::MemoryDestroy { handle: gone })),
     ] = sent[..]
     else {
         panic!("{sent:?}")

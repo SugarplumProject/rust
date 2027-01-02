@@ -10,7 +10,8 @@ use sugarplum_skylight_protocol::session::SessionUser;
 use sugarplum_windowserver_base::{Config, WindowServer};
 
 use crate::support::{
-    SharedMemory, ask, client_with_window, connect, reply, retcode, send, server, status, word,
+    SharedMemory, application, ask, client_with_window, connect, psn, relay_socket, reply, retcode,
+    send, server, status, word,
 };
 
 #[test]
@@ -31,7 +32,7 @@ fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() 
         WindowServer::new(config, user, SharedMemory::default())
     };
     let ask = |server: &mut WindowServer<SharedMemory>| {
-        let socket = server.connect(None).unwrap();
+        let socket = relay_socket(server);
         let request = CopySessionClientDictionary {
             session: AuditSessionId(100_006),
             user: UserId(501),
@@ -140,30 +141,6 @@ fn an_application_psn_must_be_neither_reserved_nor_registered_already() {
     );
 }
 
-/// Register an application for a client, with the process serial number `0:low`.
-fn application(server: &mut WindowServer<SharedMemory>, client: ConnectionId, pid: u32, low: u32) {
-    use sugarplum_skylight_protocol::session::{
-        AuditSessionId, CreateApplication, ProcessNotificationMask,
-    };
-    let create = CreateApplication {
-        process: psn(low),
-        pid: Pid(pid),
-        name: "App".into(),
-        session: AuditSessionId(0),
-        unknown_44: 0,
-        unknown_48: 0,
-        for_other: false,
-        connection: ConnectionId(0),
-        notifications: ProcessNotificationMask::empty(),
-    };
-    let answer = ask(server, client, pid, 70, &create.encode());
-    assert_eq!(retcode(&answer), 0);
-}
-
-const fn psn(low: u32) -> ProcessSerialNumber {
-    ProcessSerialNumber { high: 0, low }
-}
-
 #[test]
 fn the_next_app_is_the_one_that_was_in_front_last_and_is_still_there() {
     use sugarplum_skylight_protocol::session::{GetNextToFrontProcess, SetFrontProcess};
@@ -212,12 +189,12 @@ fn the_next_app_is_the_one_that_was_in_front_last_and_is_still_there() {
 
 #[test]
 fn the_next_app_is_a_regular_one_and_behind_a_ui_element_the_menu_bars_owner() {
-    use sugarplum_ipc::ClientMessage;
+    use sugarplum_ipc::relay::FromRelay;
     use sugarplum_models::AppType;
     use sugarplum_skylight_protocol::handshake::GetSessionPort;
     use sugarplum_skylight_protocol::session::{GetNextToFrontProcess, SetFrontProcess};
     let mut server = server();
-    let relay = server.connect(None).unwrap();
+    let relay = relay_socket(&mut server);
     let port = PortKind::Session;
     let _ = send(&mut server, relay, 60, 1, port, &GetSessionPort.encode());
     let [finder, calculator, agent, dock] = [61, 62, 63, 64].map(|pid| {
@@ -227,7 +204,7 @@ fn the_next_app_is_a_regular_one_and_behind_a_ui_element_the_menu_bars_owner() {
     });
     let report = |server: &mut WindowServer<_>, (_, pid): (_, u32), app_type| {
         let psn = psn(pid * 0x1001);
-        let _ = server.handle(relay, ClientMessage::MachAppTypeReported { psn, app_type });
+        let _ = server.handle(relay, FromRelay::AppTypeReported { psn, app_type });
     };
     report(&mut server, agent, AppType::UiElement);
     report(&mut server, dock, AppType::UiElement);

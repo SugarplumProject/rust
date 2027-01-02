@@ -3,7 +3,7 @@
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::mach::MAX_PAYLOAD_LEN;
+use crate::relay::MAX_PAYLOAD_LEN;
 
 /// Bytes in the length before a message.
 const PREFIX_LEN: usize = size_of::<u32>();

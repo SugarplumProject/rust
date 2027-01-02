@@ -76,21 +76,22 @@ impl Handler for GetRealtimeDisplayDataShmemPort {
 
 #[cfg(test)]
 mod tests {
-    use sugarplum_ipc::ServerMessage;
+    use sugarplum_ipc::relay::ToRelay;
     use sugarplum_models::{MemoryAccess, PortHandle};
     use sugarplum_skylight_protocol::message::Message;
 
     use super::*;
+    use crate::ToClient;
     use crate::skylight::request::tests::{
-        ask, new_connection, reply_payload, retcode, send, sender, server,
+        ask, new_connection, new_socket, reply_payload, retcode, send, sender, server,
     };
 
     #[test]
     fn a_processs_pages_are_dropped_with_its_last_connection() {
         // Before, pages were kept for the control socket for as long as it lived, whoever asked and however long ago.
         let mut server = server();
-        let control = server.connect(None).unwrap();
-        let conn = server.connect(None).unwrap();
+        let control = new_socket(&mut server);
+        let conn = new_socket(&mut server);
         let reply = ask(
             &mut server,
             conn,
@@ -103,7 +104,7 @@ mod tests {
         let destroyed: Vec<_> = fx
             .deliveries
             .iter()
-            .filter(|d| matches!(d.message, ServerMessage::MachMemoryDestroy { .. }))
+            .filter(|d| matches!(d.message, ToClient::Relay(ToRelay::MemoryDestroy { .. })))
             .map(|d| d.to)
             .collect();
         assert_eq!(
@@ -119,7 +120,7 @@ mod tests {
     #[test]
     fn the_event_pages_are_made_once_and_named_in_the_reply() {
         let mut server = server();
-        let control = server.connect(None).unwrap();
+        let control = new_socket(&mut server);
         let fx = send(&mut server, control, sender(300, 1), &GetEventShmem);
         let [create_a, _, create_b, reply] = &fx.deliveries[..] else {
             panic!(
@@ -132,10 +133,10 @@ mod tests {
             PortHandle::memory(1).unwrap(),
         );
         assert!(
-            matches!(create_a.message, ServerMessage::MachMemoryCreate { handle, size: 0x400, access } if handle == a && access == Page::EventScoreboard.access())
+            matches!(create_a.message, ToClient::Relay(ToRelay::MemoryCreate { handle, size: 0x400, access }) if handle == a && access == Page::EventScoreboard.access())
         );
         assert!(
-            matches!(create_b.message, ServerMessage::MachMemoryCreate { handle, size: 0x3c8, access } if handle == b && access == Page::EventSource.access())
+            matches!(create_b.message, ToClient::Relay(ToRelay::MemoryCreate { handle, size: 0x3c8, access }) if handle == b && access == Page::EventSource.access())
         );
         let message = Message::parse(reply_payload(reply)).unwrap();
         assert_eq!((message.port(0), message.port(1)), (Some(a), Some(b)));
@@ -167,7 +168,7 @@ mod tests {
             .deliveries
             .iter()
             .filter_map(|d| match d.message {
-                ServerMessage::MachMemoryCreate { access, .. } => Some(access),
+                ToClient::Relay(ToRelay::MemoryCreate { access, .. }) => Some(access),
                 _ => None,
             })
             .collect();
@@ -190,7 +191,7 @@ mod tests {
             .deliveries
             .iter()
             .filter_map(|d| match d.message {
-                ServerMessage::MachMemoryCreate { handle, size, .. } => Some((handle, size)),
+                ToClient::Relay(ToRelay::MemoryCreate { handle, size, .. }) => Some((handle, size)),
                 _ => None,
             })
             .collect();

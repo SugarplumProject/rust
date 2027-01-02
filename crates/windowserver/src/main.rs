@@ -28,6 +28,7 @@ use calloop::signals::{Signal, Signals};
 use clap::{Parser, ValueEnum};
 use directories::ProjectDirs;
 use ipc::IpcServer;
+use peer::Trusted;
 use sugarplum_env as env;
 use sugarplum_models::{DesktopSize, DisplayScale, GroupId};
 use sugarplum_paths as paths;
@@ -61,6 +62,10 @@ struct Args {
     /// Backing pixels per desktop point (1 or 2). Defaults to 2 on HiDPI outputs, else 1.
     #[arg(long, env = env::windowserver::SCALE, value_parser = clap::value_parser!(u32).range(1..=2))]
     scale: Option<u32>,
+    /// The program that speaks for the apps, as their Mach relay, if Darling's launchd started it: its absolute path as the kernel
+    /// has it in `/proc/PID/maps`, so without links. By default there is none, and whoever says to be it is refused.
+    #[arg(long, value_name = "PROGRAM", value_parser = absolute_path)]
+    mach_relay: Option<PathBuf>,
     /// The program that draws the windows that show a layer context, if Darling's launchd started it: its absolute path as the
     /// kernel has it in `/proc/PID/maps`, so without links. By default there is none, and whoever says to be it is refused.
     #[arg(long, value_name = "PROGRAM", env = env::windowserver::RENDER_SERVER, value_parser = absolute_path)]
@@ -119,10 +124,17 @@ fn main() -> anyhow::Result<ExitCode> {
     if let Err(error) = paths::create_runtime_dirs(paths::runtime_dir()) {
         tracing::warn!(%error, "could not create the runtime directory");
     }
+    if let Some(program) = &args.mach_relay {
+        tracing::info!(program = %program.display(), "this program may be the Mach relay");
+    }
     if let Some(program) = &args.render_server {
         tracing::info!(program = %program.display(), "this program may be the render server");
     }
-    let ipc = IpcServer::bind(&args.socket, args.render_server)
+    let trusted = Trusted {
+        mach_relay: args.mach_relay,
+        render_server: args.render_server,
+    };
+    let ipc = IpcServer::bind(&args.socket, trusted)
         .with_context(|| format!("could not listen on {}", args.socket.display()))?;
     let config = Config {
         desktop: DesktopSize::new(args.width, args.height),
@@ -187,9 +199,17 @@ mod tests {
         assert_eq!(args.backend, Backend::Winit);
         assert_eq!((args.width, args.height), (1280, 800));
         assert_eq!(args.scale, None);
-        assert!(args.render_server.is_none());
+        assert!(args.render_server.is_none() && args.mach_relay.is_none());
         assert!(args.screenshot_dir.is_none());
         assert!(args.tool.is_none());
+    }
+
+    #[test]
+    fn takes_the_path_of_a_relay() {
+        let program = "/home/a b/prefix/usr/local/libexec/sugarplum-mach-relay";
+        let args = parse(&["--mach-relay", program]).unwrap();
+        assert_eq!(args.mach_relay.as_deref(), Some(Path::new(program)));
+        assert!(args.render_server.is_none());
     }
 
     #[test]
@@ -254,6 +274,9 @@ mod tests {
             &["--render-server"],
             &["--render-server", ""],
             &["--render-server", "bin/sugarplum-render-server"],
+            &["--mach-relay"],
+            &["--mach-relay", ""],
+            &["--mach-relay", "bin/sugarplum-mach-relay"],
             &["screenshot", "/tmp/x.sock"],
             &["window-list", "/tmp/x.sock", "w.json", "--cursor"],
             &["window-list", "/tmp/x.sock", "w.json", "--timeout", "-1"],

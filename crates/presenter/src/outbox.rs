@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 
-use sugarplum_ipc::ClientMessage;
+use sugarplum_ipc::render_server::FromRenderServer;
 use sugarplum_models::{PixelSize, WindowId};
 
 use crate::buffers::{Flush, LinkId};
@@ -44,9 +44,9 @@ impl Outgoing {
 
     /// What to send.
     #[must_use]
-    pub const fn message(&self) -> ClientMessage {
+    pub const fn message(&self) -> FromRenderServer {
         match self {
-            &Self::Request { wid, size, .. } => ClientMessage::RequestBuffers { wid, size },
+            &Self::Request { wid, size, .. } => FromRenderServer::RequestBuffers { wid, size },
             Self::Flush(flush) => flush.message(),
         }
     }
@@ -116,8 +116,8 @@ mod tests {
     /// The windows and the sides asked for.
     fn drained(outbox: &mut Outbox) -> Vec<(u32, u32)> {
         let asked = |message: &Outgoing| match message.message() {
-            ClientMessage::RequestBuffers { wid, size } => (wid.0, size.width),
-            other => panic!("{other:?}"),
+            FromRenderServer::RequestBuffers { wid, size } => (wid.0, size.width),
+            other @ FromRenderServer::Flush { .. } => panic!("{other:?}"),
         };
         outbox.drain().iter().map(asked).collect()
     }

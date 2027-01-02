@@ -7,9 +7,9 @@ use std::io;
 use std::os::fd::OwnedFd;
 
 use rustc_hash::FxHashMap;
-use sugarplum_ipc::{ClientMessage, ServerMessage};
+use sugarplum_ipc::render_server::{FromRenderServer, ToRenderServer};
 use sugarplum_models::{BufferId, ConnectionId, FrameNumber, PixelSize, RowBytes, Rows, WindowId};
-use sugarplum_windowserver_base::{Backings, Outgoing, WindowKey, WindowServer};
+use sugarplum_windowserver_base::{Backings, Outgoing, ToClient, WindowKey, WindowServer};
 
 /// Shared buffers and window pixels as the compositor keeps them. A row outside a buffer or a frame panics, because the
 /// compositor relies on the server for the check.
@@ -63,17 +63,20 @@ pub(crate) fn present_frame(
     size: PixelSize,
     pixels: &[u8],
 ) -> Outgoing {
-    let fx = server.handle(render_server, ClientMessage::RequestBuffers { wid, size });
+    let fx = server.handle(
+        render_server,
+        FromRenderServer::RequestBuffers { wid, size },
+    );
     let mut answers = fx.deliveries.iter();
     let given = answers.find_map(|sent| match sent.message {
-        ServerMessage::WindowBuffers { buffers, .. } => Some(buffers[0]),
+        ToClient::RenderServer(ToRenderServer::WindowBuffers { buffers, .. }) => Some(buffers[0]),
         _ => None,
     });
     let Some(buffer) = given else {
         return fx;
     };
     server.backings().write(buffer, 0, pixels);
-    let message = ClientMessage::Flush {
+    let message = FromRenderServer::Flush {
         wid,
         buffer,
         frame: FrameNumber(1),

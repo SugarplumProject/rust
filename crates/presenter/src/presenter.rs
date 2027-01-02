@@ -3,7 +3,7 @@
 //!
 //! The main thread, which draws, never touches the socket. [`Presenter::submit`] and the other methods that it calls only lock
 //! short critical sections. One **writer thread** ([`Presenter::run`]) owns the connection: it connects, sends the
-//! hello ([`ClientMessage::PresentLayerContexts`]), then what is queued once the compositor has accepted it, and
+//! hello ([`Hello::RenderServer`]), then what is queued once the compositor has accepted it, and
 //! reconnects when the link goes. Each connection has one **reader thread** that takes what the compositor says, and maps the
 //! buffers it sends. It waits on the socket and on a pipe; dropping a connection closes the pipe's other end, which ends that
 //! thread, and waits for it.
@@ -21,7 +21,8 @@ use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::io::Errno;
-use sugarplum_ipc::{ClientMessage, DecodeError, Received, ServerMessage, ServerStream, encode};
+use sugarplum_ipc::render_server::{FromRenderServer, ToRenderServer};
+use sugarplum_ipc::{DecodeError, Hello, Received, ServerStream, encode};
 use sugarplum_models::{WindowId, WindowLayers};
 use sugarplum_sys::darwin;
 
@@ -290,11 +291,9 @@ impl Presenter {
             reader: Some(reader),
         };
         // The compositor accepts or refuses it.
-        write(
-            &link.stream,
-            &ClientMessage::PresentLayerContexts,
-            &mut Vec::new(),
-        )?;
+        let mut hello = Vec::new();
+        encode(&Hello::RenderServer, &mut hello);
+        (&link.stream).write_all(&hello)?;
         Ok(link)
     }
 
@@ -309,7 +308,7 @@ impl Presenter {
                     if inner.stop || inner.link_lost {
                         return;
                     }
-                    // Until it has, the compositor ignores everything else.
+                    // Before that nothing is worth sending: a compositor that refuses the presenter handles none of it.
                     if inner.accepted && !inner.outbox.is_empty() {
                         break inner.outbox.drain();
                     }
@@ -384,7 +383,7 @@ impl Presenter {
     fn take(&self, mut received: Received) {
         /// The buffers that came with a message, if it brings any. One that cannot be mapped is as good as refused.
         fn map_buffers(link: LinkId, received: &mut Received) -> Option<Pair> {
-            let ServerMessage::WindowBuffers {
+            let ToRenderServer::WindowBuffers {
                 wid,
                 size,
                 stride,
@@ -407,23 +406,23 @@ impl Presenter {
         let mut inner = self.lock();
         let is_news = match received.message {
             // One of these two answers the hello.
-            ServerMessage::PresenterAttached => {
+            ToRenderServer::Attached => {
                 tracing::info!(path = %self.path.display(), "presenter connected");
                 inner.accepted = true;
                 inner.news.attached = true;
                 true
             }
-            ServerMessage::PresenterRefused => {
+            ToRenderServer::Refused => {
                 inner.refused = true;
                 inner.link_lost = true;
                 false
             }
-            ServerMessage::WindowBuffers { .. } => {
+            ToRenderServer::WindowBuffers { .. } => {
                 let mapped = pair.is_some();
                 inner.news.pairs.extend(pair);
                 mapped
             }
-            ServerMessage::BuffersRefused { wid, size } => {
+            ToRenderServer::BuffersRefused { wid, size } => {
                 // The window's buffers ask again.
                 tracing::debug!(
                     wid = wid.0,
@@ -433,27 +432,26 @@ impl Presenter {
                 );
                 false
             }
-            ServerMessage::BufferReleased { .. } => {
+            ToRenderServer::BufferReleased { .. } => {
                 let released = Released::read(link, &received.message);
                 inner.news.released.extend(released);
                 true
             }
-            ServerMessage::BuffersDropped { .. } => {
+            ToRenderServer::BuffersDropped { .. } => {
                 let dropped = Dropped::read(link, &received.message);
                 inner.news.dropped.extend(dropped);
                 true
             }
-            ServerMessage::WindowGone { wid } => {
+            ToRenderServer::WindowGone { wid } => {
                 inner.outbox.remove(wid);
                 inner.news.layers.retain(|layers| layers.wid != wid);
                 inner.gone.push(wid);
                 true
             }
-            ServerMessage::WindowLayers(layers) => {
+            ToRenderServer::WindowLayers(layers) => {
                 inner.news.layers.push(layers);
                 true
             }
-            _ => return,
         };
         drop(inner);
         self.wake.notify_all();
@@ -464,7 +462,11 @@ impl Presenter {
 }
 
 /// Write a message whole. `bytes` is where it is encoded; what it held before is dropped.
-fn write(mut stream: &UnixStream, message: &ClientMessage, bytes: &mut Vec<u8>) -> io::Result<()> {
+fn write(
+    mut stream: &UnixStream,
+    message: &FromRenderServer,
+    bytes: &mut Vec<u8>,
+) -> io::Result<()> {
     bytes.clear();
     encode(message, bytes);
     stream.write_all(bytes)
@@ -486,7 +488,7 @@ mod tests {
 
     use super::*;
     use crate::test_support::{
-        Announced, Compositor, Fake, hello, read_message, say, say_attached, scratch_dir, turn,
+        Announced, Compositor, Fake, read_hello, read_message, say, say_attached, scratch_dir, turn,
     };
 
     /// A presenter whose writer thread runs, stopped and joined when this is dropped (also when a test fails).
@@ -564,7 +566,7 @@ mod tests {
         let fake = Fake::new();
         let running = Running::new(fake.path());
         let mut compositor = fake.accept();
-        assert_eq!(read_message(&mut compositor).unwrap(), hello());
+        read_hello(&mut compositor);
 
         // Before the compositor answers there is no connection to speak of, and a message handed over anyway stays queued.
         assert_eq!(running.presenter.attached(), None);
@@ -597,13 +599,13 @@ mod tests {
         let fake = Fake::new();
         let running = Running::new(fake.path());
         let mut compositor = fake.accept();
-        read_message(&mut compositor).unwrap();
+        read_hello(&mut compositor);
         // Queued: there is no answer yet.
         running.presenter.submit(request(1, 5));
         running.presenter.submit(request(1, 6));
         say(
             &mut compositor,
-            &ServerMessage::WindowGone { wid: WindowId(5) },
+            &ToRenderServer::WindowGone { wid: WindowId(5) },
         );
         say_attached(&mut compositor);
         // Only window 6's message goes out.
@@ -672,7 +674,7 @@ mod tests {
             writer: Some(thread::spawn(move || writer.run())),
         };
         let mut compositor = fake.accept();
-        assert_eq!(read_message(&mut compositor).unwrap(), hello());
+        read_hello(&mut compositor);
         let layers = |wid, context| WindowLayers {
             wid: WindowId(wid),
             size: PixelSize::new(464, 642),
@@ -687,15 +689,15 @@ mod tests {
             let patience = Duration::from_secs(3);
             woken.recv_timeout(patience).expect("a call");
         };
-        hears(ServerMessage::WindowLayers(layers(5, 1)));
-        hears(ServerMessage::WindowLayers(layers(6, 2)));
-        hears(ServerMessage::WindowGone { wid: WindowId(5) });
+        hears(ToRenderServer::WindowLayers(layers(5, 1)));
+        hears(ToRenderServer::WindowLayers(layers(6, 2)));
+        hears(ToRenderServer::WindowGone { wid: WindowId(5) });
         // Only the window that is there is one to draw.
         let (gone, news) = running.presenter.take_all();
         assert_eq!((gone, news.layers), (vec![WindowId(5)], vec![layers(6, 2)]));
         // One that comes back is told of after it went.
-        hears(ServerMessage::WindowGone { wid: WindowId(6) });
-        hears(ServerMessage::WindowLayers(layers(6, 3)));
+        hears(ToRenderServer::WindowGone { wid: WindowId(6) });
+        hears(ToRenderServer::WindowLayers(layers(6, 3)));
         let (gone, news) = running.presenter.take_all();
         assert_eq!((gone, news.layers), (vec![WindowId(6)], vec![layers(6, 3)]));
         let (gone, news) = running.presenter.take_all();
@@ -708,7 +710,7 @@ mod tests {
         let fake = Fake::new();
         let running = Running::new(fake.path());
         let mut first = fake.accept();
-        read_message(&mut first).unwrap();
+        read_hello(&mut first);
         say_attached(&mut first);
         assert!(wait_for(|| running.presenter.attached().is_some()));
         assert_eq!(running.presenter.live_readers(), 1);
@@ -720,7 +722,7 @@ mod tests {
             // the reader), and it connects again, not sooner than the reconnect interval after its last attempt.
             drop(compositor);
             compositor = fake.accept();
-            assert_eq!(read_message(&mut compositor).unwrap(), hello());
+            read_hello(&mut compositor);
             let waited = previous.elapsed();
             assert!(
                 waited >= RECONNECT_INTERVAL - Duration::from_millis(60),
@@ -764,8 +766,8 @@ mod tests {
         let running = Running::new(fake.path());
         // The compositor refuses the hello, keeping the socket open.
         let mut refused = fake.accept();
-        assert_eq!(read_message(&mut refused).unwrap(), hello());
-        say(&mut refused, &ServerMessage::PresenterRefused);
+        read_hello(&mut refused);
+        say(&mut refused, &ToRenderServer::Refused);
         // The presenter gives that link up by itself and says hello again on a new one, which is accepted.
         let started = Instant::now();
         let mut compositor = fake.accept();
@@ -773,7 +775,7 @@ mod tests {
             started.elapsed() < RECONNECT_INTERVAL * 4,
             "the presenter did not try again"
         );
-        assert_eq!(read_message(&mut compositor).unwrap(), hello());
+        read_hello(&mut compositor);
         let mut end = [0; 1];
         assert_eq!(
             refused.read(&mut end).unwrap(),
@@ -823,7 +825,7 @@ mod tests {
         compositor
             .set_read_timeout(Some(Duration::from_secs(3)))
             .unwrap();
-        assert_eq!(read_message(&mut compositor).unwrap(), hello());
+        read_hello(&mut compositor);
         drop(running);
         let _ = fs::remove_dir_all(&dir);
     }
@@ -834,7 +836,7 @@ mod tests {
         let fake = Fake::new();
         let running = Running::new(fake.path());
         let mut compositor = fake.accept();
-        read_message(&mut compositor).unwrap();
+        read_hello(&mut compositor);
         say_attached(&mut compositor);
         assert!(wait_for(|| running.presenter.attached().is_some()));
         // The compositor takes nothing more. 64 windows' messages at a time, enough rounds to fill the socket's buffers
@@ -872,7 +874,7 @@ mod tests {
         let fake = Fake::new();
         let running = Running::new(fake.path());
         let mut stalled = fake.accept();
-        read_message(&mut stalled).unwrap();
+        read_hello(&mut stalled);
         say_attached(&mut stalled);
         assert!(wait_for(|| running.presenter.attached().is_some()));
         assert_eq!(running.presenter.live_readers(), 1);
@@ -896,7 +898,7 @@ mod tests {
         again
             .set_read_timeout(Some(Duration::from_secs(3)))
             .unwrap();
-        assert_eq!(read_message(&mut again).unwrap(), hello());
+        read_hello(&mut again);
         assert!(started.elapsed() >= WRITE_TIMEOUT - Duration::from_millis(100));
         assert_eq!(
             running.presenter.live_readers(),
@@ -1019,7 +1021,7 @@ mod tests {
         compositor
             .set_read_timeout(Some(Duration::from_secs(3)))
             .unwrap();
-        read_message(&mut compositor).unwrap();
+        read_hello(&mut compositor);
         drop(compositor);
         assert!(wait_for(
             || count(tracing::Level::WARN, "connection lost") == 1
@@ -1041,12 +1043,12 @@ mod tests {
         let fake = Fake::new();
         let running = Running::with_log(fake.path(), &dispatch);
         let mut compositor = fake.accept();
-        read_message(&mut compositor).unwrap();
+        read_hello(&mut compositor);
         say_attached(&mut compositor);
         // One byte, which is no message.
         compositor.write_all(&[1, 0, 0, 0, 0xff]).unwrap();
         let mut again = fake.accept();
-        assert_eq!(read_message(&mut again).unwrap(), hello());
+        read_hello(&mut again);
         assert_eq!(
             compositor.read(&mut [0]).unwrap(),
             0,

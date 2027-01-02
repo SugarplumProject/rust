@@ -86,7 +86,9 @@ mod tests {
     use sugarplum_skylight_protocol::window::GetOnScreenWindowCount;
 
     use crate::WindowServer;
-    use crate::skylight::request::tests::{NoPixels, ask, code, retcode, sender, server};
+    use crate::skylight::request::tests::{
+        NoPixels, ask, code, new_socket, retcode, sender, server,
+    };
 
     #[test]
     fn a_sender_without_a_connection_is_refused_all_but_the_routines_that_need_none() {
@@ -98,7 +100,7 @@ mod tests {
             retcode(&ask(server, client, sender(700, 1), request))
         }
         let mut server = server();
-        let client = server.connect(None).unwrap();
+        let client = new_socket(&mut server);
         // Its process is known, which the check before the handlers asks for.
         assert!(server.register(client, Pid(700)));
         let refused = code(MigError::BadArguments);

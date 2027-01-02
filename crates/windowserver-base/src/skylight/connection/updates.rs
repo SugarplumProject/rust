@@ -1,6 +1,6 @@
 //! Holding back a connection's window updates.
 
-use sugarplum_ipc::ServerMessage;
+use sugarplum_ipc::relay::ToRelay;
 use sugarplum_models::PortHandle;
 use sugarplum_skylight_protocol::connection::{
     DisableUpdateForConnection, ReenableUpdateForConnectionSync,
@@ -32,7 +32,7 @@ impl Handler for ReenableUpdateForConnectionSync {
         if self.semaphore != PortHandle::NULL {
             cx.fx.send(
                 cx.client,
-                ServerMessage::MachSignal {
+                ToRelay::Signal {
                     port: self.semaphore,
                 },
             );

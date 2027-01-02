@@ -98,7 +98,7 @@ mod tests {
     use super::*;
     use crate::limits::MAX_EVENT_TAPS_PER_PROCESS;
     use crate::skylight::request::tests::{
-        NoPixels, ask, call, new_client, retcode, sender, server,
+        NoPixels, ask, call, new_client, new_socket, retcode, sender, server,
     };
     use crate::{EventTap, WindowServer};
 
@@ -134,7 +134,7 @@ mod tests {
     #[test]
     fn a_tap_is_placed_with_the_events_that_its_client_may_see() {
         let mut server = server();
-        let relay = server.connect(None).unwrap();
+        let relay = new_socket(&mut server);
         let (id, mask) = place(&mut server, relay, PID, &FLAGS_CHANGED).unwrap();
         assert_ne!(id, EventTapId::ALL);
         assert_eq!(mask, 0x1000);
@@ -168,7 +168,7 @@ mod tests {
     #[test]
     fn a_tap_at_no_location_or_that_changes_events_is_refused() {
         let mut server = server();
-        let relay = server.connect(None).unwrap();
+        let relay = new_socket(&mut server);
         let nowhere = PlaceTap {
             location: EventTapLocation(3),
             ..FLAGS_CHANGED
@@ -191,7 +191,7 @@ mod tests {
     #[test]
     fn a_tap_is_switched_asked_about_and_released_by_its_number() {
         let mut server = server();
-        let relay = server.connect(None).unwrap();
+        let relay = new_socket(&mut server);
         let mut new = || place(&mut server, relay, PID, &FLAGS_CHANGED).unwrap().0;
         let [first, second] = [new(), new()];
         // Another process may too.
@@ -239,7 +239,7 @@ mod tests {
     #[test]
     fn a_process_has_a_bounded_number_of_taps_until_its_last_connection_closes() {
         let mut server = server();
-        let relay = server.connect(None).unwrap();
+        let relay = new_socket(&mut server);
         let connections = [(); 2].map(|()| new_client(&mut server, PID));
         for _ in 0..MAX_EVENT_TAPS_PER_PROCESS {
             assert!(place(&mut server, relay, PID, &FLAGS_CHANGED).is_ok());

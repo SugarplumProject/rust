@@ -2,10 +2,9 @@
 
 use std::os::fd::OwnedFd;
 
-use sugarplum_ipc::ServerMessage;
 use sugarplum_models::ConnectionId;
 
-use crate::{Event, Hotkey, ScreenshotRequest, WindowListRequest};
+use crate::{Event, Hotkey, ScreenshotRequest, ToClient, WindowListRequest};
 
 /// A message to put on a client's socket.
 #[derive(Debug)]
@@ -13,17 +12,18 @@ pub struct Delivery {
     /// The receiving connection.
     pub to: ConnectionId,
     /// The message.
-    pub message: ServerMessage,
-    /// The descriptors that the message comes with ([`ServerMessage::descriptors`]).
+    pub message: ToClient,
+    /// The descriptors that the message comes with ([`ToClient::descriptors`]).
     pub descriptors: Vec<OwnedFd>,
 }
 
 impl Delivery {
-    /// A message that comes with no descriptors, as all do but [`ServerMessage::WindowBuffers`].
-    pub(crate) const fn new(to: ConnectionId, message: ServerMessage) -> Self {
+    /// A message that comes with no descriptors, as all do but
+    /// [`WindowBuffers`](sugarplum_ipc::render_server::ToRenderServer::WindowBuffers).
+    pub(crate) fn new(to: ConnectionId, message: impl Into<ToClient>) -> Self {
         Self {
             to,
-            message,
+            message: message.into(),
             descriptors: Vec::new(),
         }
     }
@@ -53,11 +53,14 @@ pub struct Outgoing {
     /// The render server is gone, and the session ends with it: an app never connects to another one, so nothing would draw
     /// its windows any more. The caller ends the program.
     pub render_server_gone: bool,
+    /// The client that the message came from may not send it. The caller handles nothing else that this client sent, writes the
+    /// messages that are queued for it, so that it learns why, and then closes its connection.
+    pub close: Option<ConnectionId>,
 }
 
 impl Outgoing {
     /// Add a message.
-    pub(crate) fn send(&mut self, to: ConnectionId, message: ServerMessage) {
+    pub(crate) fn send(&mut self, to: ConnectionId, message: impl Into<ToClient>) {
         self.deliveries.push(Delivery::new(to, message));
     }
 }

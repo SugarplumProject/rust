@@ -74,25 +74,25 @@ impl<B: Backings> WindowServer<B> {
 
 #[cfg(test)]
 mod tests {
-    use sugarplum_ipc::ServerMessage;
+    use sugarplum_ipc::relay::ToRelay;
     use sugarplum_models::{DesktopPoint, DisplayId, EvdevCode, HostTime};
     use sugarplum_skylight_protocol::message::Message;
     use sugarplum_skylight_protocol::shmem::{GetEventShmem, GetRealtimeDisplayDataShmemPort};
 
     use super::*;
-    use crate::Input;
     use crate::skylight::request::tests::{
-        ask, new_connection, reply_payload, retcode, send, sender, server,
+        ask, new_connection, new_socket, reply_payload, retcode, send, sender, server,
     };
+    use crate::{Input, ToClient};
 
     /// Where each write of the effects goes, in order, with its bytes.
     fn writes(fx: &Outgoing) -> Vec<(ConnectionId, PortHandle, u32, &[u8])> {
         let writes = fx.deliveries.iter().filter_map(|d| match &d.message {
-            ServerMessage::MachMemoryWrite {
+            ToClient::Relay(ToRelay::MemoryWrite {
                 handle,
                 offset,
                 bytes,
-            } => Some((d.to, *handle, *offset, &bytes[..])),
+            }) => Some((d.to, *handle, *offset, &bytes[..])),
             _ => None,
         });
         writes.collect()
@@ -110,7 +110,7 @@ mod tests {
             down,
         };
         let mut server = server();
-        let relays = [(); 2].map(|()| server.connect(None).unwrap());
+        let relays = [(); 2].map(|()| new_socket(&mut server));
         // No scoreboard, nothing to write.
         assert_eq!(writes(&server.input(at(1, 1), HostTime::default())), []);
         server.place_pointer(DesktopPoint::new(640, 400));
@@ -143,7 +143,7 @@ mod tests {
     #[test]
     fn the_page_of_display_data_has_the_refresh_timing_before_the_app_gets_it() {
         let mut server = server();
-        let app = server.connect(None).unwrap();
+        let app = new_socket(&mut server);
         let hello = new_connection("com.apple.calculator");
         assert_eq!(retcode(&ask(&mut server, app, sender(300, 1), &hello)), 0);
         let get_page = GetRealtimeDisplayDataShmemPort {
@@ -162,7 +162,7 @@ mod tests {
         };
         assert!(matches!(
             create.message,
-            ServerMessage::MachMemoryCreate { handle, .. } if handle == page
+            ToClient::Relay(ToRelay::MemoryCreate { handle, .. }) if handle == page
         ));
         let reply = Message::parse(reply_payload(reply)).unwrap();
         assert_eq!(reply.port(0), Some(page));
@@ -175,8 +175,8 @@ mod tests {
     #[test]
     fn the_scoreboard_outlives_the_process_that_asked_first() {
         let mut server = server();
-        let control = server.connect(None).unwrap();
-        let app = server.connect(None).unwrap();
+        let control = new_socket(&mut server);
+        let app = new_socket(&mut server);
         let connected = ask(
             &mut server,
             app,

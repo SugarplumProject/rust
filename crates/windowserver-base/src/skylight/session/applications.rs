@@ -134,11 +134,12 @@ impl Handler for EventAppUnresponsiveStatus {
 
 #[cfg(test)]
 pub(super) mod tests {
-    use sugarplum_ipc::ServerMessage;
+    use sugarplum_ipc::relay::ToRelay;
     use sugarplum_models::{ConnectionId, FrontOptions, Pid, PortHandle, WindowId};
     use sugarplum_skylight_protocol::session::{AuditSessionId, ProcessNotificationMask};
 
     use super::*;
+    use crate::ToClient;
     use crate::skylight::request::tests::{
         ask, code, new_client, reply_payload, retcode, send, sender, server,
     };
@@ -196,9 +197,9 @@ pub(super) mod tests {
         // The activation is queued for the app as an event, and its event port is woken, ahead of the reply.
         assert!(matches!(
             fx.deliveries[0].message,
-            ServerMessage::MachWake {
+            ToClient::Relay(ToRelay::Wake {
                 port: PortHandle(3)
-            }
+            })
         ));
         assert!(!server.app_connection(client).unwrap().events.is_empty());
         assert_eq!(retcode(reply_payload(fx.deliveries.last().unwrap())), 0);

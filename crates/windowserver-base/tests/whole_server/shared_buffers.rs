@@ -1,11 +1,11 @@
 //! The shared buffers of the windows: who gets which, what the server copies out of them and when, and when they go.
 
-use sugarplum_ipc::{ClientMessage, ServerMessage};
+use sugarplum_ipc::render_server::{FromRenderServer, ToRenderServer};
 use sugarplum_models::{
     BufferId, FrameNumber, LayerContextId, PixelSize, RowBytes, Rows, WindowId, WindowLevel,
 };
 use sugarplum_windowserver_base::limits::MAX_CONTENT_BYTES_PER_PROCESS;
-use sugarplum_windowserver_base::{Backings, WindowKey};
+use sugarplum_windowserver_base::{Backings, ToClient, WindowKey};
 
 use crate::support::{
     Client, Outcome, Server, add_window, connect, create, rect, release, resize, server,
@@ -20,8 +20,8 @@ const fn rows(first: u32, count: u32) -> Rows {
     Rows { first, count }
 }
 
-fn request(server: &mut Server, window: WindowKey, size: PixelSize) -> ServerMessage {
-    let message = ClientMessage::RequestBuffers {
+fn request(server: &mut Server, window: WindowKey, size: PixelSize) -> ToClient {
+    let message = FromRenderServer::RequestBuffers {
         wid: window.1,
         size,
     };
@@ -35,12 +35,12 @@ fn request(server: &mut Server, window: WindowKey, size: PixelSize) -> ServerMes
 /// The buffers that a window gets for frames of `size` pixels.
 fn buffers(server: &mut Server, window: WindowKey, size: PixelSize) -> [BufferId; 2] {
     match request(server, window, size) {
-        ServerMessage::WindowBuffers {
+        ToClient::RenderServer(ToRenderServer::WindowBuffers {
             wid,
             size: of,
             stride,
             buffers,
-        } => {
+        }) => {
             assert_eq!(
                 (wid, of, stride),
                 (window.1, size, RowBytes::packed(size.width))
@@ -54,7 +54,7 @@ fn buffers(server: &mut Server, window: WindowKey, size: PixelSize) -> [BufferId
 /// Present what is in a buffer. Returns whether the server took it, or `None` if it did not answer.
 fn present(server: &mut Server, window: WindowKey, buffer: BufferId, rows: Rows) -> Option<bool> {
     let frame = FrameNumber(7);
-    let message = ClientMessage::Flush {
+    let message = FromRenderServer::Flush {
         wid: window.1,
         buffer,
         frame,
@@ -64,12 +64,12 @@ fn present(server: &mut Server, window: WindowKey, buffer: BufferId, rows: Rows)
     let answer = match &fx.deliveries[..] {
         [] => None,
         [answer] => match answer.message {
-            ServerMessage::BufferReleased {
+            ToClient::RenderServer(ToRenderServer::BufferReleased {
                 wid,
                 buffer: released,
                 frame: of,
                 taken,
-            } => {
+            }) => {
                 assert_eq!((wid, released, of), (window.1, buffer, frame));
                 Some(taken)
             }
@@ -189,10 +189,10 @@ fn a_window_gets_buffers_of_exactly_its_size_and_a_refusal_changes_nothing() {
         PixelSize::new(0, 0),
         PixelSize::new(u32::MAX, u32::MAX),
     ] {
-        let refused = ServerMessage::BuffersRefused {
+        let refused = ToClient::RenderServer(ToRenderServer::BuffersRefused {
             wid: window.1,
             size,
-        };
+        });
         assert_eq!(request(&mut server, window, size), refused);
     }
     // The pair that it has is still good.
@@ -204,15 +204,15 @@ fn a_window_gets_buffers_of_exactly_its_size_and_a_refusal_changes_nothing() {
     let app = connect(&mut server, 10);
     let empty = create(&mut server, app, 0, 0);
     let none = PixelSize::new(0, 0);
-    let refused = ServerMessage::BuffersRefused {
+    let refused = ToClient::RenderServer(ToRenderServer::BuffersRefused {
         wid: empty.1,
         size: none,
-    };
+    });
     assert_eq!(request(&mut server, empty, none), refused);
     let unknown = WindowId(9999);
     assert_eq!(
         request(&mut server, (window.0, unknown), SIZE),
-        ServerMessage::WindowGone { wid: unknown }
+        ToClient::RenderServer(ToRenderServer::WindowGone { wid: unknown })
     );
 }
 
@@ -352,8 +352,8 @@ fn window_with_buffers(server: &mut Server, app: Client, size: PixelSize) -> Opt
     let window = create(server, app, size.width, size.height);
     let before = server.backings().buffers();
     match request(server, window, size) {
-        ServerMessage::WindowBuffers { .. } => Some(window),
-        ServerMessage::BuffersRefused { wid, size: of } => {
+        ToClient::RenderServer(ToRenderServer::WindowBuffers { .. }) => Some(window),
+        ToClient::RenderServer(ToRenderServer::BuffersRefused { wid, size: of }) => {
             assert_eq!((wid, of), (window.1, size));
             assert_eq!(server.backings().buffers(), before);
             None
@@ -413,10 +413,10 @@ fn a_copy_counts_although_the_buffers_of_its_window_are_gone() {
 #[test]
 fn a_system_without_memory_leaves_the_window_the_pair_it_has() {
     let (mut server, window, old) = session();
-    let refused = ServerMessage::BuffersRefused {
+    let refused = ToClient::RenderServer(ToRenderServer::BuffersRefused {
         wid: window.1,
         size: SIZE,
-    };
+    });
     // Also if there is enough for one of the two.
     for left in [0, 1] {
         server.backings().left.set(Some(left));

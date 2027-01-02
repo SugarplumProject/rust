@@ -16,7 +16,8 @@ fn main() {
 #[cfg(target_os = "macos")]
 mod imp {
     use evdev::KeyCode;
-    use sugarplum_ipc::{ClientMessage, ServerMessage};
+    use sugarplum_ipc::Hello;
+    use sugarplum_ipc::relay::{FromRelay, ToRelay};
     use sugarplum_keyboard::Key;
     use sugarplum_models::{
         ConnectionId, DesktopSize, DisplayScale, EvdevCode, EventType, FrontOptions, HostTime, Pid,
@@ -34,7 +35,9 @@ mod imp {
         AuditSessionId, CreateApplication, ProcessNotificationMask, SetFrontProcess,
     };
     use sugarplum_sys::hitoolbox::InputSource;
-    use sugarplum_windowserver_base::{Backings, Config, Input, WindowKey, WindowServer};
+    use sugarplum_windowserver_base::{
+        Backings, Config, Input, Peer, ToClient, WindowKey, WindowServer,
+    };
 
     const RECORDED: &str =
         include_str!("../../skylight-protocol/connection/src/recorded/event-streams-paired-3.txt");
@@ -125,7 +128,8 @@ mod imp {
                 SessionUser::default(),
                 NoPixels,
             );
-            let client = server.connect(None).unwrap();
+            let client = server.connect(Peer::Relay(Pid(800))).unwrap();
+            let _ = server.handle(client, Hello::Relay);
             let mut session = Self { server, client };
             let process = ProcessSerialNumber { high: 0, low: 9 };
             session.ask(
@@ -167,7 +171,7 @@ mod imp {
 
         fn ask(&mut self, port: PortKind, request: &impl RequestMessage) -> Vec<Vec<u8>> {
             let payload = request.encode();
-            let message = ClientMessage::MachRequest {
+            let message = FromRelay::Request {
                 pid: Self::PID,
                 token: Some(Seq(1)),
                 port,
@@ -178,7 +182,7 @@ mod imp {
             fx.deliveries
                 .into_iter()
                 .filter_map(|delivery| match delivery.message {
-                    ServerMessage::MachReply { payload, .. } => Some(payload),
+                    ToClient::Relay(ToRelay::Reply { payload, .. }) => Some(payload),
                     _ => None,
                 })
                 .collect()

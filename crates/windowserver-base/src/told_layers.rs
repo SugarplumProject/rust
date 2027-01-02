@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use sugarplum_ipc::ServerMessage;
+use sugarplum_ipc::render_server::ToRenderServer;
 use sugarplum_models::{DisplayConfig, WindowId, WindowLayers};
 
 use crate::operations::expected_frame;
@@ -74,10 +74,10 @@ impl<B: Backings> WindowServer<B> {
                     win.client_backing.presented = false;
                 }
             }
-            fx.send(render_server, ServerMessage::WindowGone { wid });
+            fx.send(render_server, ToRenderServer::WindowGone { wid });
         }
         for layers in news.changed {
-            fx.send(render_server, ServerMessage::WindowLayers(layers));
+            fx.send(render_server, ToRenderServer::WindowLayers(layers));
         }
     }
 }

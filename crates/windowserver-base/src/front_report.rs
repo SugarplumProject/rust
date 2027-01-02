@@ -3,7 +3,7 @@
 //! On Big Sur WindowServer tells it whenever the front process changes (`_CPXSetFrontProcess` and `_SetFrontProcessRec` call
 //! `_LSSetFrontApplication`), and the apps rely on it: HIToolbox takes a press on the menu bar for one only in the app that
 //! LaunchServices has in front, and AppKit asks who owns the bar while it handles its activation. Our server runs outside
-//! Darling and cannot call LaunchServices, so the relay does it ([`ServerMessage::MachFrontApp`]). An app that has
+//! Darling and cannot call LaunchServices, so the relay does it ([`ToRelay::FrontApp`]). An app that has
 //! not registered an application has no serial number to name it by, and is not reported.
 //!
 //! The app must not hear of its activation before LaunchServices has, so its activation record is held until the relay has
@@ -13,8 +13,7 @@
 
 use std::time::Duration;
 
-use sugarplum_ipc::ServerMessage;
-use sugarplum_ipc::mach::FrontAppOutcome;
+use sugarplum_ipc::relay::{FrontAppOutcome, ToRelay};
 use sugarplum_models::{ConnectionId, HostTime, Pid, ProcessSerialNumber, ReturnCode, Seq};
 
 use crate::event_queue::EventQueue;
@@ -160,10 +159,7 @@ impl<B: Backings> WindowServer<B> {
             records: EventQueue::new(),
         });
         tracing::debug!(pid = pid.0, %psn, %token, "reporting the front app");
-        out.push(Delivery::new(
-            relay,
-            ServerMessage::MachFrontApp { psn, token },
-        ));
+        out.push(Delivery::new(relay, ToRelay::FrontApp { psn, token }));
     }
 
     /// The relay has answered a report. Only the newest one still holds anything.

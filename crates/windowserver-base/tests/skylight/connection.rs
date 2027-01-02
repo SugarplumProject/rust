@@ -1,7 +1,7 @@
 //! The connection-level routines: structural regions, and what a connection keeps and how much.
 
 use euclid::{point2, size2};
-use sugarplum_ipc::ServerMessage;
+use sugarplum_ipc::relay::ToRelay;
 use sugarplum_models::{
     ConnectionId, DesktopPoint, DesktopVector, EventType, FrontOptions, HostTime, HotKeyId,
     LayerContextId, OrderPlace, Pid, PortHandle, PortKind, ProcessSerialNumber, ShowHideOperation,
@@ -21,7 +21,7 @@ use sugarplum_skylight_protocol::session::{
     NotificationKind, SetConnectionNotifyInterests, SetFrontProcess,
 };
 use sugarplum_skylight_protocol::window::TerminateWindow;
-use sugarplum_windowserver_base::{Input, Outgoing, WindowServer, limits};
+use sugarplum_windowserver_base::{Input, Outgoing, ToClient, WindowServer, limits};
 
 use crate::support::{
     SharedMemory, ask, client_with_window, connect, fetch, flush, not_utf_8, notifications, order,
@@ -350,7 +350,7 @@ fn reenabling_updates_signals_the_clients_semaphore_once() {
         fx.deliveries
             .iter()
             .map(|delivery| match delivery.message {
-                ServerMessage::MachSignal { port } => (delivery.to, port),
+                ToClient::Relay(ToRelay::Signal { port }) => (delivery.to, port),
                 ref other => panic!("{other:?}"),
             })
             .collect()

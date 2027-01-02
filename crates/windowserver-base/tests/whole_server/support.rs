@@ -5,7 +5,9 @@ use std::ops::{Deref, DerefMut};
 
 use color::{AlphaColor, Rgba8};
 use euclid::Box2D;
-use sugarplum_ipc::{BUFFERS_PER_WINDOW, ClientMessage, ServerMessage};
+use sugarplum_ipc::Hello;
+use sugarplum_ipc::relay::{FromRelay, ToRelay};
+use sugarplum_ipc::render_server::{BUFFERS_PER_WINDOW, FromRenderServer, ToRenderServer};
 use sugarplum_models::{
     AppType, BackingType, BufferId, ConnectionId, DesktopLength, DesktopPoint, DesktopRect,
     DesktopSize, DisplayChangedSeed, DisplayId, DisplayScale, EvdevCode, EventFlags, EventMask,
@@ -34,10 +36,12 @@ use sugarplum_skylight_protocol::window::{
     TerminateWindow,
 };
 use sugarplum_windowserver_base::{
-    Config, Delivery, Hotkey, Input, Outgoing, Peer, Scroll, ScrollPhase, WindowKey, WindowServer,
+    Config, Delivery, Hotkey, Input, Outgoing, Peer, Scroll, ScrollPhase, ToClient, WindowKey,
+    WindowServer,
 };
 
 use crate::client;
+use crate::relay::relay_socket;
 use crate::shared_memory::{SharedMemory, present_frame};
 
 /// A time that only matters by its order among a test's others: `nanos` nanoseconds on the host's clock.
@@ -95,14 +99,15 @@ impl Server {
             events.extend(records.iter().map(|record| (to, Event::read(record))));
         }
         let dropped = |sent: &Delivery| match sent.message {
-            ServerMessage::BuffersDropped { wid, buffers } => {
+            ToClient::RenderServer(ToRenderServer::BuffersDropped { wid, buffers }) => {
                 assert_eq!(Some(sent.to), self.render_server);
                 Some((self.find_window(wid).expect("the window").key(), buffers))
             }
             _ => None,
         };
         let buffers_dropped = fx.deliveries.iter().filter_map(dropped).collect();
-        let replied = |message: &ServerMessage| matches!(message, ServerMessage::MachReply { .. });
+        let replied =
+            |message: &ToClient| matches!(message, ToClient::Relay(ToRelay::Reply { .. }));
         let replied = fx.deliveries.iter().any(|sent| replied(&sent.message));
         Outcome {
             events,
@@ -377,7 +382,7 @@ pub(crate) struct Client {
 
 pub(crate) fn open(server: &mut Server, pid: u32) -> Client {
     Client {
-        id: server.connect(Some(Pid(pid))).unwrap(),
+        id: relay_socket(server),
         pid: Pid(pid),
     }
 }
@@ -426,7 +431,7 @@ pub(crate) fn connect(server: &mut Server, pid: u32) -> Client {
     assert!(succeeded(&send(server, client, &every_change_of_the_keys)));
     if server.render_server.is_none() {
         let render_server = server.connect(Peer::RenderServer(Pid(900))).unwrap();
-        let hello = ClientMessage::PresentLayerContexts;
+        let hello = Hello::RenderServer;
         let _ = server.inner.handle(render_server, hello);
         server.render_server = Some(render_server);
     }
@@ -435,12 +440,12 @@ pub(crate) fn connect(server: &mut Server, pid: u32) -> Client {
 
 /// Have a relay say what kind of app `client` is. It leaves again, so that no activation waits for its answer.
 pub(crate) fn set_app_type(server: &mut Server, client: Client, app_type: AppType) -> Outcome {
-    let relay = server.connect(None).unwrap();
+    let relay = relay_socket(server);
     let (pid, port) = (client.pid.0, PortKind::Session);
     let ask = GetSessionPort.encode();
     let _ = client::send(&mut server.inner, relay, pid, 1, port, &ask);
     let psn = psn_of(client.pid);
-    let report = ClientMessage::MachAppTypeReported { psn, app_type };
+    let report = FromRelay::AppTypeReported { psn, app_type };
     let fx = server.inner.handle(relay, report);
     let _ = server.inner.disconnect(relay);
     server.outcome(fx)
@@ -506,7 +511,7 @@ pub(crate) fn create_at(server: &mut Server, client: Client, bounds: DesktopRect
 }
 
 /// Send a message of the render server.
-pub(crate) fn tell_from_render_server(server: &mut Server, message: ClientMessage) -> Outgoing {
+pub(crate) fn tell_from_render_server(server: &mut Server, message: FromRenderServer) -> Outgoing {
     let render_server = server.render_server.expect("the render server");
     let fx = server.inner.handle(render_server, message);
     assert!(fx.deliveries.iter().all(|sent| sent.to == render_server));

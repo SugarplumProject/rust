@@ -35,8 +35,8 @@ mod imp {
     use std::time::{Duration, Instant};
 
     use rustc_hash::FxHashMap;
-    use sugarplum_ipc::mach::{FrontAppOutcome, MAX_PAYLOAD_LEN};
-    use sugarplum_ipc::{ClientMessage, MessageDecoder, ServerMessage, encode};
+    use sugarplum_ipc::relay::{FromRelay, FrontAppOutcome, MAX_PAYLOAD_LEN, ToRelay};
+    use sugarplum_ipc::{Hello, MessageDecoder, encode};
     use sugarplum_mach_relay::relay::{Config, LaunchServices, Relay};
     use sugarplum_models::{
         AppType, ApplicationInformationSeed, MemoryAccess, MessageId, PortHandle, PortKind,
@@ -107,6 +107,8 @@ mod imp {
     const NDR: [u8; 8] = [0, 0, 0, 0, 1, 0, 0, 0];
     const REGION_LEN: usize = 200_000;
     const WAIT: Duration = Duration::from_secs(10);
+    /// How long the relay waits here before it tries again to reach a compositor that is gone or refused it.
+    const RECONNECT_DELAY: Duration = Duration::from_millis(20);
     /// How long a client waits for a reply that must come at once.
     const PROMPT: Duration = Duration::from_secs(3);
     /// What a scenario may leave in untagged memory: nothing like the regions it moves around.
@@ -237,6 +239,14 @@ mod imp {
     struct Shared {
         accepts: AtomicUsize,
         closes: AtomicUsize,
+        /// The connections whose first message said that they are the relay's.
+        hellos: AtomicUsize,
+        /// Those of which the first read had the hello and nothing else.
+        hellos_alone: AtomicUsize,
+        /// Refuse whoever says hello.
+        refuses: AtomicBool,
+        /// When each refused connection was accepted, and when it was refused.
+        refused: Mutex<Vec<(Instant, Instant)>>,
         /// Every accepted stream, to cut them all at once.
         streams: Mutex<Vec<UnixStream>>,
         /// The next memory handle for the objects made on request.
@@ -294,9 +304,11 @@ mod imp {
     }
 
     fn serve(connection: usize, stream: UnixStream, events: Sender<Event>, shared: Arc<Shared>) {
+        let accepted = Instant::now();
         let writer = Arc::new(Mutex::new(stream.try_clone().unwrap()));
         let mut stream = stream;
         let mut decoder = MessageDecoder::default();
+        let mut greeted = false;
         let mut buffer = vec![0u8; 64 * 1024];
         loop {
             let n = match stream.read(&mut buffer) {
@@ -308,24 +320,46 @@ mod imp {
                 Ok(n) => n,
             };
             decoder.push(&buffer[..n]);
+            if !greeted {
+                let Some(hello) = decoder.next_message::<Hello>().unwrap() else {
+                    continue;
+                };
+                assert_eq!(hello, Hello::Relay, "the first message");
+                greeted = true;
+                shared.hellos.fetch_add(1, Ordering::SeqCst);
+                let mut alone = Vec::new();
+                encode(&hello, &mut alone);
+                if n == alone.len() {
+                    shared.hellos_alone.fetch_add(1, Ordering::SeqCst);
+                }
+                if shared.refuses.load(Ordering::SeqCst) {
+                    let mut out = lock(&writer);
+                    // Before the relay can know of it.
+                    lock(&shared.refused).push((accepted, Instant::now()));
+                    let _ = try_send(&mut out, &ToRelay::Refused);
+                    let _ = out.shutdown(std::net::Shutdown::Both);
+                    shared.closes.fetch_add(1, Ordering::SeqCst);
+                    return;
+                }
+            }
             while let Some(message) = decoder.next_message().unwrap() {
                 let (pid, token, port, msgh_id, payload) = match message {
-                    ClientMessage::MachRequest {
+                    FromRelay::Request {
                         pid,
                         token,
                         port,
                         msgh_id,
                         payload,
                     } => (pid, token, port, msgh_id, payload),
-                    ClientMessage::MachFrontAppReported { token, outcome } => {
+                    FromRelay::FrontAppReported { token, outcome } => {
                         let _ = events.send(Event::FrontApp(token, outcome));
                         continue;
                     }
-                    ClientMessage::MachAppTypeReported { psn, app_type } => {
+                    FromRelay::AppTypeReported { psn, app_type } => {
                         let _ = events.send(Event::AppType(psn, app_type));
                         continue;
                     }
-                    _ => continue,
+                    FromRelay::MemoryData { .. } => continue,
                 };
                 let _ = events.send(Event::Request {
                     connection,
@@ -340,7 +374,7 @@ mod imp {
                         let handle = PortHandle::memory(0).unwrap();
                         let mut out = lock(&writer);
                         send(&mut out, &create(handle, MemoryAccess::ReadWrite));
-                        let write = ServerMessage::MachMemoryWrite {
+                        let write = ToRelay::MemoryWrite {
                             handle,
                             offset: 0,
                             bytes: MEMORY_A.to_vec(),
@@ -353,13 +387,13 @@ mod imp {
                         let times = if msgh_id == WAKE_EVENT_PORT { 8 } else { 1 };
                         let mut out = lock(&writer);
                         for _ in 0..times {
-                            send(&mut out, &ServerMessage::MachWake { port });
+                            send(&mut out, &ToRelay::Wake { port });
                         }
                     }
                     WAKE_REFUSED => {
                         let mut out = lock(&writer);
                         for port in shared.refused_handles() {
-                            send(&mut out, &ServerMessage::MachWake { port });
+                            send(&mut out, &ToRelay::Wake { port });
                         }
                     }
                     SIGNAL => {
@@ -368,7 +402,7 @@ mod imp {
                         else {
                             panic!("a signal request carries one port");
                         };
-                        send(&mut lock(&writer), &ServerMessage::MachSignal { port });
+                        send(&mut lock(&writer), &ToRelay::Signal { port });
                     }
                     SIGNAL_KEPT | SIGNAL_EVENT_PORT => {
                         let handle = if msgh_id == SIGNAL_KEPT {
@@ -377,12 +411,12 @@ mod imp {
                             &shared.event_handle
                         };
                         let port = PortHandle(handle.load(Ordering::SeqCst));
-                        send(&mut lock(&writer), &ServerMessage::MachSignal { port });
+                        send(&mut lock(&writer), &ToRelay::Signal { port });
                     }
                     SIGNAL_REFUSED => {
                         let mut out = lock(&writer);
                         for port in shared.refused_handles() {
-                            send(&mut out, &ServerMessage::MachSignal { port });
+                            send(&mut out, &ToRelay::Signal { port });
                         }
                     }
                     _ => {}
@@ -394,7 +428,7 @@ mod imp {
                 let deliver = {
                     let writer = writer.clone();
                     move |reply: Vec<u8>| {
-                        let reply = ServerMessage::MachReply {
+                        let reply = ToRelay::Reply {
                             token,
                             payload: reply,
                         };
@@ -415,8 +449,8 @@ mod imp {
         }
     }
 
-    const fn create(handle: PortHandle, access: MemoryAccess) -> ServerMessage {
-        ServerMessage::MachMemoryCreate {
+    const fn create(handle: PortHandle, access: MemoryAccess) -> ToRelay {
+        ToRelay::MemoryCreate {
             handle,
             size: 100,
             access,
@@ -424,13 +458,13 @@ mod imp {
     }
 
     /// Write a message to the relay.
-    fn try_send(stream: &mut UnixStream, message: &ServerMessage) -> std::io::Result<()> {
+    fn try_send(stream: &mut UnixStream, message: &ToRelay) -> std::io::Result<()> {
         let mut bytes = Vec::new();
         encode(message, &mut bytes);
         stream.write_all(&bytes)
     }
 
-    fn send(stream: &mut UnixStream, message: &ServerMessage) {
+    fn send(stream: &mut UnixStream, message: &ToRelay) {
         try_send(stream, message).unwrap();
     }
 
@@ -446,7 +480,7 @@ mod imp {
         let token = Seq(77);
         send(
             &mut lock(writer),
-            &ServerMessage::MachMemoryRead {
+            &ToRelay::MemoryRead {
                 handle,
                 offset,
                 len,
@@ -456,7 +490,7 @@ mod imp {
         let mut buffer = vec![0u8; 4096];
         loop {
             if let Some(message) = decoder.next_message().unwrap() {
-                if let ClientMessage::MachMemoryData {
+                if let FromRelay::MemoryData {
                     token: answered,
                     bytes,
                 } = message
@@ -499,7 +533,7 @@ mod imp {
             4,
         );
         // A write past the end changes nothing.
-        let write = ServerMessage::MachMemoryWrite {
+        let write = ToRelay::MemoryWrite {
             handle,
             offset: 1 << 20,
             bytes: b"nope".to_vec(),
@@ -650,7 +684,10 @@ mod imp {
             for (connection, stream) in listener.incoming().enumerate() {
                 let Ok(stream) = stream else { return };
                 accepting.accepts.fetch_add(1, Ordering::SeqCst);
-                lock(&accepting.streams).push(stream.try_clone().unwrap());
+                // One that is refused closes itself, which a second descriptor here would prevent.
+                if !accepting.refuses.load(Ordering::SeqCst) {
+                    lock(&accepting.streams).push(stream.try_clone().unwrap());
+                }
                 let events_out = events_out.clone();
                 let shared = accepting.clone();
                 thread::spawn(move || serve(connection, stream, events_out, shared));
@@ -684,7 +721,7 @@ mod imp {
         let service_send = service.make_send().map_err(|e| e.to_string())?;
         kernel::bootstrap_register_service(&name, &service_send).map_err(|e| e.to_string())?;
         let mut config = Config::new(DarlingPath::new(socket.clone()));
-        config.reconnect_delay = Duration::from_millis(20);
+        config.reconnect_delay = RECONNECT_DELAY;
         let (calls_out, calls) = channel();
         let (results, results_in) = channel();
         let apps = Arc::new(Mutex::new(Apps::default()));
@@ -1009,7 +1046,7 @@ mod imp {
         let psn = |low| ProcessSerialNumber { high: 0, low };
         // The relay opens its control socket first, at start.
         let report = |low, token| {
-            let message = ServerMessage::MachFrontApp {
+            let message = ToRelay::FrontApp {
                 psn: psn(low),
                 token: Seq(token),
             };
@@ -1079,9 +1116,9 @@ mod imp {
     ) -> Result<(), String> {
         let psn = |low| ProcessSerialNumber { high: 0, low };
         let to_relay = |message| send(&mut lock(&compositor.shared.streams)[0], &message);
-        let ask = |low| to_relay(ServerMessage::MachAppType { psn: psn(low) });
+        let ask = |low| to_relay(ToRelay::AppType { psn: psn(low) });
         let report = |low, token| {
-            to_relay(ServerMessage::MachFrontApp {
+            to_relay(ToRelay::FrontApp {
                 psn: psn(low),
                 token: Seq(token),
             });
@@ -1473,6 +1510,10 @@ mod imp {
             })?;
         }
 
+        refusals(&client, &session, compositor, |label, scenario| {
+            leak_meter(label, slow, compositor, scenario)
+        })?;
+
         // 3. An oversized out-of-line region: the client gets an error and the control socket stays up.
         leak_meter("an oversized out-of-line region", 40, compositor, || {
             let big = request(SEND_REGION).region(&[]).body(&ndr(&[])).build();
@@ -1759,7 +1800,7 @@ mod imp {
         }
     }
 
-    /// Scenario 11, `MachWake`: the compositor wakes a client's event port through the relay. The bare id-0 message arrives, and a
+    /// Scenario 11, `Wake`: the compositor wakes a client's event port through the relay. The bare id-0 message arrives, and a
     /// full queue and a dead port are not errors. A handle that is not a send right of this connection (unknown, null,
     /// another request's, a send-once right) and any wake on the control socket are refused and deliver nothing.
     fn wakes(name: &str, alive: &impl Fn() -> Result<(), String>) -> Result<(), String> {
@@ -1852,7 +1893,7 @@ mod imp {
         Ok(())
     }
 
-    /// Scenario 12, `MachSignal`: a client blocks on a semaphore it sent in a one-way request, as `SLSReenableUpdate` does,
+    /// Scenario 12, `Signal`: a client blocks on a semaphore it sent in a one-way request, as `SLSReenableUpdate` does,
     /// and the compositor has the relay signal it. Each signal uses the right up. What a connection may not name is
     /// refused and changes nothing, and a semaphore that is gone does no harm.
     fn signals(
@@ -1984,6 +2025,132 @@ mod imp {
         signalled(&semaphore, "a request after the refusals")?;
         println!("12: a signal of a port that is no semaphore costs that right only");
         alive()
+    }
+
+    /// The compositor refuses the relay: every request is answered as if it had died, and the control socket waits before it tries
+    /// again. A socket that is only lost is opened again at once.
+    fn refusals(
+        client: &Client,
+        session: &SendRight,
+        compositor: &Compositor,
+        meter: impl Fn(&str, &mut dyn FnMut() -> Result<(), String>) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let shared = &compositor.shared;
+        let count = |counter: &AtomicUsize| counter.load(Ordering::SeqCst);
+        let get_session_port = || {
+            let request = request(GetSessionPort::ID).build();
+            client.call(&client.service, &request, PROMPT)
+        };
+        let died = |reply: &ReceivedMessage, id| match is_error_reply(reply, id)? {
+            code if code == i32::from(MigError::ServerDied) => Ok(()),
+            code => Err(format!("expected MIG_SERVER_DIED, got {code}")),
+        };
+        // Lose the control socket, and come back when the relay knows: it answers what was pending.
+        let lose = || {
+            let waiting = ReceiveRight::allocate().map_err(|e| e.to_string())?;
+            outgoing(
+                &request(HANG).build(),
+                &client.service,
+                Some((&waiting, true)),
+            )
+            .send(WAIT)
+            .map_err(|e| e.to_string())?;
+            // The compositor has the request, so the relay waits for its answer.
+            loop {
+                match compositor.events.recv_timeout(PROMPT) {
+                    Ok(Event::Request { id: HANG, .. }) => break,
+                    Ok(_) => {}
+                    Err(_) => return Err("the request did not arrive".to_owned()),
+                }
+            }
+            shared.cut_all();
+            let reply = kernel::receive(&waiting, Some(PROMPT)).map_err(|e| e.to_string())?;
+            died(&reply, HANG)
+        };
+
+        meter("a lost control socket is opened again at once", &mut || {
+            lose()?;
+            get_session_port().and_then(|reply| retcode_or_zero(&reply))
+        })?;
+        meter("the compositor refuses the relay", &mut || {
+            shared.refuses.store(true, Ordering::SeqCst);
+            lose()?;
+            lock(&shared.refused).clear();
+            let started = Instant::now();
+            while lock(&shared.refused).len() < 3 {
+                if started.elapsed() > WAIT {
+                    return Err("the relay did not try again".into());
+                }
+                // Several at once, so that some are written after the refusal and before the relay has read it. The long one is
+                // refused before it is written whole.
+                let big = pattern(1);
+                let long = request(SEND_REGION).region(&big).body(&ndr(&[])).build();
+                let short = request(GetSessionPort::ID).build();
+                let mut waiting = Vec::new();
+                for (id, payload) in [
+                    (SEND_REGION, &long),
+                    (GetSessionPort::ID, &short),
+                    (GetSessionPort::ID, &short),
+                ] {
+                    let port = ReceiveRight::allocate().map_err(|e| e.to_string())?;
+                    let mut message = outgoing(payload, &client.service, Some((&port, true)));
+                    if id == SEND_REGION {
+                        message.region(0, &big).map_err(|e| e.to_string())?;
+                    }
+                    message.send(WAIT).map_err(|e| e.to_string())?;
+                    waiting.push((id, port));
+                }
+                for (id, port) in waiting {
+                    let reply = kernel::receive(&port, Some(PROMPT)).map_err(|e| e.to_string())?;
+                    died(&reply, id)?;
+                }
+            }
+            // The times are the compositor's: a slow computer makes the gaps longer and never shorter.
+            let refused = std::mem::take(&mut *lock(&shared.refused));
+            for pair in refused.windows(2) {
+                let [(_, refused), (next, _)] = [pair[0], pair[1]];
+                let gap = next.saturating_duration_since(refused);
+                if gap < RECONNECT_DELAY {
+                    return Err(format!(
+                        "the next control socket came {gap:?} after a refusal"
+                    ));
+                }
+            }
+
+            // The socket of a new connection is refused as well, and nothing of the connection is left.
+            let event = ReceiveRight::allocate().map_err(|e| e.to_string())?;
+            let event_send = event.make_send().map_err(|e| e.to_string())?;
+            let accepts = count(&shared.accepts);
+            let mut new = outgoing(
+                &new_connection_request(),
+                session,
+                Some((&client.reply, true)),
+            );
+            new.copy_right(0, &event_send).map_err(|e| e.to_string())?;
+            new.send(WAIT).map_err(|e| e.to_string())?;
+            let reply = kernel::receive(&client.reply, Some(PROMPT)).map_err(|e| e.to_string())?;
+            died(&reply, NewConnectionPort::ID)?;
+            if count(&shared.accepts) != accepts + 1 {
+                return Err("a new connection did not open one socket".into());
+            }
+
+            shared.refuses.store(false, Ordering::SeqCst);
+            thread::sleep(RECONNECT_DELAY);
+            get_session_port().and_then(|reply| retcode_or_zero(&reply))
+        })?;
+        let (accepts, hellos) = (count(&shared.accepts), count(&shared.hellos));
+        if accepts != hellos {
+            return Err(format!("{hellos} of {accepts} sockets said hello first"));
+        }
+        // The relay opens one control socket at its start, when it has nothing else to say.
+        let alone = count(&shared.hellos_alone);
+        if alone != 1 {
+            return Err(format!("{alone} sockets had the hello without a request"));
+        }
+        println!(
+            "13: a refused relay waits before it tries again, and said hello first on {hellos} sockets"
+        );
+        Ok(())
     }
 
     /// A request with one descriptor of the given kind (0 port, 2 out-of-line ports), for the relay to refuse.

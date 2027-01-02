@@ -1,6 +1,8 @@
 //! The presenter, which is the render server: which of its frames are taken, and what it is told about the windows.
 
-use sugarplum_ipc::{ClientMessage, ServerMessage};
+use sugarplum_ipc::Hello;
+use sugarplum_ipc::relay::FromRelay;
+use sugarplum_ipc::render_server::{FromRenderServer, ToRenderServer};
 use sugarplum_models::{
     BackingType, BufferId, ConnectionId, DesktopPoint, DesktopSize, FrameNumber, HostTime, Pid,
     PortHandle, PortKind, Rows, Seq, WindowId, WindowTags,
@@ -9,11 +11,13 @@ use sugarplum_skylight_protocol::handshake::NewConnectionPort;
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::session::SessionUser;
-use sugarplum_windowserver_base::{Backings, Config, Outgoing, Peer, WindowKey, WindowServer};
+use sugarplum_windowserver_base::{
+    Backings, Config, Outgoing, Peer, ToClient, WindowKey, WindowServer,
+};
 
 use crate::support::{
-    SharedMemory, flush, present_frame, release, render_server, reply, retcode, send, server,
-    set_context, shaped_client, window_region,
+    SharedMemory, flush, present_frame, relay_socket, release, render_server, reply, retcode, send,
+    server, set_context, shaped_client, window_region,
 };
 
 #[test]
@@ -57,11 +61,14 @@ fn import_dirty(server: &mut WindowServer<SharedMemory>) -> Vec<WindowKey> {
     imported
 }
 
-fn presenter_deliveries(fx: &Outgoing, presenter: ConnectionId) -> Vec<&ServerMessage> {
+fn presenter_deliveries(fx: &Outgoing, presenter: ConnectionId) -> Vec<&ToRenderServer> {
     fx.deliveries
         .iter()
         .filter(|delivery| delivery.to == presenter)
-        .map(|delivery| &delivery.message)
+        .map(|delivery| match &delivery.message {
+            ToClient::RenderServer(message) => message,
+            other => panic!("{other:?}"),
+        })
         .collect()
 }
 
@@ -80,7 +87,7 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
     let mut server = WindowServer::new(config, SessionUser::default(), SharedMemory::default());
     let pid = 87;
     let call = |server: &mut WindowServer<SharedMemory>, client, token, port, payload: &[u8]| {
-        let message = ClientMessage::MachRequest {
+        let message = FromRelay::Request {
             pid: Pid(pid),
             token: Some(Seq(token)),
             port,
@@ -89,7 +96,7 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
         };
         server.handle(client, message)
     };
-    let client = server.connect(None).unwrap();
+    let client = relay_socket(&mut server);
     let hello = NewConnectionPort {
         event_port: PortHandle(3),
         bundle: "com.apple.calculator".into(),
@@ -182,17 +189,17 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
 
     // The presenter's hello is answered, and that is the only thing it is sent.
     let presenting = server.connect(Peer::RenderServer(Pid(900))).unwrap();
-    let fx = server.handle(presenting, ClientMessage::PresentLayerContexts);
+    let fx = server.handle(presenting, Hello::RenderServer);
     assert_eq!(
         presenter_deliveries(&fx, presenting),
-        [&ServerMessage::PresenterAttached]
+        [&ToRenderServer::Attached]
     );
     // It is told of the size that the server will take, which has the display's two pixels per point.
     let wanted = sugarplum_models::PixelSize::new(464, 642);
     let fx = set_context(&mut server, client, pid, wid, 7);
     let sent = presenter_deliveries(&fx, presenting);
     assert!(
-        matches!(sent[..], [ServerMessage::WindowLayers(layers)] if layers.size == wanted),
+        matches!(sent[..], [ToRenderServer::WindowLayers(layers)] if layers.size == wanted),
         "{sent:?}"
     );
 
@@ -202,7 +209,7 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
     let fx = present_frame(&mut server, presenting, wid, layer, &[]);
     assert_eq!(
         presenter_deliveries(&fx, presenting),
-        [&ServerMessage::BuffersRefused { wid, size: layer }]
+        [&ToRenderServer::BuffersRefused { wid, size: layer }]
     );
     assert!(import_dirty(&mut server).is_empty());
     assert_eq!(server.window_list().0["windows"][0]["onscreen"], false);
@@ -211,7 +218,7 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
     assert!(fx.redraw);
     let sent = presenter_deliveries(&fx, presenting);
     assert!(
-        matches!(sent[..], [&ServerMessage::BufferReleased { wid: of, taken: true, .. }] if of == wid),
+        matches!(sent[..], [&ToRenderServer::BufferReleased { wid: of, taken: true, .. }] if of == wid),
         "{sent:?}"
     );
     assert_eq!(import_dirty(&mut server), [key]);
@@ -269,7 +276,7 @@ fn gone_to(fx: &Outgoing, presenter: ConnectionId) -> Vec<Result<WindowId, Strin
     presenter_deliveries(fx, presenter)
         .into_iter()
         .map(|message| match message {
-            ServerMessage::WindowGone { wid } => Ok(*wid),
+            ToRenderServer::WindowGone { wid } => Ok(*wid),
             other => Err(format!("{other:?}")),
         })
         .collect()
@@ -326,7 +333,7 @@ fn a_flush_for_a_window_the_server_does_not_have_is_answered_with_window_gone() 
     let (client, wid) = shaped_client(&mut server, 1720, 100, 100);
     let _ = set_context(&mut server, client, 1720, wid, 7);
     let presenting = render_server(&mut server);
-    let flush_message = |wid| ClientMessage::Flush {
+    let flush_message = |wid| FromRenderServer::Flush {
         wid,
         buffer: BufferId(1),
         frame: FrameNumber(1),

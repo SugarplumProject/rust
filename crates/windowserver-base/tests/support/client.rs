@@ -1,13 +1,13 @@
 //! What an app of Apple's SkyLight sends the server and reads from it, for the tests of the whole server and of its requests.
 
-use sugarplum_ipc::{ClientMessage, ServerMessage};
+use sugarplum_ipc::relay::{FromRelay, ToRelay};
 use sugarplum_models::{ConnectionId, Pid, PortHandle, PortKind, Seq};
 use sugarplum_skylight_protocol::connection::GetPortStreamOutofline;
 use sugarplum_skylight_protocol::connection::event_stream::{StreamRecord, shapes};
 use sugarplum_skylight_protocol::handshake::NewConnectionPort;
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
-use sugarplum_windowserver_base::{Backings, Outgoing, WindowServer};
+use sugarplum_windowserver_base::{Backings, Outgoing, ToClient, WindowServer};
 
 pub(crate) fn send<B: Backings>(
     server: &mut WindowServer<B>,
@@ -17,7 +17,7 @@ pub(crate) fn send<B: Backings>(
     port: PortKind,
     payload: &[u8],
 ) -> Outgoing {
-    let message = ClientMessage::MachRequest {
+    let message = FromRelay::Request {
         pid: Pid(pid),
         token: (token != 0).then_some(Seq(token)),
         port,
@@ -32,12 +32,12 @@ pub(crate) fn reply(fx: &Outgoing) -> Vec<u8> {
     let replies: Vec<_> = fx
         .deliveries
         .iter()
-        .filter(|delivery| matches!(delivery.message, ServerMessage::MachReply { .. }))
+        .filter(|delivery| matches!(delivery.message, ToClient::Relay(ToRelay::Reply { .. })))
         .collect();
     let [delivery] = replies[..] else {
         panic!("expected one reply in {:?}", fx.deliveries)
     };
-    let ServerMessage::MachReply { payload, .. } = &delivery.message else {
+    let ToClient::Relay(ToRelay::Reply { payload, .. }) = &delivery.message else {
         unreachable!("only replies were kept")
     };
     payload.clone()
@@ -89,7 +89,7 @@ pub(crate) fn ask<B: Backings>(
 
 /// The connections that a request's effects wake.
 pub(crate) fn woken(fx: &Outgoing) -> Vec<ConnectionId> {
-    let wakes = |message: &ServerMessage| matches!(message, ServerMessage::MachWake { .. });
+    let wakes = |message: &ToClient| matches!(message, ToClient::Relay(ToRelay::Wake { .. }));
     let wakes = fx.deliveries.iter().filter(|sent| wakes(&sent.message));
     wakes.map(|sent| sent.to).collect()
 }
