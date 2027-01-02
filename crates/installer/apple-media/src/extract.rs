@@ -13,7 +13,7 @@ use std::thread;
 use sha2::{Digest, Sha256};
 
 use crate::error::{Error, Result};
-use crate::macho::{change_dependency, is_mach_o};
+use crate::macho::is_mach_o;
 use crate::path::RelativePath;
 use crate::release::{Release, Wanted};
 use crate::tree::{Folder, Hash, Node};
@@ -24,9 +24,6 @@ const PART: &str = "the software update";
 
 /// Each thread needs about 25 MiB, and more of them would mostly wait for the disk.
 const MAX_THREADS: usize = 8;
-
-/// The largest library that is changed, which is done in memory. The one of Big Sur has 100 KB.
-const MAX_CHANGED_FILE: usize = 64 << 20;
 
 /// How to [`extract()`] or [`verify()`](crate::verify()).
 #[derive(Clone, Copy, Default)]
@@ -370,7 +367,6 @@ fn write_entry(
             &staging.join(wanted.tree_name).join(path.as_str()),
             entry.path,
             contents,
-            wanted,
         )?,
     };
     Ok(Some(Found {
@@ -381,12 +377,7 @@ fn write_entry(
 }
 
 /// Writes one file and hashes it on the way.
-fn write_file(
-    to: &Path,
-    from: &str,
-    contents: &mut dyn Contents,
-    wanted: &Wanted<'_>,
-) -> Result<Node> {
+fn write_file(to: &Path, from: &str, contents: &mut dyn Contents) -> Result<Node> {
     if let Some(folder) = to.parent() {
         fs::create_dir_all(folder).map_err(write_error(folder))?;
     }
@@ -397,7 +388,7 @@ fn write_file(
     let mut hasher = Sha256::new();
     let mut size = 0;
     let mut magic = [0; 4];
-    let mut write = |part: &[u8]| {
+    contents.read(&mut |part| {
         if let Some(rest) = usize::try_from(size)
             .ok()
             .and_then(|size| magic.get_mut(size..))
@@ -408,21 +399,7 @@ fn write_file(
         size += part.len() as u64;
         hasher.update(part);
         file.write_all(part).map_err(write_error(to))
-    };
-    if let Some(change) = wanted.change {
-        let mut whole = Vec::new();
-        contents.read(&mut |part| {
-            if whole.len() + part.len() > MAX_CHANGED_FILE {
-                return Err(Error::damaged(PART, format!("{from} is too large")));
-            }
-            whole.extend(part);
-            Ok(())
-        })?;
-        change_dependency(&mut whole, change)?;
-        write(&whole)?;
-    } else {
-        contents.read(&mut write)?;
-    }
+    })?;
     let executable = is_mach_o(magic);
     if executable {
         file.set_permissions(Permissions::from_mode(0o755))

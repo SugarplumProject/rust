@@ -7,7 +7,6 @@ use std::borrow::Cow;
 use uuid::uuid;
 
 use super::{Layout, MacOsVersion, Pin, Release, Rule, Tree};
-use crate::macho::DependencyChange;
 use crate::tree::{Hash, TreeSignature};
 
 /// Big Sur 11.7.11 (20G1443), in the folders that `runtime/paths.sh` lists for `SUGARPLUM_RUNTIME_APPLE`, and `extras`.
@@ -68,6 +67,12 @@ const DAEMONS: Tree<'_> = Tree {
         // The daemons themselves are in UI, with the rest of their folder.
         Rule::Item("System/Library/LaunchAgents/com.apple.fontd.useragent.plist"),
         Rule::Item("System/Library/LaunchAgents/com.apple.FontWorker.plist"),
+        // What compiles the programs of OpenCL. The folders 3425AMD and 3600 have others, with an LLVM of their own.
+        Rule::Item("System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/CVMServer"),
+        Rule::Item("System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/CVMCompiler"),
+        Rule::Item("System/Library/LaunchDaemons/com.apple.cvmsServ.plist"),
+        Rule::Item("System/Library/LaunchAgents/com.apple.cvmsCompAgent_x86_64.plist"),
+        Rule::Item("System/Library/LaunchAgents/com.apple.cvmsCompAgent_x86_64_1.plist"),
         Rule::Item("System/Library/Sandbox/Profiles/system.sb"),
         Rule::Item("System/Library/Sandbox/Profiles/com.apple.iconservicesd.sb"),
         Rule::Item("System/Library/Sandbox/Profiles/com.apple.iconservicesagent.sb"),
@@ -124,6 +129,26 @@ const DAEMONS: Tree<'_> = Tree {
         Pin::File(
             "com.apple.FontWorker.plist",
             hash("f0edff5ba7ca93acfcb462d61f1f40e75d92e6caaf8fa99393bc470885066da8"),
+        ),
+        Pin::File(
+            "CVMServer",
+            hash("320f364b37084e2af8fc6a3760a6e1179de8b6c6961f8546ba8d9e5a8182ff99"),
+        ),
+        Pin::File(
+            "CVMCompiler",
+            hash("73f7e721990266b0591e7eba37c8da95a6f31f502b451a641cfd38b0c994dd71"),
+        ),
+        Pin::File(
+            "com.apple.cvmsServ.plist",
+            hash("b4e9090b0614ec248c660c847c2f5c044f89bad7aaad83f24aad966724aa6395"),
+        ),
+        Pin::File(
+            "com.apple.cvmsCompAgent_x86_64.plist",
+            hash("d2bf360121fea1e1d1ec86a09c2f8cea99d67c2ce8831403bab69bea913dbb47"),
+        ),
+        Pin::File(
+            "com.apple.cvmsCompAgent_x86_64_1.plist",
+            hash("dd717f0a641afa9ee44751c61f28f8269b5df367127976c616789d2f1870928a"),
         ),
         Pin::File(
             "system.sb",
@@ -212,8 +237,8 @@ const UI: Tree<'_> = Tree {
     ))],
 };
 
-/// What OpenCL needs beside the cache to compile for the processor in the app: no `openclc`, and nothing for i386, arm64 or a GPU.
-/// CoreImage draws with it.
+/// What OpenCL and its compiler, `CVMCompiler` in [`DAEMONS`], need beside the cache for the processor: no `openclc`, and nothing for
+/// i386, arm64 or a GPU. CoreImage draws with it.
 const OPENCL: Tree<'_> = Tree {
     name: "opencl",
     extra: false,
@@ -251,20 +276,9 @@ const OPENCL: Tree<'_> = Tree {
         Rule::Item(
             "System/Library/Frameworks/OpenGL.framework/Versions/A/Resources/cvmsConfig.plist",
         ),
-        // OpenGL opens its client without a daemon at the second path, which Big Sur does not ship. This is the client for LLVM 3.2. (The
-        // one in 3600 needs a newer LLVM than Vectorizer.dylib of OpenCL, and crashes in it.) It links an LLVM of its own in 3425AMD, and
-        // gets the one of the rest of OpenCL instead, which has the same version and all that it needs, so that an app loads only one.
-        Rule::Relinked {
-            from: "System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/3425AMD/libCoreVMClient.mono.dylib",
-            to: "System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libCoreVMClient.mono.dylib",
-            change: DependencyChange {
-                from: "/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/3425AMD/libLLVMContainer.dylib",
-                to: "/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libLLVMContainer.dylib",
-            },
-        },
     ],
     pins: &[Pin::Tree(signature(
-        "b0b6ec0ba66a09d26fd9d950483aed1472b044d722829d5bc730f137e1ced420",
+        "132279bd223a19d61a4d9e2bbc3c1b389510f6fc1fd3d1ea9452e557b933d3f7",
     ))],
 };
 
@@ -474,8 +488,7 @@ mod tests {
             (
                 GL,
                 &[
-                    "Versions/A/Libraries/CVMServer",
-                    "Versions/A/Libraries/3600/libCoreVMClient.mono.dylib",
+                    "Versions/A/Libraries/3600/CVMCompiler",
                     "Versions/A/Libraries/3425AMD/CVMCompiler",
                     "Versions/A/Resources/Info.plist",
                 ],
@@ -492,16 +505,12 @@ mod tests {
     }
 
     #[test]
-    fn the_client_without_a_daemon_goes_where_opengl_opens_it() {
-        assert_eq!(
-            place(
-                GL,
-                "Versions/A/Libraries/3425AMD/libCoreVMClient.mono.dylib"
-            ),
-            Some((
-                "opencl",
-                format!("{GL}/Versions/A/Libraries/libCoreVMClient.mono.dylib")
-            ))
-        );
+    fn the_daemons_are_in_one_folder() {
+        for name in ["CVMServer", "CVMCompiler"] {
+            assert_eq!(
+                place(GL, &format!("Versions/A/Libraries/{name}")),
+                Some(("daemons", name.to_owned()))
+            );
+        }
     }
 }

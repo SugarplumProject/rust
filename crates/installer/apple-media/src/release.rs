@@ -5,7 +5,6 @@ use std::borrow::Cow;
 use derive_more::Display;
 use uuid::Uuid;
 
-use crate::macho::DependencyChange;
 use crate::tree::{Hash, TreeSignature};
 
 mod big_sur;
@@ -80,15 +79,6 @@ pub enum Rule<'a> {
         /// Which of its versions has the resources.
         version: &'a str,
     },
-    /// A library that goes to another place and takes a library that it needs from another one.
-    Relinked {
-        /// Its path in macOS.
-        from: &'a str,
-        /// The path that it gets, as if it had that one in macOS.
-        to: &'a str,
-        /// The other library.
-        change: DependencyChange<'a>,
-    },
 }
 
 /// What a part of a [`Tree`] has to be.
@@ -131,8 +121,6 @@ pub(crate) struct Wanted<'a> {
     pub(crate) tree_name: &'a str,
     layout: Layout<'a>,
     pattern: Pattern,
-    moved: Option<&'a str>,
-    pub(crate) change: Option<DependencyChange<'a>>,
 }
 
 impl Wanted<'_> {
@@ -147,8 +135,7 @@ impl Wanted<'_> {
     }
 
     /// Where in its tree a path goes that it [matches](Self::matches), or `None` if the tree has no place for it.
-    pub(crate) fn place<'p>(&'p self, path: &'p str) -> Option<&'p str> {
-        let path = self.moved.unwrap_or(path);
+    pub(crate) fn place<'p>(&self, path: &'p str) -> Option<&'p str> {
         match self.layout {
             Layout::AsOnMacOs => Some(path),
             Layout::Below(folder) => path.strip_prefix(folder)?.strip_prefix('/'),
@@ -198,44 +185,27 @@ impl<'a> Release<'a> {
     pub(crate) fn wanted(&self, extras: bool) -> Vec<Wanted<'a>> {
         let mut all = Vec::new();
         for (index, tree) in self.trees(extras) {
-            let mut add = |pattern, moved, change| {
+            let mut add = |pattern| {
                 all.push(Wanted {
                     tree: index,
                     tree_name: tree.name,
                     layout: tree.layout,
                     pattern,
-                    moved,
-                    change,
                 })
             };
             for rule in tree.rules {
                 match *rule {
-                    Rule::Folder(folder) => add(Pattern::Below(format!("{folder}/")), None, None),
-                    Rule::Item(path) => add(Pattern::Exactly(path.to_owned()), None, None),
-                    Rule::Files { folder, ending } => add(
-                        Pattern::In(format!("{folder}/"), ending.to_owned()),
-                        None,
-                        None,
-                    ),
-                    Rule::Resources { framework, version } => {
-                        add(
-                            Pattern::Exactly(format!("{framework}/Resources")),
-                            None,
-                            None,
-                        );
-                        add(
-                            Pattern::Exactly(format!("{framework}/Versions/Current")),
-                            None,
-                            None,
-                        );
-                        add(
-                            Pattern::Below(format!("{framework}/Versions/{version}/Resources/")),
-                            None,
-                            None,
-                        );
+                    Rule::Folder(folder) => add(Pattern::Below(format!("{folder}/"))),
+                    Rule::Item(path) => add(Pattern::Exactly(path.to_owned())),
+                    Rule::Files { folder, ending } => {
+                        add(Pattern::In(format!("{folder}/"), ending.to_owned()))
                     }
-                    Rule::Relinked { from, to, change } => {
-                        add(Pattern::Exactly(from.to_owned()), Some(to), Some(change))
+                    Rule::Resources { framework, version } => {
+                        add(Pattern::Exactly(format!("{framework}/Resources")));
+                        add(Pattern::Exactly(format!("{framework}/Versions/Current")));
+                        add(Pattern::Below(format!(
+                            "{framework}/Versions/{version}/Resources/"
+                        )));
                     }
                 }
             }
@@ -263,11 +233,6 @@ mod tests {
                 Rule::Resources {
                     framework: "System/Library/A.framework",
                     version: "C",
-                },
-                Rule::Relinked {
-                    from: "System/Library/old/lib",
-                    to: "System/Library/new/lib",
-                    change: DependencyChange { from: "a", to: "b" },
                 },
             ],
             pins: &[],
@@ -315,7 +280,6 @@ mod tests {
                 "System/Library/A.framework/Versions/C/Resources/a/b",
                 "A.framework/Versions/C/Resources/a/b",
             ),
-            ("System/Library/old/lib", "new/lib"),
         ] {
             assert_eq!(place(path, false), Some((0, to.to_owned())), "{path}");
         }
@@ -327,7 +291,6 @@ mod tests {
             "System/Library/Formats/x.txt",
             "System/Library/A.framework/Versions/A/Resources/a",
             "System/Library/A.framework/Versions/C/Resources",
-            "System/Library/new/lib",
         ] {
             assert_eq!(place(path, true), None, "{path}");
         }
