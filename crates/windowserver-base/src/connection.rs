@@ -5,6 +5,7 @@ mod app;
 use std::collections::BTreeMap;
 
 use rustc_hash::{FxHashMap, FxHashSet};
+use sugarplum_ipc::Hello;
 use sugarplum_models::{
     AppType, ConnectionId, MessageId, Pid, ProcessSerialNumber, ShowHideOperation,
 };
@@ -25,6 +26,8 @@ pub enum Peer {
     Unknown,
     /// Some process, by the pid that it has for itself.
     Process(Pid),
+    /// The program that this session trusts to be its Mach relay, by the same pid.
+    Relay(Pid),
     /// The program that this session trusts to be its render server, by the same pid.
     RenderServer(Pid),
 }
@@ -34,7 +37,7 @@ impl Peer {
     pub(crate) const fn pid(self) -> Option<Pid> {
         match self {
             Self::Unknown => None,
-            Self::Process(pid) | Self::RenderServer(pid) => Some(pid),
+            Self::Process(pid) | Self::Relay(pid) | Self::RenderServer(pid) => Some(pid),
         }
     }
 }
@@ -46,7 +49,7 @@ impl From<Option<Pid>> for Peer {
     }
 }
 
-/// One open connection: an app's, the relay's control socket, the render server's or a tool's.
+/// One open connection: the relay's for an app or its control socket, the render server's or a tool's.
 #[derive(Default)]
 pub(crate) struct Connection {
     /// The process that opened the socket. The relay opens those of the apps.
@@ -55,9 +58,9 @@ pub(crate) struct Connection {
     pid: Option<Pid>,
     /// What an app has said about itself, from its `NewConnectionPort` on.
     pub app: Option<AppConnection>,
-    /// Whether it is the render server's, which presents the windows that show a layer context
-    /// (`ClientMessage::PresentLayerContexts`). Written only by [`Connections::attach_render_server`].
-    is_render_server: bool,
+    /// What kind of client it is, once its hello was accepted. Until then nothing else that it sends is handled. Written only by
+    /// [`Connections::set_role`].
+    role: Option<Hello>,
     /// Message ids of unhandled Mach routines already logged for it.
     unhandled: FxHashSet<MessageId>,
     /// Opcodes of transaction operations that are not read, already logged for it.
@@ -269,23 +272,33 @@ impl Connections {
         })
     }
 
-    /// Make a connection the render server's. `false` if there is one already, or if the connection does not exist.
-    pub fn attach_render_server(&mut self, id: ConnectionId) -> bool {
-        if self.render_server().is_some() {
-            return false;
+    /// Note what kind of client a connection is, for as long as it is open.
+    pub fn set_role(&mut self, id: ConnectionId, role: Hello) {
+        if let Some(connection) = self.by_id.get_mut(&id) {
+            connection.role = Some(role);
         }
-        let Some(connection) = self.by_id.get_mut(&id) else {
-            return false;
-        };
-        connection.is_render_server = true;
-        true
+    }
+
+    /// What kind of client a connection is, if its hello was accepted.
+    pub fn role_of(&self, id: ConnectionId) -> Option<Hello> {
+        self.by_id.get(&id)?.role
+    }
+
+    /// Whether the relay has a connection.
+    pub fn has_relay(&self) -> bool {
+        self.with_role(Hello::Relay).is_some()
     }
 
     /// The render server's connection, if it is attached.
     pub fn render_server(&self) -> Option<ConnectionId> {
+        self.with_role(Hello::RenderServer)
+    }
+
+    /// The oldest connection of a kind.
+    fn with_role(&self, role: Hello) -> Option<ConnectionId> {
         self.by_id
             .iter()
-            .find(|(_, connection)| connection.is_render_server)
+            .find(|(_, connection)| connection.role == Some(role))
             .map(|(&id, _)| id)
     }
 

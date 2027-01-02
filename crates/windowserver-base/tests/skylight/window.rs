@@ -7,7 +7,7 @@
 
 use euclid::{Length, Rect};
 use rustc_hash::FxHashMap;
-use sugarplum_ipc::ServerMessage;
+use sugarplum_ipc::relay::ToRelay;
 use sugarplum_models::{
     BackingType, ColorSpaceId, DesktopPoint, DisplayChangedSeed, EventMask, HostTime, MessageId,
     OrderPlace, Pid, PixelScale, PortKind, WindowId, WindowTags,
@@ -19,7 +19,7 @@ use sugarplum_skylight_protocol::window::{
     DeleteWindowProperty, DeleteWindowRegion, PropertyValue, SetWindowProperty,
     SetWindowRegionInline,
 };
-use sugarplum_windowserver_base::WindowServer;
+use sugarplum_windowserver_base::{ToClient, WindowServer};
 
 use crate::replay::{KnownDifference, Replies};
 use crate::support::{
@@ -126,11 +126,11 @@ fn calculators_recorded_window_setup_builds_its_windows() {
             // Memory was made for the window's state page.
             assert!(fx.deliveries.iter().any(|d| matches!(
                 d.message,
-                ServerMessage::MachMemoryCreate {
+                ToClient::Relay(ToRelay::MemoryCreate {
                     size: 0x28,
                     access: sugarplum_models::MemoryAccess::ReadWrite,
                     ..
-                }
+                })
             )));
             ours.insert(theirs, wid);
             created.push(wid);

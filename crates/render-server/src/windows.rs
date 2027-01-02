@@ -256,7 +256,7 @@ mod tests {
     use std::fs::File;
 
     use euclid::{Rect, point2, size2};
-    use sugarplum_ipc::ServerMessage;
+    use sugarplum_ipc::render_server::{FromRenderServer, ToRenderServer};
     use sugarplum_models::{BufferId, WindowLocal};
     use sugarplum_presenter::RESEND_AFTER;
     use sugarplum_presenter::buffers::{Dropped, Pair, Released};
@@ -389,13 +389,13 @@ mod tests {
             let [Outgoing::Flush(flush)] = sent else {
                 panic!("one frame: {sent:?}");
             };
-            let sugarplum_ipc::ClientMessage::Flush {
+            let FromRenderServer::Flush {
                 wid, buffer, frame, ..
             } = flush.message()
             else {
                 panic!("a frame");
             };
-            let released = ServerMessage::BufferReleased {
+            let released = ToRenderServer::BufferReleased {
                 wid,
                 buffer,
                 frame,
@@ -414,7 +414,7 @@ mod tests {
 
         /// WindowServer drops the pair whose first buffer is `first`.
         fn drop_pair(&mut self, wid: u32, first: u64) {
-            let dropped = ServerMessage::BuffersDropped {
+            let dropped = ToRenderServer::BuffersDropped {
                 wid: WindowId(wid),
                 buffers: [BufferId(first), BufferId(first + 1)],
             };
@@ -582,7 +582,7 @@ mod tests {
         assert_eq!(session.drawings(), 1);
         // The compositor drops the pair with the size.
         let larger = PixelSize::new(8, 3);
-        let dropped = ServerMessage::BuffersDropped {
+        let dropped = ToRenderServer::BuffersDropped {
             wid: WindowId(5),
             buffers: [BufferId(1), BufferId(2)],
         };
@@ -815,7 +815,7 @@ mod tests {
             let (sent, _) = session.draw();
             session.release(&sent, true);
             session.now += FRAME;
-            let dropped = ServerMessage::BuffersDropped {
+            let dropped = ToRenderServer::BuffersDropped {
                 wid: WindowId(5),
                 buffers: [BufferId(1), BufferId(2)],
             };
@@ -833,7 +833,7 @@ mod tests {
             };
             assert!(matches!(
                 flush.message(),
-                sugarplum_ipc::ClientMessage::Flush { rows, buffer: BufferId(3 | 4), .. }
+                FromRenderServer::Flush { rows, buffer: BufferId(3 | 4), .. }
                     if rows == Rows::all(SIZE)
             ));
             assert_eq!(read(&file), [7; 48]);

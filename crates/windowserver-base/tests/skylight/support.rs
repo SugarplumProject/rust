@@ -1,9 +1,9 @@
 //! The server, its clients and their requests, for the tests of every module.
 
-use sugarplum_ipc::ClientMessage;
+use sugarplum_ipc::Hello;
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopSize, LayerContextId, MessageId, OrderPlace, Pid, PixelSize,
-    PortKind, StructuralRegionId, StructuralRegionType, WindowId, WindowTags,
+    PortKind, ProcessSerialNumber, StructuralRegionId, StructuralRegionType, WindowId, WindowTags,
 };
 use sugarplum_skylight_protocol::connection::AddStructuralRegionOfType;
 use sugarplum_skylight_protocol::connection::event_stream::{NotificationRecord, StreamRecord};
@@ -15,6 +15,7 @@ use sugarplum_windowserver_base::{Config, Outgoing, Peer, WindowServer};
 
 use crate::client::new_connection;
 pub(crate) use crate::client::{ask, fetch, reply, retcode, send, woken, word};
+pub(crate) use crate::relay::relay_socket;
 pub(crate) use crate::shared_memory::{SharedMemory, present_frame};
 
 pub(crate) fn server() -> WindowServer<SharedMemory> {
@@ -31,7 +32,7 @@ pub(crate) fn connect(
     pid: u32,
     bundle: &str,
 ) -> ConnectionId {
-    let client = server.connect(Some(Pid(pid))).unwrap();
+    let client = relay_socket(server);
     let fx = send(
         server,
         client,
@@ -48,6 +49,36 @@ pub(crate) fn connect(
         "the connection is registered under the socket's id"
     );
     client
+}
+
+/// Register an application for a client, with the process serial number `0:low`.
+pub(crate) fn application(
+    server: &mut WindowServer<SharedMemory>,
+    client: ConnectionId,
+    pid: u32,
+    low: u32,
+) {
+    use sugarplum_skylight_protocol::session::{
+        AuditSessionId, CreateApplication, ProcessNotificationMask,
+    };
+    let create = CreateApplication {
+        process: psn(low),
+        pid: Pid(pid),
+        name: "App".into(),
+        session: AuditSessionId(0),
+        unknown_44: 0,
+        unknown_48: 0,
+        for_other: false,
+        connection: ConnectionId(0),
+        notifications: ProcessNotificationMask::empty(),
+    };
+    let answer = ask(server, client, pid, 70, &create.encode());
+    assert_eq!(retcode(&answer), 0);
+}
+
+/// The serial number of an app.
+pub(crate) const fn psn(low: u32) -> ProcessSerialNumber {
+    ProcessSerialNumber { high: 0, low }
 }
 
 /// A client with one window.
@@ -95,7 +126,7 @@ pub(crate) fn client_window(
 /// The render server, attached.
 pub(crate) fn render_server(server: &mut WindowServer<SharedMemory>) -> ConnectionId {
     let socket = server.connect(Peer::RenderServer(Pid(900))).unwrap();
-    let _ = server.handle(socket, ClientMessage::PresentLayerContexts);
+    let _ = server.handle(socket, Hello::RenderServer);
     socket
 }
 

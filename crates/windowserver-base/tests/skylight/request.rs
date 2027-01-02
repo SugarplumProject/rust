@@ -1,6 +1,6 @@
 //! What every request goes through: the errors it is refused with, and the warnings a client can cause.
 
-use sugarplum_ipc::ClientMessage;
+use sugarplum_ipc::Hello;
 use sugarplum_models::{
     BackingType, ConnectionId, FrontOptions, LayerContextId, MessageId, Pid, PortKind,
     ProcessSerialNumber, ShowHideOperation, StructuralRegionId, StructuralRegionType, WindowId,
@@ -14,7 +14,7 @@ use tracing::Level;
 
 use crate::support::{
     SharedMemory, client_with_window, connect, region, region_of_bands, register_application,
-    reply, reserve, retcode, send, server, window_region, word,
+    relay_socket, reply, reserve, retcode, send, server, window_region, word,
 };
 
 #[test]
@@ -207,25 +207,48 @@ fn any_other_refusal_is_logged_at_debug() {
 }
 
 #[test]
-fn a_refused_render_server_is_logged_with_its_process_and_the_reason() {
-    let lines = logged("render server refused", || {
+fn a_refused_client_is_logged_with_its_process_and_the_reason_and_warned_of_once() {
+    for (hello, program) in [
+        (Hello::RenderServer, "render server"),
+        (Hello::Relay, "Mach relay"),
+    ] {
+        let lines = logged(&format!("{program} refused"), || {
+            let mut server = server();
+            let _ = connect(&mut server, 2500, "com.apple.calculator");
+            // The same process on a new connection is no news, and another one is.
+            for peer in [Some(Pid(2501)), None, Some(Pid(2501)), Some(Pid(2502))] {
+                let socket = server.connect(peer).unwrap();
+                let _ = server.handle(socket, hello);
+                let _ = server.disconnect(socket);
+            }
+        });
+        let line = |cid, peer| {
+            format!(
+                "{program} refused cid={cid} peer={peer} reason=it is not this session's {program}"
+            )
+        };
+        let expected = [
+            (Level::WARN, line(FIRST.0 + 1, "Some(2501)")),
+            (Level::WARN, line(FIRST.0 + 2, "None")),
+            (Level::DEBUG, line(FIRST.0 + 3, "Some(2501)")),
+            (Level::WARN, line(FIRST.0 + 4, "Some(2502)")),
+        ];
+        assert_eq!(lines, expected);
+    }
+}
+
+#[test]
+fn the_relay_is_worth_one_line_in_the_log_however_many_connections_it_has() {
+    let lines = logged("Mach relay", || {
         let mut server = server();
-        let _ = connect(&mut server, 2500, "com.apple.calculator");
-        for peer in [Some(Pid(2501)), None] {
-            let socket = server.connect(peer).unwrap();
-            let _ = server.handle(socket, ClientMessage::PresentLayerContexts);
+        for _ in 0..3 {
+            let _ = relay_socket(&mut server);
         }
     });
-    let line = |cid, peer| {
-        format!(
-            "render server refused cid={cid} peer={peer} reason=it is not this session's render server"
-        )
-    };
-    let expected = [
-        (Level::WARN, line(FIRST.0 + 1, "Some(2501)")),
-        (Level::WARN, line(FIRST.0 + 2, "None")),
-    ];
-    assert_eq!(lines, expected);
+    let levels: Vec<_> = lines.iter().map(|(level, _)| *level).collect();
+    assert_eq!(levels, [Level::INFO, Level::DEBUG, Level::DEBUG]);
+    let line = format!("Mach relay attached cid={FIRST} peer=Some(800)");
+    assert_eq!(lines[0].1, line);
 }
 
 #[test]

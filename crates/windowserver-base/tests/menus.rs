@@ -5,11 +5,15 @@
 //! `fixtures/calculator-menu.txt` has the recorded requests of the first menu of `goal27-mig-menu3`, in the same form as
 //! `calculator-windows.txt`.
 
+#[path = "support/relay.rs"]
+mod relay;
 #[path = "support/shared_memory.rs"]
 mod shared_memory;
 
 use rustc_hash::FxHashMap;
-use sugarplum_ipc::{ClientMessage, ServerMessage};
+use sugarplum_ipc::Hello;
+use sugarplum_ipc::relay::{FromRelay, ToRelay};
+use sugarplum_ipc::render_server::ToRenderServer;
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, DisplayId,
     DisplayScale, DisplayUuid, EventFlags, FrontOptions, HostTime, HotKeyId, LayerContextId,
@@ -54,8 +58,9 @@ use sugarplum_skylight_protocol::window::{
 };
 use sugarplum_windowserver_base::limits::MAX_OPERATIONS;
 use sugarplum_windowserver_base::limits::MAX_OWN_HOT_KEYS_PER_CONNECTION;
-use sugarplum_windowserver_base::{Config, Input, Outgoing, Peer, WindowServer};
+use sugarplum_windowserver_base::{Config, Input, Outgoing, Peer, ToClient, WindowServer};
 
+use crate::relay::relay_socket;
 use shared_memory::{SharedMemory, present_frame};
 
 type Server = WindowServer<SharedMemory>;
@@ -77,7 +82,7 @@ struct Client {
 }
 
 fn send(server: &mut Server, client: Client, port: PortKind, seq: u32, payload: &[u8]) -> Outgoing {
-    let message = ClientMessage::MachRequest {
+    let message = FromRelay::Request {
         pid: client.pid,
         token: (seq != 0).then_some(Seq(seq)),
         port,
@@ -89,7 +94,7 @@ fn send(server: &mut Server, client: Client, port: PortKind, seq: u32, payload: 
 
 fn socket(server: &mut Server, pid: u32) -> Client {
     Client {
-        id: server.connect(Some(Pid(pid))).unwrap(),
+        id: relay_socket(server),
         pid: Pid(pid),
     }
 }
@@ -110,7 +115,7 @@ fn connect(server: &mut Server, pid: u32) -> Client {
 /// The render server, attached.
 fn render_server(server: &mut Server) -> ConnectionId {
     let render_server = server.connect(Peer::RenderServer(Pid(900))).unwrap();
-    let _ = server.handle(render_server, ClientMessage::PresentLayerContexts);
+    let _ = server.handle(render_server, Hello::RenderServer);
     render_server
 }
 
@@ -128,11 +133,11 @@ fn reply(fx: &Outgoing) -> Vec<u8> {
     let mut replies = fx
         .deliveries
         .iter()
-        .filter(|delivery| matches!(delivery.message, ServerMessage::MachReply { .. }));
+        .filter(|delivery| matches!(delivery.message, ToClient::Relay(ToRelay::Reply { .. })));
     let (Some(delivery), None) = (replies.next(), replies.next()) else {
         panic!("expected one reply in {:?}", fx.deliveries)
     };
-    let ServerMessage::MachReply { payload, .. } = &delivery.message else {
+    let ToClient::Relay(ToRelay::Reply { payload, .. }) = &delivery.message else {
         unreachable!("only replies were kept")
     };
     payload.clone()
@@ -400,11 +405,10 @@ fn a_menu_opens_over_the_bar_and_the_app_closes_and_opens_again() {
         assert_eq!(status(&reply(&fx)), 0);
         assert!(fx.redraw);
         // The window lives on, so the render server is not told that it is gone.
-        assert!(
-            !fx.deliveries
-                .iter()
-                .any(|delivery| matches!(delivery.message, ServerMessage::WindowGone { .. }))
-        );
+        assert!(!fx.deliveries.iter().any(|delivery| matches!(
+            delivery.message,
+            ToClient::RenderServer(ToRenderServer::WindowGone { .. })
+        )));
         assert_eq!(on_screen(&server), [main]);
         assert_eq!(
             server
@@ -859,9 +863,11 @@ fn a_connection_can_make_and_end_any_number_of_windows() {
         };
         assert_eq!((freed.to, gone.to), (app.id, presenting));
         assert!(
-            matches!(freed.message, ServerMessage::MachMemoryDestroy { handle } if handle == page)
+            matches!(freed.message, ToClient::Relay(ToRelay::MemoryDestroy { handle }) if handle == page)
         );
-        assert!(matches!(gone.message, ServerMessage::WindowGone { wid: gone } if gone == window));
+        assert!(
+            matches!(gone.message, ToClient::RenderServer(ToRenderServer::WindowGone { wid: gone }) if gone == window)
+        );
         let key = (app.pid, window);
         assert!(server.window(key).is_none());
         assert_eq!(server.window_list().1, 0);

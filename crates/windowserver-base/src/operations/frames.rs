@@ -3,7 +3,7 @@
 
 use std::os::fd::OwnedFd;
 
-use sugarplum_ipc::{BUFFERS_PER_WINDOW, ServerMessage};
+use sugarplum_ipc::render_server::{BUFFERS_PER_WINDOW, ToRenderServer};
 use sugarplum_models::display::backing_size;
 use sugarplum_models::{
     BufferId, ConnectionId, DisplayConfig, FrameNumber, LayerContextId, PixelScale, PixelSize,
@@ -125,7 +125,7 @@ impl<B: Backings> WindowServer<B> {
         if let Some(render_server) = self.connections.render_server() {
             fx.send(
                 render_server,
-                ServerMessage::BuffersDropped { wid, buffers },
+                ToRenderServer::BuffersDropped { wid, buffers },
             );
         }
     }

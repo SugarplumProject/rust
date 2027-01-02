@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::ops::Range;
 
 use rustc_hash::FxHashMap;
-use sugarplum_ipc::ServerMessage;
+use sugarplum_ipc::relay::ToRelay;
 use sugarplum_models::{ConnectionId, MemoryAccess, Pid, PortHandle, Seq};
 use sugarplum_skylight_protocol::shmem::{CursorLocation, Page};
 
@@ -180,7 +180,7 @@ impl<B: Backings> WindowServer<B> {
         *issued += 1;
         fx.send(
             client,
-            ServerMessage::MachMemoryCreate {
+            ToRelay::MemoryCreate {
                 handle,
                 size,
                 access,
@@ -203,7 +203,7 @@ impl<B: Backings> WindowServer<B> {
         bytes: &[u8],
         fx: &mut Outgoing,
     ) {
-        let write = ServerMessage::MachMemoryWrite {
+        let write = ToRelay::MemoryWrite {
             handle,
             offset,
             bytes: bytes.to_vec(),
@@ -225,7 +225,7 @@ impl<B: Backings> WindowServer<B> {
         self.memory.last_token = self.memory.last_token.wrapping_add(1).max(1);
         let token = Seq(self.memory.last_token);
         self.memory.reads.insert((client, token), purpose);
-        let read = ServerMessage::MachMemoryRead {
+        let read = ToRelay::MemoryRead {
             handle,
             offset,
             len,
@@ -241,7 +241,7 @@ impl<B: Backings> WindowServer<B> {
         handle: PortHandle,
         fx: &mut Outgoing,
     ) {
-        fx.send(client, ServerMessage::MachMemoryDestroy { handle });
+        fx.send(client, ToRelay::MemoryDestroy { handle });
     }
 
     /// Drop the pages made for a process whose last connection is gone: the relay is told to destroy each, on the socket
@@ -260,6 +260,7 @@ mod tests {
     use sugarplum_models::DesktopPoint;
 
     use super::*;
+    use crate::ToClient;
     use crate::skylight::request::tests::server;
 
     #[test]
@@ -303,7 +304,7 @@ mod tests {
         let mut fx = Outgoing::default();
         server.drop_pages(left, &mut fx);
         let destroyed = fx.deliveries.iter().map(|sent| match sent.message {
-            ServerMessage::MachMemoryDestroy { handle } => (sent.to, handle),
+            ToClient::Relay(ToRelay::MemoryDestroy { handle }) => (sent.to, handle),
             ref other => panic!("{other:?}"),
         });
         let expected = sockets.map(|socket| [(socket, page(0)), (socket, page(2))]);

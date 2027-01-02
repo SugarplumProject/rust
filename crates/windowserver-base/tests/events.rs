@@ -4,14 +4,15 @@
 //! The reference for what a record holds is a mouse-down that Big Sur's WindowServer sent Calculator in the recording
 //! `goal27-mig-paired-3` (the bytes are in [`RECORDED_MOUSE_DOWN`]).
 
+#[path = "support/relay.rs"]
+mod relay;
 #[path = "../../keyboard/tests/support/synthetic_layout.rs"]
 mod synthetic_layout;
 
 use std::time::Duration;
 
 use evdev::KeyCode;
-use sugarplum_ipc::mach::FrontAppOutcome;
-use sugarplum_ipc::{ClientMessage, ServerMessage};
+use sugarplum_ipc::relay::{FromRelay, FrontAppOutcome, ToRelay};
 use sugarplum_models::{
     AppType, BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, EvdevCode,
     EventMask, EventType, FrontOptions, HostTime, MouseButton, OrderMode, Pid, PortHandle,
@@ -37,8 +38,10 @@ use sugarplum_skylight_protocol::window::{
 };
 use sugarplum_windowserver_base::{
     Backings, Config, FRONT_REPORT_TIMEOUT, FixedLines, Input, Outgoing, Scroll, ScrollPhase,
-    WindowKey, WindowServer,
+    ToClient, WindowKey, WindowServer,
 };
+
+use crate::relay::relay_socket;
 
 /// The event port handle of every test client, and its connections' pids.
 const EVENT_PORT: PortHandle = PortHandle(3);
@@ -117,7 +120,7 @@ impl Rig {
 
     fn send(&mut self, client: ConnectionId, pid: u32, port: PortKind, payload: &[u8]) -> Outgoing {
         self.token += 1;
-        let message = ClientMessage::MachRequest {
+        let message = FromRelay::Request {
             pid: Pid(pid),
             token: Some(Seq(self.token)),
             port,
@@ -134,7 +137,7 @@ impl Rig {
 
     /// The same, and what registering the application did.
     fn new_app(&mut self, pid: u32, low: u32) -> (App, Outgoing) {
-        let client = self.server.connect(None).unwrap();
+        let client = relay_socket(&mut self.server);
         let new = NewConnectionPort {
             event_port: EVENT_PORT,
             bundle: "com.apple.calculator".into(),
@@ -309,12 +312,12 @@ fn reply(fx: &Outgoing) -> Vec<u8> {
     let replies: Vec<_> = fx
         .deliveries
         .iter()
-        .filter(|delivery| matches!(delivery.message, ServerMessage::MachReply { .. }))
+        .filter(|delivery| matches!(delivery.message, ToClient::Relay(ToRelay::Reply { .. })))
         .collect();
     let [delivery] = replies[..] else {
         panic!("expected one reply in {:?}", fx.deliveries)
     };
-    let ServerMessage::MachReply { payload, .. } = &delivery.message else {
+    let ToClient::Relay(ToRelay::Reply { payload, .. }) = &delivery.message else {
         unreachable!("only replies were kept")
     };
     payload.clone()
@@ -333,7 +336,7 @@ fn wakes(fx: &Outgoing, to: ConnectionId) -> usize {
         .iter()
         .filter(|d| {
             d.to == to
-                && matches!(d.message, ServerMessage::MachWake { port } if port == EVENT_PORT)
+                && matches!(d.message, ToClient::Relay(ToRelay::Wake { port }) if port == EVENT_PORT)
         })
         .count()
 }
@@ -479,7 +482,7 @@ fn a_click_is_queued_in_order_with_one_wake_and_fetched_on_request() {
 fn the_pointers_position_is_written_before_the_client_is_woken_for_the_move() {
     let (mut rig, app, _) = calculator();
     rig.activate(&app, 0x33033);
-    let control = rig.server.connect(None).unwrap();
+    let control = relay_socket(&mut rig.server);
     let request = RequestMessage::encode(&GetEventShmem);
     let _ = rig.send(control, app.pid, PortKind::Session, &request);
     let fx = rig.input(Input::Motion(DesktopPoint::new(956, 68)), 1000 * MS);
@@ -489,9 +492,12 @@ fn the_pointers_position_is_written_before_the_client_is_woken_for_the_move() {
     assert_eq!((write.to, wake.to), (control, app.client));
     assert!(matches!(
         write.message,
-        ServerMessage::MachMemoryWrite { .. }
+        ToClient::Relay(ToRelay::MemoryWrite { .. })
     ));
-    assert!(matches!(wake.message, ServerMessage::MachWake { .. }));
+    assert!(matches!(
+        wake.message,
+        ToClient::Relay(ToRelay::Wake { .. })
+    ));
 }
 
 /// The mask HIToolbox sets while it tracks a menu: presses and releases of the buttons, moves, drags and the scroll wheel.
@@ -517,7 +523,7 @@ fn a_background_mask_reaches_the_whole_screen_until_the_app_has_a_shape() {
     let mut other = rig.app(981, 0x34034);
     let under = rig.window(&mut other, DesktopPoint::new(100, 100), (200, 200));
     rig.activate(&app, 0x33033);
-    let control = rig.server.connect(None).unwrap();
+    let control = relay_socket(&mut rig.server);
     let request = RequestMessage::encode(&GetEventShmem);
     let _ = rig.send(control, app.pid, PortKind::Session, &request);
 
@@ -557,7 +563,7 @@ fn a_background_mask_reaches_the_whole_screen_until_the_app_has_a_shape() {
         let writes = moved
             .deliveries
             .iter()
-            .filter(|d| matches!(d.message, ServerMessage::MachMemoryWrite { .. }))
+            .filter(|d| matches!(d.message, ToClient::Relay(ToRelay::MemoryWrite { .. })))
             .count();
         assert_eq!((writes, moved.deliveries[0].to), (1, control), "{step}");
         let (records, _) = rig.fetch(&app);
@@ -1552,7 +1558,7 @@ fn keys_use_the_connection_of_the_active_process_and_the_oldest_of_its_connectio
     // The wake goes to the receiving connection's own event port: two connections of one process each have their own.
     let mut rig = Rig::new();
     let first = rig.app(980, 0x33033);
-    let newer = rig.server.connect(None).unwrap();
+    let newer = relay_socket(&mut rig.server);
     let new = NewConnectionPort {
         event_port: PortHandle(9),
         bundle: "com.apple.calculator".into(),
@@ -1611,7 +1617,7 @@ fn set_front(rig: &mut Rig, app: &App, psn: u32) -> Outgoing {
 
 /// The relay's control socket: the one that the requests with no connection of their own come on.
 fn relay(rig: &mut Rig) -> ConnectionId {
-    let client = rig.server.connect(None).unwrap();
+    let client = relay_socket(&mut rig.server);
     let ask = RequestMessage::encode(&GetSessionPort);
     let _ = rig.send(client, 980, PortKind::Session, &ask);
     client
@@ -1622,7 +1628,7 @@ fn reports(fx: &Outgoing) -> Vec<(ConnectionId, u32, Seq)> {
     fx.deliveries
         .iter()
         .filter_map(|d| match d.message {
-            ServerMessage::MachFrontApp { psn, token } => Some((d.to, psn.low, token)),
+            ToClient::Relay(ToRelay::FrontApp { psn, token }) => Some((d.to, psn.low, token)),
             _ => None,
         })
         .collect()
@@ -1630,7 +1636,7 @@ fn reports(fx: &Outgoing) -> Vec<(ConnectionId, u32, Seq)> {
 
 /// The relay's answer to a front app report.
 fn answer(rig: &mut Rig, relay: ConnectionId, token: Seq, outcome: FrontAppOutcome) -> Outgoing {
-    let message = ClientMessage::MachFrontAppReported { token, outcome };
+    let message = FromRelay::FrontAppReported { token, outcome };
     rig.server.handle(relay, message)
 }
 
@@ -1723,7 +1729,7 @@ fn an_app_with_no_serial_number_is_not_reported_and_ends_the_wait_of_the_one_bef
     let first = rig.app(980, 0x33033);
     let _ = set_front(&mut rig, &first, 0x33033);
     assert!(rig.server.awaits_front_report());
-    let nameless = rig.server.connect(None).unwrap();
+    let nameless = relay_socket(&mut rig.server);
     let new = RequestMessage::encode(&NewConnectionPort {
         event_port: EVENT_PORT,
         bundle: "com.example.nameless".into(),
@@ -1858,7 +1864,7 @@ fn type_requests(fx: &Outgoing) -> Vec<(ConnectionId, u32)> {
     fx.deliveries
         .iter()
         .filter_map(|d| match d.message {
-            ServerMessage::MachAppType { psn } => Some((d.to, psn.low)),
+            ToClient::Relay(ToRelay::AppType { psn }) => Some((d.to, psn.low)),
             _ => None,
         })
         .collect()
@@ -1867,7 +1873,7 @@ fn type_requests(fx: &Outgoing) -> Vec<(ConnectionId, u32)> {
 /// `from` says what kind of app the one with this serial number is, as the relay does.
 fn report_type(rig: &mut Rig, from: ConnectionId, low: u32, app_type: AppType) -> Outgoing {
     let psn = ProcessSerialNumber { high: 0, low };
-    let message = ClientMessage::MachAppTypeReported { psn, app_type };
+    let message = FromRelay::AppTypeReported { psn, app_type };
     rig.server.handle(from, message)
 }
 
@@ -1955,7 +1961,7 @@ fn a_relay_is_asked_for_the_type_of_each_app_whichever_comes_first() {
     assert!(type_requests(&fx).is_empty(), "there is no relay yet");
     let ask = RequestMessage::encode(&GetSessionPort);
     for restart in 0..2 {
-        let relay = rig.server.connect(None).unwrap();
+        let relay = relay_socket(&mut rig.server);
         let fx = rig.send(relay, 980, PortKind::Session, &ask);
         let known: Vec<_> = [0x33033, 0x34034][..=restart]
             .iter()

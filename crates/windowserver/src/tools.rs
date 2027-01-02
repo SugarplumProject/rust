@@ -11,7 +11,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use sugarplum_ipc::{ClientMessage, MessageDecoder, ServerMessage, encode};
+use sugarplum_ipc::tool::{FromTool, ToTool};
+use sugarplum_ipc::{Hello, MessageDecoder, encode};
 use sugarplum_models::{ScreenshotError, ScreenshotFlags};
 use sugarplum_windowserver_base::FileName;
 
@@ -97,12 +98,12 @@ impl Tool {
                 flags.set(ScreenshotFlags::CURSOR, cursor);
                 flags.set(ScreenshotFlags::OUTPUT, output);
                 let name = target.name.clone();
-                let message = ClientMessage::Screenshot { name, flags };
+                let message = FromTool::Screenshot { name, flags };
                 ("screenshot", ".png", target, message)
             }
             Self::WindowList { target } => {
                 let name = target.name.clone();
-                let message = ClientMessage::WindowList { name };
+                let message = FromTool::WindowList { name };
                 ("window list", ".json", target, message)
             }
         };
@@ -134,7 +135,7 @@ impl Tool {
 
 impl Target {
     /// Send the request and wait for its answer: what was saved, in words, or why nothing was.
-    fn exchange(&self, message: &ClientMessage) -> io::Result<Result<String, ScreenshotError>> {
+    fn exchange(&self, message: &FromTool) -> io::Result<Result<String, ScreenshotError>> {
         let deadline = Instant::now() + self.timeout;
         let left = || {
             let left = deadline.saturating_duration_since(Instant::now());
@@ -146,6 +147,7 @@ impl Target {
         };
         let mut stream = UnixStream::connect(&self.socket)?;
         let mut bytes = Vec::new();
+        encode(&Hello::Tool, &mut bytes);
         encode(message, &mut bytes);
         stream.set_write_timeout(left()?)?;
         stream.write_all(&bytes)?;
@@ -165,14 +167,11 @@ impl Target {
                 Err(error) => return Err(error),
             }
             match decoder.next_message().map_err(io::Error::other)? {
-                Some(ServerMessage::Screenshot(result)) => {
+                Some(ToTool::Screenshot(result)) => {
                     return Ok(result.map(|size| format!("{}x{}", size.width, size.height)));
                 }
-                Some(ServerMessage::WindowList(result)) => {
+                Some(ToTool::WindowList(result)) => {
                     return Ok(result.map(|count| format!("{count} windows")));
-                }
-                Some(other) => {
-                    return Err(io::Error::other(format!("unexpected answer {other:?}")));
                 }
                 None => {}
             }
@@ -211,8 +210,8 @@ mod tests {
         }
     }
 
-    /// What `tool` makes of a server that answers its request with `answer` and closes, and the request.
-    fn asked(tool: impl FnOnce(&str) -> Tool, answer: &[u8]) -> (Outcome, ClientMessage) {
+    /// What `tool` makes of a server that answers its request with `answer` and closes, and the request, which comes after its hello.
+    fn asked(tool: impl FnOnce(&str) -> Tool, answer: &[u8]) -> (Outcome, FromTool) {
         static NUMBER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         // In `/tmp` whatever `TMPDIR` is: a socket's path is limited to about 100 bytes, and `TMPDIR` can be long.
         let path = PathBuf::from(format!(
@@ -227,14 +226,19 @@ mod tests {
                 let (mut stream, _) = listener.accept().unwrap();
                 let mut decoder = MessageDecoder::default();
                 let mut buffer = [0; 1024];
+                let mut hello = None;
                 let request = loop {
-                    if let Some(request) = decoder.next_message().unwrap() {
+                    hello = hello.or_else(|| decoder.next_message().unwrap());
+                    if hello.is_some()
+                        && let Some(request) = decoder.next_message().unwrap()
+                    {
                         break request;
                     }
                     let count = stream.read(&mut buffer).unwrap();
                     assert_ne!(count, 0, "the tool closed the connection");
                     decoder.push(&buffer[..count]);
                 };
+                assert_eq!(hello, Some(Hello::Tool));
                 stream.write_all(answer).unwrap();
                 request
             });
@@ -244,7 +248,7 @@ mod tests {
         result
     }
 
-    fn encoded(message: &ServerMessage) -> Vec<u8> {
+    fn encoded(message: &ToTool) -> Vec<u8> {
         let mut bytes = Vec::new();
         encode(message, &mut bytes);
         bytes
@@ -257,19 +261,19 @@ mod tests {
             cursor: true,
             output: false,
         };
-        let answer = ServerMessage::Screenshot(Ok(PixelSize::new(1280, 800)));
+        let answer = ToTool::Screenshot(Ok(PixelSize::new(1280, 800)));
         let (got, request) = asked(tool, &encoded(&answer));
         assert_eq!(
             got,
             outcome(Exit::Saved, "screenshot ok 1280x800 name=a.png")
         );
-        let want = ClientMessage::Screenshot {
+        let want = FromTool::Screenshot {
             name: "a.png".into(),
             flags: ScreenshotFlags::CURSOR,
         };
         assert_eq!(request, want);
 
-        let answer = ServerMessage::Screenshot(Err(ScreenshotError::Inactive));
+        let answer = ToTool::Screenshot(Err(ScreenshotError::Inactive));
         let (got, _) = asked(tool, &encoded(&answer));
         let line = "screenshot failed code=3 (session inactive) name=a.png";
         assert_eq!(got, outcome(Exit::Refused, line));
@@ -278,13 +282,13 @@ mod tests {
     #[test]
     fn a_window_list_is_asked_for_and_its_length_printed() {
         let tool = |socket: &str| window_list(socket, "w.json");
-        let (got, request) = asked(tool, &encoded(&ServerMessage::WindowList(Ok(3))));
+        let (got, request) = asked(tool, &encoded(&ToTool::WindowList(Ok(3))));
         assert_eq!(
             got,
             outcome(Exit::Saved, "window list ok 3 windows name=w.json")
         );
         let name = "w.json".into();
-        assert_eq!(request, ClientMessage::WindowList { name });
+        assert_eq!(request, FromTool::WindowList { name });
     }
 
     #[test]

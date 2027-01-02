@@ -1,7 +1,8 @@
 //! The server: its state, what the compositor calls when a client connects, sends something or leaves and when there is
 //! input, and how what happened becomes messages.
 
-use sugarplum_ipc::ClientMessage;
+use sugarplum_ipc::Hello;
+use sugarplum_ipc::relay::FromRelay;
 use sugarplum_models::{
     ConnectionId, DesktopPoint, DesktopSize, DisplayConfig, DisplayScale, DisplayUuid, HostTime,
     Pid, RefreshRate, Rows, SpaceId, SpaceMask, SpaceType, StructuralRegionId, WindowId,
@@ -22,6 +23,7 @@ use crate::input::{Keyboard, Target};
 use crate::memory::Memory;
 use crate::menu_bar::{self, MenuBars};
 use crate::pointer::Pointer;
+use crate::roles::Refusals;
 use crate::scene::Scene;
 use crate::scroll_gesture::ScrollGesture;
 use crate::session::SessionState;
@@ -31,8 +33,8 @@ use crate::status_items::StatusItems;
 use crate::structural_regions::{StructuralRegion, StructuralRegions};
 use crate::told_layers::ToldLayers;
 use crate::{
-    AppConnection, Backings, Event, EventTap, Input, MenuBarView, Outgoing, Peer, Window,
-    WindowKey, tools,
+    AppConnection, Backings, Event, EventTap, FromClient, Input, MenuBarView, Outgoing, Peer,
+    Window, WindowKey,
 };
 
 /// How often a fade wants a new frame: about 34 ms, as Big Sur's WindowServer steps its fades.
@@ -78,6 +80,8 @@ pub struct WindowServer<B> {
     pub(crate) scroll_gesture: ScrollGesture,
     pub(crate) background: Background,
     pub(crate) connections: Connections,
+    /// The hellos that were refused and warned of.
+    pub(crate) refusals: Refusals,
     pub(crate) focus: Focus,
     pub(crate) menu_bars: MenuBars,
     pub(crate) status_items: StatusItems,
@@ -121,6 +125,7 @@ impl<B: Backings> WindowServer<B> {
             scroll_gesture: ScrollGesture::default(),
             background: Background::default(),
             connections: Connections::default(),
+            refusals: Refusals::default(),
             focus: Focus::default(),
             menu_bars: MenuBars::default(),
             status_items: StatusItems::default(),
@@ -140,56 +145,31 @@ impl<B: Backings> WindowServer<B> {
 
     /// Add a client socket, which the process `peer` opened. `None` once connection IDs run out.
     ///
-    /// `peer` is what the caller found out about the socket itself, not what the client says. Only a [`Peer::RenderServer`]
-    /// presents the windows that show a layer context (`ClientMessage::PresentLayerContexts`).
+    /// `peer` is what the caller found out about the socket itself, not what the client says. Only a [`Peer::Relay`] may be the
+    /// Mach relay, and only a [`Peer::RenderServer`] the render server.
     pub fn connect(&mut self, peer: impl Into<Peer>) -> Option<ConnectionId> {
         self.connections.connect(peer.into())
     }
 
-    /// Handle one message from a client.
-    pub fn handle(&mut self, client: ConnectionId, message: ClientMessage) -> Outgoing {
-        let mut fx = if self.is_render_server(client)
-            && message != ClientMessage::PresentLayerContexts
-        {
-            self.presenter_message(client, message)
-        } else {
-            match message {
-                ClientMessage::PresentLayerContexts => self.attach_render_server(client),
-                // The relay's control socket carries requests of many processes and has no pid of its own; a connection socket
-                // has the pid its `NewConnectionPort` named. So a Mach request names its sender, is checked against the
-                // socket's pid (if it has one) in `mach_request`, and binds none.
-                ClientMessage::MachRequest {
-                    pid,
-                    token,
-                    port,
-                    msgh_id,
-                    payload,
-                } => self.mach_request(client, pid, token, port, msgh_id, &payload),
-                ClientMessage::MachMemoryData { token, bytes } => {
-                    self.memory_data(client, token, bytes.as_deref())
-                }
-                ClientMessage::MachFrontAppReported { token, outcome } => {
-                    self.front_app_reported(client, token, outcome)
-                }
-                ClientMessage::MachAppTypeReported { psn, app_type } => {
-                    self.app_type_reported(client, psn, app_type)
-                }
-                ClientMessage::Screenshot { name, flags } => {
-                    tools::request_screenshot(client, name, flags)
-                }
-                ClientMessage::WindowList { name } => self.request_window_list(client, name),
-                ClientMessage::Flush { wid, .. } | ClientMessage::RequestBuffers { wid, .. } => {
-                    peer_warn!(
-                        self,
-                        client,
-                        "window of no presenter",
-                        cid = client.0,
-                        wid = wid.0,
-                        "window message of a connection that is no presenter dropped"
-                    );
-                    Outgoing::default()
-                }
+    /// Handle one message from a client. The first has to be its [`Hello`], and the later ones of the kind that it names.
+    /// [`Outgoing::close`] says if the client may not send the message.
+    pub fn handle(&mut self, client: ConnectionId, message: impl Into<FromClient>) -> Outgoing {
+        let role = self.connections.role_of(client);
+        let mut fx = match message.into() {
+            FromClient::Hello(hello) if role.is_none() => self.hello(client, hello),
+            FromClient::Relay(message) if role == Some(Hello::Relay) => {
+                self.relay_message(client, message)
             }
+            FromClient::RenderServer(message) if role == Some(Hello::RenderServer) => {
+                self.presenter_message(client, message)
+            }
+            FromClient::Tool(message) if role == Some(Hello::Tool) => {
+                self.tool_message(client, message)
+            }
+            FromClient::Hello(_)
+            | FromClient::Relay(_)
+            | FromClient::RenderServer(_)
+            | FromClient::Tool(_) => self.refuse_message(client),
         };
         debug_assert!(
             fx.events.is_empty(),
@@ -197,6 +177,31 @@ impl<B: Backings> WindowServer<B> {
         );
         self.tell_render_server(&mut fx);
         fx
+    }
+
+    /// Handle a message of the relay.
+    fn relay_message(&mut self, client: ConnectionId, message: FromRelay) -> Outgoing {
+        match message {
+            // The relay's control socket carries requests of many processes and has no pid of its own; a connection socket has the
+            // pid its `NewConnectionPort` named. So a request names its sender, is checked against the socket's pid (if it has
+            // one) in `mach_request`, and binds none.
+            FromRelay::Request {
+                pid,
+                token,
+                port,
+                msgh_id,
+                payload,
+            } => self.mach_request(client, pid, token, port, msgh_id, &payload),
+            FromRelay::MemoryData { token, bytes } => {
+                self.memory_data(client, token, bytes.as_deref())
+            }
+            FromRelay::FrontAppReported { token, outcome } => {
+                self.front_app_reported(client, token, outcome)
+            }
+            FromRelay::AppTypeReported { psn, app_type } => {
+                self.app_type_reported(client, psn, app_type)
+            }
+        }
     }
 
     /// Remove a client and everything that goes with it.
@@ -226,6 +231,7 @@ impl<B: Backings> WindowServer<B> {
             backings: _,
             shared_buffers: _,
             // What these hold stays when a connection closes.
+            refusals: _,
             config: _,
             pointer: _,
             keyboard: _,

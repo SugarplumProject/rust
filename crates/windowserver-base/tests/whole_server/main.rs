@@ -8,6 +8,8 @@ mod display;
 mod input;
 mod key_focus;
 mod menu_bar;
+#[path = "../support/relay.rs"]
+mod relay;
 mod sessions;
 mod shared_buffers;
 #[path = "../support/shared_memory.rs"]

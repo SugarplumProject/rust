@@ -1,13 +1,16 @@
 //! The requests Calculator on Apple's SkyLight makes beyond its window setup: a window's backing from the request for it to
 //! the published frame, on-screen window counts and lists, symbolic hot keys, color spaces, deferred ordering and the menu bar.
 
+#[path = "support/relay.rs"]
+mod relay;
 #[path = "support/shared_memory.rs"]
 mod shared_memory;
 
 use std::sync::{Arc, Mutex};
 
 use color::{AlphaColor, Rgba8};
-use sugarplum_ipc::{ClientMessage, ServerMessage};
+use sugarplum_ipc::Hello;
+use sugarplum_ipc::relay::{FromRelay, ToRelay};
 use sugarplum_models::{
     BackingType, ColorSpaceId, ConnectionId, DesktopLength, DesktopPoint, DesktopSize,
     DisplayChangedSeed, DisplayId, DisplayScale, EvdevCode, EventNumber, EventType, FrontOptions,
@@ -42,9 +45,10 @@ use sugarplum_windowserver_base::limits::{
     MAX_BACKING_READS_PER_CONNECTION, MAX_COLOR_SPACE_BYTES, MAX_COLOR_SPACES,
 };
 use sugarplum_windowserver_base::{
-    Backings, Config, Input, Outgoing, Peer, WindowKey, WindowServer,
+    Backings, Config, Input, Outgoing, Peer, ToClient, WindowKey, WindowServer,
 };
 
+use crate::relay::relay_socket;
 use shared_memory::{SharedMemory, present_frame};
 
 type Server = WindowServer<SharedMemory>;
@@ -72,7 +76,7 @@ fn send(
     port: PortKind,
     payload: &[u8],
 ) -> Outgoing {
-    let message = ClientMessage::MachRequest {
+    let message = FromRelay::Request {
         pid: client.pid,
         token: (token != 0).then_some(Seq(token)),
         port,
@@ -105,7 +109,7 @@ fn tell(server: &mut Server, client: Client, request: &impl RequestMessage) -> O
 
 fn socket(server: &mut Server, pid: u32) -> Client {
     Client {
-        id: server.connect(Some(Pid(pid))).unwrap(),
+        id: relay_socket(server),
         pid: Pid(pid),
     }
 }
@@ -127,12 +131,12 @@ fn reply(fx: &Outgoing) -> Vec<u8> {
     let replies: Vec<_> = fx
         .deliveries
         .iter()
-        .filter(|delivery| matches!(delivery.message, ServerMessage::MachReply { .. }))
+        .filter(|delivery| matches!(delivery.message, ToClient::Relay(ToRelay::Reply { .. })))
         .collect();
     let [delivery] = replies[..] else {
         panic!("expected one reply in {:?}", fx.deliveries)
     };
-    let ServerMessage::MachReply { payload, .. } = &delivery.message else {
+    let ToClient::Relay(ToRelay::Reply { payload, .. }) = &delivery.message else {
         unreachable!("only replies were kept")
     };
     payload.clone()
@@ -248,17 +252,19 @@ fn activate(server: &mut Server, client: Client) {
 }
 
 /// What the server asked the relay to do with memory, without the reply.
-fn memory(fx: &Outgoing) -> Vec<&ServerMessage> {
+fn memory(fx: &Outgoing) -> Vec<&ToClient> {
     fx.deliveries
         .iter()
         .map(|delivery| &delivery.message)
         .filter(|message| {
             matches!(
                 message,
-                ServerMessage::MachMemoryCreate { .. }
-                    | ServerMessage::MachMemoryWrite { .. }
-                    | ServerMessage::MachMemoryRead { .. }
-                    | ServerMessage::MachMemoryDestroy { .. }
+                ToClient::Relay(
+                    ToRelay::MemoryCreate { .. }
+                        | ToRelay::MemoryWrite { .. }
+                        | ToRelay::MemoryRead { .. }
+                        | ToRelay::MemoryDestroy { .. }
+                )
             )
         })
         .collect()
@@ -277,12 +283,12 @@ fn reads(fx: &Outgoing) -> Vec<Read> {
     fx.deliveries
         .iter()
         .filter_map(|delivery| match delivery.message {
-            ServerMessage::MachMemoryRead {
+            ToClient::Relay(ToRelay::MemoryRead {
                 handle,
                 offset,
                 len,
                 token,
-            } => Some(Read {
+            }) => Some(Read {
                 handle,
                 offset,
                 len,
@@ -297,7 +303,7 @@ fn destroyed(fx: &Outgoing) -> Vec<PortHandle> {
     fx.deliveries
         .iter()
         .filter_map(|delivery| match delivery.message {
-            ServerMessage::MachMemoryDestroy { handle } => Some(handle),
+            ToClient::Relay(ToRelay::MemoryDestroy { handle }) => Some(handle),
             _ => None,
         })
         .collect()
@@ -305,7 +311,7 @@ fn destroyed(fx: &Outgoing) -> Vec<PortHandle> {
 
 /// The relay's answer to a read: `len` bytes of `fill`.
 fn answer(server: &mut Server, client: Client, read: Read, fill: u8) -> Outgoing {
-    let message = ClientMessage::MachMemoryData {
+    let message = FromRelay::MemoryData {
         token: read.token,
         bytes: Some(vec![fill; read.len as usize]),
     };
@@ -404,8 +410,8 @@ fn a_backing_goes_from_the_request_for_it_to_a_published_frame() {
     assert!(matches!(
         memory(&fx)[..],
         [
-            ServerMessage::MachMemoryCreate { handle, size: 0x1000, access: MemoryAccess::ReadOnly },
-            ServerMessage::MachMemoryWrite { offset: 0, bytes, .. },
+            ToClient::Relay(ToRelay::MemoryCreate { handle, size: 0x1000, access: MemoryAccess::ReadOnly }),
+            ToClient::Relay(ToRelay::MemoryWrite { offset: 0, bytes, .. }),
         ] if *handle == info && *bytes == 1u32.to_le_bytes()
     ));
     // Asked again, the same page and nothing made.
@@ -417,7 +423,7 @@ fn a_backing_goes_from_the_request_for_it_to_a_published_frame() {
     assert_ne!(pixels, info);
     assert!(matches!(
         memory(&fx)[..],
-        [&ServerMessage::MachMemoryCreate { handle, size: 0x1000, access: MemoryAccess::ReadWrite }]
+        [&ToClient::Relay(ToRelay::MemoryCreate { handle, size: 0x1000, access: MemoryAccess::ReadWrite })]
             if handle == pixels
     ));
     assert_eq!(
@@ -520,7 +526,7 @@ fn a_partial_flush_leaves_the_other_rows_alone() {
     }
     // A failed or short answer publishes nothing.
     let read = reads(&flush(&mut server, client, wid, None))[0];
-    let refused = ClientMessage::MachMemoryData {
+    let refused = FromRelay::MemoryData {
         token: read.token,
         bytes: None,
     };
@@ -550,7 +556,7 @@ fn a_resize_bumps_the_generation_drops_the_pixel_object_and_the_read_in_flight()
         fx.deliveries
             .iter()
             .filter_map(|delivery| match &delivery.message {
-                ServerMessage::MachMemoryWrite { handle, bytes, .. } => {
+                ToClient::Relay(ToRelay::MemoryWrite { handle, bytes, .. }) => {
                     Some((*handle, bytes.clone()))
                 }
                 _ => None,
@@ -565,7 +571,7 @@ fn a_resize_bumps_the_generation_drops_the_pixel_object_and_the_read_in_flight()
     // The write is ahead of the reply, so the client sees the new generation once its request returns.
     assert!(matches!(
         fx.deliveries.last().unwrap().message,
-        ServerMessage::MachReply { .. }
+        ToClient::Relay(ToRelay::Reply { .. })
     ));
 
     let fx = answer(&mut server, client, read, 0xff);
@@ -660,8 +666,8 @@ fn synchronizing_reads_the_waiting_rows_ahead_of_its_reply() {
         matches!(
             fx.deliveries[..],
             [ref read, ref done]
-                if matches!(read.message, ServerMessage::MachMemoryRead { handle, offset: 80, len: 40, .. } if handle == pixels)
-                    && matches!(done.message, ServerMessage::MachReply { .. })
+                if matches!(read.message, ToClient::Relay(ToRelay::MemoryRead { handle, offset: 80, len: 40, .. }) if handle == pixels)
+                    && matches!(done.message, ToClient::Relay(ToRelay::Reply { .. }))
         ),
         "{:?}",
         fx.deliveries
@@ -784,7 +790,7 @@ fn a_frame_of_the_render_server_wins_over_what_the_client_flushes() {
         let _ = call(server, client, &request);
     };
     let render_server = server.connect(Peer::RenderServer(Pid(900))).unwrap();
-    let _ = server.handle(render_server, ClientMessage::PresentLayerContexts);
+    let _ = server.handle(render_server, Hello::RenderServer);
     set_context(&mut server, 7);
     // Until there is one, the client's count.
     let read = reads(&flush(&mut server, client, wid, None))[0];

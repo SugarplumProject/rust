@@ -1,7 +1,8 @@
 //! The render server: who may be it, what it is told of the windows that show layer contexts, and which frames it presents.
 
 use euclid::{Rect, point2, size2};
-use sugarplum_ipc::{ClientMessage, ServerMessage};
+use sugarplum_ipc::Hello;
+use sugarplum_ipc::render_server::{FromRenderServer, ToRenderServer};
 use sugarplum_models::{
     ConnectionId, ContextArea, DesktopSize, DisplayScale, FrameNumber, LayerContextId, OrderMode,
     Pid, PixelScale, PixelSize, PortKind, Rows, ShownContext, SurfaceId, WindowId, WindowLayers,
@@ -16,7 +17,7 @@ use sugarplum_skylight_protocol::surface::{
 use sugarplum_skylight_protocol::window::{
     SetWindowLayerContext, SetWindowResolution, ShapeWindow,
 };
-use sugarplum_windowserver_base::{Backings, Config, Outgoing, Peer, WindowServer};
+use sugarplum_windowserver_base::{Backings, Config, Outgoing, Peer, ToClient, WindowServer};
 
 use crate::support::{
     SharedMemory, ask, connect, present_frame, release, send, set_context, shaped_client,
@@ -41,7 +42,7 @@ fn attach(server: &mut WindowServer<SharedMemory>) -> (ConnectionId, Outgoing) {
 /// Say on a new connection of this process that it is the render server.
 fn claim(server: &mut WindowServer<SharedMemory>, peer: Peer) -> (ConnectionId, Outgoing) {
     let socket = server.connect(peer).unwrap();
-    let fx = server.handle(socket, ClientMessage::PresentLayerContexts);
+    let fx = server.handle(socket, Hello::RenderServer);
     (socket, fx)
 }
 
@@ -65,10 +66,15 @@ fn shape(
 }
 
 /// What a client was sent.
-fn told(fx: &Outgoing, client: ConnectionId) -> Vec<ServerMessage> {
+fn told(fx: &Outgoing, client: ConnectionId) -> Vec<ToRenderServer> {
     let deliveries = fx.deliveries.iter();
     let to_client = deliveries.filter(|delivery| delivery.to == client);
-    to_client.map(|delivery| delivery.message.clone()).collect()
+    to_client
+        .map(|delivery| match &delivery.message {
+            ToClient::RenderServer(message) => message.clone(),
+            other => panic!("{other:?}"),
+        })
+        .collect()
 }
 
 fn context_of(
@@ -76,7 +82,7 @@ fn context_of(
     context: u32,
     (width, height): (u32, u32),
     scale: f64,
-) -> ServerMessage {
+) -> ToRenderServer {
     layers_of(wid, vec![own(context)], (width, height), scale)
 }
 
@@ -85,8 +91,8 @@ const fn layers_of(
     contexts: Vec<ShownContext>,
     (width, height): (u32, u32),
     scale: f64,
-) -> ServerMessage {
-    ServerMessage::WindowLayers(WindowLayers {
+) -> ToRenderServer {
+    ToRenderServer::WindowLayers(WindowLayers {
         wid,
         size: PixelSize::new(width, height),
         scale: PixelScale::new(scale),
@@ -146,7 +152,7 @@ impl Surfaced {
         server: &mut WindowServer<SharedMemory>,
         renderer: ConnectionId,
         request: &impl RequestMessage,
-    ) -> Vec<ServerMessage> {
+    ) -> Vec<ToRenderServer> {
         told(&self.send(server, request), renderer)
     }
 
@@ -201,15 +207,15 @@ impl Surfaced {
 const ALL: Rect<i32, WindowLocal> = Rect::new(point2(0, 0), size2(50, 40));
 const PART: Rect<i32, WindowLocal> = Rect::new(point2(-10, 5), size2(30, 20));
 
-const fn gone(wid: WindowId) -> ServerMessage {
-    ServerMessage::WindowGone { wid }
+const fn gone(wid: WindowId) -> ToRenderServer {
+    ToRenderServer::WindowGone { wid }
 }
 
 /// Whether the last frame in `fx` was taken.
 fn taken(fx: &Outgoing, client: ConnectionId) -> bool {
     matches!(
         told(fx, client).last(),
-        Some(ServerMessage::BufferReleased { taken: true, .. })
+        Some(ToRenderServer::BufferReleased { taken: true, .. })
     )
 }
 
@@ -223,11 +229,13 @@ fn only_the_program_that_the_session_trusts_becomes_the_render_server() {
         Peer::Unknown,
         Peer::Process(Pid(900)),
         Peer::Process(Pid(1000)),
+        Peer::Relay(Pid(800)),
     ];
     let refuse_all = |server: &mut WindowServer<SharedMemory>| {
         for peer in impostors {
             let (socket, fx) = claim(server, peer);
-            assert_eq!(told(&fx, socket), [ServerMessage::PresenterRefused]);
+            assert_eq!(told(&fx, socket), [ToRenderServer::Refused]);
+            assert_eq!(fx.close, Some(socket));
             assert!(!server.is_render_server(socket));
             let fx = present_frame(server, socket, wid, PixelSize::new(100, 80), &[1]);
             assert!(told(&fx, socket).is_empty());
@@ -247,17 +255,21 @@ fn only_the_program_that_the_session_trusts_becomes_the_render_server() {
 fn a_session_has_one_render_server() {
     let mut server = retina_server();
     let (first, fx) = attach(&mut server);
-    assert_eq!(told(&fx, first), [ServerMessage::PresenterAttached]);
+    assert_eq!(told(&fx, first), [ToRenderServer::Attached]);
     assert!(server.is_render_server(first));
     // Neither it nor another becomes it again.
-    let fx = server.handle(first, ClientMessage::PresentLayerContexts);
-    assert_eq!(told(&fx, first), [ServerMessage::PresenterRefused]);
+    let fx = server.handle(first, Hello::RenderServer);
+    assert!(told(&fx, first).is_empty());
+    assert_eq!(fx.close, Some(first));
+    assert!(server.is_render_server(first));
     let (second, fx) = attach(&mut server);
-    assert_eq!(told(&fx, second), [ServerMessage::PresenterRefused]);
+    assert_eq!(told(&fx, second), [ToRenderServer::Refused]);
+    assert_eq!(fx.close, Some(second));
     // Nor does an app's connection.
     let app = connect(&mut server, 1000, "com.apple.calculator");
-    let fx = server.handle(app, ClientMessage::PresentLayerContexts);
-    assert_eq!(told(&fx, app), [ServerMessage::PresenterRefused]);
+    let fx = server.handle(app, Hello::RenderServer);
+    assert!(told(&fx, app).is_empty());
+    assert_eq!(fx.close, Some(app));
 }
 
 #[test]
@@ -269,7 +281,7 @@ fn it_is_told_of_each_window_with_a_context_and_of_what_changes_there() {
     // At its attach it hears of those that have one.
     let (renderer, fx) = attach(&mut server);
     let messages = told(&fx, renderer);
-    assert_eq!(messages[0], ServerMessage::PresenterAttached);
+    assert_eq!(messages[0], ToRenderServer::Attached);
     assert_eq!(messages[1..], [context_of(early, 7, (464, 642), 2.0)]);
     // Then of each that gets one, but only if something is new.
     let fx = set_context(&mut server, other_client, 1001, other, 8);
@@ -287,7 +299,7 @@ fn it_is_told_of_each_window_with_a_context_and_of_what_changes_there() {
     let fx = set_context(&mut server, client, 1000, early, 0);
     assert_eq!(
         told(&fx, renderer),
-        [ServerMessage::WindowGone { wid: early }]
+        [ToRenderServer::WindowGone { wid: early }]
     );
 
     // A window that goes is told, if it had a context.
@@ -296,7 +308,7 @@ fn it_is_told_of_each_window_with_a_context_and_of_what_changes_there() {
     let fx = server.disconnect(other_client);
     assert_eq!(
         told(&fx, renderer),
-        [ServerMessage::WindowGone { wid: other }]
+        [ToRenderServer::WindowGone { wid: other }]
     );
 }
 
@@ -421,21 +433,21 @@ fn it_presents_a_window_that_only_has_a_surface_and_again_after_the_surface_was_
     assert!(matches!(
         told_of[..],
         [
-            ServerMessage::BuffersDropped { .. },
-            ServerMessage::WindowGone { .. }
+            ToRenderServer::BuffersDropped { .. },
+            ToRenderServer::WindowGone { .. }
         ]
     ));
     assert!(server.backings().pixels(key).is_some());
     let above = window.order(surface, OrderMode::ABOVE);
     assert_eq!(window.changes(&mut server, renderer, &above).len(), 1);
     // The server takes the whole frame, whatever the render server says is new in it.
-    let request = ClientMessage::RequestBuffers { wid, size };
+    let request = FromRenderServer::RequestBuffers { wid, size };
     let fx = server.handle(renderer, request);
-    let [ServerMessage::WindowBuffers { buffers, .. }] = told(&fx, renderer)[..] else {
+    let [ToRenderServer::WindowBuffers { buffers, .. }] = told(&fx, renderer)[..] else {
         panic!("{:?}", told(&fx, renderer));
     };
     server.backings().write(buffers[0], 0, &[3; 32_000]);
-    let flush = ClientMessage::Flush {
+    let flush = FromRenderServer::Flush {
         wid,
         buffer: buffers[0],
         frame: FrameNumber(1),
@@ -460,7 +472,7 @@ fn a_new_size_or_resolution_is_told_after_the_buffers_are_dropped() {
     assert!(taken(&fx, renderer));
 
     let fx = shape(&mut server, client, 1000, wid, (60, 40));
-    let [ServerMessage::BuffersDropped { wid: of, .. }, message] = &told(&fx, renderer)[..] else {
+    let [ToRenderServer::BuffersDropped { wid: of, .. }, message] = &told(&fx, renderer)[..] else {
         panic!("{:?}", told(&fx, renderer));
     };
     assert_eq!(*of, wid);
@@ -492,7 +504,7 @@ fn it_presents_the_windows_of_every_process_that_show_a_context_and_no_others() 
     assert_eq!(server.window(key).unwrap().backing_size(), size);
     for wid in [without, WindowId(9999)] {
         let fx = present_frame(&mut server, renderer, wid, size, &[1]);
-        assert_eq!(told(&fx, renderer), [ServerMessage::WindowGone { wid }]);
+        assert_eq!(told(&fx, renderer), [ToRenderServer::WindowGone { wid }]);
     }
     assert_eq!(server.backings().buffers().len(), 2);
 
@@ -500,13 +512,13 @@ fn it_presents_the_windows_of_every_process_that_show_a_context_and_no_others() 
     let fx = set_context(&mut server, client, 1000, with, 0);
     assert!(matches!(
         told(&fx, renderer)[..],
-        [ServerMessage::BuffersDropped { .. }, ServerMessage::WindowGone { wid }] if wid == with
+        [ToRenderServer::BuffersDropped { .. }, ToRenderServer::WindowGone { wid }] if wid == with
     ));
     assert!(server.backings().pixels(key).is_some());
     let fx = present_frame(&mut server, renderer, with, size, &[1]);
     assert_eq!(
         told(&fx, renderer),
-        [ServerMessage::WindowGone { wid: with }]
+        [ToRenderServer::WindowGone { wid: with }]
     );
 }
 

@@ -1,6 +1,6 @@
 //! The events a connection gets: which ones, how it fetches them, and what decides what they say.
 
-use sugarplum_ipc::ServerMessage;
+use sugarplum_ipc::relay::ToRelay;
 use sugarplum_models::{Desktop, DesktopRect, ReturnCode, WindowId};
 use sugarplum_skylight_protocol::connection::{
     CoalesceEventsInMask, ConnectionSetSpinning, GetPortStreamOutofline,
@@ -54,7 +54,7 @@ impl Handler for GetPortStreamOutofline {
         );
         if left {
             tracing::debug!("mach event wake pid={} cid={}", cx.pid.0, cx.client.0);
-            cx.fx.send(cx.client, ServerMessage::MachWake { port });
+            cx.fx.send(cx.client, ToRelay::Wake { port });
         }
         Ok(GetPortStreamOutoflineReply { stream })
     }

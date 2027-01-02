@@ -1,7 +1,7 @@
 //! What the harness's tools ask for: a screenshot, or the list of the windows. The answer goes to the connection that asked.
 //! Asking binds the connection to no process, so a tool is never taken for an app.
 
-use sugarplum_ipc::ServerMessage;
+use sugarplum_ipc::tool::{FromTool, ToTool};
 use sugarplum_models::{ConnectionId, PixelSize, ScreenshotError, ScreenshotFlags};
 
 use crate::{Backings, Delivery, Outgoing, WindowServer};
@@ -19,8 +19,8 @@ pub struct ScreenshotRequest {
 
 impl ScreenshotRequest {
     /// The answer: the size of the image that was written, or why there is none.
-    pub const fn answer(&self, result: Result<PixelSize, ScreenshotError>) -> Delivery {
-        Delivery::new(self.client, ServerMessage::Screenshot(result))
+    pub fn answer(&self, result: Result<PixelSize, ScreenshotError>) -> Delivery {
+        Delivery::new(self.client, ToTool::Screenshot(result))
     }
 
     /// Whether to draw the cursor.
@@ -50,7 +50,7 @@ pub struct WindowListRequest {
 impl WindowListRequest {
     /// The answer, once the file is written or could not be.
     pub fn answer(&self, result: Result<(), ScreenshotError>) -> Delivery {
-        let answer = ServerMessage::WindowList(result.map(|()| self.count));
+        let answer = ToTool::WindowList(result.map(|()| self.count));
         Delivery::new(self.client, answer)
     }
 }
@@ -81,11 +81,7 @@ impl FileName {
 }
 
 /// Ask the caller for a screenshot.
-pub(crate) fn request_screenshot(
-    client: ConnectionId,
-    name: String,
-    flags: ScreenshotFlags,
-) -> Outgoing {
+fn request_screenshot(client: ConnectionId, name: String, flags: ScreenshotFlags) -> Outgoing {
     let mut fx = Outgoing::default();
     let bytes = name.len();
     if let Some(name) = FileName::new(name, ".png") {
@@ -96,17 +92,22 @@ pub(crate) fn request_screenshot(
         });
     } else {
         tracing::warn!(bytes, "screenshot refused: invalid name");
-        fx.send(
-            client,
-            ServerMessage::Screenshot(Err(ScreenshotError::Name)),
-        );
+        fx.send(client, ToTool::Screenshot(Err(ScreenshotError::Name)));
     }
     fx
 }
 
 impl<B: Backings> WindowServer<B> {
+    /// Handle a request of a tool.
+    pub(crate) fn tool_message(&self, client: ConnectionId, message: FromTool) -> Outgoing {
+        match message {
+            FromTool::Screenshot { name, flags } => request_screenshot(client, name, flags),
+            FromTool::WindowList { name } => self.request_window_list(client, name),
+        }
+    }
+
     /// Ask the caller to write the window list.
-    pub(crate) fn request_window_list(&self, client: ConnectionId, name: String) -> Outgoing {
+    fn request_window_list(&self, client: ConnectionId, name: String) -> Outgoing {
         let mut fx = Outgoing::default();
         let bytes = name.len();
         if let Some(name) = FileName::new(name, ".json") {
@@ -119,10 +120,7 @@ impl<B: Backings> WindowServer<B> {
             });
         } else {
             tracing::warn!(bytes, "window list refused: invalid name");
-            fx.send(
-                client,
-                ServerMessage::WindowList(Err(ScreenshotError::Name)),
-            );
+            fx.send(client, ToTool::WindowList(Err(ScreenshotError::Name)));
         }
         fx
     }

@@ -5,7 +5,7 @@
 //! not written yet is answered `MIG_BAD_ID`, which makes the client's stub fail cleanly, and is logged by
 //! name at `info` the first time each routine reaches each connection, after that at `debug`.
 
-use sugarplum_ipc::ServerMessage;
+use sugarplum_ipc::relay::ToRelay;
 use sugarplum_models::{ConnectionId, MessageId, Pid, PortKind, Seq};
 use sugarplum_skylight_protocol::handshake::NewConnectionPort;
 use sugarplum_skylight_protocol::message::{MigError, status_reply};
@@ -56,7 +56,7 @@ impl<B: Backings> WindowServer<B> {
             }
         };
         if let (Some(token), Some(payload)) = (token, reply) {
-            fx.send(client, ServerMessage::MachReply { token, payload });
+            fx.send(client, ToRelay::Reply { token, payload });
         }
         fx
     }
@@ -185,7 +185,8 @@ impl<B: Backings> WindowServer<B> {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use sugarplum_ipc::ClientMessage;
+    use sugarplum_ipc::Hello;
+    use sugarplum_ipc::relay::FromRelay;
     use sugarplum_models::{DesktopSize, PortHandle};
     use sugarplum_skylight_protocol::handshake::GetSessionPort;
     use sugarplum_skylight_protocol::message::{Message, MessageBuilder};
@@ -193,7 +194,7 @@ pub(crate) mod tests {
     use sugarplum_skylight_protocol::session::SessionUser;
 
     use super::*;
-    use crate::{Config, Delivery, WindowKey};
+    use crate::{Config, Delivery, Peer, ToClient, WindowKey};
 
     pub(crate) struct NoPixels;
 
@@ -296,7 +297,7 @@ pub(crate) mod tests {
         let [Delivery { message, .. }] = &mut fx.deliveries[..] else {
             panic!("expected one reply, got {:?}", fx.deliveries);
         };
-        let ServerMessage::MachReply { token, payload } = message else {
+        let ToClient::Relay(ToRelay::Reply { token, payload }) = message else {
             panic!("expected a reply, got {message:?}");
         };
         assert_eq!(Some(*token), who.token);
@@ -305,7 +306,7 @@ pub(crate) mod tests {
 
     /// The Mach reply that a delivery carries.
     pub(crate) fn reply_payload(delivery: &Delivery) -> &[u8] {
-        let ServerMessage::MachReply { payload, .. } = &delivery.message else {
+        let ToClient::Relay(ToRelay::Reply { payload, .. }) = &delivery.message else {
             panic!("expected a reply, got {delivery:?}");
         };
         payload
@@ -327,7 +328,7 @@ pub(crate) mod tests {
         port: PortKind,
         payload: &[u8],
     ) -> Outgoing {
-        let message = ClientMessage::MachRequest {
+        let message = FromRelay::Request {
             pid: who.pid,
             token: who.token,
             port,
@@ -337,9 +338,17 @@ pub(crate) mod tests {
         server.handle(client, message)
     }
 
+    /// A new socket of the relay, which has said hello.
+    pub(crate) fn new_socket(server: &mut WindowServer<NoPixels>) -> ConnectionId {
+        let socket = server.connect(Peer::Relay(Pid(800))).unwrap();
+        let fx = server.handle(socket, Hello::Relay);
+        assert!(fx.deliveries.is_empty());
+        socket
+    }
+
     /// A client of pid `pid` on a new socket, connected as `NewConnectionPort` connects it.
     pub(crate) fn new_client(server: &mut WindowServer<NoPixels>, pid: u32) -> ConnectionId {
-        let socket = server.connect(None).unwrap();
+        let socket = new_socket(server);
         let _ = ask(
             server,
             socket,
@@ -352,7 +361,7 @@ pub(crate) mod tests {
     #[test]
     fn refused_requests_get_the_error_reply_with_the_right_id() {
         let mut server = server();
-        let control = server.connect(None).unwrap();
+        let control = new_socket(&mut server);
         let reply = call(
             &mut server,
             control,
@@ -379,7 +388,7 @@ pub(crate) mod tests {
     #[test]
     fn a_request_without_a_token_gets_no_reply() {
         let mut server = server();
-        let control = server.connect(None).unwrap();
+        let control = new_socket(&mut server);
         let payload = RequestMessage::encode(&GetSessionPort);
         let fx = effects(
             &mut server,
@@ -394,7 +403,7 @@ pub(crate) mod tests {
     #[test]
     fn connection_port_requests_need_the_bound_pid() {
         let mut server = server();
-        let socket = server.connect(None).unwrap();
+        let socket = new_socket(&mut server);
         // A per-connection routine that is a valid 24-byte simple request.
         let request = MessageBuilder::request(MessageId(29200)).build();
         let reply = call(
@@ -435,7 +444,7 @@ pub(crate) mod tests {
     #[test]
     fn unhandled_routines_are_answered_with_bad_id_and_remembered_by_name() {
         let mut server = server();
-        let socket = server.connect(None).unwrap();
+        let socket = new_socket(&mut server);
         // `SetEventTapTimeout` (29836), a valid 36-byte simple request on the session port that is not written yet.
         let request = MessageBuilder::request(MessageId(29836))
             .body(&[0; 12])

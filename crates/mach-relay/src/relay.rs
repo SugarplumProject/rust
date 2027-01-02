@@ -9,33 +9,36 @@
 //! - One **connection port** per client connection, made when the compositor's reply to `NewConnectionPort` first
 //!   names [`PortHandle::CONNECTION`], with a second port that receives its no-senders notification.
 //! - A **control socket** to the compositor, opened on first use and again after it is lost (a failed
-//!   connect is not retried within [`RECONNECT_DELAY`]), carries what arrives on the service and session ports.
+//!   connect or a refusal is not retried within [`RECONNECT_DELAY`]), carries what arrives on the service and session ports.
 //! - One **socket per connection**. A `NewConnectionPort` request on the session port is forwarded on a socket opened
 //!   for it, so the compositor sees the client as an ordinary client with its own connection, and what arrives on that
 //!   connection's port follows on the same socket. A connection is `Opening` until the reply that creates its port
 //!   has been sent and `Open` after; if the compositor refuses, or the reply cannot be sent, the connection is torn
 //!   down whole (socket, ports, handles, pending requests).
 //!
-//! The compositor can also wake a client: [`MachWake`](sugarplum_ipc::ServerMessage::MachWake) on a connection's socket makes
+//! The compositor can also wake a client: [`Wake`](sugarplum_ipc::relay::ToRelay::Wake) on a connection's socket makes
 //! the relay send the bare id-0 wakeup message to the event port that connection's `NewConnectionPort` carried. A connection can
 //! name only a send right it holds; anything else, and any wake on the control socket, is refused.
 //!
-//! Under the same rule, [`MachSignal`](sugarplum_ipc::ServerMessage::MachSignal) signals a semaphore a client sent and waits
+//! Under the same rule, [`Signal`](sugarplum_ipc::relay::ToRelay::Signal) signals a semaphore a client sent and waits
 //! on. That right is used once: the relay takes it out of the handle table first, and releases it whatever the signal's result.
 //!
 //! The compositor has the relay tell LaunchServices which app is in front
-//! ([`MachFrontApp`](sugarplum_ipc::ServerMessage::MachFrontApp) on the control socket), and asks through it what kind of app
-//! a process is ([`MachAppType`](sugarplum_ipc::ServerMessage::MachAppType)). Those calls can block, so they have a thread of
+//! ([`FrontApp`](sugarplum_ipc::relay::ToRelay::FrontApp) on the control socket), and asks through it what kind of app
+//! a process is ([`AppType`](sugarplum_ipc::relay::ToRelay::AppType)). Those calls can block, so they have a thread of
 //! their own.
 //!
 //! Receiving is one thread on a port set; each socket has a thread that reads replies. A reply is sent without
 //! waiting (a client that does not read its reply port never delays another), and a socket that closes answers every
 //! request still pending on it with `MIG_SERVER_DIED`.
 //!
-//! The compositor trusts the pid in a forwarded request from any peer of its socket, as it always has for the socket
-//! protocol; the relay stamps the sender's audit-token pid, and that is the only check there is.
+//! The relay stamps each request with the pid in the sender's audit token, and the compositor believes it. So the compositor takes
+//! these messages only from the program that it was told is the relay. On every socket the relay says first that it is the relay
+//! ([`Hello::Relay`]), and it does not wait for an answer, so no app pays for a round trip. If the compositor refuses it, nothing
+//! works until one is there that does not: the requests are answered as if the compositor had died.
 
 use std::io::{self, Write};
+use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -45,8 +48,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use sugarplum_ipc::mach::MAX_PAYLOAD_LEN;
-use sugarplum_ipc::{ClientMessage, encode};
+use sugarplum_ipc::relay::{FromRelay, MAX_PAYLOAD_LEN};
+use sugarplum_ipc::{Hello, encode};
 use sugarplum_models::{MessageId, Pid, PortHandle, PortKind, Seq};
 use sugarplum_paths::DarlingPath;
 use sugarplum_skylight_protocol_base::message::{self, EncodeError, MigError};
@@ -79,8 +82,8 @@ const _: () = assert!(cfg!(target_endian = "little"));
 /// How often the receive loop looks at the stop flag.
 const POLL: Duration = Duration::from_millis(100);
 
-/// The least time between two attempts to reach a compositor that is not there. A request that arrives sooner is
-/// answered with `MIG_SERVER_DIED` at once.
+/// The least time between two attempts to reach a compositor that is not there or that refused the relay. A request that arrives
+/// sooner is answered with `MIG_SERVER_DIED` at once.
 pub const RECONNECT_DELAY: Duration = Duration::from_millis(250);
 
 /// How many connections one client process may have open at once. The recordings show one per process (`NewConnectionPort`
@@ -110,7 +113,7 @@ pub enum Error {
 pub struct Config {
     /// The compositor's socket.
     pub socket: DarlingPath,
-    /// The least time between two attempts to reach a compositor that is not there.
+    /// The least time between two attempts to reach a compositor that is not there or that refused the relay.
     pub reconnect_delay: Duration,
 }
 
@@ -149,15 +152,58 @@ enum Origin {
 }
 
 struct Socket {
-    writer: Mutex<UnixStream>,
+    stream: UnixStream,
+    /// Whether the relay has said what it is, which has to be the first message. Locked during a write, so that messages go out whole.
+    greeted: Mutex<bool>,
 }
 
 impl Socket {
+    /// Connect to the compositor. The first [`Socket::send`] also says that this is the relay, so whoever opens a socket has to
+    /// send something on it, or call [`Socket::greet`].
+    fn open(path: &DarlingPath) -> io::Result<Self> {
+        Ok(Self {
+            stream: UnixStream::connect(path)?,
+            greeted: Mutex::new(false),
+        })
+    }
+
+    /// Say that this is the relay, if nothing was sent yet.
+    fn greet(&self) -> io::Result<()> {
+        self.write(Vec::new())
+    }
+
     /// Write a message whole. One that did not go out whole leaves the socket useless.
-    fn send(&self, message: &ClientMessage) -> io::Result<()> {
+    fn send(&self, message: &FromRelay) -> io::Result<()> {
         let mut bytes = Vec::new();
         encode(message, &mut bytes);
-        lock(&self.writer).write_all(&bytes)
+        self.write(bytes)
+    }
+
+    /// Write messages. The hello goes in the same write as the first one, so that the compositor cannot refuse the relay between
+    /// the two.
+    fn write(&self, messages: Vec<u8>) -> io::Result<()> {
+        let mut greeted = lock(&self.greeted);
+        let bytes = if *greeted {
+            messages
+        } else {
+            let mut bytes = Vec::new();
+            encode(&Hello::Relay, &mut bytes);
+            bytes.extend(messages);
+            bytes
+        };
+        *greeted = true;
+        (&self.stream).write_all(&bytes)
+    }
+
+    /// Send nothing more, after a write that failed. The compositor closes its end then, if it has not, and the socket's reader
+    /// gets to the end of the stream.
+    fn end_writing(&self) {
+        let _ = self.stream.shutdown(Shutdown::Write);
+    }
+
+    /// Close the socket for both sides. It does not wait for a write that is not done.
+    fn close(&self) {
+        let _ = self.stream.shutdown(Shutdown::Both);
     }
 }
 
@@ -211,11 +257,11 @@ struct State {
     refusals: FxHashSet<(Option<ConnectionNumber>, &'static str)>,
 }
 
-/// The control socket, if it is up, and when the relay last tried to bring it up.
+/// The control socket, if it is up, and when the compositor last was unreachable or refused the relay.
 #[derive(Default)]
 struct Control {
     socket: Option<Arc<Socket>>,
-    last_attempt: Option<Instant>,
+    last_failure: Option<Instant>,
 }
 
 struct Inner {
@@ -300,7 +346,7 @@ impl Relay {
         let inner = &self.inner;
         // Connect the control socket now so a missing compositor shows in the log at start; a request retries when it
         // is down.
-        if let Err(error) = inner.control_socket() {
+        if let Err(error) = inner.control_socket().and_then(|socket| socket.greet()) {
             tracing::warn!(%error, path = %AsRef::<Path>::as_ref(&inner.config.socket).display(), "the compositor is not reachable yet");
         }
         while !inner.stop.load(Ordering::SeqCst) {
@@ -506,6 +552,10 @@ impl Inner {
                     self.close_connection(number, "its first request could not be forwarded");
                 } else {
                     drop(state);
+                    // The control socket can be a new one, and this request was to be the first on it.
+                    if let Err(error) = socket.greet() {
+                        self.write_failed(origin, &socket, &error);
+                    }
                 }
                 self.refusal(None, why, id, pid);
                 self.answer_error(reply, id, MigError::BadArguments);
@@ -564,24 +614,27 @@ impl Inner {
         tracing::debug!(
             direction = "request", port = ?kind, %id, size = raw.len(), ?token, %pid, ?origin, "forwarding"
         );
-        let request = ClientMessage::MachRequest {
+        let request = FromRelay::Request {
             pid,
             token,
             port: kind,
             msgh_id: id,
             payload,
         };
-        match socket.send(&request) {
-            Ok(()) => {
-                if creates && matches!(origin, Origin::Connection(_)) {
-                    self.start_reader(origin, &socket);
-                }
-            }
-            Err(error) => {
-                tracing::warn!(%error, ?origin, %id, "write to the compositor failed");
-                self.socket_lost(origin, &socket, "a write failed");
-            }
+        let sent = socket.send(&request);
+        if creates {
+            self.start_reader(origin, &socket);
         }
+        if let Err(error) = sent {
+            self.write_failed(origin, &socket, &error);
+        }
+    }
+
+    /// A write to the compositor failed. The socket is left to its reader, which answers what is pending once it gets to the end of
+    /// the stream: the compositor may have refused the relay, and that must be read before the socket counts as lost.
+    fn write_failed(&self, origin: Origin, socket: &Socket, error: &io::Error) {
+        self.warn_once(origin, "a write to the compositor", error);
+        socket.end_writing();
     }
 
     fn next_token(state: &mut State) -> Seq {

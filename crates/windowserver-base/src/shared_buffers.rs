@@ -2,7 +2,7 @@
 //! process's windows take. Making and dropping the memory is the caller's part ([`Backings`](crate::Backings)).
 
 use rustc_hash::FxHashMap;
-use sugarplum_ipc::BUFFERS_PER_WINDOW;
+use sugarplum_ipc::render_server::BUFFERS_PER_WINDOW;
 use sugarplum_models::{BufferId, PixelSize, RowBytes, Rows};
 
 use crate::WindowKey;

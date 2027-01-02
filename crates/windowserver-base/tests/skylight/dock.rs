@@ -2,7 +2,7 @@
 
 use euclid::{Rect, point2, size2};
 use rustc_hash::FxHashMap;
-use sugarplum_ipc::ServerMessage;
+use sugarplum_ipc::render_server::ToRenderServer;
 use sugarplum_models::{
     ConnectionId, DesktopPoint, DockOrientation, DockReason, EvdevCode, EventType, HostTime,
     MessageId, OrderMode, Pid, ProcessSerialNumber, SpaceId, SpaceMask, WindowId, WindowLevel,
@@ -21,7 +21,7 @@ use sugarplum_skylight_protocol::spaces::{SpaceCreate, SpaceCreateOptions, Space
 use sugarplum_skylight_protocol::transaction::{Operation, OperationList, TransactionCommitAsync};
 use sugarplum_skylight_protocol::window::{GetWindowLevel, OrderWindow, SetWindowLevel};
 use sugarplum_windowserver_base::limits::MAX_SPACES_PER_CONNECTION;
-use sugarplum_windowserver_base::{Input, SurfaceContent, WindowServer};
+use sugarplum_windowserver_base::{Input, SurfaceContent, ToClient, WindowServer};
 
 use crate::replay::{KnownDifference, Replies};
 use crate::support::{
@@ -477,7 +477,7 @@ fn the_connections_of_one_process_have_their_own_windows_and_events() {
     let gone = |window| {
         left.deliveries.iter().any(|sent| {
             sent.to == presenting
-                && matches!(sent.message, ServerMessage::WindowGone { wid: gone } if gone == window)
+                && matches!(sent.message, ToClient::RenderServer(ToRenderServer::WindowGone { wid: gone }) if gone == window)
         })
     };
     assert!(gone(below) && !gone(above));

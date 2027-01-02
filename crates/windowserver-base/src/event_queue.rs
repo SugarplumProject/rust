@@ -10,7 +10,7 @@
 //! fetches. What a key types is worked out when it is queued, with the session's keyboard layout
 //! ([`sugarplum_keyboard::KeyTranslation`]).
 //!
-//! A record is queued where its event is handled ([`WindowServer::tell_clients`]), and one [`ServerMessage::MachWake`] is added
+//! A record is queued where its event is handled ([`WindowServer::tell_clients`]), and one [`ToRelay::Wake`] is added
 //! when the connection has none pending.
 //!
 //! Every record is built from what the server knows and from constants that the recordings of Big Sur's own
@@ -21,7 +21,7 @@
 use std::collections::VecDeque;
 
 use euclid::Length;
-use sugarplum_ipc::ServerMessage;
+use sugarplum_ipc::relay::ToRelay;
 use sugarplum_keyboard::{Key, KeyCharacters};
 use sugarplum_models::{
     ConnectionId, Desktop, DesktopPoint, DesktopRect, EventFlags, EventNumber, EventType, HostTime,
@@ -966,7 +966,7 @@ impl<B: Backings> WindowServer<B> {
             // One line per wakeup, which the apple-skylight runner counts.
             tracing::debug!("mach event wake pid={} cid={}", pid.0, to.0);
             let port = app.event_port;
-            out.push(Delivery::new(to, ServerMessage::MachWake { port }));
+            out.push(Delivery::new(to, ToRelay::Wake { port }));
         }
     }
 }

@@ -4,12 +4,15 @@
 
 #[path = "../support/client.rs"]
 mod client;
+mod clients;
 mod connection;
 mod displays;
 mod dock;
 mod key_focus;
 mod other_windows;
 mod presenter;
+#[path = "../support/relay.rs"]
+mod relay;
 mod render_server;
 mod replay;
 mod request;

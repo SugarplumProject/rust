@@ -21,8 +21,7 @@ use std::thread;
 use std::time::Instant;
 
 use ahash::AHashMap;
-use sugarplum_ipc::ClientMessage;
-use sugarplum_ipc::mach::FrontAppOutcome;
+use sugarplum_ipc::relay::{FromRelay, FrontAppOutcome};
 use sugarplum_models::{AppType, ApplicationInformationSeed, ProcessSerialNumber, ReturnCode, Seq};
 use sugarplum_sys::launch_services::{self, Error};
 
@@ -126,7 +125,7 @@ pub(super) struct FrontAppReport {
 impl FrontAppReport {
     /// Answer the report. A socket that is gone is noticed by its reader.
     fn answer(&self, outcome: FrontAppOutcome) {
-        let message = ClientMessage::MachFrontAppReported {
+        let message = FromRelay::FrontAppReported {
             token: self.token,
             outcome,
         };
@@ -192,7 +191,7 @@ impl KnownApp {
         };
         let is_new = self.sent != Some(app_type);
         if is_new || asked {
-            let message = ClientMessage::MachAppTypeReported { psn, app_type };
+            let message = FromRelay::AppTypeReported { psn, app_type };
             if let Err(error) = self.socket.send(&message) {
                 tracing::warn!(%psn, %error, "could not report the type of an app");
                 return Ok(Found::NoCompositor);

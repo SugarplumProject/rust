@@ -7,14 +7,15 @@ use std::thread;
 use std::time::Instant;
 
 use rustc_hash::FxHashSet;
-use sugarplum_ipc::{MessageDecoder, ServerMessage};
+use sugarplum_ipc::MessageDecoder;
+use sugarplum_ipc::relay::ToRelay;
 use sugarplum_models::{MessageId, Pid, PortHandle};
 use sugarplum_sys::mach::{self as kernel, ReceiveRight};
 
 use super::pending::Completion;
 use super::{
     Arc, Connection, ConnectionNumber, Control, HeldRight, Inner, MAX_CONNECTIONS,
-    MAX_CONNECTIONS_PER_PID, Mutex, Origin, Owner, Socket, Stage, State, lock,
+    MAX_CONNECTIONS_PER_PID, Origin, Owner, Socket, Stage, State, lock,
 };
 
 /// The id of the wakeup message: 0, with no body, as WindowServer sends it (1,159 of them in a recording).
@@ -29,34 +30,31 @@ pub(super) enum OpenError {
 }
 
 impl Inner {
-    /// The control socket, connecting it if it is down and a connect did not fail within
+    /// The control socket, connecting it if it is down and the compositor was not unreachable and did not refuse the relay within
     /// [`RECONNECT_DELAY`](super::RECONNECT_DELAY). A socket that connected and was lost since is retried at once.
     pub(super) fn control_socket(self: &Arc<Self>) -> io::Result<Arc<Socket>> {
         let mut control = lock(&self.control);
         let Control {
             socket,
-            last_attempt,
+            last_failure,
         } = &mut *control;
         if let Some(socket) = socket {
             return Ok(socket.clone());
         }
-        if last_attempt.is_some_and(|at| at.elapsed() < self.config.reconnect_delay) {
+        if last_failure.is_some_and(|at| at.elapsed() < self.config.reconnect_delay) {
             return Err(io::Error::new(
                 io::ErrorKind::NotConnected,
-                "the compositor was unreachable a moment ago",
+                "the compositor was unreachable or refused the relay a moment ago",
             ));
         }
-        let stream = match UnixStream::connect(&self.config.socket) {
-            Ok(stream) => stream,
+        let opened = match Socket::open(&self.config.socket) {
+            Ok(opened) => Arc::new(opened),
             Err(error) => {
-                *last_attempt = Some(Instant::now());
+                *last_failure = Some(Instant::now());
                 return Err(error);
             }
         };
-        *last_attempt = None;
-        let opened = Arc::new(Socket {
-            writer: Mutex::new(stream),
-        });
+        *last_failure = None;
         tracing::info!(path = %AsRef::<Path>::as_ref(&self.config.socket).display(), "opened the control socket");
         *socket = Some(opened.clone());
         drop(control);
@@ -81,10 +79,8 @@ impl Inner {
         if of_pid >= MAX_CONNECTIONS_PER_PID {
             return Err(OpenError::Limit("too many connections for one process"));
         }
-        let stream = UnixStream::connect(&self.config.socket).map_err(OpenError::Unreachable)?;
-        let socket = Arc::new(Socket {
-            writer: Mutex::new(stream),
-        });
+        let socket = Socket::open(&self.config.socket).map_err(OpenError::Unreachable)?;
+        let socket = Arc::new(socket);
         state.next_connection += 1;
         let number = ConnectionNumber(state.next_connection);
         state.connections.insert(
@@ -106,7 +102,7 @@ impl Inner {
     /// Start the thread that reads the compositor's messages from `socket`. A thread that cannot be started leaves the
     /// socket with nobody to read it, which the relay cannot go on with: the socket is closed and the relay stops.
     pub(super) fn start_reader(self: &Arc<Self>, origin: Origin, socket: &Arc<Socket>) {
-        let stream = lock(&socket.writer).try_clone();
+        let stream = socket.stream.try_clone();
         let name = match origin {
             Origin::Control => "sugarplum-relay-control".to_owned(),
             Origin::Connection(id) => format!("sugarplum-relay-conn-{id}"),
@@ -154,37 +150,61 @@ impl Inner {
         self.socket_lost(origin, socket, "the compositor closed it or it broke");
     }
 
-    fn on_message(self: &Arc<Self>, origin: Origin, socket: &Arc<Socket>, message: ServerMessage) {
+    fn on_message(self: &Arc<Self>, origin: Origin, socket: &Arc<Socket>, message: ToRelay) {
         match message {
-            ServerMessage::MachReply { token, payload } => match self.take_pending(origin, token) {
+            ToRelay::Refused => self.refused(origin, socket),
+            ToRelay::Reply { token, payload } => match self.take_pending(origin, token) {
                 Some(pending) => self.complete(pending, Completion::Reply(&payload)),
                 None => self.warn_once(origin, "reply to no request", &token),
             },
-            ServerMessage::MachMemoryCreate {
+            ToRelay::MemoryCreate {
                 handle,
                 size,
                 access,
             } => self.memory_create(origin, handle, size, access),
-            ServerMessage::MachMemoryWrite {
+            ToRelay::MemoryWrite {
                 handle,
                 offset,
                 bytes,
             } => self.memory_write(origin, handle, offset, &bytes),
-            ServerMessage::MachMemoryRead {
+            ToRelay::MemoryRead {
                 handle,
                 offset,
                 len,
                 token,
             } => self.memory_read(origin, socket, handle, offset, len, token),
-            ServerMessage::MachMemoryDestroy { handle } => self.memory_destroy(origin, handle),
-            ServerMessage::MachWake { port } => self.wake(origin, port),
-            ServerMessage::MachSignal { port } => self.signal(origin, port),
-            ServerMessage::MachFrontApp { psn, token } => {
+            ToRelay::MemoryDestroy { handle } => self.memory_destroy(origin, handle),
+            ToRelay::Wake { port } => self.wake(origin, port),
+            ToRelay::Signal { port } => self.signal(origin, port),
+            ToRelay::FrontApp { psn, token } => {
                 self.report_front_app(origin, socket, psn, token);
             }
-            ServerMessage::MachAppType { psn } => self.request_app_type(origin, socket, psn),
-            other => tracing::debug!(?origin, ?other, "ignoring a message"),
+            ToRelay::AppType { psn } => self.request_app_type(origin, socket, psn),
         }
+    }
+
+    /// The compositor does not take this program as the session's relay, and closes the socket. The next control socket waits for
+    /// [`RECONNECT_DELAY`](super::RECONNECT_DELAY), because this compositor will refuse that one too.
+    fn refused(self: &Arc<Self>, origin: Origin, socket: &Arc<Socket>) {
+        if lock(&self.state)
+            .refusals
+            .insert((None, "the relay itself"))
+        {
+            tracing::warn!(
+                ?origin,
+                "the compositor refuses this program as the session's Mach relay, so no app can connect: its --mach-relay has to name this program"
+            );
+        } else {
+            tracing::debug!(
+                ?origin,
+                "the compositor refuses this program as the session's Mach relay"
+            );
+        }
+        if origin == Origin::Control {
+            // Before the socket counts as lost, so that no request opens the next one in between.
+            lock(&self.control).last_failure = Some(Instant::now());
+        }
+        self.socket_lost(origin, socket, "the compositor refused the relay");
     }
 
     /// The compositor asks to wake a client: send the bare id-0 message to the send right held under `port`. Only
@@ -294,7 +314,7 @@ impl Inner {
                     }
                     control.socket = None;
                 }
-                let _ = lock(&socket.writer).shutdown(std::net::Shutdown::Both);
+                socket.close();
                 let pending = {
                     let mut state = lock(&self.state);
                     // The session-wide memory objects go with the socket that made them.
@@ -327,7 +347,7 @@ impl Inner {
             let pending = Self::drain_pending(&mut state, Origin::Connection(number));
             (conn, pending)
         };
-        let _ = lock(&conn.socket.writer).shutdown(std::net::Shutdown::Both);
+        conn.socket.close();
         for port in conn.port.iter().chain(&conn.notify) {
             tracing::info!(connection = %number, port = %port.name(), "destroying a port");
         }

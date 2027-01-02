@@ -28,7 +28,7 @@ use std::io;
 use std::os::fd::OwnedFd;
 use std::time::Instant;
 
-use sugarplum_ipc::{BUFFERS_PER_WINDOW, ClientMessage, ServerMessage};
+use sugarplum_ipc::render_server::{BUFFERS_PER_WINDOW, FromRenderServer, ToRenderServer};
 use sugarplum_models::{BufferId, FrameNumber, PixelSize, RowBytes, Rows, WindowId};
 use sugarplum_sys::shm::{Pixels, SharedPixels};
 
@@ -98,9 +98,9 @@ pub struct Released {
 impl Released {
     /// What a message on the connection `link` releases, if it does.
     #[must_use]
-    pub const fn read(link: LinkId, message: &ServerMessage) -> Option<Self> {
+    pub const fn read(link: LinkId, message: &ToRenderServer) -> Option<Self> {
         match *message {
-            ServerMessage::BufferReleased {
+            ToRenderServer::BufferReleased {
                 wid,
                 buffer,
                 frame,
@@ -134,9 +134,9 @@ pub struct Dropped {
 impl Dropped {
     /// What a message on the connection `link` says is dropped, if it does.
     #[must_use]
-    pub const fn read(link: LinkId, message: &ServerMessage) -> Option<Self> {
+    pub const fn read(link: LinkId, message: &ToRenderServer) -> Option<Self> {
         match *message {
-            ServerMessage::BuffersDropped { wid, buffers } => Some(Self { link, wid, buffers }),
+            ToRenderServer::BuffersDropped { wid, buffers } => Some(Self { link, wid, buffers }),
             _ => None,
         }
     }
@@ -190,8 +190,8 @@ impl Flush {
 
     /// The message to send.
     #[must_use]
-    pub const fn message(&self) -> ClientMessage {
-        ClientMessage::Flush {
+    pub const fn message(&self) -> FromRenderServer {
+        FromRenderServer::Flush {
             wid: self.wid,
             buffer: self.buffer,
             frame: self.frame,
@@ -218,7 +218,7 @@ pub struct Pair {
 }
 
 impl Pair {
-    /// Map the buffers of a [`ServerMessage::WindowBuffers`] that came on the connection `link`.
+    /// Map the buffers of a [`ToRenderServer::WindowBuffers`] that came on the connection `link`.
     ///
     /// # Errors
     ///
@@ -531,7 +531,7 @@ mod tests {
         /// Its own copy of the window.
         screen: Vec<u8>,
         /// The frames it has not answered, and what was in each buffer when it was announced.
-        unread: Vec<(ClientMessage, Vec<u8>)>,
+        unread: Vec<(FromRenderServer, Vec<u8>)>,
         made: u64,
     }
 
@@ -558,7 +558,7 @@ mod tests {
 
         fn announce(&mut self, flush: &Flush) -> Rows {
             let message = flush.message();
-            let ClientMessage::Flush { buffer, rows, .. } = message else {
+            let FromRenderServer::Flush { buffer, rows, .. } = message else {
                 panic!("{message:?}");
             };
             let contents = self.contents(buffer);
@@ -571,7 +571,7 @@ mod tests {
             self.unread.clear();
             self.screen.clear();
             let ids: Vec<_> = self.buffers.drain(..).map(|(id, _)| id).collect();
-            let message = ServerMessage::BuffersDropped {
+            let message = ToRenderServer::BuffersDropped {
                 wid: WID,
                 buffers: ids.try_into().unwrap(),
             };
@@ -581,7 +581,7 @@ mod tests {
         /// Answer the oldest frame, having taken it or not.
         fn answer(&mut self, taken: bool) -> Released {
             let (message, announced) = self.unread.remove(0);
-            let ClientMessage::Flush {
+            let FromRenderServer::Flush {
                 wid,
                 buffer,
                 frame,
@@ -597,7 +597,7 @@ mod tests {
                 let range = rows.bytes(RowBytes::packed(SIZE.width));
                 self.screen[range.clone()].copy_from_slice(&now[range]);
             }
-            let message = ServerMessage::BufferReleased {
+            let message = ToRenderServer::BufferReleased {
                 wid,
                 buffer,
                 frame,
