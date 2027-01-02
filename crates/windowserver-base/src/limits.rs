@@ -51,7 +51,7 @@ pub const MAX_HOT_KEYS_PER_CONNECTION: usize = 256;
 /// Hot keys of its own one connection has set (`SetHotKey`). Observed: 2, in Calculator while a menu is open
 /// (`goal27-mig-menu3`).
 pub const MAX_OWN_HOT_KEYS_PER_CONNECTION: usize = 256;
-/// Operations of one transaction that are carried out (`TransactionCommitAsync`); the later ones are dropped.
+/// Operations of one transaction that are carried out (`TransactionCommitAsync`, `TransactionCommitSync`); the later ones are dropped.
 pub const MAX_OPERATIONS: usize = 4096;
 /// Records queued for one client's event stream before moves and scrolls are merged and the oldest records dropped. The
 /// recordings never hold more than 12 in one reply.

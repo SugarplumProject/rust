@@ -26,7 +26,7 @@ use sugarplum_skylight_protocol::session::*;
 use sugarplum_skylight_protocol::spaces::*;
 use sugarplum_skylight_protocol::status_bar::*;
 use sugarplum_skylight_protocol::surface::*;
-use sugarplum_skylight_protocol::transaction::TransactionCommitAsync;
+use sugarplum_skylight_protocol::transaction::{TransactionCommitAsync, TransactionCommitSync};
 use sugarplum_skylight_protocol::window::*;
 
 /// The bits of a message with descriptors.
@@ -685,11 +685,11 @@ fn part_of_a_menu_bar_is_refused_after_the_size_of_the_message() {
     }
 }
 
-#[test]
-fn a_transactions_list_has_one_of_two_places() {
-    let encode = |list: &[u8]| TransactionCommitAsync { list: list.into() }.encode();
+/// How a request with this id has the list of a transaction in one of two places.
+fn has_a_list_in_one_of_two_places<R: RequestMessage>(id: i32, request: fn(Vec<u8>) -> R) {
+    let encode = |list: &[u8]| request(list.into()).encode();
     let list = |bytes: [u8; 4]| u32::from_le_bytes(bytes);
-    let whole = with_memory(29629, &[&[]], &[4, list([1, 2, 3, 4]), 0]);
+    let whole = with_memory(id, &[&[]], &[4, list([1, 2, 3, 4]), 0]);
     assert_eq!(encode(&[1, 2, 3, 4]), whole);
     // The padding is not compared: the client does not clear it, and we do.
     for len in 1..4 {
@@ -697,33 +697,36 @@ fn a_transactions_list_has_one_of_two_places() {
         let mut padded = sent.clone();
         padded.resize(4, 0xaa);
         let padded = list(padded.try_into().unwrap());
-        let wanted = with_memory(29629, &[&[]], &[len as u32, padded, 0]);
+        let wanted = with_memory(id, &[&[]], &[len as u32, padded, 0]);
         let mut encoded = encode(&sent);
         encoded[56 + len..60].fill(0xaa);
         assert_eq!(encoded, wanted);
     }
     let longest = vec![7; 0x4000];
     let words = [&[0x4000][..], &[list([7; 4]); 0x1000], &[0]].concat();
-    assert_eq!(encode(&longest), with_memory(29629, &[&[]], &words));
+    assert_eq!(encode(&longest), with_memory(id, &[&[]], &words));
     let longer = vec![7; 0x4001];
-    let wanted = with_memory(29629, &[&longer], &[0, 0x4001]);
+    let wanted = with_memory(id, &[&longer], &[0, 0x4001]);
     assert_eq!(encode(&longer), wanted);
     // None is sent as it is, and refused.
-    let none = with_memory(29629, &[&[]], &[0, 0]);
+    let none = with_memory(id, &[&[]], &[0, 0]);
     assert_eq!(encode(&[]), none);
-    let both = with_memory(29629, &[&[7]], &[4, 0, 1]);
+    let both = with_memory(id, &[&[7]], &[4, 0, 1]);
     for (payload, error) in [
         (none, MigError::CgIllegalArgument),
         (both, MigError::CgIllegalArgument),
-        (with_memory(29629, &[&[7]], &[4, 0, 2]), MigError::TypeError),
-        (
-            with_memory(29629, &[&[]], &[0, 0, 0]),
-            MigError::BadArguments,
-        ),
+        (with_memory(id, &[&[7]], &[4, 0, 2]), MigError::TypeError),
+        (with_memory(id, &[&[]], &[0, 0, 0]), MigError::BadArguments),
     ] {
-        let refusal = refused::<TransactionCommitAsync>(&payload);
+        let refusal = refused::<R>(&payload);
         assert_eq!(refusal, Some(error));
     }
+}
+
+#[test]
+fn a_transactions_list_has_one_of_two_places() {
+    has_a_list_in_one_of_two_places(29629, |list| TransactionCommitAsync { list });
+    has_a_list_in_one_of_two_places(29630, |list| TransactionCommitSync { list });
 }
 
 #[test]

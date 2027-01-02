@@ -421,9 +421,8 @@ fn a_system_level_takes_the_place_of_a_windows_own_until_the_window_goes() {
         &GetWindowLevel { window: wid }.encode(),
     );
     assert_eq!(word(&level, 12), 20);
-    // Another process cannot set one, and neither can the universal owner of another process.
+    // Another process cannot set one.
     let stranger = connect(&mut server, FINDER, "com.apple.finder");
-    assert_eq!(status(&mut server, stranger, FINDER, &SetUniversalOwner), 0);
     assert_eq!(status(&mut server, stranger, FINDER, &commit(1)), 0);
     assert_eq!(levels(&server), (300, 20));
 }

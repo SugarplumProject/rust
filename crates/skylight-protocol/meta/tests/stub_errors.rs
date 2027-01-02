@@ -4,7 +4,7 @@
 //! - The requests with descriptors, `RegisterColorSpace`, `WindowSetShadowProperties`, `SetWindowOpaqueShape`,
 //!   `SetWindowEventShape`, `SetWindowCornerMask`, `SetBackgroundEventMaskAndShape`, `SetKeyTranslationTable`, `ShapeWindow`,
 //!   `CreateWindow`, `FlushRegion`, `CopySpacesForWindows`, `CopyWindowsWithOptionsAndTags`,
-//!   `SetPressureConfigurationOverride`, `TrackingRegionSetForceConfig`, `TransactionCommitAsync`, `AddStructuralRegionOfType`, `StructuralRegionSetShape`,
+//!   `SetPressureConfigurationOverride`, `TrackingRegionSetForceConfig`, `TransactionCommitAsync`, `TransactionCommitSync`, `AddStructuralRegionOfType`, `StructuralRegionSetShape`,
 //!   `SetWindowProperty`, `SetConnectionProperty`, `RegisterCursorImages`, `SetMenuBars`, `SpaceCreate`, `SetPreferencesForWorkspaces`, `ShowSpaces`,
 //!   `AddWindowsToSpaces`, `ReenableUpdateForConnectionSync`, `NewConnectionPort` and `PlaceTap`,
 //!   in this order:
@@ -14,7 +14,7 @@
 //!   3. An out-of-line region whose size is not the body's count is `MIG_TYPE_ERROR`. `CopySpacesForWindows` counts windows of
 //!      four bytes and ignores what is left of a size that is not a multiple of four, and `CopyWindowsWithOptionsAndTags`
 //!      does the same with Spaces of eight. `ShowSpaces` and `AddWindowsToSpaces` count like these two.
-//! - `TransactionCommitAsync`, after those: the list of operations is in the message or out of line, and one that is in both
+//! - `TransactionCommitAsync` and `TransactionCommitSync`, after those: the list of operations is in the message or out of line, and one that is in both
 //!   or neither is status 1001. In the message it is at most `0x4000` bytes, else `MIG_BAD_ARGUMENTS`.
 //! - `CreateWindow`, after those: a backing type outside 2, 3 and 5 is status 1001; a null or zero-size region, or one that
 //!   `CGSCreateRegionFromData` refuses, is status 1000. The 12-byte empty region is a region: Calculator sends it in 16 of 22
@@ -64,7 +64,7 @@ use sugarplum_skylight_protocol::spaces::{
     AddWindowsToSpaces, CopySpacesForWindows, CopyWindowsWithOptionsAndTags,
     ManagedDisplaySetRoleWindow, SetPreferencesForWorkspaces, ShowSpaces, SpaceCall, SpaceCreate,
 };
-use sugarplum_skylight_protocol::transaction::TransactionCommitAsync;
+use sugarplum_skylight_protocol::transaction::{TransactionCommitAsync, TransactionCommitSync};
 use sugarplum_skylight_protocol::window::{
     CreateWindow, DeleteWindowProperty, DeleteWindowRegion, OrderWindowList, SetWindowCornerMask,
     SetWindowEventShape, SetWindowListTags, SetWindowOpaqueShape, SetWindowProperty,
@@ -696,7 +696,7 @@ const EMPTY_REGION_BYTES: &[u8] = &[0, 0, 0, 0x80, 2, 0, 0, 0, 0xff, 0xff, 0xff,
 const NAME_WORDS: [u32; 4] = [0, 5, u32::from_le_bytes(*b"name"), 0];
 
 /// Every typed request with descriptors.
-static DESCRIBED: [Described; 28] = {
+static DESCRIBED: [Described; 29] = {
     /// A request on the connection port with one out-of-line region.
     const fn one(
         routine: &'static str,
@@ -826,6 +826,16 @@ static DESCRIBED: [Described; 28] = {
             ..one(
                 "TransactionCommitAsync",
                 TransactionCommitAsync::ID,
+                BYTES,
+                &[4, u32::MAX],
+                &[],
+            )
+        },
+        Described {
+            descriptors: &[Some(b"")],
+            ..one(
+                "TransactionCommitSync",
+                TransactionCommitSync::ID,
                 BYTES,
                 &[4, u32::MAX],
                 &[],
@@ -1205,12 +1215,12 @@ fn copy_windows_ignores_what_is_left_of_an_odd_size() {
     }
 }
 
-#[test]
-fn a_transactions_list_is_in_the_message_or_out_of_line() {
+/// Where the stub takes the list of a transaction from, in a request that `want` makes of a list.
+fn takes_a_list_from_one_of_two_places(id: MessageId, want: fn(Vec<u8>) -> WindowCall) {
     let request = |inline: &[u8], out_of_line: &[u8]| {
         let mut padded = inline.to_vec();
         padded.resize(inline.len().next_multiple_of(4), 0xaa);
-        MessageBuilder::request(TransactionCommitAsync::ID)
+        MessageBuilder::request(id)
             .region(out_of_line)
             .body(&body(&[
                 &words(&[inline.len() as u32]),
@@ -1221,24 +1231,13 @@ fn a_transactions_list_is_in_the_message_or_out_of_line() {
     };
     let list = [0x16, 0x10, 0x3f, 0xff, 0xff];
     for (inline, out_of_line) in [(&list[..], &[][..]), (&[], &list)] {
-        let decoded = decode(
-            PortKind::Connection,
-            TransactionCommitAsync::ID,
-            &request(inline, out_of_line),
-        );
-        let want = TransactionCommitAsync {
-            list: list.to_vec(),
-        };
-        assert_eq!(
-            decoded,
-            Ok(Call::Window(WindowCall::TransactionCommitAsync(want)))
-        );
+        let decoded = decode(PortKind::Connection, id, &request(inline, out_of_line));
+        assert_eq!(decoded, Ok(Call::Window(want(list.to_vec()))));
     }
     // In both places, and in neither.
     assert_eq!(refused(&request(&list, &list)), MigError::CgIllegalArgument);
     assert_eq!(refused(&request(&[], &[])), MigError::CgIllegalArgument);
     // The longest list the message takes, and one more byte, which the table's size check refuses first.
-    let id = TransactionCommitAsync::ID;
     let longest = decode(
         PortKind::Connection,
         id,
@@ -1256,6 +1255,16 @@ fn a_transactions_list_is_in_the_message_or_out_of_line() {
     let at = body_at(&short) + 8;
     short[at..at + 4].copy_from_slice(&4u32.to_le_bytes());
     assert_eq!(refused(&short), MigError::BadArguments);
+}
+
+#[test]
+fn a_transactions_list_is_in_the_message_or_out_of_line() {
+    takes_a_list_from_one_of_two_places(TransactionCommitAsync::ID, |list| {
+        WindowCall::TransactionCommitAsync(TransactionCommitAsync { list })
+    });
+    takes_a_list_from_one_of_two_places(TransactionCommitSync::ID, |list| {
+        WindowCall::TransactionCommitSync(TransactionCommitSync { list })
+    });
 }
 
 #[test]

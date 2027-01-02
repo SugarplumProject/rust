@@ -33,8 +33,8 @@ impl<B: Backings> WindowServer<B> {
         );
     }
 
-    /// Make a window a status item of the menu bar and order it in, or change how it is one. Nothing changes if `client` may not
-    /// change the window, or if the item has another priority.
+    /// Make a window a status item of the menu bar and order it in, or change how it is one. Nothing changes if `client` does not
+    /// own the window, or if the item has another priority.
     pub(crate) fn register_status_item(
         &mut self,
         client: ConnectionId,
@@ -43,7 +43,7 @@ impl<B: Backings> WindowServer<B> {
         fx: &mut Outgoing,
     ) {
         let (pid, wid) = key;
-        if !self.may_change_window(client, pid, wid) {
+        if self.own_window(client, wid) != Some(key) {
             return;
         }
         let new = match self.status_items.register(key, registration) {
@@ -67,7 +67,7 @@ impl<B: Backings> WindowServer<B> {
         }
     }
 
-    /// Take a window out of the menu bar and order it out. Nothing changes if `client` may not change the window, or if it is no
+    /// Take a window out of the menu bar and order it out. Nothing changes if `client` does not own the window, or if it is no
     /// status item.
     pub(crate) fn unregister_status_item(
         &mut self,
@@ -75,7 +75,7 @@ impl<B: Backings> WindowServer<B> {
         key: WindowKey,
         fx: &mut Outgoing,
     ) {
-        if !self.may_change_window(client, key.0, key.1) || !self.status_items.contains(key) {
+        if self.own_window(client, key.1) != Some(key) || !self.status_items.contains(key) {
             return;
         }
         self.status_items.remove(key);
@@ -323,7 +323,7 @@ mod tests {
             (item, second),
             (second, second_menu),
         ] {
-            server.add_to_movement_group(client, pid, parent.1, member.1);
+            server.add_to_movement_group(client, parent.1, member.1);
         }
         let origins = |server: &Server| {
             [item, menu, submenu, far, alone, second, second_menu]

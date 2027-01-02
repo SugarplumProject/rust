@@ -86,6 +86,7 @@ impl WindowHandler for DeleteWindowRegion {
 }
 
 stored! {
+    Change:
     SetWindowOpaqueShape => |held, sent| held.opaque_shape = sent.shape, limit over_shape_limit(&sent.shape);
     SetWindowEventShape => |held, sent| held.event_shape = sent.shape, limit over_shape_limit(&sent.shape);
     SetWindowCornerMask => |held, sent| held.corner_mask = Some(CornerMask {

@@ -135,7 +135,10 @@ pub const EXCEPTIONS: &[Exception] = &[
     },
     Exception {
         what: What::RequestBytes(&[62..64]),
-        names: &["TransactionCommitAsync.level"],
+        names: &[
+            "TransactionCommitAsync.level",
+            "TransactionCommitSync.alpha",
+        ],
         reason: UNCLEARED,
     },
     Exception {
@@ -160,6 +163,7 @@ pub const EXCEPTIONS: &[Exception] = &[
             "PackagesEnableConnectionWindowModificationNotifications.on",
             "PackagesEnableWindowOcclusionNotifications.on",
             "ServerMightHaveAcceleration.no",
+            "WindowIDArrayIsDefaultScreenCapturable.window",
             "WindowIsOrderedIn.in",
         ],
         reason: UNINITIALIZED,
