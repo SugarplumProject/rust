@@ -1,4 +1,4 @@
-//! File descriptors on the stream: the shared buffers that [`ServerMessage::WindowBuffers`] hands to the render server.
+//! File descriptors on the stream: the shared buffers that [`ToRenderServer::WindowBuffers`] hands to the render server.
 //!
 //! The kernel carries descriptors beside the bytes of a Unix socket (`SCM_RIGHTS`), and does not say which message they are
 //! for. The rules that do:
@@ -28,8 +28,8 @@ use rustix::net::{
     SendAncillaryMessage, SendFlags, recvmsg, sendmsg,
 };
 
-use crate::server::BUFFERS_PER_WINDOW;
-use crate::{DecodeError, MessageDecoder, ServerMessage};
+use crate::render_server::{BUFFERS_PER_WINDOW, ToRenderServer};
+use crate::{DecodeError, MessageDecoder};
 
 /// Write the start of a message to a socket, with the descriptors that belong to it: `bytes` begins with the message's first
 /// byte and has nothing of another message. Returns how many bytes were taken. If that is any, the descriptors have been sent,
@@ -67,17 +67,17 @@ pub fn send_with_descriptors(
     )?)
 }
 
-/// A message from WindowServer, and what came with it.
+/// A message to the render server, and what came with it.
 #[derive(Debug)]
 pub struct Received {
     /// The message.
-    pub message: ServerMessage,
+    pub message: ToRenderServer,
     /// The descriptors of the shared buffers, in the order of the message's `buffers`: there for a
-    /// [`ServerMessage::WindowBuffers`], and for no other.
+    /// [`ToRenderServer::WindowBuffers`], and for no other.
     pub buffers: Option<[OwnedFd; BUFFERS_PER_WINDOW]>,
 }
 
-/// The receiving end of a connection on which messages come with descriptors.
+/// The render server's receiving end, on which messages come with descriptors.
 #[derive(Debug, Default)]
 pub struct ServerStream {
     decoder: MessageDecoder,
@@ -133,7 +133,7 @@ impl ServerStream {
         if self.cut_off {
             return Err(DecodeError::DescriptorsCutOff);
         }
-        let Some(message) = self.decoder.next_message::<ServerMessage>()? else {
+        let Some(message) = self.decoder.next_message::<ToRenderServer>()? else {
             let left = self.descriptors.len();
             let expected = if self.decoder.has_part() {
                 BUFFERS_PER_WINDOW

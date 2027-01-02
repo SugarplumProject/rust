@@ -10,18 +10,16 @@ use std::os::unix::net::UnixStream;
 use rustix::cmsg_space;
 use rustix::io::{Errno, FdFlags};
 use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
-use sugarplum_ipc::{
-    BUFFERS_PER_WINDOW, DecodeError, Received, ServerMessage, ServerStream, encode,
-    send_with_descriptors,
-};
+use sugarplum_ipc::render_server::{BUFFERS_PER_WINDOW, ToRenderServer};
+use sugarplum_ipc::{DecodeError, Received, ServerStream, encode, send_with_descriptors};
 use sugarplum_models::{BufferId, PixelSize, RowBytes, WindowId};
 
-const fn plain(wid: u32) -> ServerMessage {
-    ServerMessage::WindowGone { wid: WindowId(wid) }
+const fn plain(wid: u32) -> ToRenderServer {
+    ToRenderServer::WindowGone { wid: WindowId(wid) }
 }
 
-const fn buffers(wid: u32) -> ServerMessage {
-    ServerMessage::WindowBuffers {
+const fn buffers(wid: u32) -> ToRenderServer {
+    ToRenderServer::WindowBuffers {
         wid: WindowId(wid),
         size: PixelSize::new(464, 642),
         stride: RowBytes(464 * 4),
@@ -29,7 +27,7 @@ const fn buffers(wid: u32) -> ServerMessage {
     }
 }
 
-fn encoded(message: &ServerMessage) -> Vec<u8> {
+fn encoded(message: &ToRenderServer) -> Vec<u8> {
     let mut bytes = Vec::new();
     encode(message, &mut bytes);
     bytes
@@ -57,7 +55,12 @@ fn assert_same(kept: [PipeReader; BUFFERS_PER_WINDOW], received: [OwnedFd; BUFFE
 }
 
 /// Write a message with its descriptors, its first `split` bytes in a call of their own.
-fn send(socket: &mut UnixStream, message: &ServerMessage, descriptors: Vec<OwnedFd>, split: usize) {
+fn send(
+    socket: &mut UnixStream,
+    message: &ToRenderServer,
+    descriptors: Vec<OwnedFd>,
+    split: usize,
+) {
     let bytes = encoded(message);
     let (start, rest) = bytes.split_at(split);
     let taken = send_with_descriptors(&*socket, start, &descriptors).unwrap();
